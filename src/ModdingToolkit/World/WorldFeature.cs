@@ -15,7 +15,7 @@ namespace ModdingToolkit
     /// BepInEx's TomlTypeConverter). Not ConfigFile: ConfigFile writes in place (the game's background backup copies
     /// the tree), binds one file for the process lifetime and can't be unloaded and reloaded per world.
     /// </summary>
-    internal static class WorldFeature
+    internal static partial class WorldFeature
     {
         private interface IBound { string Section { get; } string Key { get; } string Description { get; } void Apply(string raw, bool loaded, List<Action> fire); }
 
@@ -24,6 +24,7 @@ namespace ModdingToolkit
             internal string Guid; internal WorldConfigFile File;
             internal readonly Dictionary<string, string> Raw = new Dictionary<string, string>();
             internal readonly List<IBound> Bound = new List<IBound>();
+            internal readonly Dictionary<string, IBound> BoundById = new Dictionary<string, IBound>();
             internal readonly Dictionary<string, object> Settings = new Dictionary<string, object>();
             internal bool Active, Dirty; internal int Slot; internal string Path, TmpPath;
             internal int Failures; internal float RetryAt;
@@ -47,10 +48,18 @@ namespace ModdingToolkit
             if (!NetFeature.Ready) { Log("per-world settings stay off: the network feature is off"); return; }
             GameWorld.Probe();
             ready = true;
-            NetFeature.SessionChanged += Tick;
+            NetFeature.SessionChanged += OnSessionChanged;
+            SyncInit(plugin);
             Application.quitting += () => FlushAll(true);
             plugin.StartCoroutine(Pump());
             Log("per-world settings on");
+        }
+
+        private static void OnSessionChanged()
+        {
+            // Any session start or end drops what a client got from the previous host; the new host sends its own.
+            ClientSessionReset();
+            Tick();
         }
 
         private static IEnumerator Pump()
@@ -74,16 +83,24 @@ namespace ModdingToolkit
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             var guid = mod.Info.Metadata.GUID;
-            if (ByGuid.TryGetValue(guid, out var st)) return st.File;
+            if (ByGuid.TryGetValue(guid, out var st))
+            {
+                if (st.File != null) return st.File;
+                // Created by the host's snapshot before the mod asked: it is already loaded and holds the host's values.
+                st.File = new WorldConfigFile(mod); ByFile[st.File] = st;
+                return st.File;
+            }
             var f = new WorldConfigFile(mod);
             st = new FileState { Guid = guid, File = f };
             ByGuid[guid] = st; ByFile[f] = st;
-            if (loadedSlot != 0)
+            if (clientLoaded) { st.Active = true; st.Slot = 0; Finish(st, new List<Action>()); }
+            else if (loadedSlot != 0)
             {
                 // A world is already loaded: this file joins it now, as Load would have done.
                 var fire = new List<Action>();
                 LoadFile(st, loadedSlot, loadedDir, loadedParent, loadedStale, fire);
                 Finish(st, fire);
+                HostSendFile(st);
             }
             return f;
         }
@@ -105,6 +122,7 @@ namespace ModdingToolkit
             st.Settings[id] = s;
             var b = new Bound<T>(s);
             st.Bound.Add(b);
+            st.BoundById[id] = b;
             if (st.Active) { var fire = new List<Action>(); b.Apply(st.Raw.TryGetValue(id, out var raw) ? raw : null, true, fire); foreach (var a in fire) a(); }
             return s;
         }
@@ -149,6 +167,11 @@ namespace ModdingToolkit
         {
             var st = ByFile[s.File];
             var id = Id(s.Section, s.Key);
+            if (clientLoaded)
+            {
+                if (st.Warned.Add(id)) Warn($"{st.Guid}: {s.Section}.{s.Key} was set on a client; per-world settings belong to the host, so the value is ignored");
+                return;
+            }
             if (!st.Active)
             {
                 if (st.Warned.Add(id)) Warn($"{st.Guid}: {s.Section}.{s.Key} was set outside a world on the authority (main menu or online client); the value is not stored");
@@ -158,6 +181,7 @@ namespace ModdingToolkit
             s.Current = v;
             st.Raw[id] = TomlTypeConverter.ConvertToString(v, typeof(T));
             st.Dirty = true;
+            HostSendDelta(st, id);
             s.RaiseChanged(v);
         }
 
@@ -198,6 +222,8 @@ namespace ModdingToolkit
         private static void Tick()
         {
             if (!ready) return;
+            // A client's loaded state is driven only by the host's messages and the end of the session (see WorldSync.cs).
+            if (NetFeature.IsOnlineClient()) return;
             int want = NetFeature.IsAuthority() && NetFeature.InWorldScene() ? GameWorld.ActiveSlot() : 0;
             if (want < 1) want = 0;
             if (want == loadedSlot) return;
@@ -220,6 +246,7 @@ namespace ModdingToolkit
                 Finish(st, fire);
             }
             Log($"world loaded: slot {slot}");
+            HostSendSnapshot(null);
         }
 
         private static void LoadFile(FileState st, int slot, string dir, string parent, bool stale, List<Action> fire)
@@ -241,6 +268,7 @@ namespace ModdingToolkit
         private static void Unload()
         {
             FlushAll(true);
+            HostSendClear();
             foreach (var st in ByGuid.Values)
             {
                 var fire = new List<Action>();
@@ -255,7 +283,7 @@ namespace ModdingToolkit
         private static void Finish(FileState st, List<Action> fire)
         {
             foreach (var a in fire) a();
-            st.File.RaiseWorldChanged();
+            st.File?.RaiseWorldChanged();
         }
 
         private static string Sanitize(string guid)
