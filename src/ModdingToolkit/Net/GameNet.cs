@@ -18,9 +18,12 @@ namespace ModdingToolkit
 
         internal struct State { internal bool Exists, Connected, Server, Offline; }
 
+        /// <summary>What the toolkit reads from a PlayerController. HasNetworkId is false until the game has given the
+        /// controller its network object (and on any failure); 0 is a real network id, so it can't be the marker.</summary>
         internal struct PlayerData
         {
-            internal object Controller; internal bool IsLocal; internal int LocalPlayerId; internal uint ConnectionId; internal string Name;
+            internal object Controller; internal bool HasNetworkId; internal uint NetworkId; internal bool IsLocal;
+            internal int LocalPlayerId; internal uint ConnectionId; internal string Name;
         }
 
         /// <summary>Touches every game type the feature uses, so a missing one throws here, at start.</summary>
@@ -147,15 +150,53 @@ namespace ModdingToolkit
             return result;
         }
 
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        /// <summary>
+        /// Reads a PlayerController (passed as object). Never throws: on any failure, including a game build without
+        /// these members, it returns a record with HasNetworkId false. The game access is in DescribeGame, so a JIT
+        /// failure there surfaces here, inside the try.
+        /// </summary>
         internal static PlayerData Describe(object controller)
+        {
+            try { return DescribeGame(controller); }
+            catch (Exception) { return new PlayerData { Controller = controller }; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static PlayerData DescribeGame(object controller)
         {
             var pc = (PlayerController)controller;
             var d = new PlayerData { Controller = pc, IsLocal = pc.IsLocal(), LocalPlayerId = pc.GetLocalPlayerid(), Name = pc.GetPlayerName() };
-            var owner = pc.networkObject != null ? pc.networkObject.GetOwner() : null;
+            var no = pc.networkObject; // set once the game has spawned the controller on the network, null again on destroy
+            if (no == null) return d;
+            // Assigned by the server and the same on every machine; it never changes for this object.
+            d.HasNetworkId = true; d.NetworkId = no.GetNetworkID();
+            // Only the server knows the owner: clients build spawned objects without one, so it's 0 there.
+            var owner = no.IsServer() ? no.GetOwner() : null;
             d.ConnectionId = owner != null ? Id(owner) : 0;
             return d;
         }
+
+        /// <summary>The PlayerController in the game's player list with that network id, or null.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static object FindController(uint networkId)
+        {
+            if (!UnitySingleton<GameInstance>.InstanceExists) return null;
+            var list = UnitySingleton<GameInstance>.Instance.GetPlayerControllers();
+            for (int i = 0; i < list.Count; i++)
+            {
+                var pc = list[i];
+                if (pc != null && pc.networkObject != null && pc.networkObject.GetNetworkID() == networkId) return pc;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// True when the game's active scene is the main menu. The active scene changes when a single-scene load
+        /// completes, so it still reads as the world while the menu is loading. False without a GameInstance.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool InMainMenu() =>
+            UnitySingleton<GameInstance>.InstanceExists && UnitySingleton<GameInstance>.Instance.GetActiveLoadScene() == LoadScene.MainMenu;
 
         /// <summary>Position of a local controller among the local players, ordered by the game's local player id; -1 if not local.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]

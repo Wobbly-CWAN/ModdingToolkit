@@ -38,6 +38,13 @@ namespace ModdingToolkit
             SceneManager.sceneLoaded += OnSceneLoaded;
         }
 
+        // Unity's Start runs after BepInEx's Chainloader has loaded every plugin (it does so in one call), so the library is safe to touch now.
+        private void Start()
+        {
+            try { ConsoleFeature.OnToolkitStart(); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("Console: registering commands failed: " + e); }
+        }
+
         private void OnDestroy()
         {
             Application.logMessageReceived -= OnLog;

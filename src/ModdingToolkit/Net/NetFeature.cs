@@ -7,6 +7,7 @@ using System.Threading;
 using BepInEx;
 using BepInEx.Bootstrap;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace ModdingToolkit
 {
@@ -74,6 +75,25 @@ namespace ModdingToolkit
         internal static IReadOnlyList<ModPlayer> LocalPlayers() => Ready && InSession() ? ModdingToolkit.Players.Read(true) : new ModPlayer[0];
         internal static IReadOnlyList<ModPlayer> Players() => Ready && InSession() ? ModdingToolkit.Players.Read(false) : new ModPlayer[0];
         internal static IReadOnlyList<ModPeer> Peers() => peerSnapshot;
+
+        /// <summary>
+        /// True when the active scene isn't the main menu. The game can keep a session for a moment on the menu: a Steam
+        /// invite accepted inside a world loads the menu and runs slot selection before it leaves the old session, so
+        /// <see cref="IsAuthority"/> is still true there. The arcade lobby, and a scene the game doesn't know (or none
+        /// yet), count as not the menu. Never throws: if the game check fails, it falls back to Unity's scene name.
+        /// </summary>
+        internal static bool InWorldScene()
+        {
+            if (!gameSceneCheckFailed)
+            {
+                try { return !GameNet.InMainMenu(); }
+                catch (Exception e) { gameSceneCheckFailed = true; LogWarn("the game's scene check failed, using Unity's scene name: " + e.Message); }
+            }
+            try { return SceneManager.GetActiveScene().name != "MainMenu"; }
+            catch (Exception) { return true; }
+        }
+
+        private static bool gameSceneCheckFailed;
 
         internal static PeerState HostToolkit()
         {
@@ -169,6 +189,7 @@ namespace ModdingToolkit
             if (me) return;
             RunOnMain(() =>
             {
+                SyncKind();
                 if (!IsAuthority() || IsOffline()) return;
                 RemovePeer(id);
                 Pending[id] = Time.realtimeSinceStartup;
@@ -177,11 +198,13 @@ namespace ModdingToolkit
             });
         }
 
-        internal static void OnPeerGone(uint id) => RunOnMain(() => { Pending.Remove(id); RemovePeer(id); });
+        internal static void OnPeerGone(uint id) => RunOnMain(() => { SyncKind(); Pending.Remove(id); RemovePeer(id); });
 
-        internal static void OnClientConnected() => RunOnMain(() => { if (joinedAt < 0f) joinedAt = Time.realtimeSinceStartup; });
+        internal static void OnClientConnected() => RunOnMain(() => SyncKind()); // StartSession starts the hello timeout
 
-        internal static void OnDisconnected() => RunOnMain(() => { ResetPeers(); hostState = PeerState.Unknown; joinedAt = -1f; Pending.Clear(); });
+        // Steam and EOS (online and offline) already read as disconnected when they raise this, so SyncKind ends the
+        // session first. The resets after it cover any path that still reads as connected; the next poll ends that one.
+        internal static void OnDisconnected() => RunOnMain(() => { SyncKind(); ResetPeers(); hostState = PeerState.Unknown; joinedAt = -1f; Pending.Clear(); });
 
         internal static void OnPacket(uint senderId, bool senderIsHost, string senderName, byte[] frame)
         {
@@ -193,7 +216,11 @@ namespace ModdingToolkit
             }
             RunOnMain(() =>
             {
-                try { Handle(senderId, senderIsHost, senderName, frame, type, hash); }
+                try
+                {
+                    SyncKind(); // a session must start (and fire SessionChanged) before any of its messages are handled
+                    Handle(senderId, senderIsHost, senderName, frame, type, hash);
+                }
                 catch (Exception e) { LogError("handling a message from " + senderId + " failed: " + e); }
             });
         }
@@ -216,7 +243,8 @@ namespace ModdingToolkit
             try { info = NetWire.ParseHello(frame); }
             catch (Exception e) { LogWarn("ignoring a malformed hello from connection " + id + ": " + e.Message); return; }
 
-            if (type == NetWire.Hello) GameNet.Send(id, NetWire.BuildHello(NetWire.HelloAck, LocalHello()));
+            // A client answers the host's hello. Nobody answers an ack, except the host's one reply below, so nothing loops.
+            if (client && type == NetWire.Hello) GameNet.Send(id, NetWire.BuildHello(NetWire.HelloAck, LocalHello()));
 
             bool isNew = !PeerRecs.TryGetValue(id, out var r);
             if (isNew)
@@ -231,6 +259,9 @@ namespace ModdingToolkit
             {
                 Pending.Remove(id);
                 if (client) hostState = PeerState.Present;
+                // The hello this client answered may predate a channel the host opened since (SendInfoToAll skipped
+                // the client, which had no record yet), so send the current info back. The client never answers it.
+                if (authority) GameNet.Send(id, NetWire.BuildHello(NetWire.HelloAck, LocalHello()));
                 RebuildSnapshot();
                 Log($"peer {r.Peer}: ModdingToolkit {r.ToolkitVersion}, mods [{Join(info.Mods, null)}], sides [{Join(info.Sides, null)}], channels [{string.Join(", ", info.Channels)}]");
                 Raise(PeerReady, r.Peer, "PeerReady");
@@ -343,16 +374,24 @@ namespace ModdingToolkit
             }
         }
 
-        private static void Poll()
+        /// <summary>
+        /// Notices a session start or end. Runs on the main thread before every game event and message is handled, as
+        /// well as from the poll, so SessionChanged(start) always comes before that session's PeerReady and PeerJoined.
+        /// </summary>
+        private static void SyncKind()
         {
             var s = GameNet.ReadState();
             Kind k = !s.Exists || !s.Connected ? Kind.None : s.Offline ? Kind.Offline : s.Server ? Kind.Host : Kind.Client;
-            if (k != kind)
-            {
-                var old = kind; kind = k;
-                if (old != Kind.None) EndSession();
-                if (k != Kind.None) StartSession(k);
-            }
+            if (k == kind) return;
+            var old = kind; kind = k;
+            if (old != Kind.None) EndSession();
+            if (k != Kind.None) StartSession(k);
+        }
+
+        private static void Poll()
+        {
+            SyncKind();
+            Kind k = kind;
             float now = Time.realtimeSinceStartup;
             if (k == Kind.Client && joinedAt < 0f) joinedAt = now;
             if (k == Kind.Client && hostState == PeerState.Unknown && now - joinedAt >= HelloTimeout)
@@ -374,7 +413,8 @@ namespace ModdingToolkit
 
         private static void StartSession(Kind k)
         {
-            hostState = k == Kind.Client ? PeerState.Unknown : PeerState.Present;
+            // SyncKind runs before any message is handled, so the host's record can't exist yet; keep it Present if it does.
+            hostState = k != Kind.Client || HostRec() != null ? PeerState.Present : PeerState.Unknown;
             joinedAt = k == Kind.Client ? Time.realtimeSinceStartup : -1f;
             Log($"session started ({k.ToString().ToLowerInvariant()}). Local mods: {LocalModsLine()}");
             Raise(SessionChanged, "SessionChanged");

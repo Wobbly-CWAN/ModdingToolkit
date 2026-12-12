@@ -25,13 +25,17 @@ namespace ModdingToolkit
             internal readonly Dictionary<string, string> Raw = new Dictionary<string, string>();
             internal readonly List<IBound> Bound = new List<IBound>();
             internal readonly Dictionary<string, object> Settings = new Dictionary<string, object>();
-            internal bool Active, Dirty; internal int Slot; internal string Path;
+            internal bool Active, Dirty; internal int Slot; internal string Path, TmpPath;
+            internal int Failures; internal float RetryAt;
             internal readonly HashSet<string> Warned = new HashSet<string>();
         }
 
         private static readonly Dictionary<string, FileState> ByGuid = new Dictionary<string, FileState>();
         private static readonly Dictionary<WorldConfigFile, FileState> ByFile = new Dictionary<WorldConfigFile, FileState>();
         private static int loadedSlot;
+        private static string loadedDir, loadedParent;
+        private static bool loadedStale;
+        private static readonly float[] Backoff = { 1f, 2f, 5f, 10f };
         private static bool ready;
 
         private static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo("[world] " + s);
@@ -43,7 +47,7 @@ namespace ModdingToolkit
             GameWorld.Probe();
             ready = true;
             NetFeature.SessionChanged += Tick;
-            Application.quitting += FlushAll;
+            Application.quitting += () => FlushAll(true);
             plugin.StartCoroutine(Pump());
             Log("per-world settings on");
         }
@@ -57,7 +61,7 @@ namespace ModdingToolkit
                 try
                 {
                     if (Time.realtimeSinceStartup >= next) { next = Time.realtimeSinceStartup + 1f; Tick(); }
-                    FlushAll();
+                    FlushAll(false);
                 }
                 catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] update failed: " + e); }
             }
@@ -73,6 +77,13 @@ namespace ModdingToolkit
             var f = new WorldConfigFile(mod);
             st = new FileState { Guid = guid, File = f };
             ByGuid[guid] = st; ByFile[f] = st;
+            if (loadedSlot != 0)
+            {
+                // A world is already loaded: this file joins it now, as Load would have done.
+                var fire = new List<Action>();
+                LoadFile(st, loadedSlot, loadedDir, loadedParent, loadedStale, fire);
+                Finish(st, fire);
+            }
             return f;
         }
 
@@ -93,7 +104,7 @@ namespace ModdingToolkit
             st.Settings[id] = s;
             var b = new Bound<T>(s);
             st.Bound.Add(b);
-            if (st.Active) { var fire = new List<Action>(); b.Apply(st.Raw.TryGetValue(id, out var raw) ? raw : null, true, fire); }
+            if (st.Active) { var fire = new List<Action>(); b.Apply(st.Raw.TryGetValue(id, out var raw) ? raw : null, true, fire); foreach (var a in fire) a(); }
             return s;
         }
 
@@ -155,7 +166,7 @@ namespace ModdingToolkit
         private static void Tick()
         {
             if (!ready) return;
-            int want = NetFeature.IsAuthority() ? GameWorld.ActiveSlot() : 0;
+            int want = NetFeature.IsAuthority() && NetFeature.InWorldScene() ? GameWorld.ActiveSlot() : 0;
             if (want < 1) want = 0;
             if (want == loadedSlot) return;
             if (loadedSlot != 0) Unload();
@@ -167,35 +178,46 @@ namespace ModdingToolkit
             var root = GameWorld.SaveRoot();
             if (root == null) return;
             loadedSlot = slot;
-            var dir = root + "GameSaves/SaveSlot_" + slot + "/";
-            bool stale = !File.Exists(dir + "SlotInfo.sav");
+            loadedDir = root + "GameSaves/SaveSlot_" + slot + "/";
+            loadedParent = Path.GetDirectoryName(root.TrimEnd('/', '\\'));
+            loadedStale = !File.Exists(loadedDir + "SlotInfo.sav");
             foreach (var st in ByGuid.Values)
             {
                 var fire = new List<Action>();
-                st.Slot = slot; st.Path = dir + "Mods/" + Sanitize(st.Guid) + ".cfg";
-                st.Raw.Clear(); st.Dirty = false;
-                bool hadFile = File.Exists(st.Path);
-                if (hadFile && stale) Log($"{st.Guid}: slot {slot} has no SlotInfo.sav, so its settings file is from an abandoned world; ignoring it");
-                else if (hadFile) { try { Parse(st); } catch (Exception e) { Warn($"{st.Guid}: cannot read {st.Path}: {e.Message}; using defaults"); st.Raw.Clear(); } }
-                st.Active = true;
-                foreach (var b in st.Bound) b.Apply(st.Raw.TryGetValue(Id(b.Section, b.Key), out var raw) ? raw : null, true, fire);
+                LoadFile(st, slot, loadedDir, loadedParent, loadedStale, fire);
                 Finish(st, fire);
             }
             Log($"world loaded: slot {slot}");
         }
 
+        private static void LoadFile(FileState st, int slot, string dir, string parent, bool stale, List<Action> fire)
+        {
+            st.Slot = slot; st.Path = dir + "Mods/" + Sanitize(st.Guid) + ".cfg";
+            st.TmpPath = parent == null ? null : Path.Combine(parent, ".cwan-toolkit-" + TempName(st.Guid) + "-slot" + slot + ".tmp");
+            st.Raw.Clear(); st.Dirty = false; st.Failures = 0; st.RetryAt = 0f;
+            bool hadFile = File.Exists(st.Path);
+            if (hadFile && stale)
+            {
+                Log($"{st.Guid}: slot {slot} has no SlotInfo.sav, so its settings file is from an abandoned world; replacing it");
+                st.Dirty = true;   // the first flush overwrites the stale file
+            }
+            else if (hadFile) { try { Parse(st); } catch (Exception e) { Warn($"{st.Guid}: cannot read {st.Path}: {e.Message}; using defaults"); st.Raw.Clear(); } }
+            st.Active = true;
+            foreach (var b in st.Bound) b.Apply(st.Raw.TryGetValue(Id(b.Section, b.Key), out var raw) ? raw : null, true, fire);
+        }
+
         private static void Unload()
         {
-            FlushAll();
+            FlushAll(true);
             foreach (var st in ByGuid.Values)
             {
                 var fire = new List<Action>();
-                st.Active = false; st.Raw.Clear(); st.Dirty = false; st.Slot = 0; st.Path = null;
+                st.Active = false; st.Raw.Clear(); st.Dirty = false; st.Slot = 0; st.Path = null; st.TmpPath = null; st.Failures = 0;
                 foreach (var b in st.Bound) b.Apply(null, false, fire);
                 Finish(st, fire);
             }
             Log("world unloaded: slot " + loadedSlot);
-            loadedSlot = 0;
+            loadedSlot = 0; loadedDir = loadedParent = null; loadedStale = false;
         }
 
         private static void Finish(FileState st, List<Action> fire)
@@ -208,6 +230,19 @@ namespace ModdingToolkit
         {
             foreach (var c in Path.GetInvalidFileNameChars()) guid = guid.Replace(c, '_');
             return guid;
+        }
+
+        /// <summary>Injective file-name form of a GUID: invalid characters and the underscore become _xxxx, so two GUIDs never share a temp name.</summary>
+        private static string TempName(string guid)
+        {
+            var invalid = Path.GetInvalidFileNameChars();
+            var sb = new StringBuilder();
+            foreach (var c in guid)
+            {
+                if (c == '_' || Array.IndexOf(invalid, c) >= 0 || c < ' ') sb.Append('_').Append(((int)c).ToString("x4"));
+                else sb.Append(c);
+            }
+            return sb.ToString();
         }
 
         // ---- file ----
@@ -230,15 +265,18 @@ namespace ModdingToolkit
             }
         }
 
-        private static void FlushAll()
+        /// <summary>Writes dirty files. A file whose last write failed waits for its backoff delay unless force is set (unload, quit).</summary>
+        private static void FlushAll(bool force)
         {
-            foreach (var st in ByGuid.Values) if (st.Dirty) Write(st);
+            float now = Time.realtimeSinceStartup;
+            foreach (var st in ByGuid.Values) if (st.Dirty && (force || now >= st.RetryAt)) Write(st);
         }
 
         private static void Write(FileState st)
         {
             st.Dirty = false;
             if (!st.Active || st.Path == null) return;
+            string tmp = null;
             try
             {
                 var described = new Dictionary<string, string>();
@@ -265,11 +303,21 @@ namespace ModdingToolkit
                     sb.Append('\n');
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(st.Path));
-                var tmp = st.Path + ".tmp";
+                // The temp file sits beside the save root, not inside it: the game's backup copies the whole save tree.
+                tmp = st.TmpPath ?? st.Path + ".tmp";
                 File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
                 if (File.Exists(st.Path)) File.Replace(tmp, st.Path, null); else File.Move(tmp, st.Path);
+                if (st.Failures > 0) Log($"{st.Guid}: saved {st.Path} after {st.Failures} failed attempt(s)");
+                st.Failures = 0;
             }
-            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError($"[world] could not save {st.Path}: {e.Message}"); }
+            catch (Exception e)
+            {
+                st.Dirty = true;
+                if (st.Failures == 0) ModdingToolkitPlugin.LogSource?.LogError($"[world] could not save {st.Path}: {e.Message}; retrying");
+                st.RetryAt = Time.realtimeSinceStartup + Backoff[Math.Min(st.Failures, Backoff.Length - 1)];
+                st.Failures++;
+                try { if (tmp != null && File.Exists(tmp)) File.Delete(tmp); } catch (Exception) { }
+            }
         }
     }
 }

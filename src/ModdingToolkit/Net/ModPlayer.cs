@@ -1,23 +1,34 @@
 using System;
+using System.Globalization;
 
 namespace ModdingToolkit
 {
     /// <summary>
-    /// One player in the current session, as the toolkit's menus, commands and channel see them. On every machine
-    /// the local players are listed in <see cref="Net.LocalPlayers"/>; on the authority (host or offline) every
-    /// player is in <see cref="Net.Players"/>. Never holds a game type in public: mods that want the game's
-    /// PlayerController use <see cref="GameController"/> and cast it themselves.
+    /// One player in the current session, as the toolkit's menus, commands and channel see them. Every machine lists
+    /// the players it knows in <see cref="Net.Players"/> (its own and, in an online session, the remote ones) and its
+    /// own in <see cref="Net.LocalPlayers"/>. Players are the same when their <see cref="NetworkId"/> is: to name a
+    /// player to another machine, send <see cref="NetworkId"/> in your channel message and find the player there by
+    /// it. Never holds a game type in public: mods that want the game's PlayerController use
+    /// <see cref="GameController"/> and cast it themselves.
     /// </summary>
     public sealed class ModPlayer : IEquatable<ModPlayer>
     {
-        internal ModPlayer(object controller, int localIndex, bool isLocal, uint connectionId, int localPlayerId, string name)
+        internal ModPlayer(object controller, uint networkId, int localIndex, bool isLocal, uint connectionId, int localPlayerId, string name)
         {
-            GameController = controller; LocalIndex = localIndex; IsLocal = isLocal;
+            GameController = controller; NetworkId = networkId; LocalIndex = localIndex; IsLocal = isLocal;
             ConnectionId = connectionId; LocalPlayerId = localPlayerId; Name = name ?? "";
         }
 
         /// <summary>The game's PlayerController, typed object so toolkit-only mods don't need the game DLLs.</summary>
         public object GameController { get; }
+
+        /// <summary>
+        /// The network id the host gave this player's PlayerController. Every machine in the session sees the same
+        /// value, and no two players in a session share it, so this is how mods name a player in channel messages.
+        /// It holds for the session only: a later session can give the same number to someone else, so drop
+        /// per-player state on <see cref="Net.SessionChanged"/>.
+        /// </summary>
+        public uint NetworkId { get; }
 
         /// <summary>0 for the first local player on this PC, 1 for the second split-screen player, and so on; -1 for remote players.</summary>
         public int LocalIndex { get; }
@@ -34,21 +45,30 @@ namespace ModdingToolkit
         /// <summary>Display name, as the game shows it.</summary>
         public string Name { get; }
 
-        /// <summary>The game's connection id of this player's machine. Players on one PC share it.</summary>
+        /// <summary>
+        /// The game's connection id of this player's machine, as the authority sees it. Players on one PC share it.
+        /// Meaningful on the authority only: the game doesn't tell clients who owns what, so on an online client it's
+        /// 0 for every player. Use <see cref="NetworkId"/> to tell players apart.
+        /// </summary>
         public uint ConnectionId { get; }
 
-        /// <summary>The game's local player id on that machine.</summary>
+        /// <summary>
+        /// The game's local player id on that machine. Meaningful for this PC's own players, and on the authority for
+        /// everyone; on an online client remote players read 0, because the game sends the id only to the machine
+        /// that owns the player.
+        /// </summary>
         public int LocalPlayerId { get; }
 
-        /// <summary>Stable for the session: "connection:localPlayerId". Key per-player state on this, never on LocalIndex.</summary>
-        public string Id => ConnectionId + ":" + LocalPlayerId;
+        /// <summary><see cref="NetworkId"/> as text: the same on every machine in the session. Key per-player state on this (or on NetworkId), never on LocalIndex.</summary>
+        public string Id => NetworkId.ToString(CultureInfo.InvariantCulture);
 
         /// <summary>False once the game has destroyed this player's controller (left, dropped out, scene change).</summary>
         public bool IsValid => GameController is UnityEngine.Object o && o != null;
 
-        public bool Equals(ModPlayer other) => other != null && other.ConnectionId == ConnectionId && other.LocalPlayerId == LocalPlayerId;
+        /// <summary>True when both are the same player: the same <see cref="NetworkId"/>.</summary>
+        public bool Equals(ModPlayer other) => other != null && other.NetworkId == NetworkId;
         public override bool Equals(object obj) => Equals(obj as ModPlayer);
-        public override int GetHashCode() => unchecked((int)ConnectionId * 31 + LocalPlayerId);
+        public override int GetHashCode() => NetworkId.GetHashCode();
         public override string ToString() => $"{Name} ({Id}{(IsLocal ? ", local " + LocalIndex : "")})";
     }
 }

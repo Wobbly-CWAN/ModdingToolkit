@@ -17,6 +17,13 @@ namespace ModdingToolkit
     {
         private sealed class Entry { internal string Name, Help; internal BaseUnityPlugin Owner; internal Action<ConsoleCall> Run; }
 
+        // Nothing touches DebugLogConsole (whose static constructor scans every loaded assembly for [ConsoleMethod]) until
+        // BepInEx's Chainloader has loaded all plugins. Chainloader.Start loads them in one loop, so the toolkit's Unity
+        // Start (ConsoleBehaviour.Start) runs after the last plugin's Awake. Commands added before that wait in Table
+        // (so duplicate checks still see them) and in Pending, and go to the library in OnToolkitStart.
+        private static readonly List<Entry> Pending = new List<Entry>();
+        private static bool started;
+
         private static readonly Dictionary<string, Entry> Table = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         private static readonly HashSet<string> Reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "help", "sysinfo", "logs.save" };
         private static readonly Regex PlayerArg = new Regex("^[pP][1-4]$", RegexOptions.Compiled);
@@ -30,7 +37,31 @@ namespace ModdingToolkit
             ConsoleGame.RequireLibrary();   // throws on a game without the console library: the feature stays off
             available = tried = true;
             p.gameObject.AddComponent<ConsoleBehaviour>();
-            BuiltinCommands.Register(p);
+            BuiltinCommands.Register(p);   // queued like any mod's command, registered in OnToolkitStart
+        }
+
+        /// <summary>Called from ConsoleBehaviour.Start, after every plugin's Awake. Registers the queued commands with the library.</summary>
+        internal static void OnToolkitStart()
+        {
+            if (started) return;
+            started = true;
+            var list = Pending.ToArray();
+            Pending.Clear();
+            foreach (var e in list)
+            {
+                if (!Register(e)) Table.Remove(e.Name);
+            }
+        }
+
+        private static bool Register(Entry e)
+        {
+            var who = Callbacks.Name(e.Owner);
+            try { ConsoleGame.Register(e.Name, (string.IsNullOrEmpty(e.Help) ? "" : e.Help + " ") + "[" + who + "]", raw => Dispatch(e, raw)); return true; }
+            catch (Exception ex)
+            {
+                ModdingToolkitPlugin.LogSource?.LogWarning($"[{who}] console command '{e.Name}' could not be registered: {ex.GetType().Name}: {ex.Message}");
+                return false;
+            }
         }
 
         private static bool Ready()
@@ -65,13 +96,9 @@ namespace ModdingToolkit
                 return false;
             }
             var e = new Entry { Name = name, Help = help ?? "", Owner = mod, Run = run };
-            try { ConsoleGame.Register(name, (string.IsNullOrEmpty(e.Help) ? "" : e.Help + " ") + "[" + who + "]", raw => Dispatch(e, raw)); }
-            catch (Exception ex)
-            {
-                ModdingToolkitPlugin.LogSource?.LogWarning($"[{who}] console command '{name}' could not be registered: {ex.GetType().Name}: {ex.Message}");
-                return false;
-            }
             Table[name] = e;
+            if (!started) { Pending.Add(e); return true; }
+            if (!Register(e)) { Table.Remove(name); return false; }
             return true;
         }
 
@@ -128,7 +155,7 @@ namespace ModdingToolkit
             Debug.LogWarning("ERROR: " + text);   // same level the library uses for its own errors
         }
 
-        internal static void Run(string line) => ConsoleGame.Execute(line);
+        internal static void Run(string line) { if (started) ConsoleGame.Execute(line); }
 
         internal static bool TryFloat(IReadOnlyList<string> args, int i, out float v)
         {

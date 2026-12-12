@@ -7,7 +7,12 @@ namespace ModdingToolkit
     /// <summary>Who decides, and how mods talk across machines. Read the properties when you need them; never cache them in Awake.</summary>
     public static class Net
     {
-        /// <summary>True on the host and in offline play: this machine simulates the world and decides. False on the main menu before any session.</summary>
+        /// <summary>
+        /// True on the host and in offline play while a session exists: this machine simulates the world and decides.
+        /// False on an online client and on the main menu before any session. It can stay true for a moment on the main
+        /// menu while the game leaves a session: accepting a Steam invite inside a world loads the menu and runs slot
+        /// selection before the old session ends.
+        /// </summary>
         public static bool IsAuthority => Safe(() => NetFeature.IsAuthority(), false);
 
         /// <summary>True in offline play (including split-screen).</summary>
@@ -22,7 +27,7 @@ namespace ModdingToolkit
         /// <summary>The players on this PC, in local order (index 0 first).</summary>
         public static IReadOnlyList<ModPlayer> LocalPlayers => Safe(() => NetFeature.LocalPlayers(), NoPlayers);
 
-        /// <summary>Every player this machine knows about. On the authority that is everyone in the session.</summary>
+        /// <summary>Every player this machine knows about: its own and, online, the remote ones the game has spawned here. On the authority that is everyone in the session.</summary>
         public static IReadOnlyList<ModPlayer> Players => Safe(() => NetFeature.Players(), NoPlayers);
 
         /// <summary>Remote machines with ModdingToolkit that answered the toolkit's hello. On a client: at most the host.</summary>
