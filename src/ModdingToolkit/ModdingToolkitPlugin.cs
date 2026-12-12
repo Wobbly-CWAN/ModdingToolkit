@@ -14,6 +14,8 @@ namespace ModdingToolkit
 
         internal static ManualLogSource LogSource;
 
+        private bool quitting;
+
         public ModdingToolkitPlugin()
         {
             LogSource = Logger;
@@ -38,7 +40,11 @@ namespace ModdingToolkit
             }
             catch (Exception e) { Logger.LogError("Could not hide the manager GameObject: " + e); }
 
-            try { SceneManager.sceneLoaded += OnSceneLoaded; }
+            try
+            {
+                SceneManager.sceneLoaded += OnSceneLoaded;
+                Application.quitting += () => quitting = true;
+            }
             catch (Exception e) { Logger.LogError("Could not hook sceneLoaded: " + e); }
         }
 
@@ -52,7 +58,8 @@ namespace ModdingToolkit
         private void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
-            Logger.LogWarning("ModdingToolkit plugin object destroyed; scene events stop here");
+            if (!quitting)
+                Logger.LogWarning("ModdingToolkit plugin object destroyed before the game quit; scene events stop here");
         }
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
