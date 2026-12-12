@@ -1,0 +1,81 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- The DLL file name must equal the assembly name (BepInEx Chainloader constraint). -->
+    <AssemblyName>ModdingToolkit</AssemblyName>
+    <RootNamespace>ModdingToolkit</RootNamespace>
+    <Product>ModdingToolkit</Product>
+    <BepInExPluginGuid>cwan.moddingtoolkit</BepInExPluginGuid>
+    <Version>0.1.0</Version>
+    <Description>Base layer for Wobbly Life BepInEx mods: ToolkitMod base class, GameInfo and version checks.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591;BepInEx001</NoWarn>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+
+    <!-- NuGet package -->
+    <PackageId>WobblyCWAN.ModdingToolkit</PackageId>
+    <PackageLicenseExpression>LGPL-3.0-only</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>wobbly-life;bepinex;unity;modding</PackageTags>
+    <PackageProjectUrl>https://github.com/Wobbly-CWAN/ModdingToolkit</PackageProjectUrl>
+    <IncludeSymbols>false</IncludeSymbols>
+  </PropertyGroup>
+
+  <!-- Dependencies that flow to mods. -->
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" />
+    <PackageReference Include="UnityEngine.Modules" Version="2022.3.62" IncludeAssets="compile" />
+    <PackageReference Include="BepInEx.PluginInfoProps" Version="2.1.0" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.Analyzers" Version="1.0.8" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!--
+    Game references. Never flow to consumers.
+      default:                      WobblyLife.GameLibs from NuGet (stripped, publicized by lstwo)
+      -p:WobblyLifeDir="<install>": the real Managed/ folder, publicized at build time
+  -->
+  <PropertyGroup Condition="'$(WobblyLifeDir)' != ''">
+    <GameManagedDir>$(WobblyLifeDir)/Wobbly Life_Data/Managed</GameManagedDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(WobblyLifeDir)' == ''">
+    <PackageReference Include="WobblyLife.GameLibs" Version="1.2.0" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(WobblyLifeDir)' == ''">
+    <GameManagedDir>$(PkgWobblyLife_GameLibs)/lib</GameManagedDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(WobblyLifeDir)' != ''">
+    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <!-- Only the game's own assemblies; the package also bundles mscorlib/System.*/UnityEngine*, which would clash. -->
+  <ItemGroup Condition="'$(WobblyLifeDir)' == ''">
+    <Reference Include="Game" HintPath="$(GameManagedDir)/Game.dll" Private="false" />
+    <Reference Include="Assembly-CSharp" HintPath="$(GameManagedDir)/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="HawkNetworking" HintPath="$(GameManagedDir)/HawkNetworking.dll" Private="false" />
+    <Reference Include="HawkNetworkingPlugins" HintPath="$(GameManagedDir)/HawkNetworkingPlugins.dll" Private="false" />
+    <Reference Include="ModWobblyLife" HintPath="$(GameManagedDir)/ModWobblyLife.dll" Private="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(WobblyLifeDir)' != ''">
+    <Reference Include="Game" HintPath="$(GameManagedDir)/Game.dll" Private="false" Publicize="true" />
+    <Reference Include="Assembly-CSharp" HintPath="$(GameManagedDir)/Assembly-CSharp.dll" Private="false" Publicize="true" />
+    <Reference Include="HawkNetworking" HintPath="$(GameManagedDir)/HawkNetworking.dll" Private="false" Publicize="true" />
+    <Reference Include="HawkNetworkingPlugins" HintPath="$(GameManagedDir)/HawkNetworkingPlugins.dll" Private="false" Publicize="true" />
+    <Reference Include="ModWobblyLife" HintPath="$(GameManagedDir)/ModWobblyLife.dll" Private="false" Publicize="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <!-- Opt-in only: copy the build into the game. Requires BOTH WobblyLifeDir and DeployToGame=true. -->
+  <Target Name="DeployToGame" AfterTargets="Build" Condition="'$(DeployToGame)' == 'true' And '$(WobblyLifeDir)' != ''">
+    <ItemGroup>
+      <DeployFiles Include="$(OutDir)ModdingToolkit.dll;$(OutDir)ModdingToolkit.pdb;$(OutDir)ModdingToolkit.xml" />
+    </ItemGroup>
+    <Copy SourceFiles="@(DeployFiles)" DestinationFolder="$(WobblyLifeDir)/BepInEx/plugins/ModdingToolkit" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>
