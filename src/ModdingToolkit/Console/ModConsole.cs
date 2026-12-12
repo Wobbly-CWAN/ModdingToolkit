@@ -24,9 +24,9 @@ namespace ModdingToolkit
     {
         internal ConsoleCall(string name, IReadOnlyList<string> args, ModPlayer player) { Name = name; Args = args; Player = player; }
         public string Name { get; }
-        /// <summary>The arguments after the command name, split on spaces and commas; parentheses are dropped.</summary>
+        /// <summary>The arguments after the command name, split on spaces and commas; parentheses are dropped. Quotes are not kept: "a b" is two arguments.</summary>
         public IReadOnlyList<string> Args { get; }
-        /// <summary>The local player the command acts for: player 1 unless the arguments end with "p2", "p3" or "p4" (removed from Args).</summary>
+        /// <summary>The local player the command acts for: player 1 unless the arguments end with "p1" to "p4" (removed from Args). Null outside a session (for example on the main menu): check it before use.</summary>
         public ModPlayer Player { get; }
 
         public bool TryFloat(int index, out float value) => ConsoleFeature.TryFloat(Args, index, out value);
