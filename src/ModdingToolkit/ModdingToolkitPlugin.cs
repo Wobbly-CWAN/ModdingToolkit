@@ -25,6 +25,16 @@ namespace ModdingToolkit
 
         private void Awake()
         {
+            // First, before the game can load a save: give a CWAN copy its own save folder.
+            // If this folder is a copy and the redirect fails, stop the game rather than let a
+            // modded game write into the Steam-synced saves.
+            if (!SaveIsolation.Apply(Logger))
+            {
+                Logger.LogFatal("This is a CWAN modded copy, but its saves could not be kept separate. Quitting before the game loads any save.");
+                Application.Quit();
+                return;
+            }
+
             // Every BepInEx plugin is a component on one manager GameObject. Wobbly Life
             // destroys that object during startup unless it is hidden, which silently stops
             // Start/Update for all plugins (ConfigurationManager's F1 included). Hiding it

@@ -7,7 +7,8 @@ Package: `WobblyCWAN.ModdingToolkit` on nuget.org. Mod: `ModdingToolkit` in the 
 ## What you get
 
 - `ToolkitMod`: abstract base class (derives `BaseUnityPlugin`). Setup happens in the constructor, so your own `Awake` is safe. It gives you `Log`, `BindConfig`, an automatic Harmony `PatchAll` on your assembly (override `AutoPatch` or `ApplyPatches` to change that), and the hooks `OnModLoaded()` and `OnSceneLoaded(scene, mode)`.
-- `GameInfo`: four-part `Version`, `BuildHash`, `Flavour` (Steam or EOS) and `IsHost`.
+- `GameInfo`: four-part `Version`, `BuildHash`, `Flavour` (Steam or EOS), `IsHost`, and `InstanceId` (the CWAN copy's id, or null).
+- Separate saves for CWAN copies. In a modded copy made by CWAN, the game saves to `LocalLow/RubberBandGames/Wobbly Life/CWAN/<copy id>/Save/` instead of `.../Save/`, so the copy never touches the Steam game's saves, and Steam Cloud doesn't sync them. The id comes from the copy's `CWAN/instance.json`. A game folder without that file saves where it always did. If the redirect can't be applied in a copy, the toolkit quits the game before any save loads.
 - `[TestedGameVersions("1.2.0.0")]`: one to four version parts per entry. A warning is logged when the running game matches none.
 - No public or protected member exposes a game type, so you can use the toolkit without referencing the game DLLs.
 

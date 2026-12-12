@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Separate saves for CWAN modded copies. When the game folder has `CWAN/instance.json`, saves, settings and the game's own save backups go to `LocalLow/RubberBandGames/Wobbly Life/CWAN/<copy id>/Save/`. That's outside the folder Steam Cloud syncs, and the Steam game's saves are never read or written. One Harmony postfix on `SaveGameManager.GetPersistentSavePath`, the single method every save path goes through. If the copy's saves can't be redirected, the toolkit quits the game before it loads any save.
+- `GameInfo.InstanceId`: the copy's id, or null outside a CWAN copy.
+- The catalog entry covers every game build CWAN offers (0.9 to 1.2), so copies of older builds can install it too.
+- Tested on Linux under Proton, both executables, from a copy outside the Steam library: the game read and wrote only the copy's saves, and the Steam saves' hashes didn't change.
+
 ## 0.1.0
 
 - Initial release: `ModdingToolkitPlugin` (startup banner), `ToolkitMod`, `GameInfo`, `[TestedGameVersions]`.

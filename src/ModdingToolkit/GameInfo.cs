@@ -34,6 +34,12 @@ namespace ModdingToolkit
 
         public static bool IsEos => Flavour == BuildFlavour.Eos;
 
+        /// <summary>
+        /// Id of the CWAN modded copy this game runs from (from <c>CWAN/instance.json</c>), or null when
+        /// the game isn't running from a CWAN copy. Saves of a copy live in their own folder, keyed by this id.
+        /// </summary>
+        public static string InstanceId => SaveIsolation.InstanceId;
+
         /// <summary>True once the game's network manager exists, so <see cref="IsHost"/> is meaningful.</summary>
         public static bool NetworkingAvailable
         {
