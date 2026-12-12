@@ -59,7 +59,7 @@ namespace ModdingToolkit
                 if (!CanSend()) return;
                 var entries = new List<Entry>();
                 foreach (var st in ByGuid.Values)
-                    if (st.Active) foreach (var kv in st.Raw) entries.Add(new Entry { Guid = st.Guid, Id = kv.Key, Value = kv.Value });
+                    if (st.Active) entries.AddRange(Effective(st));
                 var msgs = new List<byte[]> { new[] { WireVersion, TBegin } };
                 msgs.AddRange(Pack(TValues, entries));
                 msgs.Add(new[] { WireVersion, TEnd });
@@ -74,9 +74,9 @@ namespace ModdingToolkit
         {
             try
             {
-                if (!CanSend() || st.Raw.Count == 0) return;
-                var entries = new List<Entry>();
-                foreach (var kv in st.Raw) entries.Add(new Entry { Guid = st.Guid, Id = kv.Key, Value = kv.Value });
+                if (!CanSend()) return;
+                var entries = Effective(st);
+                if (entries.Count == 0) return;
                 foreach (var m in Pack(TDelta, entries)) Send(null, m);
             }
             catch (Exception e) { Warn("sending a file's values failed: " + e.Message); }
@@ -86,10 +86,30 @@ namespace ModdingToolkit
         {
             try
             {
-                if (!CanSend()) return;
-                foreach (var m in Pack(TDelta, new List<Entry> { new Entry { Guid = st.Guid, Id = id, Value = st.Raw[id] } })) Send(null, m);
+                if (!CanSend() || !st.Active) return;
+                string v = st.Raw.TryGetValue(id, out var raw) ? raw : st.BoundById.TryGetValue(id, out var b) ? b.CurrentRaw() : null;
+                if (v == null) return;
+                foreach (var m in Pack(TDelta, new List<Entry> { new Entry { Guid = st.Guid, Id = id, Value = v } })) Send(null, m);
             }
             catch (Exception e) { Warn("sending a changed value failed: " + e.Message); }
+        }
+
+        /// <summary>
+        /// What clients should hold for this file: every value in it, plus the host's current value of every bound setting
+        /// the file doesn't have (its default). Otherwise a client would fall back to its own default, which can differ.
+        /// </summary>
+        private static List<Entry> Effective(FileState st)
+        {
+            var entries = new List<Entry>();
+            foreach (var kv in st.Raw) entries.Add(new Entry { Guid = st.Guid, Id = kv.Key, Value = kv.Value });
+            foreach (var kv in st.BoundById)
+            {
+                if (st.Raw.ContainsKey(kv.Key)) continue;
+                string v;
+                try { v = kv.Value.CurrentRaw(); } catch { continue; }
+                if (v != null) entries.Add(new Entry { Guid = st.Guid, Id = kv.Key, Value = v });
+            }
+            return entries;
         }
 
         private static void HostSendClear()
@@ -112,8 +132,8 @@ namespace ModdingToolkit
             foreach (var e in entries)
             {
                 var b = new List<byte>();
-                PutStr(b, e.Guid); PutStr(b, e.Id); PutStr(b, e.Value);
-                if (b.Count + 2 > ModChannel.MaxPayload)
+                bool fits = PutStr(b, e.Guid) & PutStr(b, e.Id) & PutStr(b, e.Value);
+                if (!fits || b.Count + 2 > ModChannel.MaxPayload)
                 {
                     if (TooBig.Add(e.Guid + e.Id)) Warn($"{e.Guid}: a value of {e.Id.Replace('\u0001', '.')} is {b.Count} bytes, over the {ModChannel.MaxPayload - 2} byte limit of one message; not sent to clients");
                     continue;
@@ -125,12 +145,15 @@ namespace ModdingToolkit
             return res;
         }
 
-        private static void PutStr(List<byte> b, string s)
+        /// <summary>Appends a length-prefixed string. False when it's too long for the prefix; Pack then leaves the entry out.</summary>
+        private static bool PutStr(List<byte> b, string s)
         {
             var u = Encoding.UTF8.GetBytes(s ?? "");
-            if (u.Length > ushort.MaxValue) u = new byte[0];   // far over the message limit anyway; Pack rejects the entry
+            bool ok = u.Length <= ushort.MaxValue;
+            if (!ok) u = new byte[0];
             b.Add((byte)(u.Length & 0xFF)); b.Add((byte)(u.Length >> 8));
             b.AddRange(u);
+            return ok;
         }
 
         // ---- client side ----
@@ -176,6 +199,8 @@ namespace ModdingToolkit
             if (BadPeers.Add(from.ConnectionId)) Warn($"dropped a malformed world settings message from {from}: {why}");
         }
 
+        private static bool warnedBadEntry;
+
         private static List<Entry> Parse(byte[] d)
         {
             var res = new List<Entry>();
@@ -183,7 +208,7 @@ namespace ModdingToolkit
             while (pos < d.Length)
             {
                 var e = new Entry { Guid = ReadStr(d, ref pos), Id = ReadStr(d, ref pos), Value = ReadStr(d, ref pos) };
-                if (e.Guid.Length == 0 || e.Id.IndexOf('\u0001') <= 0) throw new FormatException("bad entry");
+                if (e.Guid.Length == 0 || e.Id.IndexOf('\u0001') <= 0) { if (!warnedBadEntry) { warnedBadEntry = true; Warn("skipped a world setting with no mod id or section from the host"); } continue; }   // skip it, keep the rest
                 res.Add(e);
             }
             return res;
@@ -218,7 +243,8 @@ namespace ModdingToolkit
         private static void OnEnd()
         {
             var snap = pendingSnap; pendingSnap = null;
-            if (snap == null || loadedSlot != 0) return;
+            if (snap == null) return;
+            if (loadedSlot != 0) { Warn("ignored the host's world settings: this machine still has its own world loaded"); return; }
             foreach (var g in snap.Keys)
                 if (!ByGuid.ContainsKey(g)) ByGuid[g] = new FileState { Guid = g };   // a mod that calls For later still finds its values
             clientLoaded = true;

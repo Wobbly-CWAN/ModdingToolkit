@@ -17,7 +17,7 @@ namespace ModdingToolkit
     /// </summary>
     internal static partial class WorldFeature
     {
-        private interface IBound { string Section { get; } string Key { get; } string Description { get; } void Apply(string raw, bool loaded, List<Action> fire); }
+        private interface IBound { string Section { get; } string Key { get; } string Description { get; } void Apply(string raw, bool loaded, List<Action> fire); string CurrentRaw(); }
 
         private sealed class FileState
         {
@@ -123,7 +123,7 @@ namespace ModdingToolkit
             var b = new Bound<T>(s);
             st.Bound.Add(b);
             st.BoundById[id] = b;
-            if (st.Active) { var fire = new List<Action>(); b.Apply(st.Raw.TryGetValue(id, out var raw) ? raw : null, true, fire); foreach (var a in fire) a(); }
+            if (st.Active) { var fire = new List<Action>(); b.Apply(st.Raw.TryGetValue(id, out var raw) ? raw : null, true, fire); foreach (var a in fire) a(); HostSendDelta(st, id); }
             return s;
         }
 
@@ -200,6 +200,7 @@ namespace ModdingToolkit
             public string Section => s.Section;
             public string Key => s.Key;
             public string Description => s.Description;
+            public string CurrentRaw() => TomlTypeConverter.ConvertToString(s.Current, typeof(T));
 
             public void Apply(string raw, bool loaded, List<Action> fire)
             {
@@ -223,7 +224,7 @@ namespace ModdingToolkit
         {
             if (!ready) return;
             // A client's loaded state is driven only by the host's messages and the end of the session (see WorldSync.cs).
-            if (NetFeature.IsOnlineClient()) return;
+            if (NetFeature.IsOnlineClient()) { if (loadedSlot != 0) Unload(); return; }
             int want = NetFeature.IsAuthority() && NetFeature.InWorldScene() ? GameWorld.ActiveSlot() : 0;
             if (want < 1) want = 0;
             if (want == loadedSlot) return;

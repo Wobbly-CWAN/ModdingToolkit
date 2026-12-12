@@ -447,7 +447,7 @@ namespace ModdingToolkit
 
         /// <summary>
         /// An activation switch changed or a world loaded: an open menu goes back to a fresh root when its root lists other
-        /// mods now, or when the page shown (or under a pushed game page) belongs to a mod that's no longer on.
+        /// mods now, or when the page shown or any page in its history belongs to a mod that's no longer on.
         /// </summary>
         private static void RefreshRoots()
         {
@@ -457,16 +457,13 @@ namespace ModdingToolkit
                 {
                     if (!inst.Ready || !IsOpen(inst)) continue;
                     var c = inst.Canvas;
-                    var page = canvasCurrentMenu(c) as ToolkitMenuPage;
-                    if (page == null)
-                    {
-                        // A game page a mod pushed: look at the toolkit page under it.
-                        var history = canvasHistory(c);
-                        if (history != null)
-                            for (int i = history.Count - 1; i >= 0 && page == null; i--) page = history[i] as ToolkitMenuPage;
-                        if (page == null) continue;
-                    }
-                    if (page.Stale()) ShowRoot(inst);
+                    // The page shown and every page Back can return to (the root included): one stale page means a fresh root,
+                    // or Back would show a mod that's off now, or miss one that's on.
+                    bool stale = canvasCurrentMenu(c) is ToolkitMenuPage shown && shown.Stale();
+                    var history = canvasHistory(c);
+                    if (!stale && history != null)
+                        foreach (var h in history) if (h is ToolkitMenuPage tp && tp.Stale()) { stale = true; break; }
+                    if (stale) ShowRoot(inst);
                 }
                 catch (Exception e) { Once("refresh roots", "Updating an open mods menu after an activation change failed: " + e); }
             }
