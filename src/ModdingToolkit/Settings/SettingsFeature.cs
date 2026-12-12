@@ -6,14 +6,15 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using BepInEx;
+using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using UnityEngine;
 
 namespace ModdingToolkit
 {
     /// <summary>
-    /// The Mods settings tab (feature A): the page registry and the pending edits. No game types in here, so
-    /// <see cref="ModSettings"/> works on any game version; the game hooks live in <see cref="OptionsTab"/>.
+    /// The Mods window (feature A, D41): the page registry, the pages each tab lists and the pending edits. No game
+    /// types in here, so <see cref="ModSettings"/> works on any game version; the game side is <see cref="ModsWindow"/>.
     /// </summary>
     internal static class SettingsFeature
     {
@@ -26,6 +27,17 @@ namespace ModdingToolkit
             internal bool IsWorld;   // a "This world" page (AddWorldPage) rather than an "All worlds" one
         }
 
+        /// <summary>One entry of a tab's mod list. A "This world" entry may carry the mod's activation switch (shown first).</summary>
+        internal sealed class Entry
+        {
+            internal BaseUnityPlugin Owner;
+            internal string Title;
+            internal Action<SettingsPage> Build;     // null: a mod that uses activation but added no world page
+            internal bool IsToolkit, IsWorld;
+            internal WorldSetting<bool> Activation;
+            internal string ActivationLabel;
+        }
+
         private sealed class Pending
         {
             internal BaseUnityPlugin Owner;
@@ -35,7 +47,8 @@ namespace ModdingToolkit
         private const string ToolkitPageTitle = "Modding Toolkit";
 
         private static readonly List<Registration> registrations = new List<Registration>();
-        private static readonly Dictionary<ConfigEntryBase, Pending> pending = new Dictionary<ConfigEntryBase, Pending>();
+        // Keyed by the row's ConfigEntryBase or IWorldSetting; held until the window's Apply.
+        private static readonly Dictionary<object, Pending> pending = new Dictionary<object, Pending>();
 
         /// <summary>Row labels for the toolkit's own config entries, by "Section/Key". Other features add theirs.</summary>
         internal static readonly Dictionary<string, string> ToolkitLabels = new Dictionary<string, string>
@@ -50,8 +63,11 @@ namespace ModdingToolkit
 
         internal static ModdingToolkitPlugin Plugin { get; private set; }
 
-        /// <summary>True once the game hooks are in (the tab exists).</summary>
+        /// <summary>True once the game hooks are in (the window and its buttons exist).</summary>
         internal static bool Enabled { get; private set; }
+
+        /// <summary>True while the Mods window is open. Read by the in-game mods menu's hotkeys.</summary>
+        internal static bool WindowShowing { get; set; }
 
         internal static void Init(ModdingToolkitPlugin plugin)
         {
@@ -62,9 +78,9 @@ namespace ModdingToolkit
             Enabled = true;
         }
 
-        // Separate and not inlined: on a game without the types OptionsTab needs, only this call fails (inside Features' try).
+        // Separate and not inlined: on a game without the types ModsWindow needs, only this call fails (inside Features' try).
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void InstallHooks(ModdingToolkitPlugin plugin) => OptionsTab.Install(plugin);
+        private static void InstallHooks(ModdingToolkitPlugin plugin) => ModsWindow.Install(plugin);
 
         internal static void AddPage(BaseUnityPlugin mod, string title, Action<SettingsPage> build)
         {
@@ -93,57 +109,129 @@ namespace ModdingToolkit
             AddPage(mod, title, page => AddConfigRows(page, mod.Config, false));
         }
 
-        /// <summary>The pages in the order of the "Mod:" row: mods in registration order, the toolkit's own page last.</summary>
-        internal static List<Registration> ListPages()
+        /// <summary>The "All worlds" tab: mods in registration order, the toolkit's own page last.</summary>
+        internal static List<Entry> AllWorldsEntries()
         {
-            var list = new List<Registration>(registrations.Count);
-            foreach (var r in registrations) if (!r.IsToolkit && !r.IsWorld) list.Add(r);
-            foreach (var r in registrations) if (r.IsToolkit) list.Add(r);
+            var list = new List<Entry>(registrations.Count);
+            foreach (var r in registrations) if (!r.IsToolkit && !r.IsWorld) list.Add(new Entry { Owner = r.Owner, Title = r.Title, Build = r.Build });
+            foreach (var r in registrations) if (r.IsToolkit) list.Add(new Entry { Owner = r.Owner, Title = r.Title, Build = r.Build, IsToolkit = true });
             return list;
         }
 
-        internal static bool HasPages => registrations.Count > 0;
-
-        internal static SettingsPage BuildPage(Registration r)
+        /// <summary>
+        /// The "This world" tab: every AddWorldPage page in registration order (a mod's activation switch on its first one),
+        /// then the mods that use activation but added no world page, each with a page holding only the switch.
+        /// </summary>
+        internal static List<Entry> ThisWorldEntries()
         {
-            var page = new SettingsPage(r.Owner);
-            Callbacks.Guard(r.Owner, $"settings page '{r.Title}'", () => r.Build(page));
+            var list = new List<Entry>();
+            var withPage = new HashSet<BaseUnityPlugin>();
+            foreach (var r in registrations)
+            {
+                if (!r.IsWorld) continue;
+                var e = new Entry { Owner = r.Owner, Title = r.Title, Build = r.Build, IsWorld = true };
+                if (withPage.Add(r.Owner)) AttachActivation(e);
+                list.Add(e);
+            }
+            try
+            {
+                foreach (var info in Chainloader.PluginInfos.Values)
+                {
+                    var mod = info?.Instance;
+                    if (mod == null || withPage.Contains(mod)) continue;
+                    var e = new Entry { Owner = mod, Title = Callbacks.Name(mod), IsWorld = true };
+                    if (AttachActivation(e)) list.Add(e);
+                }
+            }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("Listing the mods that use per-world activation failed: " + e.Message); }
+            return list;
+        }
+
+        private static bool AttachActivation(Entry e)
+        {
+            var file = WorldFeature.Find(e.Owner);
+            var act = file?.Activation;
+            if (act == null) return false;
+            e.Activation = act;
+            e.ActivationLabel = WorldFeature.ActivationLabel(file);
+            if (string.IsNullOrEmpty(e.ActivationLabel)) e.ActivationLabel = "Active in this world";
+            return true;
+        }
+
+        /// <summary>The entry's rows: the activation switch first (added by the toolkit), then the mod's own build, guarded.</summary>
+        internal static SettingsPage BuildPage(Entry e)
+        {
+            var page = new SettingsPage(e.Owner);
+            if (e.Activation != null)
+                page.Rows.Add(new SettingsRow(SettingsRowKind.Toggle, e.ActivationLabel, null, null, 0, 0) { World = e.Activation });
+            if (e.Build != null) Callbacks.Guard(e.Owner, $"settings page '{e.Title}'", () => e.Build(page));
             return page;
         }
 
-        // ---- pending edits, held per ConfigEntry until the Options screen's Apply ----
+        // ---- pending edits, held per row's ConfigEntry or WorldSetting until the window's Apply ----
 
-        internal static object Current(ConfigEntryBase entry) =>
-            pending.TryGetValue(entry, out var p) ? p.Value : entry.BoxedValue;
+        private static object Key(SettingsRow row) => (object)row?.Entry ?? row?.World;
 
-        internal static void SetPending(BaseUnityPlugin owner, ConfigEntryBase entry, object value)
+        /// <summary>The value saved now: the ConfigEntry's, or the world setting's for the loaded world.</summary>
+        internal static object Saved(SettingsRow row) => row.Entry != null ? row.Entry.BoxedValue : row.World?.BoxedValue;
+
+        /// <summary>The value a row shows: its pending edit, else the saved value.</summary>
+        internal static object Current(SettingsRow row)
         {
-            if (entry == null) return;
-            if (Equals(entry.BoxedValue, value)) pending.Remove(entry);
-            else pending[entry] = new Pending { Owner = owner, Value = value };
+            var key = Key(row);
+            return key != null && pending.TryGetValue(key, out var p) ? p.Value : Saved(row);
         }
 
+        internal static void SetPending(BaseUnityPlugin owner, SettingsRow row, object value)
+        {
+            var key = Key(row);
+            if (key == null) return;
+            if (Equals(Saved(row), value)) pending.Remove(key);
+            else pending[key] = new Pending { Owner = owner, Value = value };
+        }
+
+        internal static bool HasPending => pending.Count > 0;
+
+        /// <summary>Apply: writes every held edit, on every page of both tabs.</summary>
         internal static void CommitAll()
         {
             if (pending.Count == 0) return;
-            var list = new List<KeyValuePair<ConfigEntryBase, Pending>>(pending);
+            var list = new List<KeyValuePair<object, Pending>>(pending);
             pending.Clear();
-            // Setting BoxedValue saves the mod's .cfg and raises its SettingChanged handlers (mod code, so guarded).
+            // Setting a ConfigEntry saves the mod's .cfg and raises SettingChanged; setting a WorldSetting saves the
+            // world's file and raises Changed. Both run mod code, so each is guarded.
             foreach (var kv in list)
             {
-                var entry = kv.Key; var value = kv.Value.Value;
-                Callbacks.Guard(kv.Value.Owner, $"saving setting {entry.Definition.Section}.{entry.Definition.Key}", () => entry.BoxedValue = value);
+                var value = kv.Value.Value;
+                if (kv.Key is ConfigEntryBase entry)
+                    Callbacks.Guard(kv.Value.Owner, $"saving setting {entry.Definition.Section}.{entry.Definition.Key}", () => entry.BoxedValue = value);
+                else if (kv.Key is IWorldSetting world)
+                    Callbacks.Guard(kv.Value.Owner, $"saving world setting {world.Section}.{world.Key}", () => world.BoxedValue = value);
             }
         }
 
         internal static void DiscardAll() => pending.Clear();
 
-        /// <summary>The Default button on the Mods tab: the shown page's rows go back to their defaults, as pending edits.</summary>
-        internal static void ResetToDefaults(BaseUnityPlugin owner, SettingsPage shown)
+        /// <summary>
+        /// The Default button: the shown page's rows go back to their defaults, as pending edits. The activation switch
+        /// is left alone: turning a mod off in this world isn't a default setting.
+        /// </summary>
+        internal static void ResetToDefaults(BaseUnityPlugin owner, SettingsPage shown, object activation)
         {
             if (shown == null) return;
             foreach (var row in shown.Rows)
-                if (row?.Entry != null) SetPending(owner, row.Entry, row.Entry.DefaultValue);
+            {
+                if (row == null) continue;
+                if (row.Entry != null) SetPending(owner, row, row.Entry.DefaultValue);
+                else if (row.World != null && !ReferenceEquals(row.World, activation) && row.World.File.CanEdit)
+                {
+                    var world = row.World;
+                    bool ok = true;
+                    var def = Callbacks.Guard<object>(owner, $"default of {world.Section}.{world.Key}", () => world.BoxedDefault, null);
+                    if (def == null && world.ValueType.IsValueType) ok = false;
+                    if (ok) SetPending(owner, row, def);
+                }
+            }
         }
 
         // ---- rows from a BepInEx config (AddConfig, and the toolkit's own page) ----

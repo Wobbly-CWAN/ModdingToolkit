@@ -9,7 +9,7 @@ namespace ModdingToolkit
         {
             Start("network", () => NetFeature.Init(plugin));
             Start("per-world settings", () => WorldFeature.Init(plugin));
-            Start("Mods settings tab", () => SettingsFeature.Init(plugin));
+            Start("Mods window", () => SettingsFeature.Init(plugin));
             Start("in-game mods menu", () => MenuFeature.Init(plugin));
             Start("debug screen", () => DebugFeature.Init(plugin));
             Start("console commands", () => ConsoleFeature.Init(plugin));

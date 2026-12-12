@@ -63,21 +63,23 @@ Two BepInEx constraints apply because the base class lives in another DLL:
 [ModNetwork(NetworkSide.Host)]          // Local | Host | Everyone: which machines need the mod
 public class MyMod : ToolkitMod
 {
-    ConfigEntry<bool> fastDefault;
+    ConfigEntry<bool> showHint;
     WorldSetting<bool> fast;
     ModChannel channel;
 
     void Awake()
     {
-        fastDefault = BindConfig("Defaults", "Fast", false, "Fast mode in new worlds");
+        // Settings for this PC: Mods window, "All worlds" tab (main menu > Mods, or pause > Mods)
+        showHint = BindConfig("Display", "ShowHint", true, "Show the hint");
+        ModSettings.AddPage(this, "My Mod", page => page.Toggle("Show the hint", showHint));
 
-        // Main menu > Mods (or pause > Options > Mods)
-        ModSettings.AddPage(this, "My Mod", page => page.Toggle("Fast mode in new worlds", fastDefault));
+        // Settings for this world, stored in its save slot: "This world" tab (pause > Mods, player 1 on the host)
+        var world = WorldConfig.For(this);
+        world.UseActivation();   // "Active in this world", off until turned on
+        fast = world.Bind("Rules", "Fast", false, "Fast mode in this world");
+        ModSettings.AddWorldPage(this, "My Mod", page => page.Toggle("Fast mode", fast));
 
-        // Stored in the world's save slot; a world without a value takes the global default
-        fast = WorldConfig.For(this).Bind("Rules", "Fast", fastDefault, "Fast mode in this world");
-
-        // In-game mods menu (R3 / Tab / F2, or pause > Mods), built for the player who opened it
+        // In-game mods menu (R3 / Tab / F2), built for the player who opened it; listed only where the mod is active
         ModMenu.Add(this, "My Mod", menu =>
         {
             menu.Toggle("Fast mode", () => fast.Value, v => fast.Value = v, readOnly: !menu.Player.CanChangeHostRules);
@@ -95,7 +97,7 @@ public class MyMod : ToolkitMod
 
 - `Net.IsAuthority` is true on the host and offline. That's where game rules are decided; clients ask the host over a channel. `ModPlayer.CanChangeHostRules` is true only for the first local player on that machine.
 - Channels only carry traffic to machines whose toolkit answered the host's hello. Offline, nothing is sent; handle local players directly. Payloads are at most 1000 bytes.
-- Per-world values are only loaded on the authority. On an online client, `WorldConfigFile.IsActive` is false and the host's values come over your channel.
+- Per-world values are read from the save on the host. Modded clients get the host's values from the toolkit (`IsLoaded` turns true when they arrive) and can't change them.
 - Menu and settings labels are plain text (no localization).
 - Default keys: R3 / Tab and F2 for the mods menu, F3 for the debug screen, F6 for the console. Change them on the toolkit's own page under Mods, or in `BepInEx/config/cwan.moddingtoolkit.cfg`.
 

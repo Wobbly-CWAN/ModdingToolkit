@@ -8,37 +8,53 @@ using UnityEngine.EventSystems;
 namespace ModdingToolkit
 {
     /// <summary>
-    /// One page of the mods menu on the game's Sandbox screen: the root (one row per mod) or a mod's page, built
-    /// for one player. The Sandbox text menu calls GetMenu on every display (open, Back, Refresh), so the mod's
-    /// build callback runs each time the page is shown. Values change by relabelling rows in place: the game's
-    /// Refresh() would rebuild and move the cursor to the first row.
+    /// One page of the mods menu on the game's Sandbox screen: the root (one row per mod that's on in this world) or a
+    /// mod's page, built for one player. The Sandbox text menu calls GetMenu on every display (open, Back, Refresh), so
+    /// the mod's build callback runs each time the page is shown. Values change by relabelling rows in place: the
+    /// game's Refresh() would rebuild and move the cursor to the first row. Text goes through <see cref="GameFont.Clean"/>.
     /// </summary>
     internal sealed class ToolkitMenuPage : SandboxTextMenu
     {
         internal const string RootTitle = "Mods";
+        private const string NoneOn = "No mods are on in this world";
 
         private readonly UIPlayerBasedSandBoxMenuCanvas canvas;
         private readonly BaseUnityPlugin owner;
         private readonly ModPlayer player;
         private readonly Action<MenuPage> build;
         private readonly bool isRoot;
+        private readonly List<MenuFeature.Registration> listed;   // the top page (root, or the only mod's page): what it was made for
         private readonly List<MenuRow> rows = new List<MenuRow>();
         private readonly List<BaseUnityPlugin> owners = new List<BaseUnityPlugin>();
         private bool building, rebuilding;
         private static readonly HashSet<string> logged = new HashSet<string>();
 
-        internal ToolkitMenuPage(UIPlayerBasedSandBoxMenuCanvas canvas, string title, BaseUnityPlugin owner, ModPlayer player, Action<MenuPage> build, bool isRoot)
-            : base(title)
+        internal ToolkitMenuPage(UIPlayerBasedSandBoxMenuCanvas canvas, string title, BaseUnityPlugin owner, ModPlayer player, Action<MenuPage> build,
+                                 bool isRoot, List<MenuFeature.Registration> listed = null)
+            : base(GameFont.Clean(title))
         {
-            this.canvas = canvas; this.owner = owner; this.player = player; this.build = build; this.isRoot = isRoot;
+            this.canvas = canvas; this.owner = owner; this.player = player; this.build = build; this.isRoot = isRoot; this.listed = listed;
         }
 
         internal static ToolkitMenuPage Root(UIPlayerBasedSandBoxMenuCanvas canvas, ModPlayer player)
         {
-            var regs = MenuFeature.Pages;
-            // One mod: its page is the root.
-            if (regs.Count == 1) return new ToolkitMenuPage(canvas, regs[0].Title, regs[0].Owner, player, regs[0].Build, false);
-            return new ToolkitMenuPage(canvas, RootTitle, null, player, null, true);
+            var regs = MenuFeature.ListedPages();
+            // One mod on: its page is the root.
+            if (regs.Count == 1) return new ToolkitMenuPage(canvas, regs[0].Title, regs[0].Owner, player, regs[0].Build, false, regs);
+            return new ToolkitMenuPage(canvas, RootTitle, null, player, null, true, regs);
+        }
+
+        /// <summary>
+        /// After an activation change: true when this top page would list other mods now, or this mod's page belongs to a
+        /// mod that's no longer on. The menu then goes back to a fresh root.
+        /// </summary>
+        internal bool Stale()
+        {
+            if (listed == null) return owner != null && !MenuFeature.Listed(owner);
+            var now = MenuFeature.ListedPages();
+            if (now.Count != listed.Count) return true;
+            for (int i = 0; i < now.Count; i++) if (!ReferenceEquals(now[i], listed[i])) return true;
+            return false;
         }
 
         public override SandboxMenuItem[] GetMenu()
@@ -53,7 +69,7 @@ namespace ModdingToolkit
             rows.Clear(); owners.Clear();
             if (isRoot)
             {
-                foreach (var reg in MenuFeature.Pages)
+                foreach (var reg in listed ?? MenuFeature.ListedPages())
                 {
                     rows.Add(new MenuRow(MenuRowKind.SubMenu) { Label = reg.Title, Build = reg.Build });
                     owners.Add(reg.Owner);
@@ -67,7 +83,7 @@ namespace ModdingToolkit
             }
             if (rows.Count == 0)
             {
-                rows.Add(new MenuRow(MenuRowKind.Text) { Label = isRoot ? "No mod has added a page." : "Nothing here." });
+                rows.Add(new MenuRow(MenuRowKind.Text) { Label = isRoot ? NoneOn : "Nothing here." });
                 owners.Add(owner);
             }
             var items = new SandboxMenuItem[rows.Count];
@@ -79,7 +95,9 @@ namespace ModdingToolkit
             return items;
         }
 
-        private string LabelOf(int k)
+        private string LabelOf(int k) => GameFont.Clean(RawLabel(k));
+
+        private string RawLabel(int k)
         {
             var r = rows[k]; var o = owners[k];
             string label = r.Label ?? "";

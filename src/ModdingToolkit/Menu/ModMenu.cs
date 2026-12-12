@@ -6,8 +6,9 @@ namespace ModdingToolkit
 {
     /// <summary>
     /// The in-game mods menu: one per local player, on the game's Sandbox menu screen, in free-roam worlds only (never in arcade).
-    /// Opens with the game's SandboxMenu action (R3 on a controller, Tab on the keyboard), F2, or the pause menu's "Mods" button.
-    /// The root lists the mods that added a page (skipped when only one did).
+    /// Opens with the game's SandboxMenu action (R3 on a controller, Tab on the keyboard) or F2 (both set in the toolkit's config).
+    /// The root lists the mods that added a page and are on in this world (see <see cref="WorldConfigFile.UseActivation"/>);
+    /// it's skipped when only one is listed. Labels are drawn with the game's font: characters it lacks show as '?'.
     /// </summary>
     public static class ModMenu
     {

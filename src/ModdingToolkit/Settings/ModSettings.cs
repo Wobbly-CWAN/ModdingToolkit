@@ -10,7 +10,7 @@ namespace ModdingToolkit
     /// "All worlds" pages (<see cref="AddPage"/>, <see cref="AddConfig"/>) hold settings for this PC: main menu, "Mods".
     /// "This world" pages (<see cref="AddWorldPage"/>) hold the loaded world's settings: pause menu, "Mods", for local player 1
     /// on the host only. Edits are held until Apply; Cancel and Default behave as on the game's own Options screen.
-    /// Labels are plain text drawn with the game's font, which has ASCII and Latin-1 characters only: anything else shows blank.
+    /// Labels are plain text drawn with the game's font, which has ASCII and Latin-1 characters only: anything else shows as '?'.
     /// </summary>
     public static class ModSettings
     {

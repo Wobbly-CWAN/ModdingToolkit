@@ -34,6 +34,10 @@ namespace ModdingToolkit
 
         internal static IList<Registration> Pages => registrations;
 
+        private static readonly HashSet<WorldConfigFile> hookedFiles = new HashSet<WorldConfigFile>();
+        private static readonly HashSet<WorldSetting<bool>> hookedActivations = new HashSet<WorldSetting<bool>>();
+        private static bool rootsDirty;
+
         internal static void Init(ModdingToolkitPlugin plugin)
         {
             Install(plugin);
@@ -58,6 +62,63 @@ namespace ModdingToolkit
             foreach (var r in registrations)
                 if (r.Owner == mod && r.Title == title) { r.Build = build; return; }
             registrations.Add(new Registration { Owner = mod, Title = title, Build = build });
+        }
+
+        /// <summary>A mod is listed when it's on in this world: it has no per-world file, doesn't use activation, or its switch is on.</summary>
+        internal static bool Listed(BaseUnityPlugin mod)
+        {
+            try
+            {
+                var file = WorldFeature.Find(mod);
+                return file == null || file.Activation == null || file.IsActivated;
+            }
+            catch (Exception e) { Once("Listed", e); return true; }
+        }
+
+        /// <summary>The registered pages whose mod is on in this world, in registration order.</summary>
+        internal static List<Registration> ListedPages()
+        {
+            var list = new List<Registration>(registrations.Count);
+            foreach (var r in registrations) if (Listed(r.Owner)) list.Add(r);
+            return list;
+        }
+
+        /// <summary>
+        /// Watches every menu mod's activation switch and world loads, so an open root can follow them. Called now and then:
+        /// a mod may create its per-world file or call UseActivation after it added its page.
+        /// </summary>
+        internal static void HookActivations()
+        {
+            foreach (var r in registrations)
+            {
+                WorldConfigFile file;
+                try { file = WorldFeature.Find(r.Owner); } catch { continue; }
+                if (file == null) continue;
+                if (hookedFiles.Add(file)) file.WorldChanged += MarkRootsDirty;
+                var act = file.Activation;
+                if (act != null && hookedActivations.Add(act)) act.Changed += _ => MarkRootsDirty();
+            }
+        }
+
+        private static void MarkRootsDirty() => rootsDirty = true;
+
+        /// <summary>True once after an activation switch changed or a world loaded or unloaded.</summary>
+        internal static bool TakeRootsDirty()
+        {
+            if (!rootsDirty) return false;
+            rootsDirty = false;
+            return true;
+        }
+
+        /// <summary>
+        /// The keys that open the mods menu, for the Mods window ("Mods menu: R3 / Tab / F2"), from the game's bindings for
+        /// <paramref name="playerController"/> (a PlayerController, or null). Null when the menu is off or nothing opens it.
+        /// </summary>
+        internal static string Hint(object playerController)
+        {
+            if (!Enabled || registrations.Count == 0) return null;
+            try { return HintGame(playerController); }
+            catch (Exception e) { Once("Hint", e); return null; }
         }
 
         internal static bool IsOpen(ModPlayer p)
@@ -92,6 +153,7 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)] private static void OpenGame(ModPlayer p) => MenuCanvases.Open(p);
         [MethodImpl(MethodImplOptions.NoInlining)] private static void CloseGame(ModPlayer p) => MenuCanvases.Close(p);
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RefreshGame(ModPlayer p) => MenuCanvases.Refresh(p);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static string HintGame(object pc) => MenuCanvases.BindingHint(pc);
 
         private static void Once(string what, Exception e)
         {

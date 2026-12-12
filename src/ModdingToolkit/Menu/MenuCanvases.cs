@@ -11,13 +11,14 @@ namespace ModdingToolkit
 {
     /// <summary>
     /// Game side of the mods menu: one instance of the game's Sandbox screen per local player in free roam, its
-    /// lifecycle and hooks, the pause menu's "Mods" button, and the hotkeys. Private game members are reached
-    /// through HarmonyLib only (release builds compile against GameLibs, where a direct access throws at JIT time).
+    /// lifecycle and hooks, and the hotkeys. Private game members are reached through HarmonyLib only (release
+    /// builds compile against GameLibs, where a direct access throws at JIT time).
     /// </summary>
     internal static class MenuCanvases
     {
-        private const string SandboxAction = "SandboxMenu", PauseLabel = "Mods";
+        private const string SandboxAction = "SandboxMenu";
         private const int MaxCreateAttempts = 5;
+        private const float HookInterval = 1f;
 
         private sealed class Instance
         {
@@ -33,11 +34,11 @@ namespace ModdingToolkit
         private static readonly List<Instance> instances = new List<Instance>();
         private static readonly Dictionary<PlayerController, Retry> retries = new Dictionary<PlayerController, Retry>();
         private static readonly List<PlayerController> locals = new List<PlayerController>();
-        private static readonly Dictionary<UIPauseMenuCanvas, ClonedButton> pauseButtons = new Dictionary<UIPauseMenuCanvas, ClonedButton>();
         private static readonly HashSet<string> logged = new HashSet<string>();
         private static ModdingToolkitPlugin plugin;
         private static int sandboxActionId = -1;
         private static bool sandboxActionLooked;
+        private static float nextHook;
 
         // ---- private game members, resolved once in Install ----
         private static AccessTools.FieldRef<ModdablePlayerController, UIPlayerBasedCanvas> sandboxPrefab;
@@ -47,7 +48,6 @@ namespace ModdingToolkit
         private static AccessTools.FieldRef<UIPlayerBasedSandBoxMenuCanvas, List<SandboxMenuBase>> canvasHistory;
         private static AccessTools.FieldRef<UIPlayerBasedSandBoxTextMenu, List<UIPlayerBasedSandBoxTextMenuButton>> textMenuButtons;
         private static AccessTools.FieldRef<UIPlayerBasedSandBoxTextMenuButton, TextMeshProUGUI> buttonTitle;
-        private static AccessTools.FieldRef<UIPauseMenuCanvas, PlayerController> pausePlayer;
         private static MethodInfo canvasOpenM, canvasCloseM, canvasForceCloseM;
 
         internal static void Install(ModdingToolkitPlugin owner)
@@ -62,7 +62,6 @@ namespace ModdingToolkit
             canvasHistory = Field<UIPlayerBasedSandBoxMenuCanvas, List<SandboxMenuBase>>("menuHistory");
             textMenuButtons = Field<UIPlayerBasedSandBoxTextMenu, List<UIPlayerBasedSandBoxTextMenuButton>>("menuButtons");
             buttonTitle = Field<UIPlayerBasedSandBoxTextMenuButton, TextMeshProUGUI>("titleText");
-            pausePlayer = Field<UIPauseMenuCanvas, PlayerController>("playerController");
             canvasOpenM = Method(c, "Open");
             canvasCloseM = Method(c, "Close");
             canvasForceCloseM = Method(c, "ForceClose");
@@ -70,8 +69,6 @@ namespace ModdingToolkit
             var displayMenuInternal = Method(c, "DisplayMenu_Internal", typeof(SandboxMenuBase), typeof(bool));
             var onOpenFinished = Method(c, "OnOpenFinished");
             var onCloseFinished = Method(c, "OnCloseFinished");
-            var pauseAwake = AccessTools.DeclaredMethod(typeof(UIPauseMenuCanvas), "Awake") ?? throw new MissingMethodException(nameof(UIPauseMenuCanvas), "Awake");
-            var showPauseMenu = Method(typeof(UIPauseMenuCanvas), "ShowPauseMenu", typeof(PlayerController));
 
             var harmony = new Harmony(ModdingToolkitPlugin.PluginGuid + ".menu");
             try
@@ -80,8 +77,6 @@ namespace ModdingToolkit
                 harmony.Patch(displayMenuInternal, postfix: Hook(nameof(DisplayMenuPostfix)));
                 harmony.Patch(onOpenFinished, prefix: Hook(nameof(OpenFinishedPrefix)));
                 harmony.Patch(onCloseFinished, prefix: Hook(nameof(CloseFinishedPrefix)), postfix: Hook(nameof(CloseFinishedPostfix)));
-                harmony.Patch(pauseAwake, postfix: Hook(nameof(PauseAwakePostfix)));
-                harmony.Patch(showPauseMenu, postfix: Hook(nameof(ShowPauseMenuPostfix)));
                 GameInstance.onUnassignedPlayerController += OnUnassigned;
                 owner.gameObject.AddComponent<MenuRunner>();
             }
@@ -328,6 +323,13 @@ namespace ModdingToolkit
                 foreach (var pc in locals)
                     if (Find(pc) == null && Eligible(pc) && UiReady(pc)) Create(pc);
 
+            if (havePages && Time.unscaledTime >= nextHook)
+            {
+                nextHook = Time.unscaledTime + HookInterval;
+                MenuFeature.HookActivations();
+            }
+            if (MenuFeature.TakeRootsDirty()) RefreshRoots();
+
             float now = Time.unscaledTime;
             for (int i = 0; i < instances.Count; i++)
             {
@@ -377,9 +379,10 @@ namespace ModdingToolkit
             catch { return false; }
         }
 
-        /// <summary>Hotkeys don't open over the pause menu or Options (PauseInput greys player canvases), nor while something else holds the player's input.</summary>
+        /// <summary>Hotkeys don't open over the pause menu, Options or the Mods window (PauseInput greys player canvases), nor while something else holds the player's input.</summary>
         private static bool CanHotkeyOpen(PlayerController pc)
         {
+            if (SettingsFeature.WindowShowing) return false;
             var pause = UnitySingleton<UIPauseMenuCanvas>.GetRawInstance();
             if (pause && pause.IsShowing()) return false;
             var options = UnitySingleton<UIOptionsCanvas>.GetRawInstance();
@@ -428,13 +431,86 @@ namespace ModdingToolkit
             if (inst == null) return true;
             try
             {
-                if (!canvasOpen(__instance)) return false;
-                canvasHistory(__instance)?.Clear();
-                canvasCurrentMenu(__instance) = null;
-                __instance.DisplayMenu(ToolkitMenuPage.Root(__instance, Players.For(inst.Pc)));
+                if (canvasOpen(__instance)) ShowRoot(inst);
             }
             catch (Exception e) { Once("root", "Showing the mods menu failed: " + e); }
             return false;
+        }
+
+        private static void ShowRoot(Instance inst)
+        {
+            var c = inst.Canvas;
+            canvasHistory(c)?.Clear();
+            canvasCurrentMenu(c) = null;
+            c.DisplayMenu(ToolkitMenuPage.Root(c, Players.For(inst.Pc)));
+        }
+
+        /// <summary>
+        /// An activation switch changed or a world loaded: an open menu goes back to a fresh root when its root lists other
+        /// mods now, or when the page shown (or under a pushed game page) belongs to a mod that's no longer on.
+        /// </summary>
+        private static void RefreshRoots()
+        {
+            foreach (var inst in instances)
+            {
+                try
+                {
+                    if (!inst.Ready || !IsOpen(inst)) continue;
+                    var c = inst.Canvas;
+                    var page = canvasCurrentMenu(c) as ToolkitMenuPage;
+                    if (page == null)
+                    {
+                        // A game page a mod pushed: look at the toolkit page under it.
+                        var history = canvasHistory(c);
+                        if (history != null)
+                            for (int i = history.Count - 1; i >= 0 && page == null; i--) page = history[i] as ToolkitMenuPage;
+                        if (page == null) continue;
+                    }
+                    if (page.Stale()) ShowRoot(inst);
+                }
+                catch (Exception e) { Once("refresh roots", "Updating an open mods menu after an activation change failed: " + e); }
+            }
+        }
+
+        /// <summary>"Mods menu: R3 / Tab / F2" from the player's bindings; only the key when the Sandbox button path is off.</summary>
+        internal static string BindingHint(object controller)
+        {
+            var pc = controller as PlayerController;
+            var parts = new List<string>();
+            var sandbox = MenuFeature.OpenWithSandboxButton;
+            if (sandbox != null && sandbox.Value && SandboxActionId() >= 0)
+            {
+                string pad = null, keys = null;
+                var rp = RewiredOf(pc);
+                if (rp == null && ReInput.isReady && ReInput.players.playerCount > 0) rp = ReInput.players.GetPlayer(0);
+                try
+                {
+                    var map = rp?.controllers.maps.GetFirstButtonMapWithAction(ControllerType.Joystick, sandboxActionId, true);
+                    pad = PadName(map?.elementIdentifierName);
+                }
+                catch { }
+                try
+                {
+                    Player kb = rp != null && rp.controllers.hasKeyboard ? rp : null;
+                    if (kb == null && ReInput.isReady)
+                        foreach (var p in ReInput.players.Players) if (p != null && p.controllers.hasKeyboard) { kb = p; break; }
+                    var map = kb?.controllers.maps.GetFirstButtonMapWithAction(ControllerType.Keyboard, sandboxActionId, true);
+                    keys = map?.elementIdentifierName;
+                }
+                catch { }
+                parts.Add(string.IsNullOrEmpty(pad) ? "R3" : pad);
+                parts.Add(string.IsNullOrEmpty(keys) ? "Tab" : keys);
+            }
+            var key = MenuFeature.OpenKey;
+            if (key != null && key.Value.MainKey != KeyCode.None) parts.Add(key.Value.ToString());
+            return parts.Count == 0 ? null : "Mods menu: " + string.Join(" / ", parts.ToArray());
+        }
+
+        // Rewired names the stick click after the hardware ("Right Stick Button" on an Xbox pad); the game calls it R3.
+        private static string PadName(string element)
+        {
+            if (string.IsNullOrEmpty(element)) return null;
+            return element.IndexOf("Right Stick", StringComparison.OrdinalIgnoreCase) >= 0 ? "R3" : element;
         }
 
         private static void DisplayMenuPostfix(UIPlayerBasedSandBoxMenuCanvas __instance)
@@ -467,52 +543,6 @@ namespace ModdingToolkit
                 inst.ClosedSince = -1f;
             }
             catch (Exception e) { Once("closefinished", "Hiding a closed mods menu failed: " + e); }
-        }
-
-        // =====================================================================================================
-        // The pause menu's "Mods" button
-        // =====================================================================================================
-
-        private static void PauseAwakePostfix(UIPauseMenuCanvas __instance)
-        {
-            try
-            {
-                var dead = new List<UIPauseMenuCanvas>();
-                foreach (var k in pauseButtons.Keys) if (!k) dead.Add(k);
-                foreach (var k in dead) pauseButtons.Remove(k);
-                if (pauseButtons.ContainsKey(__instance)) return;
-                var src = ButtonCloner.FindByPersistent(__instance.transform, "OnOptionsButtonClicked")
-                          ?? ButtonCloner.FindByPersistent(__instance.transform, "OnResumeButtonClicked");
-                if (!src) { Once("pause", "No Options or Resume button in the pause menu; its Mods button is off"); return; }
-                var pm = __instance;
-                var bc = ButtonCloner.Clone(src, PauseLabel, () => OnPauseModsClicked(pm));
-                bc.SetVisible(false);   // ShowPauseMenu decides, per pausing player
-                pauseButtons[pm] = bc;
-            }
-            catch (Exception e) { Once("pause", "Could not add the Mods button to the pause menu: " + e); }
-        }
-
-        private static void ShowPauseMenuPostfix(UIPauseMenuCanvas __instance, PlayerController playerController)
-        {
-            try
-            {
-                if (pauseButtons.TryGetValue(__instance, out var bc))
-                    bc.SetVisible(playerController && MenuFeature.Pages.Count > 0 && Eligible(playerController));
-            }
-            catch (Exception e) { Once("pause show", "Updating the pause menu's Mods button failed: " + e); }
-        }
-
-        private static void OnPauseModsClicked(UIPauseMenuCanvas pm)
-        {
-            try
-            {
-                var pc = pausePlayer(pm);
-                if (!pc) return;
-                // PauseInput greys out every player canvas: hide the pause menu first, then open for the player who paused.
-                pm.HidePauseMenu(pc);
-                Open(pc);
-            }
-            catch (Exception e) { Once("pause click", "The pause menu's Mods button failed: " + e); }
         }
 
         // =====================================================================================================
