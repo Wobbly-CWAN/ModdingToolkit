@@ -1,6 +1,6 @@
 # ModdingToolkit
 
-Base layer for Wobbly Life mods built on BepInEx 5 (Mono). It gives mods a common base class, game version info and a startup banner that lists what is loaded. Licensed LGPL-3.0.
+Base layer for Wobbly Life mods built on BepInEx 5 (Mono). It gives mods a common base class, game version info, a startup banner that lists what is loaded, and shared menus, settings, a debug screen, console commands and multiplayer helpers. Licensed LGPL-3.0.
 
 Package: `WobblyCWAN.ModdingToolkit` on nuget.org. Mod: `ModdingToolkit` in the CWAN catalog.
 
@@ -11,12 +11,13 @@ Package: `WobblyCWAN.ModdingToolkit` on nuget.org. Mod: `ModdingToolkit` in the 
 - Separate saves for CWAN copies. In a modded copy made by CWAN, the game saves to `LocalLow/RubberBandGames/Wobbly Life/CWAN/<copy id>/Save/` instead of `.../Save/`, so the copy never touches the Steam game's saves, and Steam Cloud doesn't sync them. The id comes from the copy's `CWAN/instance.json`. A game folder without that file saves where it always did. If the redirect can't be applied in a copy, the toolkit quits the game before any save loads.
 - A small "Modded" label in the bottom-left corner of the main menu, so a modded game is easy to tell from the Steam one. In a CWAN copy it adds the copy's folder name, e.g. "Modded · Wobbly Life (modded)". Turn it off with `ShowModdedLabel` under `Display` in `BepInEx/config/cwan.moddingtoolkit.cfg` or in ConfigurationManager (F1).
 - `[TestedGameVersions("1.2.0.0")]`: one to four version parts per entry. A warning is logged when the running game matches none.
-- No public or protected member exposes a game type, so you can use the toolkit without referencing the game DLLs.
+- Menus, settings and multiplayer helpers (0.3.0), described below.
+- No public or protected member exposes a game type, so you can use the toolkit without referencing the game DLLs. The two hooks that hand you a game object (`ModPlayer.GameController`, `MenuPage.GamePage`) type it as `object`.
 
 ## Depending on it
 
 ```xml
-<PackageReference Include="WobblyCWAN.ModdingToolkit" Version="0.1.0" />
+<PackageReference Include="WobblyCWAN.ModdingToolkit" Version="0.3.0" />
 ```
 
 The package pulls in `BepInEx.Core` and `UnityEngine.Modules` for you. Both come from the BepInEx feed, so your project needs a `NuGet.Config` with it and package source mapping:
@@ -54,6 +55,50 @@ Two BepInEx constraints apply because the base class lives in another DLL:
 1. The DLL file name must equal the assembly name (`ModdingToolkit.dll`).
 2. `[BepInPlugin]` and `[BepInDependency]` go on your concrete class, not on a base class.
 
+## Menus, settings and multiplayer
+
+```csharp
+[BepInPlugin("you.mymod", "My Mod", "1.0.0")]
+[BepInDependency("cwan.moddingtoolkit")]
+[ModNetwork(NetworkSide.Host)]          // Local | Host | Everyone: which machines need the mod
+public class MyMod : ToolkitMod
+{
+    ConfigEntry<bool> fastDefault;
+    WorldSetting<bool> fast;
+    ModChannel channel;
+
+    void Awake()
+    {
+        fastDefault = BindConfig("Defaults", "Fast", false, "Fast mode in new worlds");
+
+        // Main menu > Mods (or pause > Options > Mods)
+        ModSettings.AddPage(this, "My Mod", page => page.Toggle("Fast mode in new worlds", fastDefault));
+
+        // Stored in the world's save slot; a world without a value takes the global default
+        fast = WorldConfig.For(this).Bind("Rules", "Fast", fastDefault, "Fast mode in this world");
+
+        // In-game mods menu (R3 / Tab / F2, or pause > Mods), built for the player who opened it
+        ModMenu.Add(this, "My Mod", menu =>
+        {
+            menu.Toggle("Fast mode", () => fast.Value, v => fast.Value = v, readOnly: !menu.Player.CanChangeHostRules);
+            menu.Button("Say hi", () => Log.LogInfo("hi from " + menu.Player.Name));
+        });
+
+        ModConsole.Add(this, "fast", "fast on|off", call => fast.Value = call.Args.Count > 0 && call.Args[0] == "on");
+        DebugScreen.AddSection(this, "My Mod", () => new[] { "fast: " + fast.Value });
+
+        channel = Net.Channel(this);
+        channel.Received += (peer, data) => Log.LogInfo($"{data.Length} bytes from {peer}");
+    }
+}
+```
+
+- `Net.IsAuthority` is true on the host and offline. That's where game rules are decided; clients ask the host over a channel. `ModPlayer.CanChangeHostRules` is true only for the first local player on that machine.
+- Channels only carry traffic to machines whose toolkit answered the host's hello. Offline, nothing is sent; handle local players directly. Payloads are at most 1000 bytes.
+- Per-world values are only loaded on the authority. On an online client, `WorldConfigFile.IsActive` is false and the host's values come over your channel.
+- Menu and settings labels are plain text (no localization).
+- Default keys: R3 / Tab and F2 for the mods menu, F3 for the debug screen, F6 for the console. Change them on the toolkit's own page under Mods, or in `BepInEx/config/cwan.moddingtoolkit.cfg`.
+
 ## Building this repo
 
 ```
@@ -73,5 +118,5 @@ Copying the output into `BepInEx/plugins/ModdingToolkit/` of that install is a s
 
 ## Notes
 
-- `GameInfo.IsHost` wraps `HawkNetworkManager.DefaultInstance.IsServer()`. It returns false while the network manager does not exist yet and never creates it. Check `GameInfo.NetworkingAvailable` first if the difference matters.
+- `GameInfo.IsHost` wraps `HawkNetworkManager.DefaultInstance.IsServer()`, the same check as `Net.IsAuthority`; new code should use `Net`. It returns false while the network manager does not exist yet and never creates it. Check `GameInfo.NetworkingAvailable` first if the difference matters.
 - Mods built against the Steam assemblies are untested on the EOS build.
