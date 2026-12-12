@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using BepInEx;
-using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using HarmonyLib;
 using BepInEx.Logging;
@@ -102,8 +101,12 @@ namespace ModdingToolkit
                     }
                 }
                 if (mainMenuType == null) { menuVisible = false; return; }
-                menuVisible = UnityEngine.Object.FindObjectOfType(mainMenuType) != null;
-                if (menuVisible && labelText == null) labelText = BuildLabelText();
+                var visible = UnityEngine.Object.FindObjectOfType(mainMenuType) != null;
+                if (visible && labelText == null) labelText = BuildLabelText();
+                if (visible != menuVisible)
+                    Logger.LogInfo(visible ? "Main menu open; showing \"" + labelText + "\""
+                                           : "Main menu closed; label hidden");
+                menuVisible = visible;
             }
             catch (Exception e)
             {
@@ -113,12 +116,16 @@ namespace ModdingToolkit
             }
         }
 
+        /// <summary>
+        /// "Modded", plus the copy's name in a CWAN copy. CWAN names a copy's folder after the
+        /// copy when it makes it, so the folder name tells the kids which copy they started.
+        /// </summary>
         private static string BuildLabelText()
         {
-            int count = 0;
-            foreach (var kv in Chainloader.PluginInfos)
-                if (kv.Key != PluginGuid) count++;
-            return count == 0 ? "Modded" : "Modded \u00B7 " + count + (count == 1 ? " mod" : " mods");
+            if (GameInfo.InstanceId == null) return "Modded";
+            var name = System.IO.Path.GetFileName(
+                Paths.GameRootPath.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar));
+            return string.IsNullOrEmpty(name) ? "Modded" : "Modded \u00B7 " + name;
         }
 
         private void OnGUI()
