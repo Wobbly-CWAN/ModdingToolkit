@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using BepInEx;
 using BepInEx.Logging;
+using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace ModdingToolkit
@@ -22,6 +23,21 @@ namespace ModdingToolkit
 
         private void Awake()
         {
+            // Every BepInEx plugin is a component on one manager GameObject. Wobbly Life
+            // destroys that object during startup unless it is hidden, which silently stops
+            // Start/Update for all plugins (ConfigurationManager's F1 included). Hiding it
+            // here does what BepInEx's HideManagerGameObject setting does, without users
+            // having to edit BepInEx.cfg.
+            try
+            {
+                if ((gameObject.hideFlags & HideFlags.HideAndDontSave) != HideFlags.HideAndDontSave)
+                {
+                    gameObject.hideFlags |= HideFlags.HideAndDontSave;
+                    Logger.LogInfo("Hid the BepInEx manager GameObject so the game doesn't destroy it");
+                }
+            }
+            catch (Exception e) { Logger.LogError("Could not hide the manager GameObject: " + e); }
+
             try { SceneManager.sceneLoaded += OnSceneLoaded; }
             catch (Exception e) { Logger.LogError("Could not hook sceneLoaded: " + e); }
         }
@@ -36,6 +52,7 @@ namespace ModdingToolkit
         private void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            Logger.LogWarning("ModdingToolkit plugin object destroyed; scene events stop here");
         }
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
