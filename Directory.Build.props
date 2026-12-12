@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <Deterministic>true</Deterministic>
+    <DebugType>embedded</DebugType>
+    <Authors>Wobbly-CWAN</Authors>
+    <Copyright>Copyright (c) Wobbly-CWAN contributors</Copyright>
+    <RepositoryUrl>https://github.com/Wobbly-CWAN/ModdingToolkit</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+</Project>
