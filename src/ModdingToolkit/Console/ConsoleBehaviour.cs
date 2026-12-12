@@ -26,8 +26,8 @@ namespace ModdingToolkit
         private object lockedInput;     // PlayerControllerInputManager, typed object on purpose
         private string input = "";
         private bool focusPending;
-        private bool wired;
-        private int wireTries;
+        private bool noField;       // this game build has no prefab field: the toolkit's window is the only console
+        private int searches;       // asset searches since the last scene load (capped)
         private float nextWire;
         private int errors;
 
@@ -46,14 +46,15 @@ namespace ModdingToolkit
             ReleaseGame();
         }
 
-        private void OnSceneLoaded(Scene s, LoadSceneMode m) { if (!wired) TryWire(); }
+        // The reference the game starts with doesn't survive into the world (seen in game 1.2.0.0: set at startup, dead by
+        // the time a save is loaded), so the field is checked again after every scene load and every 2 s while it's dead.
+        private void OnSceneLoaded(Scene s, LoadSceneMode m) { searches = 0; nextWire = 0f; }
 
         private void Update()
         {
             TrackGameConsole();
-            // The game instance may not exist yet at plugin start; look again every few seconds until it does.
-            if (wired || wireTries >= 20 || Time.realtimeSinceStartup < nextWire) return;
-            nextWire = Time.realtimeSinceStartup + 3f;
+            if (noField || Time.realtimeSinceStartup < nextWire) return;
+            nextWire = Time.realtimeSinceStartup + 2f;
             TryWire();
         }
 
@@ -93,17 +94,17 @@ namespace ModdingToolkit
         private void TryWire()
         {
             string r;
-            try { r = ConsoleGame.Wire(); }
-            catch (Exception e) { wired = true; ModdingToolkitPlugin.LogSource?.LogWarning("Could not wire the game's console: " + e.GetType().Name + ": " + e.Message); return; }
-            if (r == "no game instance") return;
-            wireTries++;
-            if (r == "wired" || r == "already set")
+            try
             {
-                wired = true;
-                ModdingToolkitPlugin.LogSource?.LogInfo(r == "wired" ? "Console: filled the game's console prefab; F6 opens the game's own console" : "Console: the game's own console prefab is set");
+                if (!ConsoleGame.GameInstanceExists() || !ConsoleGame.GamePrefabNull()) return;   // nothing to do (or not yet)
+                if (searches >= 20) return;                                                        // asset not loaded in this scene
+                searches++;
+                r = ConsoleGame.Wire();
             }
-            else if (r == "field missing") { wired = true; ModdingToolkitPlugin.LogSource?.LogInfo("Console: this game has no console prefab field; F6 uses the toolkit's own window"); }
-            else if (wireTries == 1) ModdingToolkitPlugin.LogSource?.LogInfo("Console: the console prefab asset isn't loaded yet; will look again after scene loads");
+            catch (Exception e) { noField = true; ModdingToolkitPlugin.LogSource?.LogWarning("Could not wire the game's console: " + e.GetType().Name + ": " + e.Message); return; }
+            if (r == "wired") ModdingToolkitPlugin.LogSource?.LogInfo("Console: filled the game's console prefab in scene " + SceneManager.GetActiveScene().name + "; F6 opens the game's own console");
+            else if (r == "field missing") { noField = true; ModdingToolkitPlugin.LogSource?.LogInfo("Console: this game has no console prefab field; F6 uses the toolkit's own window"); }
+            else if (searches == 1 && r == "asset not found") ModdingToolkitPlugin.LogSource?.LogInfo("Console: the console prefab asset isn't loaded in this scene yet; F6 uses the toolkit's own window until it is");
         }
 
         private static void OnLog(string msg, string stack, LogType type)
