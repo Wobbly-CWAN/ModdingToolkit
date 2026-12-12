@@ -18,7 +18,11 @@ namespace ModdingToolkit
         public static void Open(ModPlayer player) => MenuFeature.Open(player);
         public static void Close(ModPlayer player) => MenuFeature.Close(player);
 
-        /// <summary>Relabels the rows on screen from their getters (for a player, or everyone). Use after state changed from elsewhere.</summary>
+        /// <summary>
+        /// Rebuilds the open page from its build callback (for a player, or everyone), so rows can appear or go, for example
+        /// when host rules change. The cursor stays on the same row: matched by label, else the same position. Use it after
+        /// state changed from elsewhere; a row's own press already relabels the page.
+        /// </summary>
         public static void Refresh(ModPlayer player = null) => MenuFeature.Refresh(player);
     }
 
