@@ -6,7 +6,7 @@
     <RootNamespace>ModdingToolkit</RootNamespace>
     <Product>ModdingToolkit</Product>
     <BepInExPluginGuid>cwan.moddingtoolkit</BepInExPluginGuid>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Description>Base layer for Wobbly Life BepInEx mods: ToolkitMod base class, GameInfo and version checks.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591;BepInEx001</NoWarn>
@@ -57,6 +57,16 @@
     <Reference Include="HawkNetworking" HintPath="$(GameManagedDir)/HawkNetworking.dll" Private="false" />
     <Reference Include="HawkNetworkingPlugins" HintPath="$(GameManagedDir)/HawkNetworkingPlugins.dll" Private="false" />
     <Reference Include="ModWobblyLife" HintPath="$(GameManagedDir)/ModWobblyLife.dll" Private="false" />
+    <Reference Include="Sandbox" HintPath="$(GameManagedDir)/Sandbox.dll" Private="false" />
+    <Reference Include="Space" HintPath="$(GameManagedDir)/Space.dll" Private="false" />
+    <Reference Include="Utils" HintPath="$(GameManagedDir)/Utils.dll" Private="false" />
+    <Reference Include="IngameDebugConsole.Runtime" HintPath="$(GameManagedDir)/IngameDebugConsole.Runtime.dll" Private="false" />
+    <Reference Include="Rewired_Core" HintPath="$(GameManagedDir)/Rewired_Core.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(GameManagedDir)/UnityEngine.UI.dll" Private="false" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(GameManagedDir)/Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="Unity.Addressables" HintPath="$(GameManagedDir)/Unity.Addressables.dll" Private="false" />
+    <Reference Include="Unity.ResourceManager" HintPath="$(GameManagedDir)/Unity.ResourceManager.dll" Private="false" />
+    <Reference Include="Unity.Localization" HintPath="$(GameManagedDir)/Unity.Localization.dll" Private="false" />
   </ItemGroup>
   <ItemGroup Condition="'$(WobblyLifeDir)' != ''">
     <Reference Include="Game" HintPath="$(GameManagedDir)/Game.dll" Private="false" Publicize="true" />
@@ -64,6 +74,16 @@
     <Reference Include="HawkNetworking" HintPath="$(GameManagedDir)/HawkNetworking.dll" Private="false" Publicize="true" />
     <Reference Include="HawkNetworkingPlugins" HintPath="$(GameManagedDir)/HawkNetworkingPlugins.dll" Private="false" Publicize="true" />
     <Reference Include="ModWobblyLife" HintPath="$(GameManagedDir)/ModWobblyLife.dll" Private="false" Publicize="true" />
+    <Reference Include="Sandbox" HintPath="$(GameManagedDir)/Sandbox.dll" Private="false" Publicize="true" />
+    <Reference Include="Space" HintPath="$(GameManagedDir)/Space.dll" Private="false" Publicize="true" />
+    <Reference Include="Utils" HintPath="$(GameManagedDir)/Utils.dll" Private="false" Publicize="true" />
+    <Reference Include="IngameDebugConsole.Runtime" HintPath="$(GameManagedDir)/IngameDebugConsole.Runtime.dll" Private="false" Publicize="true" />
+    <Reference Include="Rewired_Core" HintPath="$(GameManagedDir)/Rewired_Core.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(GameManagedDir)/UnityEngine.UI.dll" Private="false" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(GameManagedDir)/Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="Unity.Addressables" HintPath="$(GameManagedDir)/Unity.Addressables.dll" Private="false" />
+    <Reference Include="Unity.ResourceManager" HintPath="$(GameManagedDir)/Unity.ResourceManager.dll" Private="false" />
+    <Reference Include="Unity.Localization" HintPath="$(GameManagedDir)/Unity.Localization.dll" Private="false" />
   </ItemGroup>
 
   <ItemGroup>

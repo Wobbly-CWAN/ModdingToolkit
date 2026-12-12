@@ -1,0 +1,25 @@
+using System;
+
+namespace ModdingToolkit
+{
+    /// <summary>Starts the 0.3.0 features. Each starts on its own: one that fails (an older game without the types it needs) is logged and off, the rest work.</summary>
+    internal static class Features
+    {
+        internal static void Init(ModdingToolkitPlugin plugin)
+        {
+            Start("network", () => NetFeature.Init(plugin));
+            Start("per-world settings", () => WorldFeature.Init(plugin));
+            Start("Mods settings tab", () => SettingsFeature.Init(plugin));
+            Start("in-game mods menu", () => MenuFeature.Init(plugin));
+            Start("debug screen", () => DebugFeature.Init(plugin));
+            Start("console commands", () => ConsoleFeature.Init(plugin));
+        }
+
+        // Each Init is a separate method so a missing game type fails only that feature's JIT, inside this try.
+        private static void Start(string name, Action init)
+        {
+            try { init(); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource.LogWarning($"The {name} feature is off: {e.GetType().Name}: {e.Message}"); }
+        }
+    }
+}

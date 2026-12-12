@@ -1,0 +1,134 @@
+using System;
+using System.Collections.Generic;
+using BepInEx;
+
+namespace ModdingToolkit
+{
+    /// <summary>Who decides, and how mods talk across machines. Read the properties when you need them; never cache them in Awake.</summary>
+    public static class Net
+    {
+        /// <summary>True on the host and in offline play: this machine simulates the world and decides. False on the main menu before any session.</summary>
+        public static bool IsAuthority => Safe(() => NetFeature.IsAuthority(), false);
+
+        /// <summary>True in offline play (including split-screen).</summary>
+        public static bool IsOffline => Safe(() => NetFeature.IsOffline(), false);
+
+        /// <summary>True when connected to someone else's game.</summary>
+        public static bool IsOnlineClient => Safe(() => NetFeature.IsOnlineClient(), false);
+
+        /// <summary>True while a world session exists (offline, hosting or joined).</summary>
+        public static bool InSession => Safe(() => NetFeature.InSession(), false);
+
+        /// <summary>The players on this PC, in local order (index 0 first).</summary>
+        public static IReadOnlyList<ModPlayer> LocalPlayers => Safe(() => NetFeature.LocalPlayers(), NoPlayers);
+
+        /// <summary>Every player this machine knows about. On the authority that is everyone in the session.</summary>
+        public static IReadOnlyList<ModPlayer> Players => Safe(() => NetFeature.Players(), NoPlayers);
+
+        /// <summary>Remote machines with ModdingToolkit that answered the toolkit's hello. On a client: at most the host.</summary>
+        public static IReadOnlyList<ModPeer> Peers => Safe(() => NetFeature.Peers(), NoPeers);
+
+        /// <summary>On a client: whether the host has ModdingToolkit (Unknown until the hello or its timeout). On the authority: Present.</summary>
+        public static PeerState HostToolkit => Safe(() => NetFeature.HostToolkit(), PeerState.Unknown);
+
+        /// <summary>The channel for a mod. Its name defaults to the mod's GUID; one mod can open several by name.</summary>
+        public static ModChannel Channel(BaseUnityPlugin mod, string name = null) => NetFeature.Channel(mod, name);
+
+        private static readonly ModPlayer[] NoPlayers = new ModPlayer[0];
+        private static readonly ModPeer[] NoPeers = new ModPeer[0];
+        private static bool warned;
+
+        // NetFeature touches HawkNetworking; on a game build without the members it needs, the call fails when it's compiled.
+        // Callers get the default, and one warning is logged.
+        private static T Safe<T>(Func<T> read, T fallback)
+        {
+            try { return read(); }
+            catch (Exception e)
+            {
+                if (!warned) { warned = true; ModdingToolkitPlugin.LogSource?.LogWarning("Net facade unavailable on this game build: " + e.GetType().Name + ": " + e.Message); }
+                return fallback;
+            }
+        }
+
+        /// <summary>A remote machine with the toolkit is ready for channel traffic.</summary>
+        public static event Action<ModPeer> PeerReady { add => NetFeature.PeerReady += value; remove => NetFeature.PeerReady -= value; }
+
+        /// <summary>A remote machine left, or the session ended.</summary>
+        public static event Action<ModPeer> PeerLeft { add => NetFeature.PeerLeft += value; remove => NetFeature.PeerLeft -= value; }
+
+        /// <summary>A world session started (offline, hosting or joined) or ended.</summary>
+        public static event Action SessionChanged { add => NetFeature.SessionChanged += value; remove => NetFeature.SessionChanged -= value; }
+    }
+
+    /// <summary>Whether a remote machine has something: not known yet, there, or not there (timed out).</summary>
+    public enum PeerState { Unknown, Present, Absent }
+
+    /// <summary>A remote machine running ModdingToolkit. No game types; compare by <see cref="Id"/>.</summary>
+    public sealed class ModPeer
+    {
+        internal ModPeer(uint connectionId, string name, bool isHost) { ConnectionId = connectionId; Name = name ?? ""; IsHost = isHost; }
+        internal readonly HashSet<string> Channels = new HashSet<string>();
+        internal readonly Dictionary<string, string> Mods = new Dictionary<string, string>();
+
+        public uint ConnectionId { get; }
+        public string Id => ConnectionId.ToString();
+        public string Name { get; }
+        /// <summary>True when this peer is the session's host.</summary>
+        public bool IsHost { get; }
+        /// <summary>Whether the peer opened a channel of that name.</summary>
+        public bool HasChannel(string name) => Channels.Contains(name);
+        /// <summary>The peer's ToolkitMods by GUID, with versions, from its hello.</summary>
+        public IReadOnlyDictionary<string, string> ModVersions => Mods;
+        public override string ToString() => $"{Name} ({Id}{(IsHost ? ", host" : "")})";
+    }
+
+    /// <summary>
+    /// A named message channel between machines, over one custom game message id. Payloads are byte arrays, at most
+    /// <see cref="MaxPayload"/> bytes. Offline nothing goes on the wire: local players are on this machine, so handle them directly.
+    /// Received fires on the main thread with a copy of the payload; handlers are guarded.
+    /// </summary>
+    public sealed class ModChannel
+    {
+        internal ModChannel(string name, BaseUnityPlugin owner) { Name = name; Owner = owner; }
+        internal BaseUnityPlugin Owner { get; }
+
+        public const int MaxPayload = 1000;
+        public string Name { get; }
+
+        /// <summary>On a client: whether the host opened this channel. On the authority: Present.</summary>
+        public PeerState HostHasChannel => NetFeature.HostHasChannel(this);
+
+        public void SendToHost(byte[] payload) => NetFeature.SendToHost(this, payload);
+        public void SendToClients(byte[] payload) => NetFeature.SendToClients(this, payload);
+        public void SendTo(ModPeer peer, byte[] payload) => NetFeature.SendTo(this, peer, payload);
+
+        /// <summary>A message arrived: the sending peer and the payload.</summary>
+        public event Action<ModPeer, byte[]> Received;
+        /// <summary>A peer that has this channel became ready (send it your state here).</summary>
+        public event Action<ModPeer> PeerJoined;
+
+        internal void RaiseReceived(ModPeer from, byte[] data) => Callbacks.Guard(Owner, "channel " + Name, () => Received?.Invoke(from, data));
+        internal void RaisePeerJoined(ModPeer peer) => Callbacks.Guard(Owner, "channel " + Name, () => PeerJoined?.Invoke(peer));
+    }
+
+    /// <summary>Which machines a mod must be installed on. The toolkit logs it at session start; the catalog mirrors it as x_cwan_network.</summary>
+    public enum NetworkSide
+    {
+        /// <summary>Only changes this PC (visuals, UI). Fine in any session.</summary>
+        Local,
+        /// <summary>Works when the host has it; clients may have it for extras.</summary>
+        Host,
+        /// <summary>Every player needs it.</summary>
+        Everyone,
+    }
+
+    /// <summary>Declares a plugin's <see cref="NetworkSide"/>. Put it on the class with [BepInPlugin].</summary>
+    [AttributeUsage(AttributeTargets.Class, Inherited = false)]
+    public sealed class ModNetworkAttribute : Attribute
+    {
+        public ModNetworkAttribute(NetworkSide side) { Side = side; }
+        public NetworkSide Side { get; }
+        /// <summary>Bump only when the mod's wire format changes.</summary>
+        public int Protocol { get; set; } = 1;
+    }
+}

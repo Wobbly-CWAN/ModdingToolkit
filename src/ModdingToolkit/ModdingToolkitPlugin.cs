@@ -68,6 +68,8 @@ namespace ModdingToolkit
             }
             catch (Exception e) { Logger.LogError("Could not hide the manager GameObject: " + e); }
 
+            Features.Init(this);
+
             try
             {
                 SceneManager.sceneLoaded += OnSceneLoaded;
