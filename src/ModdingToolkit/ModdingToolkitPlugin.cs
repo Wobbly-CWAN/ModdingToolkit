@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using BepInEx;
+using BepInEx.Bootstrap;
+using BepInEx.Configuration;
+using HarmonyLib;
 using BepInEx.Logging;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -16,6 +19,15 @@ namespace ModdingToolkit
 
         private bool quitting;
 
+        private ConfigEntry<bool> showModdedLabel;
+        private Type mainMenuType;
+        private bool mainMenuTypeLooked;
+        private bool labelBroken;
+        private bool menuVisible;
+        private float nextMenuCheck;
+        private string labelText;
+        private GUIStyle labelStyle, shadowStyle;
+
         public ModdingToolkitPlugin()
         {
             LogSource = Logger;
@@ -25,6 +37,13 @@ namespace ModdingToolkit
 
         private void Awake()
         {
+            try
+            {
+                showModdedLabel = Config.Bind("Display", "ShowModdedLabel", true,
+                    "Show a small \"Modded\" label in the bottom-left corner of the main menu, so a modded game is easy to tell from the plain Steam one.");
+            }
+            catch (Exception e) { Logger.LogError("Could not bind the ShowModdedLabel setting: " + e); }
+
             // First, before the game can load a save: give a CWAN copy its own save folder.
             // If this folder is a copy and the redirect fails, stop the game rather than let a
             // modded game write into the Steam-synced saves.
@@ -63,6 +82,72 @@ namespace ModdingToolkit
             try { PrintBanner(); }
             catch (Exception e) { Logger.LogError("Banner failed: " + e); }
             foreach (var mod in ToolkitMod.Snapshot()) mod.RaiseLoaded();
+        }
+
+        private void Update()
+        {
+            if (labelBroken || showModdedLabel == null || !showModdedLabel.Value) { menuVisible = false; return; }
+            if (Time.unscaledTime < nextMenuCheck) return;
+            nextMenuCheck = Time.unscaledTime + 1f;
+            try
+            {
+                if (!mainMenuTypeLooked)
+                {
+                    mainMenuTypeLooked = true;
+                    mainMenuType = AccessTools.TypeByName("UIMainMenu");
+                    if (mainMenuType == null || !typeof(UnityEngine.Object).IsAssignableFrom(mainMenuType))
+                    {
+                        mainMenuType = null;
+                        Logger.LogInfo("Game has no UIMainMenu type; the Modded label is off");
+                    }
+                }
+                if (mainMenuType == null) { menuVisible = false; return; }
+                menuVisible = UnityEngine.Object.FindObjectOfType(mainMenuType) != null;
+                if (menuVisible && labelText == null) labelText = BuildLabelText();
+            }
+            catch (Exception e)
+            {
+                labelBroken = true;
+                menuVisible = false;
+                Logger.LogWarning("Modded label turned off after an error: " + e);
+            }
+        }
+
+        private static string BuildLabelText()
+        {
+            int count = 0;
+            foreach (var kv in Chainloader.PluginInfos)
+                if (kv.Key != PluginGuid) count++;
+            return count == 0 ? "Modded" : "Modded \u00B7 " + count + (count == 1 ? " mod" : " mods");
+        }
+
+        private void OnGUI()
+        {
+            if (!menuVisible || labelBroken || labelText == null) return;
+            try
+            {
+                if (labelStyle == null)
+                {
+                    labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.LowerLeft, wordWrap = false };
+                    labelStyle.normal.textColor = Color.white;
+                    shadowStyle = new GUIStyle(labelStyle);
+                    shadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.9f);
+                }
+                var size = labelStyle.CalcSize(new GUIContent(labelText));
+                var box = new Rect(8f, Screen.height - size.y - 14f, size.x + 12f, size.y + 6f);
+                var old = GUI.color;
+                GUI.color = new Color(0f, 0f, 0f, 0.5f);
+                GUI.DrawTexture(box, Texture2D.whiteTexture);
+                GUI.color = old;
+                var text = new Rect(box.x + 6f, box.y + 3f, size.x, size.y);
+                GUI.Label(new Rect(text.x + 1f, text.y + 1f, text.width, text.height), labelText, shadowStyle);
+                GUI.Label(text, labelText, labelStyle);
+            }
+            catch (Exception e)
+            {
+                labelBroken = true;
+                Logger.LogWarning("Modded label turned off after an error: " + e);
+            }
         }
 
         private void OnDestroy()
