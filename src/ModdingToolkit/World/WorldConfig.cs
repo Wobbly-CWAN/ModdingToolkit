@@ -7,8 +7,10 @@ namespace ModdingToolkit
     /// <summary>
     /// Settings that belong to one world (save slot) rather than to the PC. Stored in the slot's folder
     /// (GameSaves/SaveSlot_N/Mods/&lt;mod GUID&gt;.cfg), so they're deleted and backed up with the world.
-    /// A world that has no file yet takes each setting's default, usually from a global "defaults for new worlds" entry.
-    /// On an online client the local file is ignored: the host decides (the mod syncs its own values over its channel).
+    /// A world that has no file yet takes each setting's default.
+    /// On the authority (host or offline) values come from the slot's file and can be changed. On an online client they are the
+    /// host's values, which the toolkit sends to clients that have the toolkit; there they are read-only.
+    /// Players edit them on the mod's world settings page (pause menu, "Mods", "This world"; see ModSettings.AddWorldPage).
     /// </summary>
     public static class WorldConfig
     {
@@ -27,8 +29,24 @@ namespace ModdingToolkit
         /// <summary>A per-world setting whose default for new worlds comes from a global config entry (read when a world without a file loads).</summary>
         public WorldSetting<T> Bind<T>(string section, string key, ConfigEntry<T> defaultsFrom, string description) => WorldFeature.Bind(this, section, key, () => defaultsFrom.Value, description);
 
-        /// <summary>True while a world's values are loaded (in a world, on the authority).</summary>
-        public bool IsActive => WorldFeature.IsActive(this);
+        /// <summary>
+        /// Opts the mod into per-world activation: an on/off switch (Toolkit.Active in the file) that is off in every world until a
+        /// player turns it on. It's shown first on the mod's world settings page, and the in-game mods menu lists the mod only while
+        /// it's on. Calling it again returns the same switch.
+        /// </summary>
+        public WorldSetting<bool> UseActivation(string label = "Active in this world") => WorldFeature.UseActivation(this, label);
+
+        /// <summary>The activation switch, or null if the mod didn't call <see cref="UseActivation"/>.</summary>
+        public WorldSetting<bool> Activation => WorldFeature.Activation(this);
+
+        /// <summary>True while this world's values are here: loaded from the slot on the authority, or received from the host on a client.</summary>
+        public bool IsLoaded => WorldFeature.IsLoaded(this);
+
+        /// <summary>True when the mod is on in this world: values are loaded and the activation switch, if the mod uses one, is on.</summary>
+        public bool IsActivated => WorldFeature.IsActivated(this);
+
+        /// <summary>True when values can be changed on this machine: loaded, on the authority. On a client, setting a value is ignored.</summary>
+        public bool CanEdit => WorldFeature.CanEdit(this);
 
         /// <summary>The loaded world's save slot (1-5), or 0.</summary>
         public int Slot => WorldFeature.Slot(this);
@@ -38,7 +56,19 @@ namespace ModdingToolkit
         internal void RaiseWorldChanged() => Callbacks.Guard(Owner, "WorldConfig.WorldChanged", () => WorldChanged?.Invoke());
     }
 
-    public sealed class WorldSetting<T>
+    /// <summary>Untyped access for the toolkit's settings pages.</summary>
+    internal interface IWorldSetting
+    {
+        WorldConfigFile File { get; }
+        Type ValueType { get; }
+        object BoxedValue { get; set; }
+        object BoxedDefault { get; }
+        string Section { get; }
+        string Key { get; }
+        string Description { get; }
+    }
+
+    public sealed class WorldSetting<T> : IWorldSetting
     {
         internal WorldSetting(WorldConfigFile file, string section, string key, Func<T> defaultValue, string description)
         { File = file; Section = section; Key = key; DefaultValue = defaultValue; Description = description; }
@@ -49,10 +79,15 @@ namespace ModdingToolkit
         public string Key { get; }
         public string Description { get; }
 
-        /// <summary>The value for the loaded world; outside a world, the default. Setting it saves the world's file.</summary>
+        /// <summary>The value for this world; outside a world, the default. Setting it on the authority saves the world's file (and the toolkit sends it to clients); on a client it's ignored.</summary>
         public T Value { get => WorldFeature.Get(this); set => WorldFeature.Set(this, value); }
 
-        /// <summary>The value changed: set by code, or a different world loaded.</summary>
+        WorldConfigFile IWorldSetting.File => File;
+        Type IWorldSetting.ValueType => typeof(T);
+        object IWorldSetting.BoxedValue { get => Value; set => Value = (T)value; }
+        object IWorldSetting.BoxedDefault => DefaultValue();
+
+        /// <summary>The value changed: set by code or a player, a different world loaded, or (on a client) the host sent a new value.</summary>
         public event Action<T> Changed;
         internal void RaiseChanged(T v) => Callbacks.Guard(File.Owner, "WorldSetting " + Key, () => Changed?.Invoke(v));
     }

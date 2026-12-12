@@ -28,6 +28,7 @@ namespace ModdingToolkit
             internal bool Active, Dirty; internal int Slot; internal string Path, TmpPath;
             internal int Failures; internal float RetryAt;
             internal readonly HashSet<string> Warned = new HashSet<string>();
+            internal WorldSetting<bool> Activation; internal string ActivationLabel;
         }
 
         private static readonly Dictionary<string, FileState> ByGuid = new Dictionary<string, FileState>();
@@ -108,7 +109,38 @@ namespace ModdingToolkit
             return s;
         }
 
-        internal static bool IsActive(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) && st.Active;
+        internal static bool IsLoaded(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) && st.Active;
+
+        internal static bool CanEdit(WorldConfigFile f) => IsLoaded(f) && NetFeature.IsAuthority();
+
+        internal static WorldSetting<bool> UseActivation(WorldConfigFile f, string label)
+        {
+            var st = ByFile[f];
+            if (st.Activation == null)
+            {
+                st.ActivationLabel = string.IsNullOrEmpty(label) ? "Active in this world" : label;
+                st.Activation = Bind<bool>(f, "Toolkit", "Active", () => false, "Whether " + st.Guid + " is on in this world");
+            }
+            return st.Activation;
+        }
+
+        internal static WorldSetting<bool> Activation(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) ? st.Activation : null;
+        internal static string ActivationLabel(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) ? st.ActivationLabel : null;
+
+        internal static bool IsActivated(WorldConfigFile f)
+        {
+            if (!ByFile.TryGetValue(f, out var st) || !st.Active) return false;
+            return st.Activation == null || st.Activation.Value;
+        }
+
+        /// <summary>The mod's per-world file if it has one; never creates it.</summary>
+        internal static WorldConfigFile Find(BaseUnityPlugin mod)
+        {
+            if (mod == null) return null;
+            string guid;
+            try { guid = mod.Info.Metadata.GUID; } catch { return null; }
+            return guid != null && ByGuid.TryGetValue(guid, out var st) ? st.File : null;
+        }
         internal static int Slot(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) && st.Active ? st.Slot : 0;
 
         internal static T Get<T>(WorldSetting<T> s) => ByFile[s.File].Active ? s.Current : SafeDefault(s);

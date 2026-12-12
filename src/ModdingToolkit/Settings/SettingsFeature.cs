@@ -23,6 +23,7 @@ namespace ModdingToolkit
             internal string Title;
             internal Action<SettingsPage> Build;
             internal bool IsToolkit;
+            internal bool IsWorld;   // a "This world" page (AddWorldPage) rather than an "All worlds" one
         }
 
         private sealed class Pending
@@ -71,8 +72,18 @@ namespace ModdingToolkit
             if (build == null) throw new ArgumentNullException(nameof(build));
             if (string.IsNullOrEmpty(title)) title = Callbacks.Name(mod);
             foreach (var r in registrations)
-                if (r.Owner == mod && r.Title == title) { r.Build = build; return; }
+                if (!r.IsWorld && r.Owner == mod && r.Title == title) { r.Build = build; return; }
             registrations.Add(new Registration { Owner = mod, Title = title, Build = build });
+        }
+
+        internal static void AddWorldPage(BaseUnityPlugin mod, string title, Action<SettingsPage> build)
+        {
+            if (mod == null) throw new ArgumentNullException(nameof(mod));
+            if (build == null) throw new ArgumentNullException(nameof(build));
+            if (string.IsNullOrEmpty(title)) title = Callbacks.Name(mod);
+            foreach (var r in registrations)
+                if (r.IsWorld && r.Owner == mod && r.Title == title) { r.Build = build; return; }
+            registrations.Add(new Registration { Owner = mod, Title = title, Build = build, IsWorld = true });
         }
 
         internal static void AddConfig(BaseUnityPlugin mod, string title)
@@ -86,7 +97,7 @@ namespace ModdingToolkit
         internal static List<Registration> ListPages()
         {
             var list = new List<Registration>(registrations.Count);
-            foreach (var r in registrations) if (!r.IsToolkit) list.Add(r);
+            foreach (var r in registrations) if (!r.IsToolkit && !r.IsWorld) list.Add(r);
             foreach (var r in registrations) if (r.IsToolkit) list.Add(r);
             return list;
         }
