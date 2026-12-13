@@ -210,7 +210,8 @@ namespace ModdingToolkit
         {
             try
             {
-                if (glyphs == null || ModsWindow.GlyphActionName == null) return null;
+                if (glyphs == null) return ModsWindow.PlainCancelAction;
+                if (ModsWindow.GlyphActionName == null) return null;
                 foreach (var g in glyphs)
                     if (g != null && ReferenceEquals(ModsWindow.GlyphClickButton.GetValue(g), cancel))
                         return ModsWindow.GlyphActionName.GetValue(g) as string;

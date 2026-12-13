@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+Fixes for game 0.9.6.5. Nothing changes on 1.0 and later.
+
+- The Mods window now works on 0.9. That game's Options screen has no controller button hints, so the window reads B itself, as the game does there; A presses the selected button.
+- The mod channel can send on 0.9. 0.3.0 called a send overload that 0.9 lacks, so on 0.9 no channel message went out, from the host or from a client. Now the toolkit picks whichever overload the game has. Not tried in a 0.9 online session yet.
+
 ## 0.3.0
 
 Shared building blocks for mods that need menus, settings or multiplayer. Everything below is new; the 0.1/0.2 API (`ToolkitMod`, `GameInfo`, `[TestedGameVersions]`) is unchanged, so mods built against it keep working.

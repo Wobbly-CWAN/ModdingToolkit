@@ -84,7 +84,7 @@ namespace ModdingToolkit
                 var oc = go.GetComponent<UIOptionsCanvas>() ?? throw new InvalidOperationException("the Options prefab has no UIOptionsCanvas");
                 var lbB = ModsWindow.CanvasLB(oc);
                 var rbB = ModsWindow.CanvasRB(oc);
-                var glyphArr = ModsWindow.CanvasGlyphs.GetValue(oc) as Array;
+                var glyphArr = ModsWindow.CanvasGlyphs != null ? ModsWindow.CanvasGlyphs.GetValue(oc) as Array : null;
 
                 // The page whose prefabs, tab sprites and scroll view are used.
                 var allPages = go.GetComponentsInChildren<UIOptionsPage>(true);
@@ -858,8 +858,19 @@ namespace ModdingToolkit
         /// <summary>As the game's Options canvas does, except that on the mod list A picks the mod, so the Apply glyph (A) is off there.</summary>
         private void UpdateGlyphs(bool feed)
         {
-            if (glyphs == null) return;
             var prompts = UnitySingleton<UIPromptsCanvas>.GetRawInstance();
+            if (glyphs == null)
+            {
+                // No glyphs (games before 1.0): as their Options screen, B cancels; A presses the selected button anyway.
+                if (!feed || (prompts && prompts.IsShowingGeneric())) return;
+                var action = ModsWindow.PlainCancelAction;
+                if (action == null || !cancel) return;
+                bool pressed = false;
+                if (activePlayer != null) pressed = activePlayer.GetButtonDown(action);
+                else if (ReInput.isReady) foreach (var p in ReInput.players.Players) if (p != null && p.GetButtonDown(action)) { pressed = true; break; }
+                if (pressed) cancel.onClick.Invoke();
+                return;
+            }
             if (feed && prompts && prompts.IsShowingGeneric()) return;   // as the game's Options: a prompt's A/B are the prompt's
             var sel = GetSelected();
             bool onButton = false;

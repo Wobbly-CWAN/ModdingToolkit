@@ -49,13 +49,19 @@ namespace ModdingToolkit
             // Resolve everything first: a game without one of these leaves the feature off with nothing patched.
             CanvasLB = Field<UIOptionsCanvas, Button>("lbButton");
             CanvasRB = Field<UIOptionsCanvas, Button>("rbButton");
-            CanvasGlyphs = AccessTools.DeclaredField(typeof(UIOptionsCanvas), "controllerGlypths") ?? throw new MissingFieldException(nameof(UIOptionsCanvas), "controllerGlypths");
-            var glyphType = CanvasGlyphs.FieldType.GetElementType() ?? throw new MissingFieldException(nameof(UIOptionsCanvas), "controllerGlypths[]");
-            GlyphClickButton = AccessTools.DeclaredField(glyphType, "clickButton") ?? throw new MissingFieldException(glyphType.Name, "clickButton");
-            GlyphActionName = AccessTools.DeclaredField(glyphType, "actionName");
-            GlyphUpdate = AccessTools.DeclaredMethod(glyphType, "Update", new[] { typeof(Player) }) ?? throw new MissingMethodException(glyphType.Name, "Update");
-            GlyphPostUpdate = AccessTools.DeclaredMethod(glyphType, "PostUpdate", Type.EmptyTypes) ?? throw new MissingMethodException(glyphType.Name, "PostUpdate");
-            GlyphIsSelected = AccessTools.DeclaredMethod(glyphType, "IsSelected", new[] { typeof(GameObject) }) ?? throw new MissingMethodException(glyphType.Name, "IsSelected");
+            // The bottom buttons' controller glyphs. Games before 1.0 have none: their Options screen reads B itself,
+            // and so does the Mods window then (UpdateGlyphs).
+            CanvasGlyphs = AccessTools.DeclaredField(typeof(UIOptionsCanvas), "controllerGlypths");
+            if (CanvasGlyphs != null)
+            {
+                var glyphType = CanvasGlyphs.FieldType.GetElementType() ?? throw new MissingFieldException(nameof(UIOptionsCanvas), "controllerGlypths[]");
+                GlyphClickButton = AccessTools.DeclaredField(glyphType, "clickButton") ?? throw new MissingFieldException(glyphType.Name, "clickButton");
+                GlyphActionName = AccessTools.DeclaredField(glyphType, "actionName");
+                GlyphUpdate = AccessTools.DeclaredMethod(glyphType, "Update", new[] { typeof(Player) }) ?? throw new MissingMethodException(glyphType.Name, "Update");
+                GlyphPostUpdate = AccessTools.DeclaredMethod(glyphType, "PostUpdate", Type.EmptyTypes) ?? throw new MissingMethodException(glyphType.Name, "PostUpdate");
+                GlyphIsSelected = AccessTools.DeclaredMethod(glyphType, "IsSelected", new[] { typeof(GameObject) }) ?? throw new MissingMethodException(glyphType.Name, "IsSelected");
+            }
+            else ModdingToolkitPlugin.LogSource?.LogInfo("Mods window: this game's Options screen has no controller button glyphs; B (UICancel) closes the window, A presses the selected button.");
             PageSelectionPrefab = Field<UIOptionsPage, UIOptionsMenuSettingSelection>("selectionPrefab");
             PageSliderPrefab = Field<UIOptionsPage, UIOptionsMenuSettingSlider>("sliderPrefab");
             PageLayoutRoot = Field<UIOptionsPage, RectTransform>("layoutRoot");
@@ -170,6 +176,7 @@ namespace ModdingToolkit
                 var mm = __instance;
                 var bc = ButtonCloner.Clone(options, ButtonLabel, () => OpenFromMainMenu(mm));
                 mainMenuButtons.Add(new KeyValuePair<UIMainMenu, ClonedButton>(mm, bc));
+                if (logged.Add("mainmenu added")) ModdingToolkitPlugin.LogSource?.LogInfo("Mods window: added the Mods button to the main menu, after " + options.name);
             }
             catch (Exception e) { Once("mainmenu", "Could not add the Mods button to the main menu: " + e); }
         }
@@ -251,6 +258,22 @@ namespace ModdingToolkit
 
         private static MethodInfo Declared(Type t, string name) =>
             AccessTools.DeclaredMethod(t, name) ?? throw new MissingMethodException(t.Name, name);
+
+        /// <summary>The Rewired action the game's Options screen cancels with when it has no glyphs (0.9.6.5), or null if the game lacks it.</summary>
+        internal static string PlainCancelAction
+        {
+            get
+            {
+                if (plainCancelChecked) return plainCancel;
+                if (!ReInput.isReady) return null;
+                plainCancelChecked = true;
+                try { plainCancel = ReInput.mapping.GetAction("UICancel") != null ? "UICancel" : null; }
+                catch { plainCancel = null; }
+                return plainCancel;
+            }
+        }
+        private static string plainCancel;
+        private static bool plainCancelChecked;
 
         internal static void Once(string key, string message)
         {

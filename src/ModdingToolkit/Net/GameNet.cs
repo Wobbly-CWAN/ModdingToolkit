@@ -7,8 +7,8 @@ using UnityEngine;
 namespace ModdingToolkit
 {
     /// <summary>
-    /// Everything in the network feature that touches a game type. Only public game members are used, so no
-    /// reflection is needed. Signatures use primitives and object only, so NetFeature loads even when a game
+    /// Everything in the network feature that touches a game type. Only public game members are used; reflection
+    /// only picks the send overload the running game has. Signatures use primitives and object only, so NetFeature loads even when a game
     /// build lacks these types (each call fails on its own, inside a try).
     /// </summary>
     internal static class GameNet
@@ -110,8 +110,30 @@ namespace ModdingToolkit
                 if (host != null && Id(host) == connectionId) target = host;
             }
             if (target == null) return false;
-            m.HawkSendMessage(HawkDeliveryMethod.Reliable, MessageId, new ArraySegment<byte>(buffer, 0, buffer.Length), target);
+            if (!sendChecked)
+            {
+                // 1.0 and later send to one connection; 0.9.6.5 only has the params HawkConnection[] overload.
+                var t = typeof(HawkNetworkManager);
+                var seg = typeof(ArraySegment<byte>);
+                sendOne = t.GetMethod("HawkSendMessage", new[] { typeof(HawkDeliveryMethod), typeof(byte), seg, typeof(HawkConnection) }) != null;
+                if (!sendOne) sendMany = t.GetMethod("HawkSendMessage", new[] { typeof(HawkDeliveryMethod), typeof(byte), seg, typeof(HawkConnection[]) });
+                sendChecked = true;
+                if (!sendOne && sendMany == null) throw new MissingMethodException(nameof(HawkNetworkManager), "HawkSendMessage(HawkDeliveryMethod, byte, ArraySegment<byte>, HawkConnection)");
+            }
+            var payload = new ArraySegment<byte>(buffer, 0, buffer.Length);
+            if (sendOne) SendOne(m, payload, target);
+            else sendMany.Invoke(m, new object[] { HawkDeliveryMethod.Reliable, MessageId, payload, new[] { target } });
             return true;
+        }
+
+        private static bool sendChecked, sendOne;
+        private static System.Reflection.MethodInfo sendMany;
+
+        // Its own method: on a game without this overload only this method fails to compile, and it's never called there.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void SendOne(HawkNetworkManager m, ArraySegment<byte> payload, HawkConnection target)
+        {
+            m.HawkSendMessage(HawkDeliveryMethod.Reliable, MessageId, payload, target);
         }
 
         /// <summary>True while a remote connection with that id is still in the manager's player list (authority only).</summary>
