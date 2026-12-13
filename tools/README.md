@@ -55,6 +55,31 @@ member that the GameLibs build compiles but that crashes at JIT time in the game
 
 The same check for a mod: `<repo dir> <project name>`. It builds a temporary copy, so the repo is untouched.
 
+## selftest/
+
+    tools/selftest/run.sh <guid> <test.dll> [exe]
+    tools/selftest/matrix.sh <guid> <test.dll> ["<copy dir>|<exe>" ...]
+    tools/selftest/test-runner.sh
+
+`run.sh` runs one unattended in-game self-test (a `SelfTestPlugin` from `src/ModdingToolkit.Testing`) on one game copy:
+- **Before changing anything, it refuses** when:
+  - a game is running (the Proton prefix is shared);
+  - an input is missing;
+  - a toolkit DLL was built against publicized game DLLs;
+  - an earlier run left parked plugins behind.
+- **Before the run:**
+  - it snapshots the real Steam saves, the copy's save folder and its BepInEx config;
+  - it parks every plugin except ModdingToolkit, and deploys only the test, the kit and `PLUGINS`.
+- **While the game runs,** it stops the game if the save redirect is missing or a plugin fails to load, so the game can't write the real saves.
+- **On every exit, Ctrl+C included,** it puts plugins, toolkit, config and saves back as they were.
+- **It exits 0 only when** the log has `RESULT PASS`, every `EXPECT` and no `REJECT`, and the real saves are unchanged.
+
+The header of `run.sh` lists every setting.
+
+`matrix.sh` runs the same test on several copies and exes (or `MATRIX` from `local.env`) and prints a summary table.
+
+`test-runner.sh` tests `run.sh` offline, with a fake copy, prefix and game, through 15 scenarios: pass, fail, a hang, a crash, a changed real save, the refusals, and more. Run it after any change to `run.sh`. Its fake processes are named "Wobbly Fake", so it's safe while another session plays.
+
 ## launch-proton.sh
 
     tools/launch-proton.sh "<copy dir>" "Wobbly Life_EOS.exe" [game args...]
