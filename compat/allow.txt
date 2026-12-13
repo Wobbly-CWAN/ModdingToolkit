@@ -1,0 +1,14 @@
+# Game references the toolkit may lack on some builds: each is reached behind a version guard, so its absence switches
+# one thing off instead of breaking the toolkit. RefCheck --allow prints these as ALLOWED. See tools/README.md.
+
+# 1.1 and later only. ModSaves reads them by reflection to label why a save was skipped; older builds use the 10 s window.
+SaveGameManager|field|onPostSave
+SaveGameManager|method|get_IsSaving
+
+# 0.9.6.5 has only the HawkConnection[] send overload; GameNet picks whichever exists (0.3.1).
+HawkNetworkManager::HawkSendMessage(HawkNetworking.HawkDeliveryMethod,System.Byte,System.ArraySegment`1<System.Byte>,HawkNetworking.HawkConnection)
+HawkNetworking.HawkNetworkManager|method|HawkSendMessage|HawkNetworking.HawkDeliveryMethod,System.Byte,System.ArraySegment`1<System.Byte>,HawkNetworking.HawkConnection
+
+# 0.9.6.5's Options screen has no controller glyphs; the Mods window reads B itself there (0.3.1).
+UIOptionsButtonControllerGlypth|
+UIOptionsCanvas::controllerGlypths

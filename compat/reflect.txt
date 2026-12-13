@@ -1,0 +1,56 @@
+# Game members the toolkit reaches by reflection that RefCheck can't read from the DLL (the type or name goes through a helper
+# or a variable). Direct AccessTools.Method(typeof(X), "Name") and PatchGroup lookups are read from the IL and aren't listed here.
+# Assembly|Type|kind|name|params (FullName, comma-separated; empty = none; * = any)
+#
+# Settings/ModsWindow.cs, Install: Field<T, F>(name) and Declared(type, name) helpers
+Game|UIOptionsCanvas|field|lbButton|
+Game|UIOptionsCanvas|field|rbButton|
+Game|UIOptionsPage|field|selectionPrefab|
+Game|UIOptionsPage|field|sliderPrefab|
+Game|UIOptionsPage|field|layoutRoot|
+Game|UIOptionsPage|field|tabButton|
+Game|UIOptionsPage|field|tabButton_Show|
+Game|UIOptionsPage|field|tabButton_Hidden|
+Game|UIOptionsMenuSettingSelection|field|titleText|
+Game|UIOptionsMenuSettingSlider|field|titleText|
+Game|UIMainMenu|field|destroyOnRelease|
+Game|UIPauseMenuCanvas|field|playerController|
+Game|UIMainMenu|method|Awake|
+Game|UIPauseMenuCanvas|method|Awake|
+# Settings/ModsWindow.cs, Install: the glyph type is read off UIOptionsCanvas.controllerGlypths at run time. Games before 1.0
+# have neither the field nor the type, and the feature copes, so these are missing on 0.9.6.5 on purpose.
+Game|UIOptionsButtonControllerGlypth|field|clickButton|
+Game|UIOptionsButtonControllerGlypth|field|actionName|
+Game|UIOptionsButtonControllerGlypth|method|Update|Rewired.Player
+Game|UIOptionsButtonControllerGlypth|method|PostUpdate|
+Game|UIOptionsButtonControllerGlypth|method|IsSelected|UnityEngine.GameObject
+#
+# Menu/MenuCanvases.cs, Install: Field<T, F>(name) and Method(type, name, args) helpers
+Game|ModdablePlayerController|field|sandboxUIPrefab|
+Sandbox|UIPlayerBasedSandBoxMenuCanvas|field|bOpen|
+Sandbox|UIPlayerBasedSandBoxMenuCanvas|field|textMenu|
+Sandbox|UIPlayerBasedSandBoxMenuCanvas|field|currentMenu|
+Sandbox|UIPlayerBasedSandBoxMenuCanvas|field|menuHistory|
+Sandbox|UIPlayerBasedSandBoxTextMenu|field|menuButtons|
+Sandbox|UIPlayerBasedSandBoxTextMenuButton|field|titleText|
+Sandbox|UIPlayerBasedSandBoxMenuCanvas|method|Open|
+Sandbox|UIPlayerBasedSandBoxMenuCanvas|method|Close|
+Sandbox|UIPlayerBasedSandBoxMenuCanvas|method|ForceClose|
+Sandbox|UIPlayerBasedSandBoxMenuCanvas|method|DisplayMainMenu|
+Sandbox|UIPlayerBasedSandBoxMenuCanvas|method|DisplayMenu_Internal|SandboxMenuBase,System.Boolean
+Sandbox|UIPlayerBasedSandBoxMenuCanvas|method|OnOpenFinished|
+Sandbox|UIPlayerBasedSandBoxMenuCanvas|method|OnCloseFinished|
+#
+# Net/GameNet.cs, Send: Type.GetMethod picks the one-connection overload (1.0 and later). Game 0.9.6.5 only has the
+# HawkConnection[] overload instead, which is what the fallback uses; uncomment it to check a 0.9.x build.
+HawkNetworking|HawkNetworking.HawkNetworkManager|method|HawkSendMessage|HawkNetworking.HawkDeliveryMethod,System.Byte,System.ArraySegment`1<System.Byte>,HawkNetworking.HawkConnection
+# HawkNetworking|HawkNetworking.HawkNetworkManager|method|HawkSendMessage|HawkNetworking.HawkDeliveryMethod,System.Byte,System.ArraySegment`1<System.Byte>,HawkNetworking.HawkConnection[]
+#
+# SaveGameManager state the saves feature reads by name (GameSaves): onPostSave and IsSaving came in game 1.1, so they're
+# missing on 1.0.0.3 and 0.9.6.5 on purpose.
+Game|SaveGameManager|field|onPostSave|
+Game|SaveGameManager|method|get_IsSaving|
+#
+# tests/ToolkitSelfTest, MainMenuChecks: closes the Early Access notice game 0.9 shows over the main menu.
+Game|UIPromptsCanvas|method|IsShowingEarlyAccessPrompt|
+Game|UIPromptsCanvas|method|HideEarlyAccessPrompt|System.Boolean
