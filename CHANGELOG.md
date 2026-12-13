@@ -2,7 +2,7 @@
 
 ## 0.4.1 (unreleased)
 
-- **Fix: per-world settings could go stale on clients of the Crossplay (EOS) exe.** That build's "reliable" delivery doesn't keep order, so after a lost packet a client could keep an older value until the next change, or, with a large snapshot, until the world reloaded. Hosts now send a new format to clients with 0.4.1 or later: numbered snapshots, applied once complete and only if newer. Clients with 0.3.x or 0.4.0 get the old format, as before, and a 0.4.1 client still reads it from an older host.
+- **Fix: per-world settings could go stale on clients of the Crossplay (EOS) exe.** That build's "reliable" delivery doesn't keep order, so after a lost packet a client could keep an older value until the next change, or, with a large snapshot, until the world reloaded. A new format fixes it: numbered snapshots, applied once complete and only if newer. Clients read it now; hosts send it to clients with 0.4.1 or later once it has been tested between two machines (until then hosts send the old format). Clients with 0.3.x or 0.4.0 always get the old format, and a 0.4.1 client still reads it from an older host.
   - Changed values reach clients up to 0.2 s after they're set, several at once. On a 0.4.1 client a change applies as one update, so a value set and set back within that time fires no Changed there.
 
 ## 0.4.0 (2026-12-13)

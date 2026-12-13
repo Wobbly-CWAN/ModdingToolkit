@@ -33,6 +33,9 @@ namespace ModdingToolkit
         private const int Header1 = 2, Header2 = 14, Clear2Length = 6;
         private const int MaxPending = 4 * 1024 * 1024;
         private static readonly Version FirstV2 = new Version(0, 4, 1);
+        // Off until the two-PC test has run version 2 between machines (toolkit-0.4.md, "WorldSync wire version 2"). Reading
+        // version 2 is always on; with this off, the host sends version 1 to everyone, as 0.4.0 did.
+        private static readonly bool SendV2 = false;
 
         private sealed class Entry { internal string Guid, Id, Value; }
 
@@ -92,7 +95,7 @@ namespace ModdingToolkit
         private static bool CanSend() => chan != null && NetFeature.IsAuthority() && NetFeature.InSession() && !NetFeature.IsOffline();
 
         /// <summary>Whether the peer reads version 2: its hello says ModdingToolkit 0.4.1 or later.</summary>
-        private static bool Speaks2(ModPeer p) => Speaks2(NetFeature.ToolkitVersionOf(p));
+        private static bool Speaks2(ModPeer p) => SendV2 && Speaks2(NetFeature.ToolkitVersionOf(p));
 
         private static bool Speaks2(string version)
         {
