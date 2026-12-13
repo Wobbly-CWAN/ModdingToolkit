@@ -63,9 +63,11 @@ namespace ModdingToolkit
             return false;
         }, false);
 
-        /// <summary>Whether a ToolkitMod with that GUID is loaded on this machine: the same set a peer's hello reports.</summary>
+        /// <summary>Whether a ToolkitMod with that GUID is loaded on this machine, or it's ModdingToolkit's own: the same answer
+        /// <see cref="ModPeer.HasMod"/> gives for a remote machine.</summary>
         internal static bool HereHas(string guid)
         {
+            if (guid == MyPluginInfo.PLUGIN_GUID) return true;
             try { return guid != null && BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue(guid, out var i) && i.Instance is ToolkitMod; }
             catch { return false; }
         }
@@ -124,8 +126,8 @@ namespace ModdingToolkit
         public bool HasChannel(string name) => Channels.Contains(name);
         /// <summary>The peer's ToolkitMods by GUID, with versions, from its hello.</summary>
         public IReadOnlyDictionary<string, string> ModVersions => Mods;
-        /// <summary>Whether the peer runs the ToolkitMod with that GUID (from its hello).</summary>
-        public bool HasMod(string guid) => guid != null && Mods.ContainsKey(guid);
+        /// <summary>Whether the peer runs the ToolkitMod with that GUID (from its hello). Every peer runs ModdingToolkit itself.</summary>
+        public bool HasMod(string guid) => guid != null && (Mods.ContainsKey(guid) || guid == MyPluginInfo.PLUGIN_GUID);
         public override string ToString() => $"{Name} ({Id}{(IsHost ? ", host" : "")})";
     }
 

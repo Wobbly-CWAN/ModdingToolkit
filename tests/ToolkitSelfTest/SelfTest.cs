@@ -360,6 +360,7 @@ namespace ToolkitSelfTest
 
         private void Finish()
         {
+            RestoreWindow();
             try
             {   // put the mod's own config back, so a rerun starts the same
                 _cfgToggle.Value = false; _cfgChoice.Value = "Alpha"; _cfgSlider.Value = 5f;
@@ -391,6 +392,9 @@ namespace ToolkitSelfTest
                 eaHide.Invoke(prompts, new object[] { true });
                 yield return null; yield return null;
             }
+            // 0.9 keeps its loading screen up over the menu for a while: the checks and screenshots below need the menu itself.
+            yield return WaitFor(() => !LoadingUp(), 60f);
+            Check("main menu: the loading screen is gone", !LoadingUp());
 
             var mm = FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
             var oc = UnitySingleton<UIOptionsCanvas>.Instance;
@@ -406,31 +410,28 @@ namespace ToolkitSelfTest
                     .Select(b => b.name + " active " + b.gameObject.activeInHierarchy + " text '" + (b.GetComponentInChildren<TMP_Text>(true)?.text ?? b.GetComponentInChildren<Text>(true)?.text) + "'")));
             if (!btn || !w) yield break;
 
-            // The owner saw the Mods button push the row's last button off screen: every button in its row must be on screen
-            // and inside the row (ButtonRowFit shrinks them evenly when they don't fit).
+            // The owner saw the Mods button push the row's last button off screen (ButtonRowFit), and later sit in an odd place on
+            // one build: at the copy's own window size and at common others, it must line up with the row's own buttons.
             yield return Frames(3);
             yield return Shot("main-menu");
             {
-                var rowT = btn.transform.parent as RectTransform;
-                var canvas = btn.GetComponentInParent<Canvas>();
-                var root = canvas ? canvas.rootCanvas : null;
-                Camera cam = root && root.renderMode != RenderMode.ScreenSpaceOverlay ? root.worldCamera : null;
-                var outside = new List<string>();
-                var corners = new Vector3[4];
-                int n = 0;
-                if (rowT)
-                    foreach (Transform rb in rowT)
-                    {
-                        if (!rb.gameObject.activeInHierarchy || !rb.GetComponent<Button>()) continue;
-                        n++;
-                        ((RectTransform)rb).GetWorldCorners(corners);
-                        var a = RectTransformUtility.WorldToScreenPoint(cam, corners[0]);
-                        var b = RectTransformUtility.WorldToScreenPoint(cam, corners[2]);
-                        if (a.x < -1 || a.y < -1 || b.x > Screen.width + 1 || b.y > Screen.height + 1) outside.Add($"{rb.name} ({a.x:0}..{b.x:0} of {Screen.width})");
-                    }
-                Check("main menu: every button in the Mods button's row is on screen", rowT && n >= 2 && outside.Count == 0,
-                      $"{n} buttons; outside: {string.Join(", ", outside)}");
+                var p0 = ButtonLineProblems(btn, true, out var d0);
+                Check($"main menu at {Screen.width}x{Screen.height} (the copy's own): the Mods button lines up with the row", p0 == "", p0 + " | " + d0);
             }
+            _origRes = new Vector2Int(Screen.width, Screen.height); _origMode = Screen.fullScreenMode; _resChanged = true;
+            foreach (var size in SweepSizes)
+            {
+                Screen.SetResolution(size.x, size.y, FullScreenMode.Windowed);
+                yield return WaitFor(() => Screen.width == size.x && Screen.height == size.y, 3f);
+                yield return Frames(8);
+                if (Screen.width != size.x || Screen.height != size.y) { Info($"window size {size.x}x{size.y} wasn't applied (got {Screen.width}x{Screen.height}); not checked"); continue; }
+                var p = ButtonLineProblems(btn, true, out var d);
+                Check($"main menu at {size.x}x{size.y}: the Mods button lines up with the row", p == "", p + " | " + d);
+                yield return Shot($"main-menu-{size.x}x{size.y}");
+            }
+            RestoreWindow();
+            yield return WaitFor(() => Screen.width == _origRes.x && Screen.height == _origRes.y, 3f);
+            yield return Frames(8);
 
             btn.onClick.Invoke();
             yield return WaitFor(() => WinOpen(w), 3f);
@@ -623,6 +624,85 @@ namespace ToolkitSelfTest
 
         private PlayerController LocalPc() => LocalPlayerController(0);
 
+        // ================================================================== layout of the cloned Mods button
+
+        // Window sizes the main menu is checked at: 16:9, common laptop, 720p, 5:4, 4:3, ultrawide.
+        private static readonly Vector2Int[] SweepSizes =
+            { new Vector2Int(1920, 1080), new Vector2Int(1366, 768), new Vector2Int(1280, 720), new Vector2Int(1280, 1024), new Vector2Int(1024, 768), new Vector2Int(2560, 1080) };
+        private Vector2Int _origRes; private FullScreenMode _origMode; private bool _resChanged;
+
+        // Unity saves the window size into the (shared) Proton prefix when the game quits: put the copy's own back first.
+        private void RestoreWindow()
+        {
+            if (!_resChanged) return;
+            _resChanged = false;
+            try { Screen.SetResolution(_origRes.x, _origRes.y, _origMode); Info($"window size back to {_origRes.x}x{_origRes.y} ({_origMode})"); }
+            catch (Exception e) { L.LogWarning("[selftest] could not put the window size back: " + e.Message); }
+        }
+
+        private static bool LoadingUp()
+        {
+            var l = UnitySingleton<UILoadingCanvas>.GetRawInstance();
+            return l && l.IsShowingLoading();
+        }
+
+        /// <summary>
+        /// What's wrong with where the cloned button sits, or "": on the same line as its row's (or list's) other buttons, the
+        /// same size, right after the button it was cloned from, the same gap as the others, overlapping nothing, on screen.
+        /// <paramref name="detail"/> lists every button's screen rect.
+        /// </summary>
+        private static string ButtonLineProblems(Button mods, bool horizontal, out string detail)
+        {
+            detail = "";
+            var unit = mods.transform;   // the button, or the holder it sits alone in (as ButtonCloner clones it)
+            if (unit.parent && !unit.parent.GetComponent<LayoutGroup>() && unit.parent.parent && unit.parent.parent.GetComponent<LayoutGroup>()
+                && unit.parent.GetComponentsInChildren<Selectable>(true).Length == 1) unit = unit.parent;
+            var row = unit.parent;
+            if (!row) return "no parent";
+            var canvas = mods.GetComponentInParent<Canvas>();
+            var root = canvas ? canvas.rootCanvas : null;
+            Camera cam = root && root.renderMode != RenderMode.ScreenSpaceOverlay ? root.worldCamera : null;
+            var items = new List<(Transform t, string name, Rect r)>();
+            var c = new Vector3[4];
+            foreach (Transform t in row)
+            {
+                if (!t.gameObject.activeInHierarchy || !t.GetComponentInChildren<Selectable>(false) || !(t is RectTransform rt)) continue;
+                rt.GetWorldCorners(c);
+                Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, c[0]), b = RectTransformUtility.WorldToScreenPoint(cam, c[2]);
+                var label = t.GetComponentInChildren<TMP_Text>(true)?.text ?? t.GetComponentInChildren<Text>(true)?.text ?? t.name;
+                items.Add((t, label.Trim(), Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y))));
+            }
+            // visual order: left to right, or top to bottom (screen y grows upwards)
+            items.Sort((p, q) => horizontal ? p.r.center.x.CompareTo(q.r.center.x) : q.r.center.y.CompareTo(p.r.center.y));
+            detail = string.Join(", ", items.Select(i => $"{i.name} {i.r.xMin:0},{i.r.yMin:0} {i.r.width:0}x{i.r.height:0}"));
+            int m = items.FindIndex(i => i.t == unit);
+            if (items.Count < 2 || m < 0) return $"{items.Count} buttons, Mods {(m < 0 ? "not among them" : "alone")}";
+            var problems = new List<string>();
+            var me = items[m];
+            var others = items.Where((i, k) => k != m).ToList();
+            float Median(IEnumerable<float> v) { var l = v.OrderBy(x => x).ToList(); return l[l.Count / 2]; }
+            float cross = Median(others.Select(i => horizontal ? i.r.center.y : i.r.center.x));
+            float myCross = horizontal ? me.r.center.y : me.r.center.x;
+            if (Mathf.Abs(myCross - cross) > 2f) problems.Add($"off the line by {myCross - cross:0} px");
+            float w = Median(others.Select(i => i.r.width)), h = Median(others.Select(i => i.r.height));
+            if (Mathf.Abs(me.r.width - w) > 2f || Mathf.Abs(me.r.height - h) > 2f) problems.Add($"size {me.r.width:0}x{me.r.height:0}, the others {w:0}x{h:0}");
+            if (m == 0 || items[m - 1].t.GetSiblingIndex() != unit.GetSiblingIndex() - 1) problems.Add($"not right after {row.GetChild(Math.Max(0, unit.GetSiblingIndex() - 1)).name}");
+            var gaps = new List<float>();
+            for (int k = 1; k < items.Count; k++)
+                gaps.Add(horizontal ? items[k].r.xMin - items[k - 1].r.xMax : items[k - 1].r.yMin - items[k].r.yMax);
+            if (gaps.Any(g => g < -1f)) problems.Add("overlaps a neighbour");
+            var otherGaps = gaps.Where((g, k) => k != m - 1 && k != m).ToList();   // gaps not touching Mods
+            if (otherGaps.Count > 0)
+            {
+                float g0 = Median(otherGaps);
+                if ((m > 0 && Mathf.Abs(gaps[m - 1] - g0) > 3f) || (m < gaps.Count && Mathf.Abs(gaps[m] - g0) > 3f))
+                    problems.Add($"gaps around it {(m > 0 ? gaps[m - 1].ToString("0") : "-")}/{(m < gaps.Count ? gaps[m].ToString("0") : "-")} px, the others {g0:0}");
+            }
+            var off = items.Where(i => i.r.xMin < -1 || i.r.yMin < -1 || i.r.xMax > Screen.width + 1 || i.r.yMax > Screen.height + 1).Select(i => i.name).ToList();
+            if (off.Count > 0) problems.Add("off screen: " + string.Join(", ", off));
+            return string.Join("; ", problems);
+        }
+
         private static PlayerController LocalPlayerController(int i)
         {
             if (!UnitySingleton<GameInstance>.InstanceExists) return null;
@@ -767,6 +847,11 @@ namespace ToolkitSelfTest
             var btn = FindButton(pm.transform, "Mods");
             Check("pause: the pause menu has a \"Mods\" button", btn != null);
             yield return Shot("pause-menu");
+            if (btn)
+            {
+                var pp = ButtonLineProblems(btn, false, out var pd);
+                Check($"pause at {Screen.width}x{Screen.height}: the Mods button lines up with the list", pp == "", pp + " | " + pd);
+            }
             if (btn)
             {
                 bool flag0 = _wsFlag.Value; int level0 = _wsLevel.Value;
