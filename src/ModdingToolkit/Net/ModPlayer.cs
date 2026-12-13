@@ -65,6 +65,19 @@ namespace ModdingToolkit
         /// <summary>False once the game has destroyed this player's controller (left, dropped out, scene change).</summary>
         public bool IsValid => GameController is UnityEngine.Object o && o != null;
 
+        /// <summary>
+        /// The machine this remote player plays on, when it runs ModdingToolkit; null for this machine's own players and when
+        /// that machine has no toolkit. On a client only the host is a peer (clients don't talk to each other), so other
+        /// clients' players have none there.
+        /// </summary>
+        public ModPeer Peer { get { try { return Net.PeerOf(this); } catch { return null; } } }
+
+        /// <summary>
+        /// Whether this player's machine runs the ToolkitMod with that GUID: true for this machine's players when it's loaded
+        /// here, for a remote player when its peer reported it. False when unknown.
+        /// </summary>
+        public bool HasMod(string guid) => IsLocal ? Net.HereHas(guid) : Peer?.HasMod(guid) == true;
+
         /// <summary>True when both are the same player: the same <see cref="NetworkId"/>.</summary>
         public bool Equals(ModPlayer other) => other != null && other.NetworkId == NetworkId;
         public override bool Equals(object obj) => Equals(obj as ModPlayer);

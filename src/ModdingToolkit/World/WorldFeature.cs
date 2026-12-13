@@ -105,7 +105,7 @@ namespace ModdingToolkit
             return f;
         }
 
-        internal static WorldSetting<T> Bind<T>(WorldConfigFile f, string section, string key, Func<T> def, string description)
+        internal static WorldSetting<T> Bind<T>(WorldConfigFile f, string section, string key, Func<T> def, string description, AcceptableValueBase acceptable = null)
         {
             if (string.IsNullOrEmpty(section) || string.IsNullOrEmpty(key) || section.IndexOfAny(new[] { '=', '\n', '\r', '[', ']' }) >= 0 || key.IndexOfAny(new[] { '=', '\n', '\r', '[', ']' }) >= 0)
                 throw new ArgumentException("section and key must be non-empty and contain none of = [ ] or line breaks");
@@ -117,7 +117,7 @@ namespace ModdingToolkit
                 if (existing is WorldSetting<T> same) return same;
                 throw new InvalidOperationException($"{section}.{key} is already bound with another type");
             }
-            var s = new WorldSetting<T>(f, section, key, def, description);
+            var s = new WorldSetting<T>(f, section, key, def, description) { AcceptableValues = acceptable };
             s.Current = SafeDefault(s);
             st.Settings[id] = s;
             var b = new Bound<T>(s);
@@ -230,8 +230,18 @@ namespace ModdingToolkit
                 if (!loaded || raw == null) v = SafeDefault(s);
                 else
                 {
+                    bool read = true;
                     try { v = (T)TomlTypeConverter.ConvertToValue(raw, typeof(T)); }
-                    catch (Exception e) { Warn($"{s.Section}.{s.Key}: cannot read '{raw}' ({e.Message}); using the default"); v = SafeDefault(s); }
+                    catch (Exception e) { Warn($"{s.Section}.{s.Key}: cannot read '{raw}' ({e.Message}); using the default"); v = SafeDefault(s); read = false; }
+                    // A value from the file or the host that the setting doesn't accept (edited by hand, or written by another
+                    // version of the mod) counts as unreadable: the default, not a clamp, since a clamped value can mean the
+                    // opposite (0 is "no limit" for some settings). The file itself is left as it is.
+                    var a = s.AcceptableValues;
+                    if (read && a != null && a.ValueType == typeof(T) && !a.IsValid(v))
+                    {
+                        Warn($"{s.Section}.{s.Key}: '{raw}' isn't one of the values this setting accepts; using the default");
+                        v = SafeDefault(s);
+                    }
                 }
                 if (EqualityComparer<T>.Default.Equals(s.Current, v)) return;
                 s.Current = v;

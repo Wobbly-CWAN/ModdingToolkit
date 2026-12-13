@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BepInEx;
 using BepInEx.Configuration;
 using UnityEngine;
@@ -43,6 +44,19 @@ namespace ModdingToolkit
         }
 
         internal static List<Section> SnapshotSections() { lock (Sections) return new List<Section>(Sections); }
+
+        private static bool patchStatusShown;
+
+        /// <summary>Adds the "switched off" section the first time a patch group fails; nothing is shown while every group is on.</summary>
+        internal static void ShowPatchStatus()
+        {
+            lock (Sections)
+            {
+                if (patchStatusShown) return;
+                patchStatusShown = true;
+                Sections.Insert(0, new Section { Mod = null, Title = "Switched off on this game version", Lines = () => ModPatches.Failed().Select(g => Callbacks.Name(g.Mod) + ": " + g.FullName + " (" + g.Error + ")") });
+            }
+        }
 
         /// <summary>Runs a mod section guarded. A failing section logs once, then shows an error line until it works again.</summary>
         internal static List<string> Run(Section s, ModPlayer player)

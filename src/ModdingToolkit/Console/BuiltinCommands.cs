@@ -34,6 +34,9 @@ namespace ModdingToolkit
                 var m = kv.Value.Metadata;
                 bool toolkit = kv.Value.Instance is ToolkitMod;
                 sb.Append("\n  ").Append(m.Name).Append(' ').Append(m.Version).Append("  ").Append(m.GUID).Append(toolkit ? "  (ToolkitMod)" : "");
+                if (kv.Value.Instance != null)
+                    foreach (var g in ModPatches.Of(kv.Value.Instance))
+                        if (!g.Active) sb.Append("\n      off: ").Append(g.FullName).Append(" (").Append(g.Error).Append(')');
                 n++;
             }
             c.Reply(n + " plugins:" + sb);
@@ -43,6 +46,7 @@ namespace ModdingToolkit
         {
             c.Reply(DebugInfo.Safe("cmd-scene", DebugInfo.LoadSceneText) ?? "scene unknown");
             c.Reply(DebugInfo.Safe("cmd-gamemode", () => DebugInfo.GamemodeText()) ?? "gamemode unknown");
+            c.Reply(ModWorld.Available ? $"ModWorld: {ModWorld.Kind}, free roam {ModWorld.IsFreeRoam}, freemode {ModWorld.IsFreemode}, save slot {ModWorld.SaveSlot}" : "ModWorld: off on this game version");
         }
 
         private static void Slot(ConsoleCall c) => c.Reply(DebugInfo.Safe("cmd-slot", DebugInfo.SaveSlotText) ?? "save slot unknown");

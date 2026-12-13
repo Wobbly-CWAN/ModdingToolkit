@@ -32,21 +32,18 @@ namespace ModdingToolkit
         /// <summary>
         /// As <see cref="Bind{T}(string, string, T, string)"/>, with the values the setting accepts (for example
         /// <c>new AcceptableValueRange&lt;float&gt;(495f, 5000f)</c>). The console's <c>config</c> command refuses others; values set
-        /// by code are clamped. Without it, <c>config</c> takes any value of the type.
+        /// by code are clamped; a value read from the world's file or received from the host that it doesn't accept counts as unreadable,
+        /// so the setting uses its default (the file is left as it is). Without it, <c>config</c> takes any value of the type.
         /// </summary>
         public WorldSetting<T> Bind<T>(string section, string key, T defaultValue, string description, AcceptableValueBase acceptableValues)
         {
-            var s = WorldFeature.Bind(this, section, key, () => defaultValue, description);
-            s.AcceptableValues = acceptableValues;
-            return s;
+            return WorldFeature.Bind(this, section, key, () => defaultValue, description, acceptableValues);
         }
 
         /// <summary>As <see cref="Bind{T}(string, string, ConfigEntry{T}, string)"/>, with the values the setting accepts.</summary>
         public WorldSetting<T> Bind<T>(string section, string key, ConfigEntry<T> defaultsFrom, string description, AcceptableValueBase acceptableValues)
         {
-            var s = WorldFeature.Bind(this, section, key, () => defaultsFrom.Value, description);
-            s.AcceptableValues = acceptableValues;
-            return s;
+            return WorldFeature.Bind(this, section, key, () => defaultsFrom.Value, description, acceptableValues);
         }
 
         /// <summary>
@@ -90,6 +87,20 @@ namespace ModdingToolkit
         /// <summary>A world's values were loaded or unloaded. Every setting's Changed fires too when its value differs.</summary>
         public event Action WorldChanged;
         internal void RaiseWorldChanged() => Callbacks.Guard(Owner, "WorldConfig.WorldChanged", () => WorldChanged?.Invoke());
+
+        /// <summary>
+        /// The mod should be doing its thing here and now: this world's settings are loaded, the mod is switched on in it (when
+        /// it uses <see cref="UseActivation(string)"/>), and the player is in free roam (<see cref="ModWorld.IsFreeRoam"/>). The
+        /// one check most mods need before acting. Never true on a client whose host lacks the toolkit, since no settings arrive.
+        /// </summary>
+        public bool ActiveHere => Here.Compute(this);
+
+        /// <summary>
+        /// <see cref="ActiveHere"/> changed (checked four times a second and at every world change). The first value raised is
+        /// true; a mod starts out inactive. <see cref="ModScope"/>s begun with this file end just before it's raised with false.
+        /// </summary>
+        public event Action<bool> ActiveHereChanged;
+        internal void RaiseActiveHereChanged(bool v) => Callbacks.Guard(Owner, "WorldConfig.ActiveHereChanged", () => ActiveHereChanged?.Invoke(v));
     }
 
     /// <summary>Untyped access for the toolkit's settings pages.</summary>

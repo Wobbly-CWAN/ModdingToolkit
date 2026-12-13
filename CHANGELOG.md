@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+Shared building blocks so a game update gets fixed once, in the toolkit, instead of in every mod. Everything below is new; nothing public from 0.3 changed, so mods built against 0.3 keep working (tested with Playable Area Expansion 1.0.0 and 1.1.0).
+
+- **Patch groups**: `ModPatches.Group(mod, name, g => ...)` returns a `PatchGroup` (`Active`, `Error`, `Harmony`, `Optional`, `Children`, and lookups that throw clear errors: `Method`, `MethodNoArgs`, `Type`, `Field`, `Property`, `Need`). A group whose setup throws removes its own patches and stays off; the rest of the mod works. Off groups are shown on the mod's settings pages, in a debug screen section and in the console's `mods` command.
+- **The automatic `PatchAll` is all-or-nothing**: a failing patch class no longer leaves the earlier ones applied. New `ToolkitMod.PatchesActive`. The Harmony id stays the mod's GUID.
+- **`ModSafe.Run` / `ModSafe.Get` / `ModSafe.FailureCount`**, and `ManualLogSource.LogOnce` / `ResetOnce` (in `ModLog`).
+- **`ModWorld`**: `Available`, `Kind` (`WorldKind`), `IsFreeRoam`, `IsFreemode`, `SaveSlot`, and the `Loaded` / `Unloading` events. Driven by the game's own scene-load hooks on every supported build.
+- **`ModScope`**: `Begin(mod, name)` or `Begin(worldConfigFile, name)`, `Add(object)`, `OnEnd(undo)`, `End()`; ends by itself on unload, or when the mod stops being active here.
+- **`WorldConfigFile.ActiveHere`** and **`ActiveHereChanged`**.
+- **Players and peers**: `Net.PlayerFor`, `Net.PlayerById`, `Net.HostHasMod`, `ModPlayer.Peer`, `ModPlayer.HasMod`, `ModPeer.HasMod`.
+- **Fix**: a per-world value read from the world's file or received from the host that the setting doesn't accept (out of range, not in the list) loads as the default instead of being used as is. The host now sends clients the values it uses, so both read a bad file the same way. The acceptable values are known from the moment of `Bind`, so a setting bound while a world is loaded is checked too.
+- The console's `scene` command prints `ModWorld`'s view.
+
 ## 0.3.1
 
 Fixes for game 0.9.6.5. Nothing changes on 1.0 and later.

@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+using BepInEx;
+using BepInEx.Logging;
+
+namespace ModdingToolkit
+{
+    /// <summary>
+    /// Runs mod code that must never throw into the game: Harmony prefix and postfix bodies, per-frame updates, event handlers.
+    /// The first failure of each <c>what</c> is logged as an error with the exception; later ones are counted silently, so a
+    /// patch that fails every frame logs one line. The game's own code then runs as if the mod weren't there.
+    /// </summary>
+    /// <example><code>
+    /// static bool Prefix(ref int amount) => ModSafe.Get(Plugin.Instance, "Money prefix", () => { amount *= 2; return true; }, true);
+    /// </code></example>
+    public static class ModSafe
+    {
+        private static readonly Dictionary<string, int> Failures = new Dictionary<string, int>();
+
+        /// <summary>Runs <paramref name="action"/>. Returns false if it threw (logged the first time for this <paramref name="what"/>).</summary>
+        public static bool Run(BaseUnityPlugin mod, string what, Action action)
+        {
+            if (action == null) return true;
+            try { action(); return true; }
+            catch (Exception e) { Failed(mod, what, e); return false; }
+        }
+
+        /// <summary>Returns what <paramref name="f"/> returns, or <paramref name="fallback"/> if it threw (logged the first time).</summary>
+        public static T Get<T>(BaseUnityPlugin mod, string what, Func<T> f, T fallback = default(T))
+        {
+            if (f == null) return fallback;
+            try { return f(); }
+            catch (Exception e) { Failed(mod, what, e); return fallback; }
+        }
+
+        /// <summary>How many times <paramref name="what"/> has failed for this mod since the game started. For tests and debug lines.</summary>
+        public static int FailureCount(BaseUnityPlugin mod, string what)
+        {
+            lock (Failures) return Failures.TryGetValue(Key(mod, what), out var n) ? n : 0;
+        }
+
+        private static void Failed(BaseUnityPlugin mod, string what, Exception e)
+        {
+            int n;
+            lock (Failures)
+            {
+                var k = Key(mod, what);
+                Failures.TryGetValue(k, out n);
+                Failures[k] = ++n;
+            }
+            if (n != 1) return;
+            try
+            {
+                var msg = $"[{Callbacks.Name(mod)}] {what} failed; the game carries on without it (later failures aren't logged): {e}";
+                if (ModdingToolkitPlugin.LogSource != null) ModdingToolkitPlugin.LogSource.LogError(msg);
+                else UnityEngine.Debug.LogError(msg);
+            }
+            catch (Exception) { }
+        }
+
+        private static string Key(BaseUnityPlugin mod, string what)
+        {
+            string guid;
+            try { guid = mod?.Info?.Metadata?.GUID ?? "?"; } catch { guid = "?"; }
+            return guid + "\u0001" + (what ?? "");
+        }
+    }
+
+    /// <summary>Logging helpers for any BepInEx log source.</summary>
+    public static class ModLog
+    {
+        private static readonly Dictionary<ManualLogSource, HashSet<string>> Seen = new Dictionary<ManualLogSource, HashSet<string>>();
+
+        /// <summary>
+        /// Logs <paramref name="message"/> the first time this log source sees <paramref name="key"/>; later calls with the same key
+        /// do nothing. Returns true when it logged. For "this happens every frame, say it once" warnings.
+        /// </summary>
+        public static bool LogOnce(this ManualLogSource log, string key, string message, LogLevel level = LogLevel.Warning)
+        {
+            if (log == null) return false;
+            lock (Seen)
+            {
+                if (!Seen.TryGetValue(log, out var set)) Seen[log] = set = new HashSet<string>();
+                if (!set.Add(key ?? "")) return false;
+            }
+            log.Log(level, message);
+            return true;
+        }
+
+        /// <summary>Forgets <paramref name="key"/>, so the next <see cref="LogOnce"/> with it logs again (for example after the thing worked).</summary>
+        public static void ResetOnce(this ManualLogSource log, string key)
+        {
+            if (log == null) return;
+            lock (Seen) { if (Seen.TryGetValue(log, out var set)) set.Remove(key ?? ""); }
+        }
+    }
+}

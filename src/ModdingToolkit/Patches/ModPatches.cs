@@ -1,0 +1,196 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using BepInEx;
+using HarmonyLib;
+
+namespace ModdingToolkit
+{
+    /// <summary>
+    /// Named, all-or-nothing groups of Harmony patches, so a game update that breaks one part of a mod switches off only that
+    /// part. A group whose setup throws (a renamed method, a missing type, a transpiler that no longer matches) removes every
+    /// patch it made and stays off; the mod reads <see cref="PatchGroup.Active"/> and keeps working without it. Off groups
+    /// show up on the mod's settings pages, the debug screen and the console's <c>mods</c> command with no code in the mod.
+    /// </summary>
+    public static class ModPatches
+    {
+        private static readonly Dictionary<BaseUnityPlugin, List<PatchGroup>> ByMod = new Dictionary<BaseUnityPlugin, List<PatchGroup>>();
+
+        /// <summary>
+        /// Runs <paramref name="apply"/> with a new group whose Harmony instance is "&lt;mod GUID&gt;.&lt;name&gt;". Patch with
+        /// <see cref="PatchGroup.Harmony"/> and look members up with <see cref="PatchGroup.Method(Type, string, Type[])"/> and
+        /// friends, which throw a clear error when the member is gone. If anything throws, the group's patches (and its
+        /// <see cref="PatchGroup.Optional"/> children's) are removed and the group is off. Never throws.
+        /// </summary>
+        public static PatchGroup Group(BaseUnityPlugin mod, string name, Action<PatchGroup> apply)
+        {
+            if (mod == null) throw new ArgumentNullException(nameof(mod));
+            if (string.IsNullOrEmpty(name)) throw new ArgumentException("a patch group needs a name", nameof(name));
+            var g = new PatchGroup(mod, name, null, new Harmony(mod.Info.Metadata.GUID + "." + IdPart(name)));
+            Register(g);
+            g.Run(apply);
+            return g;
+        }
+
+        /// <summary>The mod's patch groups, in the order they were made (its default group first, if it has one).</summary>
+        public static IReadOnlyList<PatchGroup> Of(BaseUnityPlugin mod)
+        {
+            lock (ByMod) return mod != null && ByMod.TryGetValue(mod, out var l) ? l.ToList() : new List<PatchGroup>();
+        }
+
+        /// <summary>The groups that are off, of every mod. For the toolkit's status displays.</summary>
+        internal static List<PatchGroup> Failed()
+        {
+            lock (ByMod) return ByMod.Values.SelectMany(l => l).Where(g => !g.Active).ToList();
+        }
+
+        /// <summary>A group around an existing Harmony instance: ToolkitMod's default patches, which keep the GUID as their id.</summary>
+        internal static PatchGroup Default(BaseUnityPlugin mod, Harmony harmony, Action<Harmony> apply)
+        {
+            var g = new PatchGroup(mod, PatchGroup.DefaultName, null, harmony) { IsDefault = true };
+            Register(g);
+            g.Run(x => apply(x.Harmony));
+            return g;
+        }
+
+        internal static void Register(PatchGroup g)
+        {
+            lock (ByMod)
+            {
+                if (!ByMod.TryGetValue(g.Mod, out var l)) ByMod[g.Mod] = l = new List<PatchGroup>();
+                l.Add(g);
+            }
+        }
+
+        /// <summary>A Harmony id part: lower case, spaces as dashes.</summary>
+        internal static string IdPart(string name) => name.Trim().ToLowerInvariant().Replace(' ', '-');
+
+        /// <summary>The line a settings page shows for a group that is off.</summary>
+        internal static string OffText(PatchGroup g) =>
+            g.IsDefault
+                ? "This mod's changes to the game don't fit this game version, so it does nothing here."
+                : g.Name + " isn't available on this game version.";
+    }
+
+    /// <summary>One named group of patches. See <see cref="ModPatches.Group"/>.</summary>
+    public sealed class PatchGroup
+    {
+        internal const string DefaultName = "patches";
+
+        private readonly List<PatchGroup> children = new List<PatchGroup>();
+        private bool running, ran;
+
+        /// <summary>ToolkitMod's automatic patches (<see cref="ToolkitMod.PatchesActive"/>).</summary>
+        internal bool IsDefault;
+
+        internal PatchGroup(BaseUnityPlugin mod, string name, PatchGroup parent, Harmony harmony)
+        { Mod = mod; Name = name; Parent = parent; Harmony = harmony; }
+
+        /// <summary>The mod that made the group.</summary>
+        public BaseUnityPlugin Mod { get; }
+
+        /// <summary>The group's name, as shown to players ("Teleport").</summary>
+        public string Name { get; }
+
+        /// <summary>The group an <see cref="Optional"/> child belongs to; null for a top-level group.</summary>
+        public PatchGroup Parent { get; }
+
+        /// <summary>The group's own Harmony instance. Patch with this one, so the group can remove exactly its patches.</summary>
+        public Harmony Harmony { get; }
+
+        /// <summary>True once setup finished without throwing, and while no parent failed. Read it before using what the group patches.</summary>
+        public bool Active { get; private set; }
+
+        /// <summary>Why the group is off ("MissingMethodException: ..."), or null while it's on.</summary>
+        public string Error { get; private set; }
+
+        /// <summary>The <see cref="Optional"/> children made during setup.</summary>
+        public IReadOnlyList<PatchGroup> Children => children.ToList();
+
+        /// <summary>
+        /// A child group, set up right away with its own Harmony instance ("&lt;parent id&gt;.&lt;name&gt;"). If the child throws,
+        /// only the child is off; the parent carries on. If the parent fails later, the child's patches go too.
+        /// </summary>
+        public PatchGroup Optional(string name, Action<PatchGroup> apply)
+        {
+            if (string.IsNullOrEmpty(name)) throw new ArgumentException("a patch group needs a name", nameof(name));
+            var g = new PatchGroup(Mod, name, this, new Harmony(Harmony.Id + "." + ModPatches.IdPart(name)));
+            children.Add(g);
+            ModPatches.Register(g);
+            if (ran && !Active) { g.Error = "its group " + Name + " is off"; return g; }   // added after the parent failed
+            g.Run(apply);
+            return g;
+        }
+
+        /// <summary>The member, or a clear <see cref="MissingMemberException"/> naming <paramref name="what"/> if it's null.</summary>
+        public T Need<T>(T member, string what) where T : class =>
+            member ?? throw new MissingMemberException("not found on this game version: " + what);
+
+        /// <summary>A loaded type by name ("Namespace.Type", or just "Type" for the game's global types), or a clear error.</summary>
+        public Type Type(string typeName) => Need(AccessTools.TypeByName(typeName), "type " + typeName);
+
+        /// <summary>
+        /// A method declared on <paramref name="type"/> or a base type, any visibility. With <paramref name="args"/> it must match
+        /// those parameter types exactly; with none given, the name must be unique. Throws a clear error when it's gone.
+        /// </summary>
+        public MethodInfo Method(Type type, string name, params Type[] args) =>
+            Need(args == null || args.Length == 0 ? AccessTools.Method(type, name) : AccessTools.Method(type, name, args), Describe(type, name, args));
+
+        /// <summary>As <see cref="Method(Type, string, Type[])"/>, finding the type by name first.</summary>
+        public MethodInfo Method(string typeName, string name, params Type[] args) => Method(Type(typeName), name, args);
+
+        /// <summary>A method that takes no parameters (where <see cref="Method(Type, string, Type[])"/> with none means "any").</summary>
+        public MethodInfo MethodNoArgs(Type type, string name) => Need(AccessTools.Method(type, name, System.Type.EmptyTypes), type.Name + "." + name + "()");
+
+        /// <summary>A field declared on <paramref name="type"/> or a base type, any visibility, or a clear error.</summary>
+        public FieldInfo Field(Type type, string name) => Need(AccessTools.Field(type, name), type.Name + "." + name);
+
+        /// <summary>A property getter or setter's owner, any visibility, or a clear error.</summary>
+        public PropertyInfo Property(Type type, string name) => Need(AccessTools.Property(type, name), type.Name + "." + name);
+
+        private static string Describe(Type type, string name, Type[] args) =>
+            (type == null ? "?" : type.Name) + "." + name + (args == null || args.Length == 0 ? "" : "(" + string.Join(", ", args.Select(a => a?.Name ?? "?")) + ")");
+
+        internal void Run(Action<PatchGroup> apply)
+        {
+            if (running) throw new InvalidOperationException("patch group " + Name + " is already running");
+            running = true;
+            try
+            {
+                apply?.Invoke(this);
+                Active = true;
+                Error = null;
+            }
+            catch (Exception e)
+            {
+                Fail(Describe(e));
+            }
+            finally { running = false; ran = true; }
+        }
+
+        private void Fail(string reason)
+        {
+            Active = false;
+            Error = reason;
+            foreach (var c in children) { if (c.Active) c.Fail("its group " + Name + " is off"); }
+            try { Harmony.UnpatchSelf(); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning($"[{Callbacks.Name(Mod)}] removing the patches of {FullName} failed: {e.Message}"); }
+            ModdingToolkitPlugin.LogSource?.LogError($"[{Callbacks.Name(Mod)}] {FullName} is off on this game version ({reason}); the rest of the mod keeps working.");
+            DebugFeature.ShowPatchStatus();
+        }
+
+        internal string FullName => Parent == null ? Name : Parent.FullName + " > " + Name;
+
+        private static string Describe(Exception e)
+        {
+            // HarmonyX wraps the real cause (a missing member, a JIT failure) in its own exceptions.
+            var inner = e;
+            while ((inner is TargetInvocationException || inner is HarmonyException || inner.GetType().Name == "HarmonyException") && inner.InnerException != null) inner = inner.InnerException;
+            return inner.GetType().Name + ": " + inner.Message;
+        }
+
+        /// <inheritdoc/>
+        public override string ToString() => FullName + (Active ? " (on)" : " (off: " + Error + ")");
+    }
+}

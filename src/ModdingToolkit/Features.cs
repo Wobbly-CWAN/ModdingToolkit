@@ -2,13 +2,14 @@ using System;
 
 namespace ModdingToolkit
 {
-    /// <summary>Starts the 0.3.0 features. Each starts on its own: one that fails (an older game without the types it needs) is logged and off, the rest work.</summary>
+    /// <summary>Starts the toolkit's features. Each starts on its own: one that fails (an older game without the types it needs) is logged and off, the rest work.</summary>
     internal static class Features
     {
         internal static void Init(ModdingToolkitPlugin plugin)
         {
             Start("network", () => NetFeature.Init(plugin));
             Start("per-world settings", () => WorldFeature.Init(plugin));
+            Start("world events", () => WorldEvents.Init(plugin));
             Start("Mods window", () => SettingsFeature.Init(plugin));
             Start("in-game mods menu", () => MenuFeature.Init(plugin));
             Start("debug screen", () => DebugFeature.Init(plugin));

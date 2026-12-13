@@ -17,12 +17,21 @@ namespace ModdingToolkit
     {
         private static readonly List<ToolkitMod> Registry = new List<ToolkitMod>();
         private bool _loadedRaised;
+        private bool _autoPatch;
+        private PatchGroup _defaultPatches;
 
         /// <summary>Log source of this mod.</summary>
         protected ManualLogSource Log => Logger;
 
         /// <summary>The Harmony instance of this mod (null if setup failed).</summary>
         protected Harmony Harmony { get; private set; }
+
+        /// <summary>
+        /// True when the automatic patches (<see cref="ApplyPatches"/>) all went in, and also when <see cref="AutoPatch"/> is off.
+        /// The automatic patches are all-or-nothing: if one fails (a game update renamed what it patches), every one of them is
+        /// removed, so the mod never runs half-patched. Mods that patch in parts use <see cref="ModPatches.Group"/> instead.
+        /// </summary>
+        public bool PatchesActive => !_autoPatch || (_defaultPatches != null && _defaultPatches.Active);
 
         /// <summary>Return false to skip the automatic PatchAll. Read from the base constructor, so return a constant.</summary>
         protected virtual bool AutoPatch => true;
@@ -40,10 +49,12 @@ namespace ModdingToolkit
                 lock (Registry) Registry.Add(this);
                 ModdingToolkitPlugin.NotifyRegistered(this);
                 CheckTestedVersions();
-                if (AutoPatch)
+                _autoPatch = AutoPatch;
+                if (_autoPatch)
                 {
+                    // Keeps the GUID as the Harmony id: released mods read Harmony.GetPatchedMethods(), which filters by it.
                     Harmony = new Harmony(Info.Metadata.GUID);
-                    ApplyPatches(Harmony);
+                    _defaultPatches = ModPatches.Default(this, Harmony, ApplyPatches);
                 }
             }
             catch (Exception e)

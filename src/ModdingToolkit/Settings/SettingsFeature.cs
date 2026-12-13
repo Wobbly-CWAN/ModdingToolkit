@@ -165,6 +165,10 @@ namespace ModdingToolkit
         internal static SettingsPage BuildPage(Entry e)
         {
             var page = new SettingsPage(e.Owner);
+            // Parts of the mod that are off on this game version, said where the player would look for them.
+            foreach (var g in ModPatches.Of(e.Owner))
+                if (!g.Active && (g.Parent == null || g.Parent.Active))
+                    page.Rows.Add(new SettingsRow(SettingsRowKind.Note, ModPatches.OffText(g), null, null, 0, 0));
             if (e.Activation != null)
                 page.Rows.Add(new SettingsRow(SettingsRowKind.Toggle, e.ActivationLabel, null, null, 0, 0) { World = e.Activation });
             if (e.Build != null) Callbacks.Guard(e.Owner, $"settings page '{e.Title}'", () => e.Build(page));

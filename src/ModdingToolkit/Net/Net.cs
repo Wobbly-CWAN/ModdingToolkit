@@ -39,6 +39,42 @@ namespace ModdingToolkit
         /// <summary>The channel for a mod. Its name defaults to the mod's GUID; one mod can open several by name.</summary>
         public static ModChannel Channel(BaseUnityPlugin mod, string name = null) => NetFeature.Channel(mod, name);
 
+        /// <summary>
+        /// The player of a game PlayerController (passed as object, so no game type is in the toolkit's API), as listed in
+        /// <see cref="Players"/>. Null for null, a destroyed controller, one not on the network yet, and on any failure.
+        /// Use it in patches that get a controller from the game.
+        /// </summary>
+        public static ModPlayer PlayerFor(object controller) => Safe(() => ModdingToolkit.Players.For(controller), null);
+
+        /// <summary>The player with that <see cref="ModPlayer.NetworkId"/> (the same on every machine), or null.</summary>
+        public static ModPlayer PlayerById(uint networkId) => Safe(() => ModdingToolkit.Players.ByNetworkId(networkId), null);
+
+        /// <summary>
+        /// Whether the machine that decides runs the plugin with that GUID: this machine on the host and offline, the host on an
+        /// online client (false until its hello arrives, and when it has no ModdingToolkit). Peers report only ToolkitMods.
+        /// </summary>
+        public static bool HostHasMod(string guid) => Safe(() =>
+        {
+            if (string.IsNullOrEmpty(guid)) return false;
+            if (NetFeature.IsAuthority()) return HereHas(guid);
+            if (!NetFeature.IsOnlineClient()) return false;
+            foreach (var p in NetFeature.Peers()) if (p.IsHost) return p.HasMod(guid);
+            return false;
+        }, false);
+
+        /// <summary>Whether a plugin with that GUID is loaded on this machine.</summary>
+        internal static bool HereHas(string guid)
+        {
+            try { return guid != null && BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(guid); } catch { return false; }
+        }
+
+        internal static ModPeer PeerOf(ModPlayer player)
+        {
+            if (player == null || player.IsLocal) return null;
+            foreach (var p in NetFeature.Peers()) if (p.ConnectionId == player.ConnectionId) return p;
+            return null;
+        }
+
         private static readonly ModPlayer[] NoPlayers = new ModPlayer[0];
         private static readonly ModPeer[] NoPeers = new ModPeer[0];
         private static bool warned;
@@ -84,6 +120,8 @@ namespace ModdingToolkit
         public bool HasChannel(string name) => Channels.Contains(name);
         /// <summary>The peer's ToolkitMods by GUID, with versions, from its hello.</summary>
         public IReadOnlyDictionary<string, string> ModVersions => Mods;
+        /// <summary>Whether the peer runs the ToolkitMod with that GUID (from its hello).</summary>
+        public bool HasMod(string guid) => guid != null && Mods.ContainsKey(guid);
         public override string ToString() => $"{Name} ({Id}{(IsHost ? ", host" : "")})";
     }
 

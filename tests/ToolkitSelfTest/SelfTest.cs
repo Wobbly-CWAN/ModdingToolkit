@@ -1,4 +1,4 @@
-// ToolkitSelfTest: throwaway in-game self-test for ModdingToolkit 0.3.0.
+// ToolkitSelfTest: throwaway in-game self-test for ModdingToolkit (0.3.0 checks here, 0.4.0 checks in SelfTest04.cs).
 // Assertions go through the toolkit's public API; the game's types are used only to drive it (open menus, press rows, read labels).
 // Auto mode: main-menu checks, loads a save slot (solo, offline), world checks, logs PASS/FAIL/SKIP lines, RESULT, quits.
 // Hands-on (Auto = false): F10 runs the world checks where you stand. Never released.
@@ -25,7 +25,7 @@ namespace ToolkitSelfTest
     [BepInPlugin(Guid, "Toolkit SelfTest", "0.0.1")]
     [BepInDependency("cwan.moddingtoolkit")]
     [ModNetwork(NetworkSide.Host)]
-    public class SelfTest : ToolkitMod
+    public partial class SelfTest : ToolkitMod
     {
         internal const string Guid = "cwan.toolkitselftest";
         internal static ManualLogSource L;
@@ -103,6 +103,7 @@ namespace ToolkitSelfTest
             Reg("DebugScreen.AddSection", () => DebugScreen.AddSection(this, "Self-test", () => { _secCalls++; return new[] { "selftest section line" }; }));
             Reg("DebugScreen.AddPlayerSection", () => DebugScreen.AddPlayerSection(this, "Self-test player", p => { _psCalls++; _psPlayer = p; return new[] { "selftest player line " + p.Id }; }));
             Reg("Net.Channel", () => { _chan = Net.Channel(this); _chan.Received += (peer, data) => _recv++; });
+            Awake04();
             foreach (var e in _regErrors) Check("registration: " + e, false);
             Check("registration: every Awake call returned without throwing", _regErrors.Count == 0, _regErrors.Count == 0 ? "" : _regErrors.Count + " threw");
             Check("registration: ModConsole.Add returned true for a new name", _echoAdded);
@@ -148,6 +149,7 @@ namespace ToolkitSelfTest
         {
             yield return new WaitForSecondsRealtime(3f);
             yield return Guard("main menu", MainMenuChecks());
+            yield return Guard("0.4 main menu", MenuChecks04());
 
             float t0 = Time.realtimeSinceStartup;
             while (SaveGameManager.Instance == null || SaveGameManager.Instance.GetSaveInfoData() == null)
@@ -155,6 +157,7 @@ namespace ToolkitSelfTest
                 if (Time.realtimeSinceStartup - t0 > 60f) { Check("save info loads", false); Finish(); yield break; }
                 yield return null;
             }
+            PrepareWorldFile04();
             L.LogInfo($"[selftest] loading save slot {_slot.Value}");
             SaveGameManager.Instance.SetActiveSlot(slot => UnitySingleton<GameInstance>.Instance.Play(false, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), _slot.Value);
             t0 = Time.realtimeSinceStartup;
@@ -180,6 +183,8 @@ namespace ToolkitSelfTest
             yield return Guard("debug screen", DebugChecks());
             yield return Guard("channel", ChannelChecks());
             yield return Guard("achievements", AchievementChecks());
+            yield return Guard("0.4 world", WorldChecks04());
+            yield return Guard("0.4 patch groups", PatchGroupChecks04());   // last: its failing groups change this mod's page and the debug screen
         }
 
         // ================================================================== achievements switch-off
@@ -459,7 +464,8 @@ namespace ToolkitSelfTest
             string file = System.IO.Path.GetFullPath(root + "/GameSaves/SaveSlot_" + _wc.Slot + "/Mods/" + Guid + ".cfg");
             bool existed = File.Exists(file);
             Info($"world config: save root '{root}'; file expected at '{file}' (existed before: {existed})");
-            if (!existed) Check("world config: with no file, Value is the global default", _wsLevel.Value == _cfgLevel.Value && !_wsFlag.Value, $"{_wsLevel.Value} vs {_cfgLevel.Value}");
+            // The file can hold only the [Bad] section the 0.4 checks wrote before the world loaded.
+            if (!existed || !File.ReadAllText(file).Contains("Level")) Check("world config: with no value in the file, Value is the global default", _wsLevel.Value == _cfgLevel.Value && !_wsFlag.Value, $"{_wsLevel.Value} vs {_cfgLevel.Value}");
             if (File.Exists(System.IO.Path.Combine(Paths.GameRootPath, "CWAN/instance.json")))
                 Check("world config: the path lies in the CWAN copy's redirected save folder", root.Contains("CWAN"), root);
 

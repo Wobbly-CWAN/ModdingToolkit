@@ -107,7 +107,8 @@ namespace ModdingToolkit
             try
             {
                 if (!CanSend() || !st.Active) return;
-                string v = st.Raw.TryGetValue(id, out var raw) ? raw : st.BoundById.TryGetValue(id, out var b) ? b.CurrentRaw() : null;
+                // A bound setting sends what the host uses, which differs from the file's text when that value isn't accepted.
+                string v = st.BoundById.TryGetValue(id, out var b) ? b.CurrentRaw() : st.Raw.TryGetValue(id, out var raw) ? raw : null;
                 if (v == null) return;
                 foreach (var m in Pack(TDelta, new List<Entry> { new Entry { Guid = st.Guid, Id = id, Value = v } })) Send(null, m);
             }
@@ -115,16 +116,16 @@ namespace ModdingToolkit
         }
 
         /// <summary>
-        /// What clients should hold for this file: every value in it, plus the host's current value of every bound setting
-        /// the file doesn't have (its default). Otherwise a client would fall back to its own default, which can differ.
+        /// What clients should hold for this file: the host's current value of every bound setting (which is the file's value,
+        /// or the default when the file has none or a value the setting doesn't accept), plus every unbound value in the file.
+        /// Otherwise a client would fall back to its own default or its own reading of the file's text, which can differ.
         /// </summary>
         private static List<Entry> Effective(FileState st)
         {
             var entries = new List<Entry>();
-            foreach (var kv in st.Raw) entries.Add(new Entry { Guid = st.Guid, Id = kv.Key, Value = kv.Value });
+            foreach (var kv in st.Raw) if (!st.BoundById.ContainsKey(kv.Key)) entries.Add(new Entry { Guid = st.Guid, Id = kv.Key, Value = kv.Value });
             foreach (var kv in st.BoundById)
             {
-                if (st.Raw.ContainsKey(kv.Key)) continue;
                 string v;
                 try { v = kv.Value.CurrentRaw(); } catch { continue; }
                 if (v != null) entries.Add(new Entry { Guid = st.Guid, Id = kv.Key, Value = v });

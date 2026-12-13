@@ -112,6 +112,56 @@ public class MyMod : ToolkitMod
 - Default keys: R3 / Tab and F2 for the mods menu, F3 for the debug screen, F6 for the console. Change them on the toolkit's own page under Mods, or in `BepInEx/config/cwan.moddingtoolkit.cfg`.
 - The console's `config` command reads and changes every mod's settings with no code in the mod: `config` lists mods, `config <mod>` lists its settings, `config <mod> <Section.Key> [value]` reads or writes one. Per-world settings: player 1 on the host only; switching a mod on or a `ConfirmChanges` setting needs `confirm` at the end.
 
+## Game updates, worlds and players
+
+A game update that renames what a mod patches shouldn't take the whole mod down, and mods shouldn't each read game scenes their own way. These live in the toolkit so a fix lands once.
+
+```csharp
+public class MyMod : ToolkitMod
+{
+    protected override bool AutoPatch => false;   // patch in named groups instead of one PatchAll
+    static MyMod Instance;
+    WorldConfigFile world;
+    GameObject cloudPrefab;
+
+    void Awake()
+    {
+        Instance = this;
+        // All-or-nothing groups: if anything in one throws, its patches are removed and only that part is off.
+        var teleport = ModPatches.Group(this, "Teleport", g =>
+        {
+            g.Harmony.Patch(g.Method("PlayerCharacter", "Teleport"), prefix: new HarmonyMethod(typeof(MyMod), nameof(Pre)));
+            g.Optional("Vehicle teleport", v => v.Harmony.Patch(v.Method("PlayerVehicle", "Teleport"), postfix: /* ... */ null));
+        });
+        if (!teleport.Active) Log.LogWarning("no teleport here: " + teleport.Error);
+
+        world = WorldConfig.For(this);
+        world.UseActivation();
+        world.ActiveHereChanged += on => { if (on) StartStorm(); };
+        ModWorld.Loaded += kind => Log.LogInfo("in " + kind);
+    }
+
+    static bool Pre(ref Vector3 pos) => ModSafe.Get(Instance, "Teleport prefix", () => { /* ... */ return true; }, true);
+
+    void StartStorm()
+    {
+        var storm = ModScope.Begin(world, "storm");   // ends on unload, or when the mod stops being active here
+        storm.Add(Instantiate(cloudPrefab));
+        var old = RenderSettings.fogDensity; RenderSettings.fogDensity = 0.05f;
+        storm.OnEnd(() => RenderSettings.fogDensity = old);
+    }
+}
+```
+
+- **Patch groups.** `ModPatches.Group(mod, name, g => ...)` gives each part of a mod its own Harmony instance (`<GUID>.<name>`). Look members up with `g.Method`, `g.Type`, `g.Field`, `g.Property` or `g.Need(x, "what")`, which throw a clear error when the game no longer has them. `g.Optional` makes a child whose failure leaves the parent on. A group that's off shows on the mod's settings pages ("Teleport isn't available on this game version"), in the debug screen and in the console's `mods` command, with no code in the mod.
+- **The automatic `PatchAll`** (`AutoPatch`, on by default) is now one such group: if one patch fails, all of them are removed, so a mod never runs half-patched. `PatchesActive` tells the mod. It keeps the GUID as its Harmony id.
+- **`ModSafe.Run` / `ModSafe.Get`** for patch bodies and per-frame code: never throws into the game, logs the first failure of each name with the exception. `Log.LogOnce(key, message)` and `ResetOnce(key)` for any log source.
+- **`ModWorld`**: `Kind` (MainMenu, Island, Space, ArcadeLobby, Arcade, Other, or None while loading), `IsFreeRoam` (island or Space, interiors and missions included), `IsFreemode` (the game's free-play gamemode), `SaveSlot`, and the events `Loaded` (the world's scenes are in; for the island that includes its extra scenes, such as Docks and City) and `Unloading` (before the old world goes). A mod that must act on one scene as it loads still uses `OnSceneLoaded`.
+- **`WorldConfigFile.ActiveHere`**: this world's settings are loaded, the mod is switched on in it, and the player is in free roam. `ActiveHereChanged` fires when that changes.
+- **`ModScope`**: what a mod added for one purpose, undone together, newest first, on `End()`, on unload, or (begun with a `WorldConfigFile`) when the mod stops being active here.
+- **Players and peers**: `Net.PlayerFor(controller)` from a game `PlayerController` in a patch, `Net.PlayerById(networkId)`, `ModPlayer.Peer`, `ModPlayer.HasMod(guid)`, `ModPeer.HasMod(guid)` and `Net.HostHasMod(guid)`.
+- **Per-world values the setting doesn't accept**, read from the world's file or received from the host (a hand edit, or a value written by another version of the mod), load as the default. They're never clamped, since a clamped value can mean the opposite (0 is "no limit" for some settings). The file keeps what it had. Values set by code are still clamped.
+
 ## Building this repo
 
 ```
