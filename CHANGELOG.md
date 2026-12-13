@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-12-13)
 
 Shared building blocks so a game update gets fixed once, in the toolkit, instead of in every mod. Everything below is new; nothing public from 0.3 changed, so mods built against 0.3 keep working (tested with Playable Area Expansion 1.0.0 and 1.1.0).
 
