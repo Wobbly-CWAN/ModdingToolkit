@@ -197,14 +197,26 @@ cp "$log" "$out/LogOutput.log" 2>/dev/null
 cp -r "$copy/ToolkitSelfTest-shots" "$out/shots" 2>/dev/null
 cp "$ll/Wobbly Life/Player.log" "$out/Player.log" 2>/dev/null
 hashes > "$out/steam-saves-after.sha256"
-diff -q "$out/steam-saves-before.sha256" "$out/steam-saves-after.sha256" >/dev/null && echo "Steam saves: unchanged" || echo "Steam saves: CHANGED"
+saves_ok=1
+diff -q "$out/steam-saves-before.sha256" "$out/steam-saves-after.sha256" >/dev/null && echo "Steam saves: unchanged" || { echo "Steam saves: CHANGED"; saves_ok=0; }
 grep -oE '\[selftest\] (PASS|FAIL|SKIP)' "$out/LogOutput.log" | sort | uniq -c
 grep -E '\[selftest\] (FAIL|RESULT)' "$out/LogOutput.log" | head -40
-echo "--- Playable Area Expansion 1.0.0 beside the toolkit ---"
-banner=$(grep -E "Loading \[Playable Area Expansion 1\.0\.0\]" "$out/LogOutput.log" | head -1)
+echo "--- Playable Area Expansion (a released build) beside the toolkit ---"
+banner=$(grep -E "Loading \[Playable Area Expansion [0-9.]+\]" "$out/LogOutput.log" | head -1)
 echo "banner: ${banner:-NOT FOUND}"
+pae_off=$(grep -E "border stays vanilla" "$out/LogOutput.log" | head -1)
+echo "PAE switched itself off: ${pae_off:-no}"
 pae_bad=$(grep -E "MissingMethodException|TypeLoadException|MissingFieldException|MethodAccessException|FieldAccessException" "$out/LogOutput.log" | grep -iE "PlayableAreaExpansion|Playable Area" )
 echo "PAE load exceptions: ${pae_bad:-none}"
 any_bad=$(grep -cE "MissingMethodException|TypeLoadException|MissingFieldException|MethodAccessException|FieldAccessException" "$out/LogOutput.log")
 echo "same exceptions anywhere in the log: $any_bad"
-echo "PAE RESULT SUMMARY: banner=$([ -n "$banner" ] && echo yes || echo NO) load-exceptions=$([ -z "$pae_bad" ] && echo none || echo PRESENT)" | tee "$out/pae-summary.txt"
+echo "PAE RESULT SUMMARY: banner=$([ -n "$banner" ] && echo yes || echo NO) load-exceptions=$([ -z "$pae_bad" ] && echo none || echo PRESENT) switched-off=$([ -z "$pae_off" ] && echo no || echo YES)" | tee "$out/pae-summary.txt"
+
+# Exit 1 unless the self-test passed, the real Steam saves are unchanged and (when PAE ran) PAE loaded and stayed on.
+rc=0
+grep -q '\[selftest\] RESULT PASS' "$out/LogOutput.log" 2>/dev/null || { echo "FAILED: no RESULT PASS line"; rc=1; }
+[ $saves_ok = 1 ] || { echo "FAILED: the real Steam saves changed (backup: $out)"; rc=1; }
+if [ $no_pae = 0 ]; then
+  { [ -n "$banner" ] && [ -z "$pae_bad" ] && [ -z "$pae_off" ]; } || { echo "FAILED: Playable Area Expansion didn't load cleanly beside the toolkit"; rc=1; }
+fi
+exit $rc
