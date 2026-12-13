@@ -204,7 +204,7 @@ grep -E '\[selftest\] (FAIL|RESULT)' "$out/LogOutput.log" | head -40
 echo "--- Playable Area Expansion (a released build) beside the toolkit ---"
 banner=$(grep -E "Loading \[Playable Area Expansion [0-9.]+\]" "$out/LogOutput.log" | head -1)
 echo "banner: ${banner:-NOT FOUND}"
-pae_off=$(grep -E "border stays vanilla" "$out/LogOutput.log" | head -1)
+pae_off=$(grep -E ":Playable Area Expansion\].*border stays vanilla" "$out/LogOutput.log" | head -1)   # PAE's own logger, not the self-test's check names
 echo "PAE switched itself off: ${pae_off:-no}"
 pae_bad=$(grep -E "MissingMethodException|TypeLoadException|MissingFieldException|MethodAccessException|FieldAccessException" "$out/LogOutput.log" | grep -iE "PlayableAreaExpansion|Playable Area" )
 echo "PAE load exceptions: ${pae_bad:-none}"
