@@ -4,6 +4,8 @@
 
 Shared building blocks for mods that need menus, settings or multiplayer. Everything below is new; the 0.1/0.2 API (`ToolkitMod`, `GameInfo`, `[TestedGameVersions]`) is unchanged, so mods built against it keep working.
 
+Tested on game 1.0, 1.1 and 1.2. On 0.9 everything loads except the Mods window, which switches itself off (that game version lacks a field it needs); the save redirect for CWAN copies works there as before.
+
 - **Mods window**, built from the game's Options screen art, with a list of mods on the left and the chosen mod's settings on the right. Two tabs:
   - **All worlds** (main menu > Mods, and pause > Mods): settings for this PC. `ModSettings.AddPage` builds a page from toggles, choices and sliders on your `ConfigEntry`s; `ModSettings.AddConfig` builds one from your BepInEx config.
   - **This world** (pause > Mods, for player 1 on the host): settings stored in the loaded world. `ModSettings.AddWorldPage` builds a page on your `WorldSetting`s.
