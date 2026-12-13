@@ -138,7 +138,10 @@ namespace ModdingToolkit
                 if (!first || now) changed.Add(new KeyValuePair<WorldConfigFile, bool>(f, now));
             }
             ModScope.EndInactive();
-            foreach (var kv in changed) kv.Key.RaiseActiveHereChanged(kv.Value);
+            if (changed.Count == 0) return;
+            WorldEvents.EnterDispatch();   // a handler that loads a scene gets its Unloading after every handler here has run
+            try { foreach (var kv in changed) kv.Key.RaiseActiveHereChanged(kv.Value); }
+            finally { WorldEvents.ExitDispatch(); }
         }
     }
 }

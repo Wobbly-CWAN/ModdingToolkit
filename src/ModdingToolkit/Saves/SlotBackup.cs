@@ -26,7 +26,7 @@ namespace ModdingToolkit
                 var src = root + "GameSaves/SaveSlot_" + slot;
                 if (!Directory.Exists(src)) throw new DirectoryNotFoundException(src);
                 var parent = Path.GetDirectoryName(root.TrimEnd('/', '\\')) ?? throw new IOException("no folder beside the save root");
-                var stem = Path.Combine(parent, "CWAN-backups", "SaveSlot_" + slot + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+                var stem = Path.Combine(parent, "CWAN-backups", "SaveSlot_" + slot + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture));
                 var dest = stem;
                 for (int i = 2; Directory.Exists(dest) || Directory.Exists(dest + ".partial"); i++) dest = stem + "-" + i;
                 // Copy under a temporary name, so a copy that fails half way never looks like a complete backup.

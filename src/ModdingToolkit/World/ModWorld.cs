@@ -61,7 +61,8 @@ namespace ModdingToolkit
         /// <summary>
         /// A world finished loading: its scenes are in (for the island, its extra scenes too: City, Docks, Farm and the rest).
         /// Map chunks keep streaming around players afterwards. Fires for every kind, the main menu included. Per-world settings have their own
-        /// <see cref="WorldConfigFile.WorldChanged"/>, which can come earlier or later.
+        /// <see cref="WorldConfigFile.WorldChanged"/>, which can come earlier or later. A handler may load another scene: the
+        /// matching <see cref="Unloading"/> comes after every Loaded handler has run.
         /// </summary>
         public static event Action<WorldKind> Loaded
         {
@@ -70,8 +71,10 @@ namespace ModdingToolkit
         }
 
         /// <summary>
-        /// The world is about to be replaced: a new world, the main menu, or leaving a session. Fires before the old scenes go,
-        /// while its objects still exist. <see cref="ModScope"/>s end right after these handlers.
+        /// The world is about to be replaced: a new world, the main menu, leaving a session, or quitting the game. Fires before
+        /// the old scenes go, while its objects still exist. Inside the handlers <see cref="Kind"/>, <see cref="IsFreeRoam"/> and
+        /// <see cref="WorldConfigFile.ActiveHere"/> still describe the world that's ending. <see cref="ModScope"/>s end right
+        /// after these handlers; then Kind is None.
         /// </summary>
         public static event Action<WorldKind> Unloading
         {

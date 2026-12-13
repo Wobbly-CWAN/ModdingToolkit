@@ -27,7 +27,7 @@ namespace ModdingToolkit
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             if (string.IsNullOrEmpty(name)) throw new ArgumentException("a patch group needs a name", nameof(name));
-            var g = new PatchGroup(mod, name, null, new Harmony(mod.Info.Metadata.GUID + "." + IdPart(name)));
+            var g = new PatchGroup(mod, name, null, new Harmony(UniqueId(mod, mod.Info.Metadata.GUID + "." + IdPart(name), name)));
             Register(g);
             g.Run(apply);
             return g;
@@ -64,7 +64,20 @@ namespace ModdingToolkit
         }
 
         /// <summary>A Harmony id part: lower case, spaces as dashes.</summary>
-        internal static string IdPart(string name) => name.Trim().ToLowerInvariant().Replace(' ', '-');
+        internal static string IdPart(string name) => name.Trim().ToLowerInvariant().Replace(' ', '-').Replace('.', '-');
+
+        // Two groups on one Harmony id would share patches: one failing would remove the other's while it still reads on.
+        internal static string UniqueId(BaseUnityPlugin mod, string id, string name)
+        {
+            lock (ByMod)
+            {
+                if (ByMod.TryGetValue(mod, out var l))
+                    foreach (var g in l)
+                        if (string.Equals(g.Harmony.Id, id, StringComparison.OrdinalIgnoreCase))
+                            throw new ArgumentException($"patch group '{name}' would share the Harmony id {id} with '{g.FullName}'; give each group its own name", nameof(name));
+            }
+            return id;
+        }
 
         /// <summary>The line a settings page shows for a group that is off.</summary>
         internal static string OffText(PatchGroup g) =>
@@ -115,7 +128,7 @@ namespace ModdingToolkit
         public PatchGroup Optional(string name, Action<PatchGroup> apply)
         {
             if (string.IsNullOrEmpty(name)) throw new ArgumentException("a patch group needs a name", nameof(name));
-            var g = new PatchGroup(Mod, name, this, new Harmony(Harmony.Id + "." + ModPatches.IdPart(name)));
+            var g = new PatchGroup(Mod, name, this, new Harmony(ModPatches.UniqueId(Mod, Harmony.Id + "." + ModPatches.IdPart(name), name)));
             children.Add(g);
             ModPatches.Register(g);
             if (ran && !Active) { g.Error = "its group " + Name + " is off"; return g; }   // added after the parent failed
@@ -164,19 +177,31 @@ namespace ModdingToolkit
             }
             catch (Exception e)
             {
-                Fail(Describe(e));
+                Fail(Describe(e), e);
             }
             finally { running = false; ran = true; }
         }
 
-        private void Fail(string reason)
+        private void Fail(string reason, Exception cause = null)
         {
             Active = false;
             Error = reason;
             foreach (var c in children) { if (c.Active) c.Fail("its group " + Name + " is off"); }
-            try { Harmony.UnpatchSelf(); }
-            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning($"[{Callbacks.Name(Mod)}] removing the patches of {FullName} failed: {e.Message}"); }
-            ModdingToolkitPlugin.LogSource?.LogError($"[{Callbacks.Name(Mod)}] {FullName} is off on this game version ({reason}); the rest of the mod keeps working.");
+            // One method at a time, with this group's id: UnpatchSelf stops at the first method whose rebuild throws (another
+            // mod's transpiler, say), which would leave the rest of the group running.
+            var left = new List<string>();
+            List<MethodBase> patched;
+            try { patched = Harmony.GetPatchedMethods().ToList(); }
+            catch (Exception e) { patched = new List<MethodBase>(); left.Add("(listing them failed: " + e.Message + ")"); }
+            foreach (var m in patched)
+            {
+                try { Harmony.Unpatch(m, HarmonyPatchType.All, Harmony.Id); }
+                catch (Exception e) { left.Add((m.DeclaringType?.Name ?? "?") + "." + m.Name + " (" + e.GetType().Name + ": " + e.Message + ")"); }
+            }
+            var log = ModdingToolkitPlugin.LogSource;
+            log?.LogError($"[{Callbacks.Name(Mod)}] {FullName} is off on this game version ({reason}); the rest of the mod keeps working.");
+            if (left.Count > 0) log?.LogError($"[{Callbacks.Name(Mod)}] {FullName}: these patches couldn't be removed and still run: {string.Join("; ", left)}");
+            if (cause != null) log?.LogInfo($"[{Callbacks.Name(Mod)}] {FullName}: why: {cause}");
             DebugFeature.ShowPatchStatus();
         }
 

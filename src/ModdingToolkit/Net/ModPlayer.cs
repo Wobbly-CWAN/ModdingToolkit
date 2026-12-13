@@ -66,15 +66,16 @@ namespace ModdingToolkit
         public bool IsValid => GameController is UnityEngine.Object o && o != null;
 
         /// <summary>
-        /// The machine this remote player plays on, when it runs ModdingToolkit; null for this machine's own players and when
-        /// that machine has no toolkit. On a client only the host is a peer (clients don't talk to each other), so other
-        /// clients' players have none there.
+        /// The machine this remote player plays on, when it runs ModdingToolkit. Known on the host only: null on an online
+        /// client (a client can't tell which machine owns a player; use <see cref="Net.HostHasMod"/> for the host), for this
+        /// machine's own players, and when that machine has no toolkit.
         /// </summary>
         public ModPeer Peer { get { try { return Net.PeerOf(this); } catch { return null; } } }
 
         /// <summary>
-        /// Whether this player's machine runs the ToolkitMod with that GUID: true for this machine's players when it's loaded
-        /// here, for a remote player when its peer reported it. False when unknown.
+        /// Whether this player's machine runs the ToolkitMod with that GUID: for this machine's players, whether it's loaded
+        /// here; for a remote player on the host, whether its peer reported it. False when unknown, which includes every remote
+        /// player on an online client.
         /// </summary>
         public bool HasMod(string guid) => IsLocal ? Net.HereHas(guid) : Peer?.HasMod(guid) == true;
 

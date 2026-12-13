@@ -11,7 +11,15 @@ namespace ModdingToolkit
     /// patch that fails every frame logs one line. The game's own code then runs as if the mod weren't there.
     /// </summary>
     /// <example><code>
-    /// static bool Prefix(ref int amount) => ModSafe.Get(Plugin.Instance, "Money prefix", () => { amount *= 2; return true; }, true);
+    /// static void Postfix(PlayerController __instance) => ModSafe.Run(Plugin.Instance, "Money postfix", () => Refresh(__instance));
+    ///
+    /// // A lambda can't capture a ref parameter (most prefixes have one): catch, and report it.
+    /// static bool Prefix(ref int amount)
+    /// {
+    ///     try { amount *= 2; }
+    ///     catch (Exception e) { ModSafe.Report(Plugin.Instance, "Money prefix", e); }
+    ///     return true;
+    /// }
     /// </code></example>
     public static class ModSafe
     {
@@ -33,6 +41,12 @@ namespace ModdingToolkit
             catch (Exception e) { Failed(mod, what, e); return fallback; }
         }
 
+        /// <summary>
+        /// Reports a failure your own catch block caught, the same way <see cref="Run"/> does: logged the first time for this
+        /// <paramref name="what"/>, counted every time. Never throws.
+        /// </summary>
+        public static void Report(BaseUnityPlugin mod, string what, Exception e) => Failed(mod, what, e);
+
         /// <summary>How many times <paramref name="what"/> has failed for this mod since the game started. For tests and debug lines.</summary>
         public static int FailureCount(BaseUnityPlugin mod, string what)
         {
@@ -42,6 +56,7 @@ namespace ModdingToolkit
         private static void Failed(BaseUnityPlugin mod, string what, Exception e)
         {
             int n;
+            if (e == null) e = new Exception("(no exception given)");
             lock (Failures)
             {
                 var k = Key(mod, what);

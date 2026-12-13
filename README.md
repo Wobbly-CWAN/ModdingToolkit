@@ -154,7 +154,11 @@ public class MyMod : ToolkitMod
         ModWorld.Loaded += kind => Log.LogInfo("in " + kind);
     }
 
-    static bool Pre(ref Vector3 pos) => ModSafe.Get(Instance, "Teleport prefix", () => { /* ... */ return true; }, true);
+    static void Pre(ref Vector3 pos)
+    {
+        try { /* change pos */ }
+        catch (Exception e) { ModSafe.Report(Instance, "Teleport prefix", e); }   // a lambda can't capture a ref parameter
+    }
 
     void StartStorm()
     {
@@ -168,11 +172,11 @@ public class MyMod : ToolkitMod
 
 - **Patch groups.** `ModPatches.Group(mod, name, g => ...)` gives each part of a mod its own Harmony instance (`<GUID>.<name>`). Look members up with `g.Method`, `g.Type`, `g.Field`, `g.Property` or `g.Need(x, "what")`, which throw a clear error when the game no longer has them. `g.Optional` makes a child whose failure leaves the parent on. A group that's off shows on the mod's settings pages ("Teleport isn't available on this game version"), in the debug screen and in the console's `mods` command, with no code in the mod.
 - **The automatic `PatchAll`** (`AutoPatch`, on by default) is now one such group: if one patch fails, all of them are removed, so a mod never runs half-patched. `PatchesActive` tells the mod. It keeps the GUID as its Harmony id.
-- **`ModSafe.Run` / `ModSafe.Get`** for patch bodies and per-frame code: never throws into the game, logs the first failure of each name with the exception. `Log.LogOnce(key, message)` and `ResetOnce(key)` for any log source.
-- **`ModWorld`**: `Kind` (MainMenu, Island, Space, ArcadeLobby, Arcade, Other, or None while loading), `IsFreeRoam` (island or Space, interiors and missions included), `IsFreemode` (the game's free-play gamemode), `SaveSlot`, and the events `Loaded` (the world's scenes are in; for the island that includes its extra scenes, such as Docks and City) and `Unloading` (before the old world goes). A mod that must act on one scene as it loads still uses `OnSceneLoaded`.
+- **`ModSafe.Run` / `ModSafe.Get`** for patch bodies and per-frame code: never throws into the game, logs the first failure of each name with the exception. **`ModSafe.Report`** does the same from your own catch block, for prefixes with `ref` parameters. `Log.LogOnce(key, message)` and `ResetOnce(key)` for any log source.
+- **`ModWorld`**: `Kind` (MainMenu, Island, Space, ArcadeLobby, Arcade, Other, or None while loading), `IsFreeRoam` (island or Space, interiors and missions included), `IsFreemode` (the game's free-play gamemode), `SaveSlot`, and the events `Loaded` (the world's scenes are in; for the island that includes its extra scenes, such as Docks and City) and `Unloading` (before the old world goes, also when the game quits; its handlers still see the old world's `Kind` and `ActiveHere`). A mod that must act on one scene as it loads still uses `OnSceneLoaded`.
 - **`WorldConfigFile.ActiveHere`**: this world's settings are loaded, the mod is switched on in it, and the player is in free roam. `ActiveHereChanged` fires when that changes.
 - **`ModScope`**: what a mod added for one purpose, undone together, newest first, on `End()`, on unload, or (begun with a `WorldConfigFile`) when the mod stops being active here.
-- **Players and peers**: `Net.PlayerFor(controller)` from a game `PlayerController` in a patch, `Net.PlayerById(networkId)`, `ModPlayer.Peer`, `ModPlayer.HasMod(guid)`, `ModPeer.HasMod(guid)` and `Net.HostHasMod(guid)`.
+- **Players and peers**: `Net.PlayerFor(controller)` from a game `PlayerController` in a patch, `Net.PlayerById(networkId)`, `ModPlayer.Peer`, `ModPlayer.HasMod(guid)`, `ModPeer.HasMod(guid)` and `Net.HostHasMod(guid)`. Only the host knows which machine a remote player is on, so on a client `Peer` is null and `HasMod` false for every remote player; ask `Net.HostHasMod` about the host. These count ToolkitMods only.
 - **Per-world values the setting doesn't accept**, read from the world's file or received from the host (a hand edit, or a value written by another version of the mod), load as the default. They're never clamped, since a clamped value can mean the opposite (0 is "no limit" for some settings). The file keeps what it had. Values set by code are still clamped.
 
 ## Building this repo

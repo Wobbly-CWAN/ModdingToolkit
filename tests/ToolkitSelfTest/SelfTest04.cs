@@ -23,10 +23,12 @@ namespace ToolkitSelfTest
     public partial class SelfTest
     {
         private const string PaeGuid = "cwan.playableareaexpansion";
-        private static readonly string[] BadLines = { "OutOfRange = 50", "Garbage = notanumber", "NotInList = Delta", "LateBound = 50" };
+        private static readonly string[] BadLines = { "OutOfRange = 50", "Garbage = notanumber", "NotInList = Delta", "LateBound = 50", "InRange = 7" };
 
         private readonly List<string> _worldEvents = new List<string>();
-        private WorldSetting<int> _wsOutOfRange, _wsGarbage;
+        private readonly List<string> _kindInUnloading = new List<string>();
+        private string _kindInMenuUndo;
+        private WorldSetting<int> _wsOutOfRange, _wsGarbage, _wsInRange;
         private WorldSetting<string> _wsNotInList;
         private ModScope _menuScope; private int _menuScopeUndos; private int _menuScopeEndedAt = -1;
         private int _activeTrue, _activeFalse;
@@ -61,12 +63,13 @@ namespace ToolkitSelfTest
                     _worldEvents.Add("Loaded " + k);
                     Info($"ModWorld.Loaded {k} t={Time.realtimeSinceStartup:F1}");
                 };
-                ModWorld.Unloading += k => { _worldEvents.Add("Unloading " + k); Info($"ModWorld.Unloading {k} t={Time.realtimeSinceStartup:F1}"); };
+                ModWorld.Unloading += k => { _worldEvents.Add("Unloading " + k); _kindInUnloading.Add(k + " saw " + ModWorld.Kind); Info($"ModWorld.Unloading {k} t={Time.realtimeSinceStartup:F1}, Kind reads {ModWorld.Kind}"); };
             });
             Reg("WorldConfig.Bind(acceptable values)", () =>
             {
                 _wsOutOfRange = _wc.Bind("Bad", "OutOfRange", 5, "Out of range in the file.", new AcceptableValueRange<int>(0, 10));
                 _wsGarbage = _wc.Bind("Bad", "Garbage", 3, "Not a number in the file.");
+                _wsInRange = _wc.Bind("Bad", "InRange", 5, "A good value in the file: shows the file was read.", new AcceptableValueRange<int>(0, 10));
                 _wsNotInList = _wc.Bind("Bad", "NotInList", "Alpha", "Not one of the choices in the file.", new AcceptableValueList<string>(Choices));
                 _wc.ActiveHereChanged += v => { if (v) _activeTrue++; else _activeFalse++; };
             });
@@ -101,13 +104,16 @@ namespace ToolkitSelfTest
 
             // A scope begun here ends when the main menu unloads; checked in the world.
             _menuScope = ModScope.Begin(this, "main menu scope");
-            _menuScope.OnEnd(() => { _menuScopeUndos++; _menuScopeEndedAt = _worldEvents.Count; });
+            _menuScope.OnEnd(() => { _menuScopeUndos++; _menuScopeEndedAt = _worldEvents.Count; _kindInMenuUndo = ModWorld.Kind.ToString(); });
 
             // ModSafe and LogOnce
             Check("ModSafe.Run returns true when the action works", ModSafe.Run(this, "st ok", () => { }));
             Check("ModSafe.Run returns false and doesn't throw when it throws", !ModSafe.Run(this, "st throw", () => throw new InvalidOperationException("st")));
             ModSafe.Run(this, "st throw", () => throw new InvalidOperationException("st"));
             Check("ModSafe.FailureCount counts every failure", ModSafe.FailureCount(this, "st throw") == 2, ModSafe.FailureCount(this, "st throw").ToString());
+            ModSafe.Report(this, "st report", new InvalidOperationException("st"));
+            ModSafe.Report(this, "st report", null);
+            Check("ModSafe.Report counts like Run and doesn't throw, even without an exception", ModSafe.FailureCount(this, "st report") == 2, ModSafe.FailureCount(this, "st report").ToString());
             Check("ModSafe.Get returns the value, or the fallback when it throws",
                 ModSafe.Get(this, "st get", () => 7, -1) == 7 && ModSafe.Get<int>(this, "st get fail", () => throw new Exception("st"), -1) == -1);
             Check("LogOnce logs the first time only", Log.LogOnce("st key", "[selftest] LogOnce line") && !Log.LogOnce("st key", "[selftest] LogOnce line again"));
@@ -126,6 +132,8 @@ namespace ToolkitSelfTest
             Check("ModWorld: freemode on the island", ModWorld.IsFreemode);
             Check("ModWorld: SaveSlot is the loaded slot", ModWorld.SaveSlot == _slot.Value, $"{ModWorld.SaveSlot} vs {_slot.Value}");
             int um = _worldEvents.IndexOf("Unloading MainMenu"), li = _worldEvents.IndexOf("Loaded Island");
+            Check("ModWorld: inside Unloading, Kind still reads the world that's ending", _kindInUnloading.Contains("MainMenu saw MainMenu") && _kindInUnloading.All(x => x.Split(' ')[0] == x.Split(' ')[2]), string.Join(", ", _kindInUnloading));
+            Check("ModWorld: a scope's undo at unload still sees the world that's ending", _kindInMenuUndo == "MainMenu", _kindInMenuUndo);
             Check("ModWorld: Unloading(MainMenu), then Loaded(Island), each once", um >= 0 && li > um && _worldEvents.Count(e => e == "Loaded Island") == 1 && _worldEvents.Count(e => e == "Unloading MainMenu") == 1, string.Join(", ", _worldEvents));
             var docks = SceneManager.GetSceneByName("WobblyIsland_Docks");
             if (docks.IsValid() && docks.isLoaded) Check("ModWorld: Loaded(Island) came once the Docks scene was in", _islandDocksAtLoaded);
@@ -174,6 +182,7 @@ namespace ToolkitSelfTest
 
             // Values the settings don't accept, loaded from the file
             string file = System.IO.Path.GetFullPath(SaveGameManager.Instance.GetFullSavePath() + "/GameSaves/SaveSlot_" + _slot.Value + "/Mods/" + Guid + ".cfg");
+            Check("world values: a good value in the same section loads from the file (so the checks below read it)", _wsInRange.Value == 7, _wsInRange.Value.ToString());
             Check("world values: an out-of-range value in the file loads as the default, not clamped", _wsOutOfRange.Value == 5, _wsOutOfRange.Value.ToString());
             Check("world values: an unreadable value loads as the default", _wsGarbage.Value == 3, _wsGarbage.Value.ToString());
             Check("world values: a value not in the list loads as the default", _wsNotInList.Value == "Alpha", _wsNotInList.Value);
@@ -184,7 +193,8 @@ namespace ToolkitSelfTest
             _wsOutOfRange.Value = 5;
             yield return new WaitForSecondsRealtime(1.5f);
             string text = File.Exists(file) ? File.ReadAllText(file) : "";
-            Check("world values: values that weren't set stay in the file as they were", text.Contains("Garbage = notanumber") && text.Contains("NotInList = Delta") && text.Contains("LateBound = 50"), file);
+            Check("world values: the file got the value that was set, and values that weren't set stay as they were",
+                text.Contains("OutOfRange = 5") && !text.Contains("OutOfRange = 50") && text.Contains("Garbage = notanumber") && text.Contains("NotInList = Delta") && text.Contains("LateBound = 50"), file);
 
             // Players and peers
             var me = Net.LocalPlayers.FirstOrDefault();
@@ -236,6 +246,16 @@ namespace ToolkitSelfTest
 
             var names = ModPatches.Of(this).Select(g => g.Name).ToList();
             Check("ModPatches.Of: lists the groups in order", names.SequenceEqual(new[] { "ST good", "ST bad", "ST parent", "ST child", "ST parent2", "ST child2" }), string.Join(", ", names));
+
+            var lateChild = parent2.Optional("ST late child", c => PatchPlus(c, nameof(T4)));
+            Check("PatchGroup.Optional: a child added after its parent failed starts off and never runs", !lateChild.Active && (lateChild.Error ?? "").Contains("is off") && T4() == 4, $"{lateChild}; T4 {T4()}");
+            string Dup(string name) { try { ModPatches.Group(this, name, g => { }); return null; } catch (ArgumentException e) { return e.Message; } }
+            var dup1 = Dup("ST good"); var dup2 = Dup("st GOOD");
+            Check("ModPatches.Group: a second group with the same name (any case) is refused", dup1 != null && dup2 != null, dup1 ?? "accepted");
+            var dotted = ModPatches.Group(this, "ST parent.ST child", g => { });
+            Check("ModPatches.Group: a dotted name doesn't take a child's Harmony id", dotted.Active && dotted.Harmony.Id != child.Harmony.Id, dotted.Harmony.Id);
+            string DupChild() { try { parent.Optional("ST child", c => { }); return null; } catch (ArgumentException e) { return e.Message; } }
+            Check("PatchGroup.Optional: a second child with the same name is refused", DupChild() != null);
 
             // The automatic patches' group, through the internal entry ToolkitMod uses (all-or-nothing on the given instance).
             var def = AccessTools.Method(typeof(ModPatches), "Default");

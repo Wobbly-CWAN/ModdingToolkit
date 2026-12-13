@@ -21,6 +21,11 @@ namespace ModdingToolkit
 
         // awaitHawk: this load began with the game's pre-load, so Loaded waits for its Single scene to finish.
         private static bool hooked, loading = true, awaitHawk, updateFailed;
+        // dispatchDepth: inside a Loaded or ActiveHereChanged dispatch. A scene load a handler starts there fires the game's
+        // pre-load synchronously; its Unloading waits (pendingUnload) until the dispatch ends, so every subscriber sees
+        // Loaded before Unloading. unloadingNow: BeginUnload is running (it raises Unloading while Current is still the old world).
+        private static int dispatchDepth;
+        private static bool pendingUnload, unloadingNow;
         private static float loadStartedAt, singleLoadedAt = -1f, nextLiveCheck, nextFreemodeCheck;
 
         private const float IslandGrace = 2f, LoadGiveUp = 30f, UnhookedSettle = 1f;
@@ -34,7 +39,20 @@ namespace ModdingToolkit
             catch (Exception e) { Warn("scene events unavailable (" + e.GetType().Name + ": " + e.Message + "); world changes are seen up to a second late"); }
             loadStartedAt = Time.realtimeSinceStartup;
             Ready = true;
+            // Closing the window from a world (Alt+F4) loads no scene; end the world before objects go, so scope undos run
+            // before the game's own save in SaveGameManager.OnDestroy.
+            Application.quitting += () => { try { BeginUnload(); } catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] quit handling failed: " + e); } };
             plugin.StartCoroutine(Pump());
+        }
+
+        /// <summary>Marks a dispatch of Loaded or ActiveHereChanged; an unload asked for inside it runs when the outermost ends.</summary>
+        internal static void EnterDispatch() => dispatchDepth++;
+
+        internal static void ExitDispatch()
+        {
+            if (--dispatchDepth > 0 || !pendingUnload) return;
+            pendingUnload = false;
+            BeginUnload();
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -46,7 +64,11 @@ namespace ModdingToolkit
 
         private static void OnPreLoad(LoadUnloadSceneData data)
         {
-            try { BeginUnload(); awaitHawk = hooked; }
+            try
+            {
+                if (dispatchDepth > 0) pendingUnload = true; else BeginUnload();
+                awaitHawk = hooked;
+            }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] pre-load handling failed: " + e); }
         }
 
@@ -57,16 +79,28 @@ namespace ModdingToolkit
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] scene-loaded handling failed: " + e); }
         }
 
-        /// <summary>Announces the end of the current world (once) and starts waiting for the next.</summary>
+        /// <summary>
+        /// Announces the end of the current world (once) and starts waiting for the next. Unloading handlers and scope undos
+        /// still see the old world (Kind, IsFreeRoam, ActiveHere); Kind reads None from the ActiveHereChanged(false) after them.
+        /// </summary>
         private static void BeginUnload()
         {
-            var was = Current;
+            if (unloadingNow) return;   // a load started from an Unloading handler or an undo
             loading = true; loadStartedAt = Time.realtimeSinceStartup; singleLoadedAt = -1f;
+            var was = Current;
             if (was == WorldKind.None) return;
-            Current = WorldKind.None;
-            Freemode = false;
-            Raise(UnloadingHandlers, was, "ModWorld.Unloading");
-            ModScope.EndAllForUnload();
+            unloadingNow = true;
+            try
+            {
+                Raise(UnloadingHandlers, was, "ModWorld.Unloading");
+                ModScope.EndAllForUnload();
+            }
+            finally
+            {
+                Current = WorldKind.None;
+                Freemode = false;
+                unloadingNow = false;
+            }
             Here.Check();
         }
 
@@ -128,8 +162,13 @@ namespace ModdingToolkit
             nextLiveCheck = now + 0.5f;
             Freemode = ReadFreemode();
             nextFreemodeCheck = now + 1f;
-            Raise(LoadedHandlers, kind, "ModWorld.Loaded");
-            Here.Check();
+            EnterDispatch();
+            try
+            {
+                Raise(LoadedHandlers, kind, "ModWorld.Loaded");
+                Here.Check();
+            }
+            finally { ExitDispatch(); }
         }
 
         private static void Raise(Action<WorldKind> handlers, WorldKind kind, string what)
@@ -157,15 +196,19 @@ namespace ModdingToolkit
             var scene = gi.GetActiveLoadScene();
             var arcade = UnitySingleton<ArcadeInstance>.GetRawInstance();
             var lobby = arcade ? arcade.GetLobbyInstance() : null;
-            bool arcadeGame = lobby && lobby.GetArcadeMode() != ArcadeMode.None;
+            var mode = lobby ? lobby.GetArcadeMode() : ArcadeMode.None;
+            // A client's lobby data can stay stale after it leaves an arcade lobby for another host's world (it's reset only
+            // on the main menu while disconnected), so a named world counts as arcade only for ArcadeMode.Game, as the game's
+            // own pause menu decides. Arcade game scenes aren't in LoadScene (they read Invaild): any mode there means arcade.
+            bool inGame = mode == ArcadeMode.Game;
             switch ((int)scene)
             {
                 case (int)LoadScene.MainMenu: return WorldKind.MainMenu;
                 case (int)LoadScene.Arcade_Lobby: return WorldKind.ArcadeLobby;
-                case (int)LoadScene.Invaild: return arcadeGame ? WorldKind.Arcade : WorldKind.None;   // arcade games map to Invaild
-                case (int)LoadScene.WobblyIsland: return arcadeGame ? WorldKind.Arcade : WorldKind.Island;
-                case 10: return arcadeGame ? WorldKind.Arcade : WorldKind.Space;   // LoadScene.Space; 0.9.6.5 has no Space
-                default: return arcadeGame ? WorldKind.Arcade : WorldKind.Other;
+                case (int)LoadScene.Invaild: return mode != ArcadeMode.None ? WorldKind.Arcade : WorldKind.None;
+                case (int)LoadScene.WobblyIsland: return inGame ? WorldKind.Arcade : WorldKind.Island;
+                case 10: return inGame ? WorldKind.Arcade : WorldKind.Space;   // LoadScene.Space; 0.9.6.5 has no Space
+                default: return inGame ? WorldKind.Arcade : WorldKind.Other;
             }
         }
 

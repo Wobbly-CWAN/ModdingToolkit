@@ -50,8 +50,9 @@ namespace ModdingToolkit
         public static ModPlayer PlayerById(uint networkId) => Safe(() => ModdingToolkit.Players.ByNetworkId(networkId), null);
 
         /// <summary>
-        /// Whether the machine that decides runs the plugin with that GUID: this machine on the host and offline, the host on an
-        /// online client (false until its hello arrives, and when it has no ModdingToolkit). Peers report only ToolkitMods.
+        /// Whether the machine that decides runs the ToolkitMod with that GUID: this machine on the host and offline, the host
+        /// on an online client (false until its hello arrives, and when it has no ModdingToolkit). Only ToolkitMods count, on
+        /// every machine, because peers report only those.
         /// </summary>
         public static bool HostHasMod(string guid) => Safe(() =>
         {
@@ -62,15 +63,18 @@ namespace ModdingToolkit
             return false;
         }, false);
 
-        /// <summary>Whether a plugin with that GUID is loaded on this machine.</summary>
+        /// <summary>Whether a ToolkitMod with that GUID is loaded on this machine: the same set a peer's hello reports.</summary>
         internal static bool HereHas(string guid)
         {
-            try { return guid != null && BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(guid); } catch { return false; }
+            try { return guid != null && BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue(guid, out var i) && i.Instance is ToolkitMod; }
+            catch { return false; }
         }
 
+        // Only the host knows which connection owns a player: on a client every ConnectionId reads 0 (GameNet.cs), and the
+        // host peer's id there is the client's own id for its host connection (0 on Steam, a counter on EOS).
         internal static ModPeer PeerOf(ModPlayer player)
         {
-            if (player == null || player.IsLocal) return null;
+            if (player == null || player.IsLocal || !NetFeature.IsAuthority()) return null;
             foreach (var p in NetFeature.Peers()) if (p.ConnectionId == player.ConnectionId) return p;
             return null;
         }
