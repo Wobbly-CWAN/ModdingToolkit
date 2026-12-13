@@ -76,6 +76,9 @@ namespace ModdingToolkit
         internal static IReadOnlyList<ModPlayer> Players() => Ready && InSession() ? ModdingToolkit.Players.Read(false) : new ModPlayer[0];
         internal static IReadOnlyList<ModPeer> Peers() => peerSnapshot;
 
+        /// <summary>The ModdingToolkit version in the peer's hello ("" when unknown). Any thread.</summary>
+        internal static string ToolkitVersionOf(ModPeer peer) => peer?.ToolkitVersion ?? "";
+
         /// <summary>
         /// True when the active scene isn't the main menu. The game can keep a session for a moment on the menu: a Steam
         /// invite accepted inside a world loads the menu and runs slot selection before it leaves the old session, so
@@ -252,7 +255,7 @@ namespace ModdingToolkit
                 r = new PeerRec { Id = id, Peer = new ModPeer(id, string.IsNullOrEmpty(name) ? (client ? GameNet.HostName() : null) ?? (client ? "Host" : "Player " + id) : name, fromHost) };
                 PeerRecs[id] = r;
             }
-            r.ToolkitVersion = info.ToolkitVersion; r.Sides = info.Sides;
+            r.ToolkitVersion = info.ToolkitVersion; r.Peer.ToolkitVersion = info.ToolkitVersion; r.Sides = info.Sides;
             r.Peer.Channels.Clear(); foreach (var ch in info.Channels) r.Peer.Channels.Add(ch);
             r.Peer.Mods.Clear(); foreach (var kv in info.Mods) r.Peer.Mods[kv.Key] = kv.Value;
             if (isNew)

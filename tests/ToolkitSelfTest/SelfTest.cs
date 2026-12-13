@@ -150,6 +150,7 @@ namespace ToolkitSelfTest
             yield return new WaitForSecondsRealtime(3f);
             yield return Guard("main menu", MainMenuChecks());
             yield return Guard("0.4 main menu", MenuChecks04());
+            yield return Guard("0.4.1 world settings sync", SyncChecks041());
 
             float t0 = Time.realtimeSinceStartup;
             while (SaveGameManager.Instance == null || SaveGameManager.Instance.GetSaveInfoData() == null)

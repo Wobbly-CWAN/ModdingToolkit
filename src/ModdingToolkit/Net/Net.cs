@@ -116,6 +116,8 @@ namespace ModdingToolkit
         internal ModPeer(uint connectionId, string name, bool isHost) { ConnectionId = connectionId; Name = name ?? ""; IsHost = isHost; }
         internal readonly HashSet<string> Channels = new HashSet<string>();
         internal readonly Dictionary<string, string> Mods = new Dictionary<string, string>();
+        // From the hello, on the main thread; read from any thread (WorldSync picks the wire version by it).
+        internal volatile string ToolkitVersion = "";
 
         public uint ConnectionId { get; }
         public string Id => ConnectionId.ToString();

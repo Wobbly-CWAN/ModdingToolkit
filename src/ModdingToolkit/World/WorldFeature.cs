@@ -72,6 +72,7 @@ namespace ModdingToolkit
                 {
                     if (Time.realtimeSinceStartup >= next) { next = Time.realtimeSinceStartup + 1f; Tick(); }
                     FlushAll(false);
+                    SyncFlush();
                 }
                 catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] update failed: " + e); }
             }
@@ -289,6 +290,7 @@ namespace ModdingToolkit
                 Finish(st, fire);
             }
             Log($"world loaded: slot {slot}");
+            hostEpoch++;   // clients that read version 2 treat the next snapshot as another world
             HostSendSnapshot(null);
         }
 

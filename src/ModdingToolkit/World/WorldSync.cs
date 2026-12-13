@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace ModdingToolkit
@@ -7,18 +8,31 @@ namespace ModdingToolkit
     /// <summary>
     /// Host-to-client sync of per-world settings (D41). The authority sends, a client with the toolkit applies; only the host's
     /// messages are accepted. Offline nothing is sent. A client never writes files.
-    /// Wire (channel "cwan.moddingtoolkit.world", each message at most 1000 bytes):
-    ///   byte Version (1), byte type, then for type Values and Delta a run of entries until the end of the payload:
-    ///   entry = str guid, str id (section + U+0001 + key), str value; str = ushort little-endian byte length + UTF-8.
+    /// Channel "cwan.moddingtoolkit.world", each message at most 1000 bytes. str = ushort little-endian byte length + UTF-8;
+    /// entry = str guid, str id (section + U+0001 + key), str value.
+    /// Version 1 (0.3.0 to 0.4.0): byte 1, byte type, then for Values and Delta a run of entries to the end of the payload.
     ///   types: 1 Begin (starts a snapshot), 2 Values (part of a snapshot), 3 End (snapshot complete: apply),
     ///          4 Delta (apply now), 5 Clear (the world unloaded).
-    /// The channel is reliable and ordered, so a snapshot is Begin, Values..., End.
+    ///   It assumes messages arrive in order. "Reliable" is unordered on the EOS exe and on LiteNetLib (toolkit-0.4.md), so a
+    ///   late Begin or Delta can leave a client stale; version 2 fixes that.
+    /// Version 2 (0.4.1): byte 2, byte type, uint seq (little-endian; the host's counter, +1 per snapshot or clear), then:
+    ///   6 Snap: uint epoch (+1 per world the host loads), ushort part, ushort parts, entries. Every part has the same seq.
+    ///   5 Clear: nothing more.
+    ///   There are no deltas: a change sends the whole state again (queued from any thread, sent from the main thread at most
+    ///   every 0.2 s, so several changes become one snapshot). A client applies a snapshot once all its parts are in, and only if
+    ///   its seq is newer than the last one applied, so any arrival order ends in the newest state. Another epoch unloads first,
+    ///   as the host did; the same epoch applies only the values whose text changed, as a delta did.
+    /// The host sends version 2 to peers whose hello says ModdingToolkit 0.4.1 or later and version 1 to the rest; a client
+    /// reads both.
     /// </summary>
     internal static partial class WorldFeature
     {
         private const string ChannelName = "cwan.moddingtoolkit.world";
         private const byte WireVersion = 1, TBegin = 1, TValues = 2, TEnd = 3, TDelta = 4, TClear = 5;
+        private const byte WireVersion2 = 2, TSnap = 6;
+        private const int Header1 = 2, Header2 = 14, Clear2Length = 6;
         private const int MaxPending = 4 * 1024 * 1024;
+        private static readonly Version FirstV2 = new Version(0, 4, 1);
 
         private sealed class Entry { internal string Guid, Id, Value; }
 
@@ -37,10 +51,29 @@ namespace ModdingToolkit
             if (NetFeature.HostToolkit() == PeerState.Absent) return false;
             return NetFeature.InWorldScene();
         }
+        // Version 1: the snapshot being read, between Begin and End.
         private static Dictionary<string, Dictionary<string, string>> pendingSnap;
         private static int pendingBytes;
         private static readonly HashSet<uint> BadPeers = new HashSet<uint>();
         private static readonly HashSet<string> TooBig = new HashSet<string>();
+
+        // Version 2, host: the counters. Changes (from any thread) wait in Changes for SyncFlush on the main thread, which sends
+        // version 1 peers their deltas in order and version 2 peers one snapshot, at most every FlushInterval seconds.
+        private static uint hostSeq, hostEpoch;
+        private const float FlushInterval = 0.2f;
+        private static float lastFlush = -1f;
+        private static bool warnedFlush;
+        private static readonly System.Collections.Concurrent.ConcurrentQueue<List<Entry>> Changes = new System.Collections.Concurrent.ConcurrentQueue<List<Entry>>();
+
+        // Version 2, client: the newest seq applied (snapshot or clear), the epoch of the snapshot applied, and snapshots whose
+        // parts are still arriving, by seq. Reliable delivery brings every part in the end, so an incomplete one is only dropped
+        // once a newer snapshot or clear is applied, or the session ends.
+        private sealed class Partial { internal ushort Parts; internal uint Epoch; internal int Bytes; internal readonly Dictionary<ushort, List<Entry>> Got = new Dictionary<ushort, List<Entry>>(); }
+        private static uint applied, appliedEpoch;
+        private static readonly SortedDictionary<uint, Partial> Partials = new SortedDictionary<uint, Partial>();
+        // Snapshots refused for size: their later parts are ignored too.
+        private static readonly HashSet<uint> Refused = new HashSet<uint>();
+        private static bool warnedTooBig;
 
         private static void SyncInit(ModdingToolkitPlugin plugin)
         {
@@ -58,13 +91,32 @@ namespace ModdingToolkit
 
         private static bool CanSend() => chan != null && NetFeature.IsAuthority() && NetFeature.InSession() && !NetFeature.IsOffline();
 
+        /// <summary>Whether the peer reads version 2: its hello says ModdingToolkit 0.4.1 or later.</summary>
+        private static bool Speaks2(ModPeer p) => Speaks2(NetFeature.ToolkitVersionOf(p));
+
+        private static bool Speaks2(string version)
+        {
+            var s = version ?? "";
+            int cut = s.IndexOfAny(new[] { '-', '+', ' ' });
+            if (cut >= 0) s = s.Substring(0, cut);
+            return Version.TryParse(s, out var v) && v >= FirstV2;
+        }
+
+        /// <summary>The clients that opened the world channel, now.</summary>
+        private static List<ModPeer> Clients()
+        {
+            var res = new List<ModPeer>();
+            foreach (var p in NetFeature.Peers()) if (p != null && !p.IsHost && p.HasChannel(ChannelName)) res.Add(p);
+            return res;
+        }
+
         private static void OnPeerJoined(ModPeer peer)
         {
             if (peer == null || peer.IsHost || !CanSend()) return;
             if (loadedSlot == 0)
             {
                 // Tell it there's no world, so it doesn't wait for values that never come.
-                try { Send(peer, new[] { WireVersion, TClear }); }
+                try { SendClear(new List<ModPeer> { peer }); }
                 catch (Exception e) { Warn("sending the no-world note failed: " + e.Message); }
                 return;
             }
@@ -77,27 +129,24 @@ namespace ModdingToolkit
             try
             {
                 if (!CanSend()) return;
-                var entries = new List<Entry>();
-                foreach (var st in ByGuid.Values)
-                    if (st.Active) entries.AddRange(Effective(st));
-                var msgs = new List<byte[]> { new[] { WireVersion, TBegin } };
-                msgs.AddRange(Pack(TValues, entries));
-                msgs.Add(new[] { WireVersion, TEnd });
-                foreach (var m in msgs) Send(to, m);
-                Log($"sent the world's settings to {(to == null ? "all clients" : to.ToString())} ({entries.Count} values)");
+                // To everyone: the snapshot carries the current state, so changes queued before it are superseded (and on a world
+                // load they belong to the world before). Drained before the values are read, so a change made meanwhile stays queued.
+                if (to == null) while (Changes.TryDequeue(out _)) { }
+                var targets = to == null ? Clients() : new List<ModPeer> { to };
+                int n = SendSnapshot(targets, true);
+                Log($"sent the world's settings to {(to == null ? "all clients" : to.ToString())} ({n} values)");
             }
             catch (Exception e) { Warn("sending the snapshot failed: " + e.Message); }
         }
 
-        /// <summary>A file that joined a loaded world late (its mod called For after the load): send its values as a delta.</summary>
+        /// <summary>A file that joined a loaded world late (its mod called For after the load): send its values.</summary>
         private static void HostSendFile(FileState st)
         {
             try
             {
                 if (!CanSend()) return;
                 var entries = Effective(st);
-                if (entries.Count == 0) return;
-                foreach (var m in Pack(TDelta, entries)) Send(null, m);
+                if (entries.Count > 0) Changes.Enqueue(entries);
             }
             catch (Exception e) { Warn("sending a file's values failed: " + e.Message); }
         }
@@ -110,9 +159,69 @@ namespace ModdingToolkit
                 // A bound setting sends what the host uses, which differs from the file's text when that value isn't accepted.
                 string v = st.BoundById.TryGetValue(id, out var b) ? b.CurrentRaw() : st.Raw.TryGetValue(id, out var raw) ? raw : null;
                 if (v == null) return;
-                foreach (var m in Pack(TDelta, new List<Entry> { new Entry { Guid = st.Guid, Id = id, Value = v } })) Send(null, m);
+                // The value as of now; sent from the main thread (SyncFlush), where the peer list may be read.
+                Changes.Enqueue(new List<Entry> { new Entry { Guid = st.Guid, Id = id, Value = v } });
             }
             catch (Exception e) { Warn("sending a changed value failed: " + e.Message); }
+        }
+
+        /// <summary>
+        /// Every frame, on the main thread: queued changes go to version 1 clients as deltas, in order, and to version 2 clients as
+        /// one snapshot of the current state. At most every <see cref="FlushInterval"/> seconds, so a value written every frame
+        /// doesn't send the whole state every frame.
+        /// </summary>
+        private static void SyncFlush()
+        {
+            if (Changes.IsEmpty) return;
+            float now = UnityEngine.Time.realtimeSinceStartup;
+            if (lastFlush >= 0f && now - lastFlush < FlushInterval) return;
+            lastFlush = now;
+            var batch = new List<Entry>();
+            while (Changes.TryDequeue(out var c)) batch.AddRange(c);
+            try
+            {
+                if (!CanSend() || loadedSlot == 0) return;
+                var clients = Clients();
+                var v1 = clients.Where(p => !Speaks2(p)).ToList();
+                if (v1.Count > 0)
+                {
+                    var msgs = Pack(TDelta, batch);
+                    foreach (var p in v1) foreach (var m in msgs) chan.SendTo(p, m);
+                }
+                var v2 = clients.Where(Speaks2).ToList();
+                if (v2.Count > 0) SendSnapshot(v2, false);
+            }
+            catch (Exception e)
+            {
+                // A failure here would leave clients stale; say so once. The next change, or a world load, sends the state again.
+                if (!warnedFlush) { warnedFlush = true; Warn("sending changed settings failed: " + e.Message); }
+            }
+        }
+
+        /// <summary>A snapshot to these peers, each in its own version; returns the number of values.</summary>
+        private static int SendSnapshot(List<ModPeer> targets, bool v1Too)
+        {
+            var entries = new List<Entry>();
+            foreach (var st in ByGuid.Values)
+                if (st.Active) entries.AddRange(Effective(st));
+            List<byte[]> v1 = null, v2 = null;
+            if (targets.Any(Speaks2))
+            {
+                try { v2 = Snap2(entries); }
+                catch (Exception e) { Warn("the world's settings can't go to clients with ModdingToolkit 0.4.1 or later: " + e.Message); }
+            }
+            if (v1Too && targets.Any(p => !Speaks2(p)))
+            {
+                v1 = new List<byte[]> { new[] { WireVersion, TBegin } };
+                v1.AddRange(Pack(TValues, entries));
+                v1.Add(new[] { WireVersion, TEnd });
+            }
+            foreach (var p in targets)
+            {
+                var msgs = Speaks2(p) ? v2 : v1;
+                if (msgs != null) foreach (var m in msgs) chan.SendTo(p, m);
+            }
+            return entries.Count;
         }
 
         /// <summary>
@@ -135,38 +244,78 @@ namespace ModdingToolkit
 
         private static void HostSendClear()
         {
-            try { if (CanSend()) Send(null, new[] { WireVersion, TClear }); }
+            while (Changes.TryDequeue(out _)) { }
+            try { if (CanSend()) SendClear(Clients()); }
             catch (Exception e) { Warn("sending the world clear failed: " + e.Message); }
         }
 
-        private static void Send(ModPeer to, byte[] msg)
+        private static void SendClear(List<ModPeer> targets)
         {
-            if (to == null) chan.SendToClients(msg); else chan.SendTo(to, msg);
+            byte[] v2 = null;
+            foreach (var p in targets)
+            {
+                if (!Speaks2(p)) { chan.SendTo(p, new[] { WireVersion, TClear }); continue; }
+                if (v2 == null) { v2 = new byte[Clear2Length]; v2[0] = WireVersion2; v2[1] = TClear; PutU32(v2, 2, ++hostSeq); }
+                chan.SendTo(p, v2);
+            }
         }
 
-        /// <summary>Packs entries into messages of at most MaxPayload bytes. An entry too big for one message is logged and left out.</summary>
+        /// <summary>A version 2 snapshot: one seq for all its parts, the world's epoch, the parts numbered.</summary>
+        private static List<byte[]> Snap2(List<Entry> entries)
+        {
+            var bodies = Chunks(entries, Header2);
+            if (bodies.Count == 0) bodies.Add(new List<byte>());   // an empty world still says so
+            if (bodies.Count > ushort.MaxValue || bodies.Sum(b => b.Count) > MaxPending)
+                throw new InvalidOperationException($"they are over {MaxPending / 1024} KB ({bodies.Count} messages), more than a client takes");
+            uint seq = ++hostSeq;
+            var res = new List<byte[]>();
+            for (int i = 0; i < bodies.Count; i++)
+            {
+                var m = new byte[Header2 + bodies[i].Count];
+                m[0] = WireVersion2; m[1] = TSnap;
+                PutU32(m, 2, seq); PutU32(m, 6, hostEpoch); PutU16(m, 10, (ushort)i); PutU16(m, 12, (ushort)bodies.Count);
+                bodies[i].CopyTo(m, Header2);
+                res.Add(m);
+            }
+            return res;
+        }
+
+        /// <summary>Version 1 messages of one type, entries packed to at most MaxPayload bytes each.</summary>
         private static List<byte[]> Pack(byte type, List<Entry> entries)
         {
             var res = new List<byte[]>();
-            var buf = new List<byte> { WireVersion, type };
-            int count = 0;
+            foreach (var body in Chunks(entries, Header1))
+            {
+                var m = new byte[Header1 + body.Count];
+                m[0] = WireVersion; m[1] = type;
+                body.CopyTo(m, Header1);
+                res.Add(m);
+            }
+            return res;
+        }
+
+        /// <summary>Entries split into bodies that fit one message after a header. An entry too big for one message is logged and left out.</summary>
+        private static List<List<byte>> Chunks(List<Entry> entries, int header)
+        {
+            var res = new List<List<byte>>();
+            var buf = new List<byte>();
             foreach (var e in entries)
             {
                 var b = new List<byte>();
                 bool fits = PutStr(b, e.Guid) & PutStr(b, e.Id) & PutStr(b, e.Value);
-                if (!fits || b.Count + 2 > ModChannel.MaxPayload)
+                if (!fits || b.Count + header > ModChannel.MaxPayload)
                 {
-                    if (TooBig.Add(e.Guid + e.Id)) Warn($"{e.Guid}: a value of {e.Id.Replace('\u0001', '.')} is {b.Count} bytes, over the {ModChannel.MaxPayload - 2} byte limit of one message; not sent to clients");
+                    if (TooBig.Add(header + "|" + e.Guid + e.Id)) Warn($"{e.Guid}: a value of {e.Id.Replace('\u0001', '.')} is {b.Count} bytes, over the {ModChannel.MaxPayload - header} byte limit of one message; not sent to clients");
                     continue;
                 }
-                if (buf.Count + b.Count > ModChannel.MaxPayload) { res.Add(buf.ToArray()); buf = new List<byte> { WireVersion, type }; count = 0; }
-                buf.AddRange(b); count++;
+                if (buf.Count > 0 && header + buf.Count + b.Count > ModChannel.MaxPayload) { res.Add(buf); buf = new List<byte>(); }
+                buf.AddRange(b);
             }
-            if (count > 0) res.Add(buf.ToArray());
+            if (buf.Count > 0) res.Add(buf);
             return res;
         }
 
-        /// <summary>Appends a length-prefixed string. False when it's too long for the prefix; Pack then leaves the entry out.</summary>
+        /// <summary>Appends a length-prefixed string. False when it's too long for the prefix; the entry is then left out.</summary>
         private static bool PutStr(List<byte> b, string s)
         {
             var u = Encoding.UTF8.GetBytes(s ?? "");
@@ -177,19 +326,29 @@ namespace ModdingToolkit
             return ok;
         }
 
+        private static void PutU32(byte[] b, int at, uint v) { b[at] = (byte)v; b[at + 1] = (byte)(v >> 8); b[at + 2] = (byte)(v >> 16); b[at + 3] = (byte)(v >> 24); }
+        private static void PutU16(byte[] b, int at, ushort v) { b[at] = (byte)v; b[at + 1] = (byte)(v >> 8); }
+        private static uint U32(byte[] b, int at) => (uint)(b[at] | b[at + 1] << 8 | b[at + 2] << 16 | b[at + 3] << 24);
+        private static ushort U16(byte[] b, int at) => (ushort)(b[at] | b[at + 1] << 8);
+
         // ---- client side ----
 
         private static void OnPeerLeft(ModPeer peer)
         {
-            if (peer != null && peer.IsHost) UnloadClient("the host left");
+            if (peer == null || !peer.IsHost) return;
+            ForgetV2();
+            UnloadClient("the host left");
         }
 
         private static void ClientSessionReset()
         {
             BadPeers.Clear();
             hostNoWorld = false;
+            ForgetV2();
             UnloadClient("the session changed");
         }
+
+        private static void ForgetV2() { applied = 0; appliedEpoch = 0; Partials.Clear(); Refused.Clear(); }
 
         private static void OnReceived(ModPeer from, byte[] d)
         {
@@ -197,18 +356,29 @@ namespace ModdingToolkit
             {
                 // Only the host sends; a client takes nothing from other peers, and the authority takes nothing at all.
                 if (from == null || !from.IsHost || !NetFeature.IsOnlineClient()) return;
+                Handle(from, d);
+            }
+            catch (Exception e) { Bad(from, e.Message); }
+        }
+
+        /// <summary>A message from the host, past the checks on who sent it. The self-test calls this directly, offline.</summary>
+        private static void Handle(ModPeer from, byte[] d)
+        {
+            try
+            {
                 if (d == null || d.Length < 2) { Bad(from, "message too short"); return; }
+                if (d[0] == WireVersion2) { OnReceived2(from, d); return; }
                 if (d[0] != WireVersion)
                 {
-                    if (!versionLogged) { versionLogged = true; Warn($"the host sent world settings in format version {d[0]}; this toolkit speaks {WireVersion}. Update ModdingToolkit on both machines."); }
+                    if (!versionLogged) { versionLogged = true; Warn($"the host sent world settings in format version {d[0]}; this toolkit speaks {WireVersion} and {WireVersion2}. Update ModdingToolkit on both machines."); }
                     return;
                 }
                 switch (d[1])
                 {
                     case TBegin: pendingSnap = new Dictionary<string, Dictionary<string, string>>(); pendingBytes = 0; hostNoWorld = false; break;
-                    case TValues: OnValues(Parse(d)); break;
+                    case TValues: OnValues(Parse(d, Header1)); break;
                     case TEnd: OnEnd(); break;
-                    case TDelta: OnDelta(Parse(d)); break;
+                    case TDelta: OnDelta(Parse(d, Header1)); break;
                     case TClear: hostNoWorld = true; UnloadClient("the host has no world loaded"); break;
                     default: Bad(from, "unknown message type " + d[1]); break;
                 }
@@ -223,10 +393,10 @@ namespace ModdingToolkit
 
         private static bool warnedBadEntry;
 
-        private static List<Entry> Parse(byte[] d)
+        private static List<Entry> Parse(byte[] d, int start)
         {
             var res = new List<Entry>();
-            int pos = 2;
+            int pos = start;
             while (pos < d.Length)
             {
                 var e = new Entry { Guid = ReadStr(d, ref pos), Id = ReadStr(d, ref pos), Value = ReadStr(d, ref pos) };
@@ -244,6 +414,8 @@ namespace ModdingToolkit
             var s = Encoding.UTF8.GetString(d, pos, n); pos += n;
             return s;
         }
+
+        // ---- version 1 ----
 
         private static void OnValues(List<Entry> entries)
         {
@@ -266,20 +438,7 @@ namespace ModdingToolkit
         {
             var snap = pendingSnap; pendingSnap = null;
             if (snap == null) return;
-            if (loadedSlot != 0) { Warn("ignored the host's world settings: this machine still has its own world loaded"); return; }
-            foreach (var g in snap.Keys)
-                if (!ByGuid.ContainsKey(g)) ByGuid[g] = new FileState { Guid = g };   // a mod that calls For later still finds its values
-            clientLoaded = true;
-            foreach (var st in new List<FileState>(ByGuid.Values))
-            {
-                st.Raw.Clear();
-                if (snap.TryGetValue(st.Guid, out var m)) foreach (var kv in m) st.Raw[kv.Key] = kv.Value;
-                st.Active = true; st.Slot = 0; st.Dirty = false; st.Path = st.TmpPath = null;
-                var fire = new List<Action>();
-                foreach (var b in st.Bound.ToArray()) b.Apply(st.Raw.TryGetValue(Id(b.Section, b.Key), out var raw) ? raw : null, true, fire);
-                Finish(st, fire);
-            }
-            Log("received the host's world settings");
+            ApplySnapshot(snap, true);
         }
 
         private static void OnDelta(List<Entry> entries)
@@ -299,7 +458,112 @@ namespace ModdingToolkit
             }
         }
 
-        /// <summary>Back to defaults: Changed for differences, WorldChanged. Also forgets a half-received snapshot.</summary>
+        // ---- version 2 ----
+
+        private static void OnReceived2(ModPeer from, byte[] d)
+        {
+            if (d.Length < Clear2Length) { Bad(from, "message too short"); return; }
+            uint seq = U32(d, 2);
+            if (seq <= applied) return;   // older than what this client holds: superseded
+            switch (d[1])
+            {
+                case TClear:
+                    applied = seq;
+                    DropPartials(seq);
+                    hostNoWorld = true;
+                    UnloadClient("the host has no world loaded");
+                    break;
+                case TSnap:
+                    if (d.Length < Header2) { Bad(from, "message too short"); return; }
+                    uint epoch = U32(d, 6);
+                    ushort part = U16(d, 10), parts = U16(d, 12);
+                    if (parts == 0 || part >= parts) { Bad(from, $"snapshot part {part} of {parts}"); return; }
+                    if (Refused.Contains(seq)) return;
+                    var entries = Parse(d, Header2);
+                    if (!Partials.TryGetValue(seq, out var p)) Partials[seq] = p = new Partial { Parts = parts, Epoch = epoch };
+                    if (p.Parts != parts || p.Epoch != epoch) { Bad(from, "snapshot parts disagree"); return; }
+                    if (p.Got.ContainsKey(part)) return;
+                    p.Got[part] = entries;
+                    foreach (var e in entries) p.Bytes += e.Guid.Length + e.Id.Length + e.Value.Length + 16;
+                    if (!FitPending(seq)) return;
+                    if (p.Got.Count < parts) return;
+                    var snap = new Dictionary<string, Dictionary<string, string>>();
+                    for (ushort i = 0; i < parts; i++)
+                        foreach (var e in p.Got[i])
+                        {
+                            if (!snap.TryGetValue(e.Guid, out var m)) snap[e.Guid] = m = new Dictionary<string, string>();
+                            m[e.Id] = e.Value;
+                        }
+                    applied = seq;
+                    DropPartials(seq);
+                    hostNoWorld = false;
+                    // Another world on the host: unload first, as the host did (its Clear may still be on the way, and is older).
+                    if (clientLoaded && epoch != appliedEpoch) UnloadClient("the host loaded another world");
+                    // The first values, or another world: a full load. The same world again: only what changed.
+                    bool full = !clientLoaded;
+                    appliedEpoch = epoch;
+                    ApplySnapshot(snap, full);
+                    break;
+                default: Bad(from, "unknown message type " + d[1]); break;
+            }
+        }
+
+        private static void DropPartials(uint upTo)
+        {
+            foreach (var k in Partials.Keys.Where(k => k <= upTo).ToList()) Partials.Remove(k);
+            Refused.RemoveWhere(k => k <= upTo);
+        }
+
+        /// <summary>
+        /// Keeps the pending parts under <see cref="MaxPending"/>. Older snapshots go first: the newer one supersedes them, and
+        /// every part of it arrives in the end. False when this snapshot alone is too big: it's refused, later parts included.
+        /// </summary>
+        private static bool FitPending(uint seq)
+        {
+            while (Partials.Values.Sum(x => x.Bytes) > MaxPending)
+            {
+                uint oldest = Partials.Keys.First();
+                if (oldest == seq) break;
+                Partials.Remove(oldest);
+            }
+            if (Partials.Values.Sum(x => x.Bytes) <= MaxPending) return true;
+            Partials.Remove(seq); Refused.Add(seq);
+            if (!warnedTooBig) { warnedTooBig = true; Warn("the host's world settings are over " + MaxPending / 1024 + " KB; ignoring them"); }
+            return false;
+        }
+
+        /// <summary>
+        /// The host's values replace this client's. <paramref name="full"/>: a world load, as on the host (Changed for differences,
+        /// then WorldChanged for every file). Otherwise an update of the same world: Changed for differences only, as a delta did.
+        /// </summary>
+        private static void ApplySnapshot(Dictionary<string, Dictionary<string, string>> snap, bool full)
+        {
+            if (loadedSlot != 0) { Warn("ignored the host's world settings: this machine still has its own world loaded"); return; }
+            foreach (var g in snap.Keys)
+                if (!ByGuid.ContainsKey(g)) ByGuid[g] = new FileState { Guid = g };   // a mod that calls For later still finds its values
+            clientLoaded = true;
+            foreach (var st in new List<FileState>(ByGuid.Values))
+            {
+                var old = new Dictionary<string, string>(st.Raw);
+                st.Raw.Clear();
+                if (snap.TryGetValue(st.Guid, out var m)) foreach (var kv in m) st.Raw[kv.Key] = kv.Value;
+                st.Active = true; st.Slot = 0; st.Dirty = false; st.Path = st.TmpPath = null;
+                var fire = new List<Action>();
+                foreach (var b in st.Bound.ToArray())
+                {
+                    string id = Id(b.Section, b.Key);
+                    string now = st.Raw.TryGetValue(id, out var raw) ? raw : null;
+                    // An update touches only the values whose text changed, as a delta did; a load applies them all.
+                    if (!full && (old.TryGetValue(id, out var was) ? was : null) == now) continue;
+                    b.Apply(now, true, fire);
+                }
+                if (full) Finish(st, fire);
+                else foreach (var a in fire) a();
+            }
+            if (full) Log("received the host's world settings");
+        }
+
+        /// <summary>Back to defaults: Changed for differences, WorldChanged. Also forgets a half-received version 1 snapshot.</summary>
         private static void UnloadClient(string why)
         {
             pendingSnap = null;
