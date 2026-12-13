@@ -18,6 +18,10 @@ namespace ModdingToolkit
     /// Version 2 (0.4.1): byte 2, byte type, uint seq (little-endian; the host's counter, +1 per snapshot or clear), then:
     ///   6 Snap: uint epoch (+1 per world the host loads), ushort part, ushort parts, entries. Every part has the same seq.
     ///   5 Clear: nothing more.
+    ///   7 Head (host to client, every 5 s): the seq of the last snapshot or clear sent to that client.
+    ///   8 Want (client to host): "I don't have seq N complete"; the host sends its last snapshot or clear to that client again.
+    ///   Steam's send discards SendP2PPacket's result, so a full send queue loses a message without an error (custom-servers.md).
+    ///   So the host paces version 2 messages per client (about 2 KB a frame), and Head and Want recover a lost one.
     ///   There are no deltas: a change sends the whole state again (queued from any thread, sent from the main thread at most
     ///   every 0.2 s, so several changes become one snapshot). A client applies a snapshot once all its parts are in, and only if
     ///   its seq is newer than the last one applied, so any arrival order ends in the newest state. Another epoch unloads first,
@@ -29,13 +33,13 @@ namespace ModdingToolkit
     {
         private const string ChannelName = "cwan.moddingtoolkit.world";
         private const byte WireVersion = 1, TBegin = 1, TValues = 2, TEnd = 3, TDelta = 4, TClear = 5;
-        private const byte WireVersion2 = 2, TSnap = 6;
+        private const byte WireVersion2 = 2, TSnap = 6, THead = 7, TWant = 8;
         private const int Header1 = 2, Header2 = 14, Clear2Length = 6;
         private const int MaxPending = 4 * 1024 * 1024;
         private static readonly Version FirstV2 = new Version(0, 4, 1);
         // Off until the two-PC test has run version 2 between machines (toolkit-0.4.md, "WorldSync wire version 2"). Reading
         // version 2 is always on; with this off, the host sends version 1 to everyone, as 0.4.0 did.
-        private static readonly bool SendV2 = false;
+        private static bool SendV2 = false;   // not readonly: the self-test switches it on for its host-side checks
 
         private sealed class Entry { internal string Guid, Id, Value; }
 
@@ -68,6 +72,22 @@ namespace ModdingToolkit
         private static bool warnedFlush;
         private static readonly System.Collections.Concurrent.ConcurrentQueue<List<Entry>> Changes = new System.Collections.Concurrent.ConcurrentQueue<List<Entry>>();
 
+        // Version 2, host, per client (main thread only): messages waiting to go, paced; the last snapshot or clear, for a Want;
+        // when to send the next Head. A clear, a new world or a join replaces whatever of an older snapshot hasn't gone yet. A
+        // change in the same world doesn't: it marks the outbox Dirty, and once the snapshot being sent has gone, one fresh
+        // snapshot of the state then follows. Replacing it instead would starve a large snapshot while a value changes often.
+        private sealed class Outbox
+        {
+            internal ModPeer Peer;
+            internal readonly Queue<byte[]> Queue = new Queue<byte[]>();
+            internal List<byte[]> Last; internal uint LastSeq;
+            internal float NextHead, LastWant = -100f;
+            internal bool Dirty;
+        }
+        private static readonly Dictionary<uint, Outbox> Outboxes = new Dictionary<uint, Outbox>();
+        private const int FrameBudget = 2048;          // bytes per client per frame; at least one message always goes
+        private const float HeadInterval = 5f, WantInterval = 2f;
+
         // Version 2, client: the newest seq applied (snapshot or clear), the epoch of the snapshot applied, and snapshots whose
         // parts are still arriving, by seq. Reliable delivery brings every part in the end, so an incomplete one is only dropped
         // once a newer snapshot or clear is applied, or the session ends.
@@ -77,6 +97,7 @@ namespace ModdingToolkit
         // Snapshots refused for size: their later parts are ignored too.
         private static readonly HashSet<uint> Refused = new HashSet<uint>();
         private static bool warnedTooBig;
+        private static int wantsSent; private static uint lastWant;   // read by the self-test
 
         private static void SyncInit(ModdingToolkitPlugin plugin)
         {
@@ -175,8 +196,9 @@ namespace ModdingToolkit
         /// </summary>
         private static void SyncFlush()
         {
-            if (Changes.IsEmpty) return;
             float now = UnityEngine.Time.realtimeSinceStartup;
+            if (Outboxes.Count > 0) PumpOutboxes(now);
+            if (Changes.IsEmpty) return;
             if (lastFlush >= 0f && now - lastFlush < FlushInterval) return;
             lastFlush = now;
             var batch = new List<Entry>();
@@ -191,14 +213,25 @@ namespace ModdingToolkit
                     var msgs = Pack(TDelta, batch);
                     foreach (var p in v1) foreach (var m in msgs) chan.SendTo(p, m);
                 }
-                var v2 = clients.Where(Speaks2).ToList();
-                if (v2.Count > 0) SendSnapshot(v2, false);
+                FlushTo2(clients.Where(Speaks2).ToList());
             }
             catch (Exception e)
             {
                 // A failure here would leave clients stale; say so once. The next change, or a world load, sends the state again.
                 if (!warnedFlush) { warnedFlush = true; Warn("sending changed settings failed: " + e.Message); }
             }
+        }
+
+        /// <summary>Same-world changes to version 2 clients: a snapshot now to the idle ones; the busy ones get theirs after.</summary>
+        private static void FlushTo2(List<ModPeer> v2)
+        {
+            var idle = new List<ModPeer>();
+            foreach (var p in v2)
+            {
+                if (Outboxes.TryGetValue(p.ConnectionId, out var ob) && ob.Peer == p && ob.Queue.Count > 0) ob.Dirty = true;
+                else idle.Add(p);
+            }
+            if (idle.Count > 0) SendSnapshot(idle, false);
         }
 
         /// <summary>A snapshot to these peers, each in its own version; returns the number of values.</summary>
@@ -221,10 +254,71 @@ namespace ModdingToolkit
             }
             foreach (var p in targets)
             {
-                var msgs = Speaks2(p) ? v2 : v1;
-                if (msgs != null) foreach (var m in msgs) chan.SendTo(p, m);
+                if (Speaks2(p)) { if (v2 != null) Queue2(p, v2); }
+                else if (v1 != null) foreach (var m in v1) chan.SendTo(p, m);
             }
             return entries.Count;
+        }
+
+        /// <summary>Queues a version 2 snapshot or clear for one client, replacing what of an older one is still waiting.</summary>
+        private static void Queue2(ModPeer p, List<byte[]> msgs)
+        {
+            if (p == null || msgs == null || msgs.Count == 0) return;
+            if (!Outboxes.TryGetValue(p.ConnectionId, out var ob) || ob.Peer != p) Outboxes[p.ConnectionId] = ob = new Outbox { Peer = p };
+            ob.Queue.Clear();
+            ob.Dirty = false;   // what's queued now is the current state
+            foreach (var m in msgs) ob.Queue.Enqueue(m);
+            ob.Last = msgs; ob.LastSeq = U32(msgs[0], 2);
+            ob.NextHead = UnityEngine.Time.realtimeSinceStartup + HeadInterval;
+        }
+
+        /// <summary>Every frame: up to <see cref="FrameBudget"/> bytes to each client; a Head to each idle one every 5 s.</summary>
+        private static void PumpOutboxes(float now)
+        {
+            List<ModPeer> fresh = null;
+            foreach (var ob in Outboxes.Values.ToList())
+            {
+                try
+                {
+                    int sent = 0;
+                    while (ob.Queue.Count > 0 && (sent == 0 || sent + ob.Queue.Peek().Length <= FrameBudget))
+                    {
+                        var m = ob.Queue.Dequeue();
+                        chan.SendTo(ob.Peer, m);
+                        sent += m.Length;
+                    }
+                    // The Head comes 5 s after the last part went: sent in the same frame, it could arrive before that part (EOS
+                    // doesn't keep order between packets) and ask for the whole snapshot again.
+                    if (sent > 0 && ob.Queue.Count == 0) ob.NextHead = now + HeadInterval;
+                    if (ob.Dirty && ob.Queue.Count == 0) { ob.Dirty = false; (fresh = fresh ?? new List<ModPeer>()).Add(ob.Peer); }
+                    if (ob.Queue.Count == 0 && ob.LastSeq != 0 && now >= ob.NextHead)
+                    {
+                        var head = new byte[6]; head[0] = WireVersion2; head[1] = THead; PutU32(head, 2, ob.LastSeq);
+                        chan.SendTo(ob.Peer, head);
+                        ob.NextHead = now + HeadInterval;
+                    }
+                }
+                catch (Exception e) { if (!warnedFlush) { warnedFlush = true; Warn("sending to a client failed: " + e.Message); } }
+            }
+            // Clients that got changes while a snapshot was going: one snapshot of the state now (a world unload queues a clear,
+            // which clears Dirty, so this only runs in a loaded world).
+            if (fresh != null && loadedSlot != 0)
+            {
+                try { SendSnapshot(fresh, false); }
+                catch (Exception e) { if (!warnedFlush) { warnedFlush = true; Warn("sending changed settings failed: " + e.Message); } }
+            }
+        }
+
+        /// <summary>A client's message to the host: only Want, from a client the host sends version 2 to.</summary>
+        private static void HostReceived(ModPeer from, byte[] d)
+        {
+            if (!SendV2 || d == null || d.Length < 6 || d[0] != WireVersion2 || d[1] != TWant) return;
+            if (!Outboxes.TryGetValue(from.ConnectionId, out var ob) || ob.Peer != from || ob.Last == null || ob.Queue.Count > 0) return;
+            float now = UnityEngine.Time.realtimeSinceStartup;
+            if (now - ob.LastWant < WantInterval) return;   // a client asking too often gets one resend per interval
+            ob.LastWant = now;
+            foreach (var m in ob.Last) ob.Queue.Enqueue(m);
+            ob.NextHead = now + HeadInterval;
         }
 
         /// <summary>
@@ -259,7 +353,7 @@ namespace ModdingToolkit
             {
                 if (!Speaks2(p)) { chan.SendTo(p, new[] { WireVersion, TClear }); continue; }
                 if (v2 == null) { v2 = new byte[Clear2Length]; v2[0] = WireVersion2; v2[1] = TClear; PutU32(v2, 2, ++hostSeq); }
-                chan.SendTo(p, v2);
+                Queue2(p, new List<byte[]> { v2 });
             }
         }
 
@@ -338,6 +432,7 @@ namespace ModdingToolkit
 
         private static void OnPeerLeft(ModPeer peer)
         {
+            if (peer != null) Outboxes.Remove(peer.ConnectionId);
             if (peer == null || !peer.IsHost) return;
             ForgetV2();
             UnloadClient("the host left");
@@ -345,6 +440,7 @@ namespace ModdingToolkit
 
         private static void ClientSessionReset()
         {
+            Outboxes.Clear();   // the host side's, too: every session change starts over
             BadPeers.Clear();
             hostNoWorld = false;
             ForgetV2();
@@ -357,8 +453,10 @@ namespace ModdingToolkit
         {
             try
             {
-                // Only the host sends; a client takes nothing from other peers, and the authority takes nothing at all.
-                if (from == null || !from.IsHost || !NetFeature.IsOnlineClient()) return;
+                // The host takes only a client's Want; a client takes only the host's messages.
+                if (from == null) return;
+                if (NetFeature.IsAuthority()) { if (!from.IsHost) HostReceived(from, d); return; }
+                if (!from.IsHost || !NetFeature.IsOnlineClient()) return;
                 Handle(from, d);
             }
             catch (Exception e) { Bad(from, e.Message); }
@@ -467,6 +565,13 @@ namespace ModdingToolkit
         {
             if (d.Length < Clear2Length) { Bad(from, "message too short"); return; }
             uint seq = U32(d, 2);
+            if (d[1] == THead)
+            {
+                // The host's last snapshot or clear for this client. Newer than what's applied: a part (or all of it) went missing.
+                // A snapshot refused for size isn't asked for: it would only be refused again.
+                if (seq > applied && !Refused.Contains(seq)) SendWant(seq);
+                return;
+            }
             if (seq <= applied) return;   // older than what this client holds: superseded
             switch (d[1])
             {
@@ -509,6 +614,13 @@ namespace ModdingToolkit
                     break;
                 default: Bad(from, "unknown message type " + d[1]); break;
             }
+        }
+
+        private static void SendWant(uint seq)
+        {
+            var m = new byte[6]; m[0] = WireVersion2; m[1] = TWant; PutU32(m, 2, seq);
+            wantsSent++; lastWant = seq;
+            chan?.SendToHost(m);
         }
 
         private static void DropPartials(uint upTo)

@@ -122,6 +122,76 @@ namespace ToolkitSelfTest
             for (int k = msgs.Count - 1; k >= 0; k--) Feed(msgs[k]);
             Check("sync v2: the host's parts, fed back to front, apply", Loaded() && _wsLevel.Value == 6, $"loaded {Loaded()}, level {_wsLevel.Value}");
 
+            // Head: the host's note of the last seq it sent. At or below what's applied: nothing. Newer: one Want for it.
+            var wants = AccessTools.Field(WF, "wantsSent"); var lastWant = AccessTools.Field(WF, "lastWant");
+            int w0 = (int)wants.GetValue(null);
+            Feed(Head(seq));
+            Check("sync v2: a Head for what the client has asks for nothing", (int)wants.GetValue(null) == w0);
+            Feed(Head(seq + 5));
+            Check("sync v2: a Head for a newer seq makes the client ask for it once", (int)wants.GetValue(null) == w0 + 1 && (uint)lastWant.GetValue(null) == seq + 5,
+                $"wants {(int)wants.GetValue(null) - w0}, last {lastWant.GetValue(null)}");
+            var refused = (HashSet<uint>)AccessTools.Field(WF, "Refused").GetValue(null);
+            refused.Add(seq + 50);
+            Feed(Head(seq + 50));
+            refused.Remove(seq + 50);
+            Check("sync v2: a Head for a snapshot refused for size asks for nothing", (int)wants.GetValue(null) == w0 + 1);
+
+            // Host side, with version 2 sending switched on for the test: a large snapshot to one client goes out paced, and a
+            // Want gets the last one again, once per interval.
+            var sendV2 = AccessTools.Field(WF, "SendV2");
+            var queue2 = AccessTools.Method(WF, "Queue2"); var pump = AccessTools.Method(WF, "PumpOutboxes"); var hostRx = AccessTools.Method(WF, "HostReceived");
+            var outboxes = (System.Collections.IDictionary)AccessTools.Field(WF, "Outboxes").GetValue(null);
+            var client = (ModPeer)peerCtor.Invoke(new object[] { 4243u, "ST client", false });
+            AccessTools.Field(typeof(ModPeer), "ToolkitVersion").SetValue(client, "0.4.1");   // its hello said 0.4.1
+            int Waiting() { var ob = outboxes[4243u]; return ob == null ? -1 : ((System.Collections.ICollection)AccessTools.Field(ob.GetType(), "Queue").GetValue(ob)).Count; }
+            bool was = (bool)sendV2.GetValue(null);
+            sendV2.SetValue(null, true);
+            try
+            {
+                var big = Enumerable.Range(0, 6).Select(k => Snap(900, 3, (ushort)k, 6, (Guid, "SelfTest\u0001Pace" + k, new string('z', 940)))).ToList();
+                queue2.Invoke(null, new object[] { client, big });
+                Check("sync v2 host: a snapshot for a client waits in its outbox", Waiting() == 6, Waiting().ToString());
+                pump.Invoke(null, new object[] { UnityEngine.Time.realtimeSinceStartup });
+                int after1 = Waiting();
+                Check("sync v2 host: one frame sends about 2 KB, not the whole snapshot", after1 >= 1 && after1 <= 5, $"{6 - after1} of 6 sent");
+                for (int k = 0; k < 6 && Waiting() > 0; k++) pump.Invoke(null, new object[] { UnityEngine.Time.realtimeSinceStartup });
+                Check("sync v2 host: later frames send the rest", Waiting() == 0, Waiting().ToString());
+                var obx = outboxes[4243u];
+                float nextHead = (float)AccessTools.Field(obx.GetType(), "NextHead").GetValue(obx);
+                Check("sync v2 host: the Head waits 5 s after the last part", nextHead >= UnityEngine.Time.realtimeSinceStartup + 4.5f, $"in {nextHead - UnityEngine.Time.realtimeSinceStartup:0.0} s");
+                var want = new byte[] { 2, 8, 0, 0, 0, 0 }; BitConverter.GetBytes(900u).CopyTo(want, 2);
+                hostRx.Invoke(null, new object[] { client, want });
+                Check("sync v2 host: a Want gets the last snapshot again", Waiting() == 6, Waiting().ToString());
+                for (int k = 0; k < 8 && Waiting() > 0; k++) pump.Invoke(null, new object[] { UnityEngine.Time.realtimeSinceStartup });
+                hostRx.Invoke(null, new object[] { client, want });
+                Check("sync v2 host: a second Want right away is ignored", Waiting() == 0, Waiting().ToString());
+                queue2.Invoke(null, new object[] { client, big });
+                queue2.Invoke(null, new object[] { client, new List<byte[]> { Clear(901) } });
+                Check("sync v2 host: a clear replaces what of a snapshot hasn't gone", Waiting() == 1, Waiting().ToString());
+
+                // A same-world change while a snapshot is going: that snapshot finishes, then one fresh snapshot follows.
+                var flushTo2 = AccessTools.Method(WF, "FlushTo2"); var slot = AccessTools.Field(WF, "loadedSlot");
+                var dirty = AccessTools.Field(obx.GetType(), "Dirty"); var lastSeqF = AccessTools.Field(obx.GetType(), "LastSeq");
+                int slotWas = (int)slot.GetValue(null);
+                try
+                {
+                    slot.SetValue(null, 1);
+                    queue2.Invoke(null, new object[] { client, big });
+                    pump.Invoke(null, new object[] { UnityEngine.Time.realtimeSinceStartup });
+                    int left = Waiting();
+                    flushTo2.Invoke(null, new object[] { new List<ModPeer> { client } });
+                    flushTo2.Invoke(null, new object[] { new List<ModPeer> { client } });
+                    obx = outboxes[4243u];
+                    Check("sync v2 host: a change during a send doesn't replace it", Waiting() == left && (bool)dirty.GetValue(obx), $"{Waiting()} waiting of {left}");
+                    for (int k = 0; k < 8 && Waiting() > 0 && (uint)lastSeqF.GetValue(obx) == 900u; k++) pump.Invoke(null, new object[] { UnityEngine.Time.realtimeSinceStartup });
+                    obx = outboxes[4243u];
+                    uint after = (uint)lastSeqF.GetValue(obx);
+                    Check("sync v2 host: then one fresh snapshot follows", after != 900u && !(bool)dirty.GetValue(obx) && Waiting() >= 1, $"seq {after}, {Waiting()} waiting");
+                }
+                finally { slot.SetValue(null, slotWas); }
+            }
+            finally { sendV2.SetValue(null, was); outboxes.Clear(); }
+
             // Version 1 still works in the same session (a 0.4.0 host).
             reset.Invoke(null, null);
             Feed(new byte[] { 1, 1 });
@@ -142,6 +212,13 @@ namespace ToolkitSelfTest
             b.AddRange(BitConverter.GetBytes(seq)); b.AddRange(BitConverter.GetBytes(epoch));
             b.AddRange(BitConverter.GetBytes(part)); b.AddRange(BitConverter.GetBytes(parts));
             foreach (var e in entries) { Str(b, e.g); Str(b, e.id); Str(b, e.v); }
+            return b.ToArray();
+        }
+
+        private static byte[] Head(uint seq)
+        {
+            var b = new List<byte> { 2, 7 };
+            b.AddRange(BitConverter.GetBytes(seq));
             return b.ToArray();
         }
 
