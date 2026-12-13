@@ -44,6 +44,14 @@ namespace ModdingToolkit
         /// </summary>
         public WorldSetting<bool> UseActivation(string label, string confirmOn) => WorldFeature.UseActivation(this, label, confirmOn);
 
+        /// <summary>
+        /// Ask before changing this mod's world settings: when Apply in the Mods window would change any of them (other than
+        /// the activation switch, see <see cref="UseActivation(string, string)"/>), it shows <paramref name="text"/> with
+        /// "Apply" and "Cancel" first, and the console's <c>config</c> command needs a trailing <c>confirm</c>. Use it for
+        /// settings that are costly to change by accident, e.g. by controller drift. Null or empty switches it off.
+        /// </summary>
+        public void ConfirmChanges(string text) => WorldFeature.ConfirmChanges(this, text);
+
         /// <summary>The activation switch, or null if the mod didn't call <see cref="UseActivation(string)"/>.</summary>
         public WorldSetting<bool> Activation => WorldFeature.Activation(this);
 

@@ -29,7 +29,7 @@ namespace ModdingToolkit
             internal bool Active, Dirty; internal int Slot; internal string Path, TmpPath;
             internal int Failures; internal float RetryAt;
             internal readonly HashSet<string> Warned = new HashSet<string>();
-            internal WorldSetting<bool> Activation; internal string ActivationLabel; internal string ActivationConfirm;
+            internal WorldSetting<bool> Activation; internal string ActivationLabel; internal string ActivationConfirm; internal string ChangesConfirm;
         }
 
         private static readonly Dictionary<string, FileState> ByGuid = new Dictionary<string, FileState>();
@@ -148,6 +148,14 @@ namespace ModdingToolkit
 
         /// <summary>The text to confirm before switching the mod on in a world, or null if it switches on without asking.</summary>
         internal static string ActivationConfirm(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) ? st.ActivationConfirm : null;
+
+        internal static void ConfirmChanges(WorldConfigFile f, string text)
+        {
+            if (ByFile.TryGetValue(f, out var st)) st.ChangesConfirm = string.IsNullOrEmpty(text) ? null : text;
+        }
+
+        /// <summary>The text to confirm before changing any of the mod's other world settings, or null if changes don't ask.</summary>
+        internal static string ChangesConfirm(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) ? st.ChangesConfirm : null;
 
         internal static bool IsActivated(WorldConfigFile f)
         {

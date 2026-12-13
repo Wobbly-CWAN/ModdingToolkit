@@ -213,7 +213,7 @@ namespace ModdingToolkit
         internal static void DiscardAll() => pending.Clear();
 
         /// <summary>A mod to ask about before Apply: its name and its <see cref="WorldConfigFile.UseActivation(string, string)"/> text.</summary>
-        internal sealed class Confirmation { internal string Name, Text; }
+        internal sealed class Confirmation { internal string Name, Text; internal bool TurnsOn; }
 
         /// <summary>
         /// The mods whose activation switch goes from off to on with this Apply, that have a confirm text, in a world whose
@@ -221,15 +221,37 @@ namespace ModdingToolkit
         /// </summary>
         internal static List<Confirmation> PendingConfirmations()
         {
-            var list = new List<Confirmation>();
+            // One entry per world file: switching the mod on (UseActivation(label, confirmOn)) and changing its other
+            // settings (ConfirmChanges) each add their text; a file with both shows both.
+            var byFile = new Dictionary<WorldConfigFile, (Confirmation c, string on, string change)>();
             foreach (var kv in pending)
             {
-                if (!(kv.Key is IWorldSetting ws) || !(kv.Value.Value is bool on) || !on) continue;
+                if (!(kv.Key is IWorldSetting ws)) continue;
                 var file = ws.File;
-                if (file == null || !ReferenceEquals(file.Activation, ws) || (ws.BoxedValue is bool was && was)) continue;
-                string text = WorldFeature.ActivationConfirm(file);
-                if (string.IsNullOrEmpty(text) || !file.CanEdit) continue;
-                list.Add(new Confirmation { Name = Callbacks.Name(kv.Value.Owner), Text = text });
+                if (file == null || !file.CanEdit) continue;
+                bool isActivation = ReferenceEquals(file.Activation, ws);
+                string on = null, change = null;
+                if (isActivation)
+                {
+                    if (!(kv.Value.Value is bool turnOn) || !turnOn || (ws.BoxedValue is bool was && was)) continue;
+                    on = WorldFeature.ActivationConfirm(file);
+                    if (string.IsNullOrEmpty(on)) continue;
+                }
+                else
+                {
+                    change = WorldFeature.ChangesConfirm(file);
+                    if (string.IsNullOrEmpty(change) || Equals(kv.Value.Value, ws.BoxedValue)) continue;
+                }
+                if (!byFile.TryGetValue(file, out var e)) e = (new Confirmation { Name = Callbacks.Name(kv.Value.Owner) }, null, null);
+                if (on != null) { e.on = on; e.c.TurnsOn = true; }
+                if (change != null) e.change = change;
+                byFile[file] = e;
+            }
+            var list = new List<Confirmation>();
+            foreach (var e in byFile.Values)
+            {
+                e.c.Text = e.on != null && e.change != null ? e.on + "\n\n" + e.change : e.on ?? e.change;
+                list.Add(e.c);
             }
             return list;
         }

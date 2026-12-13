@@ -85,7 +85,8 @@ namespace ModdingToolkit
             fit.horizontalFit = fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             // Title: the window's own title text, cloned. The mod's name, or "Turn on?" for several.
-            string titleText = asks.Count == 1 ? asks[0].Name : "Turn on?";
+            bool allTurnOn = asks.TrueForAll(a => a.TurnsOn);
+            string titleText = asks.Count == 1 ? asks[0].Name : allTurnOn ? "Turn on?" : "Apply these changes?";
             if (title)
             {
                 var t = Instantiate(title.gameObject, prt, false);
@@ -129,7 +130,7 @@ namespace ModdingToolkit
             h.childForceExpandWidth = h.childForceExpandHeight = false;
             var rle = row.AddComponent<LayoutElement>();
             rle.preferredWidth = contentW; rle.minHeight = rle.preferredHeight = btnH;
-            dlgOn = MakeButton(row.transform, "Turn on", btnW, btnH, ConfirmClicked);
+            dlgOn = MakeButton(row.transform, allTurnOn ? "Turn on" : "Apply", btnW, btnH, ConfirmClicked);
             dlgCancel = MakeButton(row.transform, "Cancel", btnW, btnH, CancelClicked);
             dlgOn.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnRight = dlgCancel };
             dlgCancel.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnLeft = dlgOn };
