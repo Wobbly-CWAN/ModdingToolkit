@@ -205,11 +205,29 @@ namespace ModdingToolkit
             {
                 case (int)LoadScene.MainMenu: return WorldKind.MainMenu;
                 case (int)LoadScene.Arcade_Lobby: return WorldKind.ArcadeLobby;
-                case (int)LoadScene.Invaild: return mode != ArcadeMode.None ? WorldKind.Arcade : WorldKind.None;
+                case (int)LoadScene.Invaild:
+                    if (mode != ArcadeMode.None) return WorldKind.Arcade;
+                    // On 1.0.0.3 and 0.9.6.5 the game reports no scene for the main menu it boots into (seen in the self-test);
+                    // Unity's active scene still says where we are.
+                    if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "MainMenu") { NoteMenuFallback(); return WorldKind.MainMenu; }
+                    return WorldKind.None;
                 case (int)LoadScene.WobblyIsland: return inGame ? WorldKind.Arcade : WorldKind.Island;
                 case 10: return inGame ? WorldKind.Arcade : WorldKind.Space;   // LoadScene.Space; 0.9.6.5 has no Space
                 default: return inGame ? WorldKind.Arcade : WorldKind.Other;
             }
+        }
+
+        private static bool menuFallbackNoted;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void NoteMenuFallback()
+        {
+            if (menuFallbackNoted) return;
+            menuFallbackNoted = true;
+            string what;
+            try { var d = HawkSceneManager.GetActiveSceneData(); what = d == null ? "no active scene data" : "active scene data '" + d.GetPathRaw() + "' (" + d.loadMode + ")"; }
+            catch (Exception e) { what = "reading it failed: " + e.Message; }
+            ModdingToolkitPlugin.LogSource?.LogInfo("[world] the game reports no named scene for the main menu (" + what + "); using Unity's scene name");
         }
 
         private static bool ReadFreemode()
