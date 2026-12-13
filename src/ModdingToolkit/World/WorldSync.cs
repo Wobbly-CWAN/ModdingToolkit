@@ -24,6 +24,19 @@ namespace ModdingToolkit
 
         private static ModChannel chan;
         private static bool clientLoaded, versionLogged;
+        // The host said it has no world loaded (arcade without a slot, for example), so there's nothing to wait for.
+        private static bool hostNoWorld;
+
+        /// <summary>
+        /// A client in a game scene whose host has (or may have) the toolkit, before the host's world values arrived. Until then
+        /// a world mark such as the achievements one isn't known.
+        /// </summary>
+        internal static bool WaitingForHost()
+        {
+            if (!ready || !NetFeature.IsOnlineClient() || clientLoaded || hostNoWorld) return false;
+            if (NetFeature.HostToolkit() == PeerState.Absent) return false;
+            return NetFeature.InWorldScene();
+        }
         private static Dictionary<string, Dictionary<string, string>> pendingSnap;
         private static int pendingBytes;
         private static readonly HashSet<uint> BadPeers = new HashSet<uint>();
@@ -47,7 +60,14 @@ namespace ModdingToolkit
 
         private static void OnPeerJoined(ModPeer peer)
         {
-            if (peer == null || peer.IsHost || loadedSlot == 0 || !CanSend()) return;
+            if (peer == null || peer.IsHost || !CanSend()) return;
+            if (loadedSlot == 0)
+            {
+                // Tell it there's no world, so it doesn't wait for values that never come.
+                try { Send(peer, new[] { WireVersion, TClear }); }
+                catch (Exception e) { Warn("sending the no-world note failed: " + e.Message); }
+                return;
+            }
             HostSendSnapshot(peer);
         }
 
@@ -166,6 +186,7 @@ namespace ModdingToolkit
         private static void ClientSessionReset()
         {
             BadPeers.Clear();
+            hostNoWorld = false;
             UnloadClient("the session changed");
         }
 
@@ -183,11 +204,11 @@ namespace ModdingToolkit
                 }
                 switch (d[1])
                 {
-                    case TBegin: pendingSnap = new Dictionary<string, Dictionary<string, string>>(); pendingBytes = 0; break;
+                    case TBegin: pendingSnap = new Dictionary<string, Dictionary<string, string>>(); pendingBytes = 0; hostNoWorld = false; break;
                     case TValues: OnValues(Parse(d)); break;
                     case TEnd: OnEnd(); break;
                     case TDelta: OnDelta(Parse(d)); break;
-                    case TClear: UnloadClient("the host's world unloaded"); break;
+                    case TClear: hostNoWorld = true; UnloadClient("the host has no world loaded"); break;
                     default: Bad(from, "unknown message type " + d[1]); break;
                 }
             }

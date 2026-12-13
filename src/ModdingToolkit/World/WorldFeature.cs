@@ -241,6 +241,16 @@ namespace ModdingToolkit
 
         // ---- world load and unload ----
 
+        /// <summary>
+        /// The authority's load, now rather than at the next once-a-second tick: for checks that run inside game code during a
+        /// world load (achievements). Cheap when nothing changed.
+        /// </summary>
+        internal static void LoadNow()
+        {
+            if (!ready || NetFeature.IsOnlineClient()) return;
+            Tick();
+        }
+
         /// <summary>Called once a second and on session changes. Loads on the authority in a world, unloads otherwise.</summary>
         private static void Tick()
         {

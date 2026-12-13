@@ -84,6 +84,8 @@ public class MyMod : ToolkitMod
         // or, if switching on has a lasting effect, ask first (Apply shows Turn on / Cancel; the console needs "confirm"):
         // world.UseActivation("Cheats on in this world", "Turning this on switches achievements off here for good.");
         fast = world.Bind("Rules", "Fast", false, "Fast mode in this world");
+        // With limits, which the console's config command enforces:
+        // height = world.Bind("Limits", "Height", 495f, "Ceiling height", new AcceptableValueRange<float>(495f, 5000f));
         ModSettings.AddWorldPage(this, "My Mod", page => page.Toggle("Fast mode", fast));
 
         // In-game mods menu (R3 / Tab / F2), built for the player who opened it; listed only where the mod is active

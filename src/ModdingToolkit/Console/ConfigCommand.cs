@@ -171,7 +171,7 @@ namespace ModdingToolkit
             foreach (var s in all)
             {
                 sb.Append("\n  ").Append(s.Full).Append(" = ").Append(ValueText(s)).Append("  (").Append(TypeText(s)).Append(')');
-                if (s.World != null) sb.Append("  [this world").Append(s.World.File.IsLoaded ? "" : ", no world loaded").Append(']');
+                if (s.World != null) sb.Append("  [this world").Append(s.World.File.IsLoaded ? "" : ", no world loaded").Append(s.World.ReadOnly ? ", read-only" : "").Append(']');
                 if (s.Label != null) sb.Append("  \"").Append(s.Label).Append('"');
             }
             sb.Append("\nconfig ").Append(info.Metadata.GUID).Append(" <setting> <value> changes one.");
@@ -181,7 +181,7 @@ namespace ModdingToolkit
         private static void Show(PluginInfo info, Setting s)
         {
             var sb = new StringBuilder(s.Full + " = " + ValueText(s) + "  (" + TypeText(s) + ")");
-            if (s.World != null) sb.Append("  [this world").Append(s.World.File.IsLoaded ? "" : ", no world loaded").Append(']');
+            if (s.World != null) sb.Append("  [this world").Append(s.World.File.IsLoaded ? "" : ", no world loaded").Append(s.World.ReadOnly ? ", read-only" : "").Append(']');
             if (s.Label != null) sb.Append("\n  ").Append(s.Label);
             var desc = s.Entry != null ? s.Entry.Description?.Description : s.World.Description;
             if (!string.IsNullOrEmpty(desc)) sb.Append("\n  ").Append(desc.Replace("\n", "\n  "));
@@ -195,7 +195,8 @@ namespace ModdingToolkit
         {
             var type = s.Entry != null ? s.Entry.SettingType : s.World.ValueType;
             if (!TryParse(raw, type, out var value, out var why)) { Error(s.Full + ": " + why); return; }
-            var acceptable = s.Entry?.Description?.AcceptableValues;
+            if (s.World != null && s.World.ReadOnly) { Error(s.Full + " is kept by ModdingToolkit itself and can't be changed."); return; }
+            var acceptable = s.Entry != null ? s.Entry.Description?.AcceptableValues : s.World.AcceptableValues;
             if (acceptable != null && !SafeValid(acceptable, value)) { Error(s.Full + ": " + Text(value, type) + " isn't allowed; use " + RangeText(acceptable)); return; }
 
             if (s.Entry != null)
@@ -253,12 +254,18 @@ namespace ModdingToolkit
             }
             if (type == typeof(KeyboardShortcut))
             {
-                // Deserialize logs and returns Empty on a bad name; check the names first for a clear message.
+                // BepInEx's parser is case-sensitive and turns a bad name into no key at all, so parse the names here
+                // (any case) and build the shortcut from them: main key first, then modifiers.
+                var keys = new List<KeyCode>();
                 foreach (var part in t.Split(new[] { ' ', '+', ',', ';', '|' }, StringSplitOptions.RemoveEmptyEntries))
                 {
-                    try { Enum.Parse(typeof(KeyCode), part, true); }
+                    KeyCode k;
+                    try { k = (KeyCode)Enum.Parse(typeof(KeyCode), part, true); }
                     catch (Exception) { why = "'" + part + "' isn't a key name (examples: F6, F6 + LeftControl, None)"; return false; }
+                    if (k != KeyCode.None) keys.Add(k);
                 }
+                value = keys.Count == 0 ? KeyboardShortcut.Empty : new KeyboardShortcut(keys[0], keys.GetRange(1, keys.Count - 1).ToArray());
+                return true;
             }
             if (TomlTypeConverter.GetConverter(type) == null) { why = "a " + type.Name + " can't be set from the console"; return false; }
             try { value = TomlTypeConverter.ConvertToValue(t, type); }

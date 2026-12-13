@@ -32,6 +32,7 @@ namespace ModdingToolkit
             if (!NetFeature.Ready) throw new InvalidOperationException("the network feature is off, so the per-world file can't load");
             var file = WorldConfig.For(plugin);
             offBy = file.Bind("Achievements", "OffBy", "", "Mods that switched achievements off in this world, and why. Once set, this world never earns achievements again. Backed up with the world.");
+            offBy.ReadOnly = true;   // config shows it, never writes it: clearing it would give a cheated world its achievements back
             offBy.Changed += v => Achievements.RaiseChanged();
             file.WorldChanged += () => { clientWarned = false; Achievements.RaiseChanged(); };
             DebugScreen.AddSection(plugin, "Achievements", () => new[] { "achievements: " + (!available ? "CAN'T be blocked (game code not found)" : Off ? "off in this world (" + Reason + ")" : "on") });
@@ -73,6 +74,14 @@ namespace ModdingToolkit
         {
             try
             {
+                // The game grants some achievements while a world loads (pets, missions already completed), possibly before the
+                // toolkit's once-a-second load has read the world's mark. On the authority, load now; a client waits for the host.
+                if (!NetFeature.IsOnlineClient()) WorldFeature.LoadNow();
+                else if (WorldFeature.WaitingForHost())
+                {
+                    Log($"held back {name}: the host's world settings haven't arrived yet (the game grants these again on the next load)");
+                    return false;
+                }
                 if (!Off) return true;
                 Log($"suppressed {name}: {Reason}");
                 return false;
@@ -136,8 +145,12 @@ namespace ModdingToolkit
                 var parent = Path.GetDirectoryName(root.TrimEnd('/', '\\')) ?? throw new IOException("no folder beside the save root");
                 var stem = Path.Combine(parent, "CWAN-backups", "SaveSlot_" + slot + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
                 var dest = stem;
-                for (int i = 2; Directory.Exists(dest); i++) dest = stem + "-" + i;
-                CopyDir(src, dest);
+                for (int i = 2; Directory.Exists(dest) || Directory.Exists(dest + ".partial"); i++) dest = stem + "-" + i;
+                // Copy under a temporary name, so a copy that fails half way never looks like a complete backup.
+                var tmp = dest + ".partial";
+                try { CopyDir(src, tmp); }
+                catch { try { Directory.Delete(tmp, true); } catch { } throw; }
+                Directory.Move(tmp, dest);
                 Log("backed up the world before marking it: " + dest);
             }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[achievements] the world backup failed (the world is marked anyway): " + e.GetType().Name + ": " + e.Message); }

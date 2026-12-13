@@ -109,8 +109,10 @@ namespace ModdingToolkit
         {
             if (!WindowOpen) return;
             WindowOpen = false;
-            ReleasePlayer();   // the game's bookkeeping first, then the cursor as it was when the window opened
-            if (!sceneClosing) { Cursor.visible = savedVisible; Cursor.lockState = savedLock; }
+            // With a live player, Unlock sets the cursor by the game's own rule (a menu opened by a pad meanwhile keeps it);
+            // with none (main menu, loading), put back the cursor as it was when the window opened.
+            bool gameSetCursor = ReleasePlayer();
+            if (!sceneClosing && !gameSetCursor) { Cursor.visible = savedVisible; Cursor.lockState = savedLock; }
             // Giving Rewired the keyboard back while Esc is still down would read as a fresh press (the pause menu).
             releasePending = keyboardOff || mouseOff;
             if (releasePending && !ClosingKeysHeld()) GiveKeyboardMouseBack();
@@ -125,7 +127,9 @@ namespace ModdingToolkit
                 if (!ReferenceEquals(current, locked) || !Alive(locked))
                 {
                     ReleasePlayer();
-                    if (current != null && Alive(current)) { ConsoleGame.Lock(current, Handle); locked = current; }
+                    // Recorded before Lock: if Lock throws after the game added the handle, Close still takes it out, and the
+                    // next frame doesn't add another copy.
+                    if (current != null && Alive(current)) { locked = current; ConsoleGame.Lock(current, Handle); }
                 }
             }
             catch (Exception e) { Fail("turning off player 1's input", e); }
@@ -134,13 +138,14 @@ namespace ModdingToolkit
             KeepCursor();
         }
 
-        private void ReleasePlayer()
+        /// <summary>Gives player 1's input back. True when a live player got it back (and the game's rule set the cursor).</summary>
+        private bool ReleasePlayer()
         {
             var m = locked;
             locked = null;
-            if (!Alive(m)) return;
-            try { ConsoleGame.Unlock(m, Handle); }
-            catch (Exception e) { Fail("giving player 1's input back", e); }
+            if (!Alive(m)) return false;
+            try { ConsoleGame.Unlock(m, Handle); return true; }
+            catch (Exception e) { Fail("giving player 1's input back", e); return false; }
         }
 
         private void GiveKeyboardMouseBack()

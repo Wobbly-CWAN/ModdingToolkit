@@ -560,7 +560,7 @@ namespace ModdingToolkit
                 }
                 catch (Exception ex) { ModsWindow.Once("row " + row.Label, $"[{Callbacks.Name(e.Owner)}] settings row '{row.Label}' could not be built: {ex}"); }
             }
-            if (rowSelectables.Count == 0) rowObjects.Add(MakeText(rightContent, "Nothing to set here."));
+            if (rowSelectables.Count == 0 && rowObjects.Count == 0) rowObjects.Add(MakeText(rightContent, "Nothing to set here."));
             Relink();
             if (rightScroll) rightScroll.verticalNormalizedPosition = 1f;
         }

@@ -34,10 +34,10 @@ namespace ModdingToolkit
             try { Build(asks); }
             catch (Exception e)
             {
-                ModsWindow.Once("confirm build", "Building the confirm dialog failed, so the change was applied without asking: " + e);
+                // Never apply without asking: the dialog guards changes that can't be undone (cheats on marks the world for good).
+                // The edits stay pending; Cancel or Discard drops them, the console's config ... confirm still works.
+                ModsWindow.Once("confirm build", "Building the confirm dialog failed, so the change was NOT applied: " + e);
                 HideDialog();
-                SettingsFeature.CommitAll();
-                Close();
                 return;
             }
             dlgOpen = true;

@@ -30,6 +30,26 @@ namespace ModdingToolkit
         public WorldSetting<T> Bind<T>(string section, string key, ConfigEntry<T> defaultsFrom, string description) => WorldFeature.Bind(this, section, key, () => defaultsFrom.Value, description);
 
         /// <summary>
+        /// As <see cref="Bind{T}(string, string, T, string)"/>, with the values the setting accepts (for example
+        /// <c>new AcceptableValueRange&lt;float&gt;(495f, 5000f)</c>). The console's <c>config</c> command refuses others; values set
+        /// by code are clamped. Without it, <c>config</c> takes any value of the type.
+        /// </summary>
+        public WorldSetting<T> Bind<T>(string section, string key, T defaultValue, string description, AcceptableValueBase acceptableValues)
+        {
+            var s = WorldFeature.Bind(this, section, key, () => defaultValue, description);
+            s.AcceptableValues = acceptableValues;
+            return s;
+        }
+
+        /// <summary>As <see cref="Bind{T}(string, string, ConfigEntry{T}, string)"/>, with the values the setting accepts.</summary>
+        public WorldSetting<T> Bind<T>(string section, string key, ConfigEntry<T> defaultsFrom, string description, AcceptableValueBase acceptableValues)
+        {
+            var s = WorldFeature.Bind(this, section, key, () => defaultsFrom.Value, description);
+            s.AcceptableValues = acceptableValues;
+            return s;
+        }
+
+        /// <summary>
         /// Opts the mod into per-world activation: an on/off switch (Toolkit.Active in the file) that is off in every world until a
         /// player turns it on. It's shown first on the mod's world settings page, and the in-game mods menu lists the mod only while
         /// it's on. Calling it again returns the same switch.
@@ -82,6 +102,8 @@ namespace ModdingToolkit
         string Section { get; }
         string Key { get; }
         string Description { get; }
+        bool ReadOnly { get; }
+        AcceptableValueBase AcceptableValues { get; }
     }
 
     public sealed class WorldSetting<T> : IWorldSetting
@@ -95,13 +117,29 @@ namespace ModdingToolkit
         public string Key { get; }
         public string Description { get; }
 
+        /// <summary>The values this setting accepts, or null for any. Given to Bind; the console's config command checks it.</summary>
+        public AcceptableValueBase AcceptableValues { get; internal set; }
+
+        /// <summary>The toolkit's own bookkeeping (the achievements mark): shown by config, never written by it.</summary>
+        internal bool ReadOnly;
+
         /// <summary>The value for this world; outside a world, the default. Setting it on the authority saves the world's file (and the toolkit sends it to clients); on a client it's ignored.</summary>
-        public T Value { get => WorldFeature.Get(this); set => WorldFeature.Set(this, value); }
+        public T Value
+        {
+            get => WorldFeature.Get(this);
+            set
+            {
+                var a = AcceptableValues;
+                if (a != null && a.ValueType == typeof(T) && !a.IsValid(value)) value = (T)a.Clamp(value);
+                WorldFeature.Set(this, value);
+            }
+        }
 
         WorldConfigFile IWorldSetting.File => File;
         Type IWorldSetting.ValueType => typeof(T);
         object IWorldSetting.BoxedValue { get => Value; set => Value = (T)value; }
         object IWorldSetting.BoxedDefault => DefaultValue();
+        bool IWorldSetting.ReadOnly => ReadOnly;
 
         /// <summary>The value changed: set by code or a player, a different world loaded, or (on a client) the host sent a new value.</summary>
         public event Action<T> Changed;
