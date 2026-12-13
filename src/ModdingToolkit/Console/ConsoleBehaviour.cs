@@ -1,40 +1,34 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace ModdingToolkit
 {
     /// <summary>
-    /// Wires the game's own F6 console (fills its null prefab), and when that is impossible runs the toolkit's own IMGUI console
-    /// window on F6. The window turns player 1's gameplay input off while open.
+    /// The console window's life: the key that opens and closes it, and what it holds while open. Open, it turns player 1's
+    /// gameplay input off, keeps the cursor visible and unlocked, and turns Rewired's keyboard and mouse off so typing and
+    /// clicking reach nothing in the game. All of it is given back on close, on a full scene load and on destroy.
     /// </summary>
     internal sealed class ConsoleBehaviour : MonoBehaviour
     {
         internal static bool WindowOpen { get; private set; }
-        /// <summary>True while the game's own console window is shown and we hold player 1's input off for it.</summary>
-        internal static bool GameWindowOpen { get; private set; }
+        internal static ConsoleBehaviour Instance { get; private set; }
 
-        private static readonly object GameHandle = new object();
-        private object gameLocked;      // the input manager we disabled for the game's console, or null
-        private bool gameErrored;
-
-        private static readonly object InputHandle = new object();
-        private static readonly List<string> Out = new List<string>();
-        private static ConsoleBehaviour instance;
-
-        private object lockedInput;     // PlayerControllerInputManager, typed object on purpose
-        private string input = "";
-        private bool focusPending;
-        private bool noField;       // this game build has no prefab field: the toolkit's window is the only console
-        private int searches;       // asset searches since the last scene load (capped)
-        private float nextWire;
+        private static readonly object Handle = new object();
+        private readonly ConsoleWindow window = new ConsoleWindow();
+        private object locked;              // player 1's PlayerControllerInputManager while we hold it, typed object on purpose
+        private bool keyboardOff, mouseOff; // Rewired controllers we turned off
+        private bool releasePending;        // closed: give them back once the keys that closed it are up
+        private bool savedVisible;
+        private CursorLockMode savedLock;
+        private int toggledFrame = -1;
+        private bool sceneClosing;          // closed by a full scene load: the cursor snapshot belongs to the old scene
         private int errors;
 
         private void Awake()
         {
-            instance = this;
-            Application.logMessageReceived += OnLog;
+            Instance = this;
+            ConsoleLog.Start();
             SceneManager.sceneLoaded += OnSceneLoaded;
         }
 
@@ -47,164 +41,135 @@ namespace ModdingToolkit
 
         private void OnDestroy()
         {
-            Application.logMessageReceived -= OnLog;
             SceneManager.sceneLoaded -= OnSceneLoaded;
-            if (WindowOpen) Close();
-            ReleaseGame();
+            Close();
+            GiveKeyboardMouseBack();
+            ConsoleLog.Stop();
+            if (Instance == this) Instance = null;
         }
 
-        // The reference the game starts with doesn't survive into the world (seen in game 1.2.0.0: set at startup, dead by
-        // the time a save is loaded), so the field is checked again after every scene load and every 2 s while it's dead.
-        private void OnSceneLoaded(Scene s, LoadSceneMode m) { searches = 0; nextWire = 0f; }
+        // Map chunks load additively all the time; only a full load (menu to world, world to menu) closes the window.
+        private void OnSceneLoaded(Scene s, LoadSceneMode mode)
+        {
+            if (mode != LoadSceneMode.Single) return;
+            sceneClosing = true;
+            try { Close(); } finally { sceneClosing = false; }
+        }
 
         private void Update()
         {
-            TrackGameConsole();
-            if (noField || Time.realtimeSinceStartup < nextWire) return;
-            nextWire = Time.realtimeSinceStartup + 2f;
-            TryWire();
-        }
-
-        // Polled each frame: survives the console instance being destroyed and recreated.
-        private void TrackGameConsole()
-        {
-            if (gameErrored) return;
             try
             {
-                bool visible = ConsoleGame.GameConsoleVisible();
-                if (!visible) { ReleaseGame(); return; }
-                var current = ConsoleGame.FirstInputManager();
-                if (GameWindowOpen && !SameLive(current, gameLocked)) ReleaseGame();   // player 1 changed or died
-                if (GameWindowOpen) return;
-                GameWindowOpen = true;
-                if (current != null) { ConsoleGame.DisableInput(current, GameHandle); gameLocked = current; }
+                ConsoleLog.Drain();
+                bool enabled = ConsoleFeature.Enabled;
+                if (WindowOpen && !enabled) Close();
+                if (enabled && ConsoleFeature.KeyDown())
+                {
+                    toggledFrame = Time.frameCount;
+                    if (WindowOpen) Close(); else Open();
+                }
+                if (WindowOpen) Hold();
+                else if (releasePending && !ClosingKeysHeld()) GiveKeyboardMouseBack();
             }
-            catch (Exception e)
-            {
-                gameErrored = true;
-                ReleaseGame();
-                ModdingToolkitPlugin.LogSource?.LogWarning("Tracking the game's console failed, input blocking for it is off: " + e.GetType().Name + ": " + e.Message);
-            }
+            catch (Exception e) { Fail("update", e); }
         }
 
-        private static bool SameLive(object a, object b) => ReferenceEquals(a, b) && (a == null || !(a is UnityEngine.Object o) || o != null);
-
-        private void ReleaseGame()
+        // The game may hide or lock the cursor from its own Update (a gamepad press, a menu closing): put it back last.
+        private void LateUpdate()
         {
-            var m = gameLocked;
-            gameLocked = null;
-            GameWindowOpen = false;
-            try { if (m != null && (!(m is UnityEngine.Object o) || o != null)) ConsoleGame.EnableInput(m, GameHandle); }
-            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("Could not give game input back after the game's console: " + e.Message); }
-        }
-
-        private void TryWire()
-        {
-            string r;
-            try
-            {
-                if (!ConsoleGame.GameInstanceExists() || !ConsoleGame.GamePrefabNull()) return;   // nothing to do (or not yet)
-                if (searches >= 20) return;                                                        // asset not loaded in this scene
-                searches++;
-                r = ConsoleGame.Wire();
-            }
-            catch (Exception e) { noField = true; ModdingToolkitPlugin.LogSource?.LogWarning("Could not wire the game's console: " + e.GetType().Name + ": " + e.Message); return; }
-            if (r == "wired") ModdingToolkitPlugin.LogSource?.LogInfo("Console: filled the game's console prefab in scene " + SceneManager.GetActiveScene().name + "; F6 opens the game's own console");
-            else if (r == "field missing") { noField = true; ModdingToolkitPlugin.LogSource?.LogInfo("Console: this game has no console prefab field; F6 uses the toolkit's own window"); }
-            else if (searches == 1 && r == "asset not found") ModdingToolkitPlugin.LogSource?.LogInfo("Console: the console prefab asset isn't loaded in this scene yet; F6 uses the toolkit's own window until it is");
-        }
-
-        private static void OnLog(string msg, string stack, LogType type)
-        {
-            if (msg == null) return;
-            string tag = type == LogType.Warning ? "[w] " : type == LogType.Error || type == LogType.Exception || type == LogType.Assert ? "[e] " : "";
-            foreach (var line in msg.Split('\n'))
-            {
-                if (Out.Count >= 200) Out.RemoveAt(0);
-                Out.Add(tag + line);
-            }
-        }
-
-        private void Open()
-        {
-            if (WindowOpen) return;
-            WindowOpen = true; input = ""; focusPending = true;
-            try
-            {
-                lockedInput = ConsoleGame.FirstInputManager();
-                if (lockedInput != null) ConsoleGame.DisableInput(lockedInput, InputHandle);
-            }
-            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("Console window: could not turn off game input: " + e.Message); lockedInput = null; }
-        }
-
-        private void Close()
-        {
-            if (!WindowOpen) return;
-            WindowOpen = false;
-            try { if (lockedInput != null && (!(lockedInput is UnityEngine.Object o) || o != null)) ConsoleGame.EnableInput(lockedInput, InputHandle); }
-            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("Console window: could not give game input back: " + e.Message); }
-            lockedInput = null;
+            if (WindowOpen) KeepCursor();
         }
 
         private void OnGUI()
         {
+            if (!WindowOpen) return;
             try
             {
+                GUI.depth = -1000;   // above the debug screen and other IMGUI, and first to get the events
                 var e = Event.current;
-                if (e == null) return;
-                if (e.type == EventType.KeyDown && e.keyCode == KeyCode.F6 && (WindowOpen || OwnWindowNeeded()))
-                {
-                    if (WindowOpen) Close(); else Open();
-                    e.Use();
-                }
-                if (WindowOpen) Draw(e);
+                // The key that opened it this frame must not reach the input line.
+                if (Time.frameCount == toggledFrame && (e.type == EventType.KeyDown || e.type == EventType.KeyUp)) { e.Use(); return; }
+                if (!window.Draw()) Close();
             }
-            catch (Exception ex)
-            {
-                if (errors++ < 3) ModdingToolkitPlugin.LogSource?.LogWarning("Console window failed: " + ex);
-                if (WindowOpen) Close();
-            }
+            catch (Exception ex) { Fail("drawing", ex); Close(); }
         }
 
-        private static bool OwnWindowNeeded()
+        internal void Open()
         {
-            try { return ConsoleGame.GamePrefabNull(); } catch (Exception) { return false; }
+            if (WindowOpen) return;
+            WindowOpen = true;
+            releasePending = false;
+            savedVisible = Cursor.visible;
+            savedLock = Cursor.lockState;
+            window.OnOpen();
+            Hold();
         }
 
-        private void Submit(string line)
+        internal void Close()
         {
-            if (string.IsNullOrWhiteSpace(line)) return;
-            OnLog("> " + line, null, LogType.Log);
-            try { ConsoleFeature.Run(line); }
-            catch (Exception e) { OnLog("exception: " + e.GetType().Name + " " + (e.InnerException?.Message ?? e.Message), null, LogType.Error); }
+            if (!WindowOpen) return;
+            WindowOpen = false;
+            ReleasePlayer();   // the game's bookkeeping first, then the cursor as it was when the window opened
+            if (!sceneClosing) { Cursor.visible = savedVisible; Cursor.lockState = savedLock; }
+            // Giving Rewired the keyboard back while Esc is still down would read as a fresh press (the pause menu).
+            releasePending = keyboardOff || mouseOff;
+            if (releasePending && !ClosingKeysHeld()) GiveKeyboardMouseBack();
         }
 
-        private void Draw(Event e)
+        /// <summary>Each frame while open: player 1 may appear, change or go; Rewired controllers may be turned back on.</summary>
+        private void Hold()
         {
-            bool enter = e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
-                         && GUI.GetNameOfFocusedControl() == "toolkit_console_input";
-            if (enter) { var l = input; input = ""; Submit(l); e.Use(); }
-            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape) { Close(); e.Use(); return; }
-
-            var savedMatrix = GUI.matrix;
-            var savedColor = GUI.color;
             try
             {
-                GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(Screen.width / 1920f, Screen.height / 1080f, 1f));
-                var r = new Rect(300, 600, 1320, 330);
-                GUI.color = new Color(0, 0, 0, 0.85f);
-                GUI.DrawTexture(r, Texture2D.whiteTexture);
-                GUI.color = Color.white;
-                var st = new GUIStyle(GUI.skin.label) { fontSize = 16 };
-                st.normal.textColor = Color.white;
-                int shown = Mathf.Min(10, Out.Count);
-                for (int i = 0; i < shown; i++)
-                    GUI.Label(new Rect(r.x + 8, r.y + 6 + i * 24, r.width - 16, 24), Out[Out.Count - shown + i], st);
-                GUI.SetNextControlName("toolkit_console_input");
-                input = GUI.TextField(new Rect(r.x + 8, r.yMax - 40, r.width - 16, 32), input, new GUIStyle(GUI.skin.textField) { fontSize = 18 });
-                if (focusPending) { GUI.FocusControl("toolkit_console_input"); if (e.type == EventType.Repaint) focusPending = false; }
+                var current = ConsoleGame.FirstInputManager();
+                if (!ReferenceEquals(current, locked) || !Alive(locked))
+                {
+                    ReleasePlayer();
+                    if (current != null && Alive(current)) { ConsoleGame.Lock(current, Handle); locked = current; }
+                }
             }
-            finally { GUI.matrix = savedMatrix; GUI.color = savedColor; }
+            catch (Exception e) { Fail("turning off player 1's input", e); }
+            try { ConsoleGame.HoldKeyboardMouse(ref keyboardOff, ref mouseOff); }
+            catch (Exception e) { Fail("turning off Rewired's keyboard and mouse", e); }
+            KeepCursor();
+        }
+
+        private void ReleasePlayer()
+        {
+            var m = locked;
+            locked = null;
+            if (!Alive(m)) return;
+            try { ConsoleGame.Unlock(m, Handle); }
+            catch (Exception e) { Fail("giving player 1's input back", e); }
+        }
+
+        private void GiveKeyboardMouseBack()
+        {
+            bool kb = keyboardOff, ms = mouseOff;
+            keyboardOff = mouseOff = releasePending = false;
+            if (!kb && !ms) return;
+            try { ConsoleGame.ReleaseKeyboardMouse(kb, ms); }
+            catch (Exception e) { Fail("giving Rewired's keyboard and mouse back", e); }
+        }
+
+        private static void KeepCursor()
+        {
+            if (!Cursor.visible) Cursor.visible = true;
+            if (Cursor.lockState == CursorLockMode.Locked) Cursor.lockState = CursorLockMode.Confined;
+        }
+
+        private static bool ClosingKeysHeld()
+        {
+            var key = ConsoleFeature.Key?.Value.MainKey ?? KeyCode.None;
+            return Input.GetKey(KeyCode.Escape) || Input.GetKey(KeyCode.Return) || Input.GetKey(KeyCode.KeypadEnter)
+                || (key != KeyCode.None && Input.GetKey(key)) || Input.GetMouseButton(0) || Input.GetMouseButton(1) || Input.GetMouseButton(2);
+        }
+
+        private static bool Alive(object o) => o != null && (!(o is UnityEngine.Object u) || u != null);
+
+        private void Fail(string what, Exception e)
+        {
+            if (errors++ < 5) ModdingToolkitPlugin.LogSource?.LogWarning("Console: " + what + " failed: " + e);
         }
     }
 }

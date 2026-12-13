@@ -108,6 +108,7 @@ public class MyMod : ToolkitMod
 - Achievements: a mod that changes progress calls `Achievements.SwitchOffInThisWorld(this, "Cheats Menu was used")` on the host. That world never earns Steam achievements again, even if the mod is turned off, and its save slot is copied to `CWAN-backups/SaveSlot_N-<time>` first. Modded clients follow the host's mark. Read `Achievements.OffInThisWorld`, `OffReason` and `Changed` for your UI, and `Achievements.Available` (false when the game's code changed and achievements can't be blocked) to warn players. Mods that don't call it leave achievements alone.
 - Menu and settings labels are plain text (no localization).
 - Default keys: R3 / Tab and F2 for the mods menu, F3 for the debug screen, F6 for the console. Change them on the toolkit's own page under Mods, or in `BepInEx/config/cwan.moddingtoolkit.cfg`.
+- The console's `config` command reads and changes every mod's settings with no code in the mod: `config` lists mods, `config <mod>` lists its settings, `config <mod> <Section.Key> [value]` reads or writes one. Per-world settings: player 1 on the host only; switching a mod on or a `ConfirmChanges` setting needs `confirm` at the end.
 
 ## Building this repo
 

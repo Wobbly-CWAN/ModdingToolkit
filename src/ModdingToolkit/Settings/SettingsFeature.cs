@@ -57,9 +57,12 @@ namespace ModdingToolkit
             { "Debug screen/Toggle", "Debug screen key" },
         };
 
-        /// <summary>Keys offered for the toolkit's KeyboardShortcut entries. F1 (ConfigurationManager), F5 and F6 (game) are left out.</summary>
+        /// <summary>
+        /// Keys offered for the toolkit's KeyboardShortcut entries. F1 (ConfigurationManager) and F5 (the game's debug overlay)
+        /// are left out. F6 is in: the toolkit's console replaces the game's F6 console.
+        /// </summary>
         private static readonly KeyCode[] ShortcutKeys =
-            { KeyCode.F2, KeyCode.F3, KeyCode.F4, KeyCode.F7, KeyCode.F8, KeyCode.F9, KeyCode.F10, KeyCode.F11, KeyCode.F12 };
+            { KeyCode.F2, KeyCode.F3, KeyCode.F4, KeyCode.F6, KeyCode.F7, KeyCode.F8, KeyCode.F9, KeyCode.F10, KeyCode.F11, KeyCode.F12 };
 
         internal static ModdingToolkitPlugin Plugin { get; private set; }
 

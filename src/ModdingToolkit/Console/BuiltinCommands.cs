@@ -4,7 +4,7 @@ using BepInEx.Bootstrap;
 
 namespace ModdingToolkit
 {
-    /// <summary>The toolkit's own console commands: pos, mods, scene, slot, net, debug.</summary>
+    /// <summary>The toolkit's own console commands: pos, mods, scene, slot, net, debug, config (help is replaced in ConsoleFeature).</summary>
     internal static class BuiltinCommands
     {
         internal static void Register(ModdingToolkitPlugin p)
@@ -15,6 +15,7 @@ namespace ModdingToolkit
             ConsoleFeature.Add(p, "slot", "Prints the active save slot", Slot);
             ConsoleFeature.Add(p, "net", "Prints the session and its players", NetInfo);
             ConsoleFeature.Add(p, "debug", "Shows or hides the debug screen (debug on|off)", Debug);
+            ConfigCommand.Register(p);
         }
 
         private static void Pos(ConsoleCall c)

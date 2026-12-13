@@ -1,58 +1,42 @@
 using System;
-using System.Reflection;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using IngameDebugConsole;
+using Rewired;
 using UnityEngine;
 
 namespace ModdingToolkit
 {
     /// <summary>
     /// The parts of the console that touch game or library types, each in its own method so a missing type fails only that call.
-    /// Private game member used: GameInstance.ingameDebugConsolePrefab (AccessTools field, read and write).
+    /// Private game member used: GameInstance.UpdateInGameConsole (AccessTools, patched with a prefix that skips it).
     /// </summary>
     internal static class ConsoleGame
     {
-        private static FieldInfo prefabField;
-
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void RequireLibrary()
         {
-            var t = new[] { typeof(DebugLogConsole), typeof(DebugLogManager) };
+            var t = new[] { typeof(DebugLogConsole), typeof(GameInstance), typeof(ReInput) };
             if (t[0] == null) throw new InvalidOperationException();
         }
 
+        /// <summary>
+        /// The game's F6 opens yasirkula's console when its prefab field is set (it is at startup, and dead in a world).
+        /// The toolkit's window replaces it, so the game's F6 handler is skipped. False if this game has no such method.
+        /// </summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static bool GameInstanceExists() => UnitySingleton<GameInstance>.InstanceExists;
-
-        /// <summary>True when the game's F6 would do nothing (prefab field null). False when it is set or the field can't be read.</summary>
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static bool GamePrefabNull()
+        internal static bool SuppressGameConsole(string harmonyId)
         {
-            if (!UnitySingleton<GameInstance>.InstanceExists) return false;
-            if (Field() == null) return false;
-            return !(prefabField.GetValue(UnitySingleton<GameInstance>.Instance) as UnityEngine.Object);
+            var m = AccessTools.Method(typeof(GameInstance), "UpdateInGameConsole");
+            if (m == null) return false;
+            new Harmony(harmonyId).Patch(m, prefix: new HarmonyMethod(AccessTools.Method(typeof(ConsoleGame), nameof(SkipOriginal))));
+            return true;
         }
 
-        private static FieldInfo Field() => prefabField ?? (prefabField = AccessTools.Field(typeof(GameInstance), "ingameDebugConsolePrefab"));
+        private static bool SkipOriginal() => false;
 
-        /// <summary>Fills the game's null prefab with the library's loaded prefab asset. Returns "wired", "already set", "no game instance" or "asset not found".</summary>
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static string Wire()
-        {
-            if (!UnitySingleton<GameInstance>.InstanceExists) return "no game instance";
-            var f = Field();
-            if (f == null) return "field missing";
-            var gi = UnitySingleton<GameInstance>.Instance;
-            if (f.GetValue(gi) as UnityEngine.Object) return "already set";
-            foreach (var m in Resources.FindObjectsOfTypeAll<DebugLogManager>())
-            {
-                if (m == null || m.gameObject.scene.IsValid()) continue;   // the asset, not a live instance
-                f.SetValue(gi, m.gameObject);
-                return "wired";
-            }
-            return "asset not found";
-        }
+        // ---- player 1's input and the cursor ----
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static object FirstInputManager()
@@ -62,11 +46,54 @@ namespace ModdingToolkit
             return pc != null ? pc.GetPlayerControllerInputManager() : null;
         }
 
+        /// <summary>Turns player 1's gameplay input off and asks the game to show the cursor, both under <paramref name="handle"/>.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static void DisableInput(object manager, object handle) { (manager as PlayerControllerInputManager)?.DisableGameplayInput(handle); }
+        internal static void Lock(object manager, object handle)
+        {
+            var m = manager as PlayerControllerInputManager;
+            if (m == null) return;
+            m.DisableGameplayInput(handle);
+            m.ShowCursor(handle);
+        }
+
+        /// <summary>
+        /// Gives the input back and drops the cursor request. The game only touches Cursor.visible while the player last used
+        /// mouse and keyboard, so the cursor is then set the way the game's own rule has it (visible only when some menu still
+        /// wants it and the player is on mouse and keyboard; confined when wanted, else locked).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void Unlock(object manager, object handle)
+        {
+            var m = manager as PlayerControllerInputManager;
+            if (m == null) return;
+            m.EnableGameplayInput(handle);
+            m.HideCursor(handle);
+            bool wanted = m.IsCursorVisible();
+            Cursor.visible = wanted && m.IsUsingMouseKeyboard();
+            Cursor.lockState = wanted ? CursorLockMode.Confined : CursorLockMode.Locked;
+        }
+
+        /// <summary>
+        /// Turns off Rewired's keyboard and mouse, so typing and clicking reach no game action (pause, map, emotes, the game's
+        /// menus under the window). Sets the flags for the ones it turned off; leaves ones already off alone.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void HoldKeyboardMouse(ref bool keyboard, ref bool mouse)
+        {
+            if (!ReInput.isReady) return;
+            var kb = ReInput.controllers.Keyboard;
+            if (kb != null && kb.enabled) { kb.enabled = false; keyboard = true; }
+            var ms = ReInput.controllers.Mouse;
+            if (ms != null && ms.enabled) { ms.enabled = false; mouse = true; }
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static void EnableInput(object manager, object handle) { (manager as PlayerControllerInputManager)?.EnableGameplayInput(handle); }
+        internal static void ReleaseKeyboardMouse(bool keyboard, bool mouse)
+        {
+            if (!ReInput.isReady) return;
+            if (keyboard && ReInput.controllers.Keyboard != null) ReInput.controllers.Keyboard.enabled = true;
+            if (mouse && ReInput.controllers.Mouse != null) ReInput.controllers.Mouse.enabled = true;
+        }
 
         // ---- the library's command table ----
 
@@ -80,12 +107,23 @@ namespace ModdingToolkit
             DebugLogConsole.AddCommand<string, string, string, string>(name, desc, (a, b, c, d) => run(new[] { a, b, c, d }), "arg1", "arg2", "arg3", "arg4");
         }
 
-        /// <summary>True while the game's own console window (the wired prefab) is shown. Public members only.</summary>
+        /// <summary>Replaces the library's help (same signatures), which lists each toolkit command five times, once per overload.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static bool GameConsoleVisible()
+        internal static void ReplaceHelp(Action all, Action<string> matching)
         {
-            var m = DebugLogManager.Instance;
-            return m != null && m.IsLogWindowVisible;
+            DebugLogConsole.AddCommand("help", "Lists the commands", all);
+            DebugLogConsole.AddCommand<string>("help", "Lists the commands whose name contains the text", matching, "text");
+        }
+
+        /// <summary>Every command the library knows (name, signature with markup), one per overload.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static List<KeyValuePair<string, string>> LibraryCommands()
+        {
+            var found = new List<ConsoleMethodInfo>();
+            DebugLogConsole.FindCommands("", true, found);
+            var res = new List<KeyValuePair<string, string>>(found.Count);
+            foreach (var m in found) if (m != null) res.Add(new KeyValuePair<string, string>(m.command, m.signature));
+            return res;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

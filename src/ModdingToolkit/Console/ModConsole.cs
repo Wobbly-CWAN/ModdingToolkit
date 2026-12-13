@@ -6,16 +6,18 @@ using UnityEngine;
 namespace ModdingToolkit
 {
     /// <summary>
-    /// Console commands on F6 (the game's own console, yasirkula's In-game Debug Console). Arguments are split on spaces and
-    /// parsed with the invariant culture ("12.5" is always twelve and a half). Commands that change the game should go through
-    /// the same host-checked path as the mod's menu items. A name can belong to one mod only.
+    /// Console commands, typed in the toolkit's console window (F6 by default; run by the game's bundled command parser,
+    /// yasirkula's In-game Debug Console). Arguments are split on spaces and parsed with the invariant culture ("12.5" is
+    /// always twelve and a half). Commands that change the game should go through the same host-checked path as the mod's
+    /// menu items. A name can belong to one mod only. Settings need no command: the built-in config command reads and
+    /// changes every mod's config entries and per-world settings.
     /// </summary>
     public static class ModConsole
     {
         /// <summary>Adds a command. Returns false if the name is taken.</summary>
         public static bool Add(BaseUnityPlugin mod, string name, string help, Action<ConsoleCall> run) => ConsoleFeature.Add(mod, name, help, run);
 
-        /// <summary>Writes a line to the console's log.</summary>
+        /// <summary>Writes a line to the console's log (and Unity's). Rich-text tags are stripped in the window.</summary>
         public static void Print(string text) => ConsoleFeature.Print(text);
     }
 

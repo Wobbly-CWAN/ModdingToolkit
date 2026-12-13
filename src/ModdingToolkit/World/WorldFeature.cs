@@ -173,6 +173,16 @@ namespace ModdingToolkit
         }
         internal static int Slot(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) && st.Active ? st.Slot : 0;
 
+        /// <summary>The mod's per-world settings in bind order, its activation switch included; empty when it has no file. For the console's config command.</summary>
+        internal static List<IWorldSetting> SettingsOf(BaseUnityPlugin mod)
+        {
+            var list = new List<IWorldSetting>();
+            var f = Find(mod);
+            if (f != null && ByFile.TryGetValue(f, out var st))
+                foreach (var s in st.Settings.Values) if (s is IWorldSetting w) list.Add(w);
+            return list;
+        }
+
         internal static T Get<T>(WorldSetting<T> s) => ByFile[s.File].Active ? s.Current : SafeDefault(s);
 
         internal static void Set<T>(WorldSetting<T> s, T v)
