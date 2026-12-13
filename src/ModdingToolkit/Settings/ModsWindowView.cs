@@ -17,7 +17,7 @@ namespace ModdingToolkit
     /// per mod. Right: the chosen mod's rows. Tabs: "This world" (pause menu, local player 1 on the authority) and
     /// "All worlds". Edits are held until Apply. Built once from the Options prefab and kept for the session.
     /// </summary>
-    internal sealed class ModsWindowView : UICanvas
+    internal sealed partial class ModsWindowView : UICanvas
     {
         private enum TabKind { ThisWorld, AllWorlds }
 
@@ -346,6 +346,7 @@ namespace ModdingToolkit
             open = false;
             closedFrame = Time.frameCount;
             SettingsFeature.DiscardAll();
+            HideDialog();
             ClearRows();
             ClearList();
             try { RemoveLBPressedCallback(OnLBPressed); RemoveRBPressedCallback(OnRBPressed); } catch { }
@@ -360,6 +361,8 @@ namespace ModdingToolkit
         /// <summary>The pause button while open: the player who opened it (or anyone, from the main menu) closes it, as Cancel.</summary>
         internal void PausePressed(PlayerController pc)
         {
+            if (dlgOpen) { CancelDialog(); return; }   // the confirm dialog first: Esc or Start is its Cancel
+            if (Time.frameCount == dlgClosedFrame) return;
             if (!opener || !pc || opener == pc) CloseDiscarding();
         }
 
@@ -370,6 +373,7 @@ namespace ModdingToolkit
             open = false;
             closedFrame = Time.frameCount;
             SettingsFeature.DiscardAll();
+            HideDialog();
             SettingsFeature.WindowShowing = false;
             try { RemoveLBPressedCallback(OnLBPressed); RemoveRBPressedCallback(OnRBPressed); } catch { }
             try { ResumeInput(); } catch { }
@@ -378,6 +382,9 @@ namespace ModdingToolkit
 
         private void OnApply()
         {
+            if (DialogBusy) return;
+            var asks = SettingsFeature.PendingConfirmations();
+            if (asks.Count > 0) { ShowConfirm(asks); return; }
             SettingsFeature.CommitAll();
             Close();
         }
@@ -385,6 +392,7 @@ namespace ModdingToolkit
         /// <summary>Cancel. With a controller on a row, B goes back to the mod list first.</summary>
         private void OnCancel()
         {
+            if (DialogBusy) return;
             var sel = GetSelected();
             if (sel && UsingPad() && sel.transform.IsChildOf(rightContent) && current >= 0 && current < modButtons.Count && modButtons[current])
             {
@@ -396,6 +404,7 @@ namespace ModdingToolkit
 
         private void OnDefault()
         {
+            if (DialogBusy) return;
             if (shownEntry == null) return;
             SettingsFeature.ResetToDefaults(shownEntry.Owner, shownPage, shownEntry.Activation);
             int selIndex = -1;
@@ -415,7 +424,7 @@ namespace ModdingToolkit
         /// <summary>LB/RB: press the neighbouring tab (its button sound plays, as on the game's Options).</summary>
         private void StepTab(int dir)
         {
-            if (!IsOpen || tabKinds.Count < 2) return;
+            if (!IsOpen || tabKinds.Count < 2 || DialogBusy) return;
             int n = tabKinds.Count;
             int target = ((tabIndex + dir) % n + n) % n;
             if (target == tabIndex || target >= tabButtons.Count) return;
@@ -541,9 +550,11 @@ namespace ModdingToolkit
             shownPage = SettingsFeature.BuildPage(e);
             foreach (var row in shownPage.Rows)
             {
-                if (row == null || (row.Entry == null && row.World == null)) continue;
+                if (row == null || (row.Kind != SettingsRowKind.Header && row.Kind != SettingsRowKind.Note && row.Entry == null && row.World == null)) continue;
                 try
                 {
+                    if (row.Kind == SettingsRowKind.Header) { rowObjects.Add(MakeHeader(GameFont.Clean(row.Label ?? ""))); continue; }
+                    if (row.Kind == SettingsRowKind.Note) { rowObjects.Add(MakeNote(GameFont.Clean(row.Label ?? ""))); continue; }
                     var s = BuildRow(e.Owner, row);
                     if (s) rowSelectables.Add(s);
                 }
@@ -694,6 +705,55 @@ namespace ModdingToolkit
             return go;
         }
 
+        /// <summary>A wrapping paragraph in the rows' font and colour, a little smaller than a row, left-aligned. Not a Selectable.</summary>
+        private GameObject MakeNote(string text)
+        {
+            var go = MakeText(rightContent, text);
+            go.name = "Note";
+            var t = go.GetComponent<TextMeshProUGUI>();
+            t.fontSize = textStyle ? Mathf.Clamp(textStyle.fontSize * 0.8f, 20f, 26f) : 22f;
+            if (textStyle) t.color = textStyle.color;
+            t.alignment = TextAlignmentOptions.TopLeft;
+            t.margin = new Vector4(4f, 6f, 4f, 6f);
+            return go;
+        }
+
+        /// <summary>
+        /// A section heading in a column: the rows' font and colour, bold and larger, left-aligned, with a thin rule under it and
+        /// room above. Not a Selectable, so the controller cursor (Relink only knows <c>rowSelectables</c>) never lands on it.
+        /// </summary>
+        private GameObject MakeHeader(string text)
+        {
+            float size = textStyle ? Mathf.Clamp(textStyle.fontSize * 1.2f, 30f, 40f) : 34f;
+            float height = size + 30f;
+            var go = new GameObject("Header: " + text, typeof(RectTransform));
+            go.transform.SetParent(rightContent, false);
+            var t = go.AddComponent<TextMeshProUGUI>();
+            if (textStyle) { t.font = textStyle.font; t.fontSharedMaterial = textStyle.fontSharedMaterial; }
+            t.fontSize = size;
+            t.fontStyle = FontStyles.Bold;
+            t.enableAutoSizing = false;
+            t.color = textStyle ? textStyle.color : new Color32(0x16, 0x16, 0x16, 0xFF);
+            t.alignment = TextAlignmentOptions.BottomLeft;
+            t.enableWordWrapping = false;
+            t.overflowMode = TextOverflowModes.Ellipsis;
+            t.margin = new Vector4(4f, 0f, 4f, 6f);
+            t.raycastTarget = false;
+            t.text = text;
+            var le = go.AddComponent<LayoutElement>();
+            le.minHeight = height; le.preferredHeight = height; le.flexibleWidth = 1f;
+            var rule = new GameObject("Rule", typeof(RectTransform));
+            rule.transform.SetParent(go.transform, false);
+            var img = rule.AddComponent<Image>();
+            img.raycastTarget = false;
+            var c = t.color; c.a = 0.45f; img.color = c;
+            var rrt = (RectTransform)rule.transform;
+            rrt.anchorMin = new Vector2(0f, 0f); rrt.anchorMax = new Vector2(1f, 0f);
+            rrt.pivot = new Vector2(0.5f, 0f);
+            rrt.offsetMin = new Vector2(4f, 0f); rrt.offsetMax = new Vector2(-4f, 3f);
+            return go;
+        }
+
         private void ClearRows()
         {
             foreach (var go in rowObjects) Drop(go);
@@ -767,7 +827,8 @@ namespace ModdingToolkit
             if (!open) return;
             try
             {
-                UpdateGlyphs();
+                if (dlgOpen) UpdateDialog();
+                UpdateGlyphs(!DialogBusy);
                 bool show = tabKinds.Count > 1 && PadActive();
                 if (lb && lb.gameObject.activeSelf != show) lb.gameObject.SetActive(show);
                 if (rb && rb.gameObject.activeSelf != show) rb.gameObject.SetActive(show);
@@ -795,17 +856,17 @@ namespace ModdingToolkit
         }
 
         /// <summary>As the game's Options canvas does, except that on the mod list A picks the mod, so the Apply glyph (A) is off there.</summary>
-        private void UpdateGlyphs()
+        private void UpdateGlyphs(bool feed)
         {
             if (glyphs == null) return;
             var prompts = UnitySingleton<UIPromptsCanvas>.GetRawInstance();
-            if (prompts && prompts.IsShowingGeneric()) return;   // as the game's Options: a prompt's A/B are the prompt's
+            if (feed && prompts && prompts.IsShowingGeneric()) return;   // as the game's Options: a prompt's A/B are the prompt's
             var sel = GetSelected();
             bool onButton = false;
             oneArg[0] = sel;
             foreach (var g in glyphs) if (g != null && (bool)ModsWindow.GlyphIsSelected.Invoke(g, oneArg)) { onButton = true; break; }
             bool onList = (sel && leftContent && sel.transform.IsChildOf(leftContent)) || listPressFrame == Time.frameCount;
-            if (!onButton)
+            if (feed && !onButton)
             {
                 if (activePlayer != null) Feed(activePlayer, onList);
                 else if (ReInput.isReady) foreach (var p in ReInput.players.Players) Feed(p, onList);

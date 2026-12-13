@@ -71,11 +71,18 @@ public class MyMod : ToolkitMod
     {
         // Settings for this PC: Mods window, "All worlds" tab (main menu > Mods, or pause > Mods)
         showHint = BindConfig("Display", "ShowHint", true, "Show the hint");
-        ModSettings.AddPage(this, "My Mod", page => page.Toggle("Show the hint", showHint));
+        ModSettings.AddPage(this, "My Mod", page =>
+        {
+            page.Header("Display");                      // section title; the controller skips it
+            page.Toggle("Show the hint", showHint);
+            page.Note("Applies the next time the island loads.");   // wrapping paragraph
+        });
 
         // Settings for this world, stored in its save slot: "This world" tab (pause > Mods, player 1 on the host)
         var world = WorldConfig.For(this);
         world.UseActivation();   // "Active in this world", off until turned on
+        // or, if switching on has a lasting effect, ask first (Apply shows Turn on / Cancel; the console needs "confirm"):
+        // world.UseActivation("Cheats on in this world", "Turning this on switches achievements off here for good.");
         fast = world.Bind("Rules", "Fast", false, "Fast mode in this world");
         ModSettings.AddWorldPage(this, "My Mod", page => page.Toggle("Fast mode", fast));
 
@@ -98,6 +105,7 @@ public class MyMod : ToolkitMod
 - `Net.IsAuthority` is true on the host and offline. That's where game rules are decided; clients ask the host over a channel. `ModPlayer.CanChangeHostRules` is true only for the first local player on that machine.
 - Channels only carry traffic to machines whose toolkit answered the host's hello. Offline, nothing is sent; handle local players directly. Payloads are at most 1000 bytes.
 - Per-world values are read from the save on the host. Modded clients get the host's values from the toolkit (`IsLoaded` turns true when they arrive) and can't change them.
+- Achievements: a mod that changes progress calls `Achievements.SwitchOffInThisWorld(this, "Cheats Menu was used")` on the host. That world never earns Steam achievements again, even if the mod is turned off, and its save slot is copied to `CWAN-backups/SaveSlot_N-<time>` first. Modded clients follow the host's mark. Read `Achievements.OffInThisWorld`, `OffReason` and `Changed` for your UI, and `Achievements.Available` (false when the game's code changed and achievements can't be blocked) to warn players. Mods that don't call it leave achievements alone.
 - Menu and settings labels are plain text (no localization).
 - Default keys: R3 / Tab and F2 for the mods menu, F3 for the debug screen, F6 for the console. Change them on the toolkit's own page under Mods, or in `BepInEx/config/cwan.moddingtoolkit.cfg`.
 

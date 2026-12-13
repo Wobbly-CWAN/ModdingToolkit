@@ -22,7 +22,7 @@ namespace ModdingToolkit
 
         /// <summary>
         /// A "This world" page, built each time it's shown. Bind its rows to <see cref="WorldSetting{T}"/>s from <see cref="WorldConfig"/>.
-        /// If the mod uses <see cref="WorldConfigFile.UseActivation"/>, its switch is the page's first row, added by the toolkit; a mod
+        /// If the mod uses <see cref="WorldConfigFile.UseActivation(string)"/>, its switch is the page's first row, added by the toolkit; a mod
         /// that uses activation but adds no world page gets a page with just that switch.
         /// </summary>
         public static void AddWorldPage(BaseUnityPlugin mod, string title, Action<SettingsPage> build) => SettingsFeature.AddWorldPage(mod, title, build);
@@ -34,6 +34,18 @@ namespace ModdingToolkit
         internal SettingsPage(BaseUnityPlugin owner) { Owner = owner; }
         internal BaseUnityPlugin Owner { get; }
         internal readonly List<SettingsRow> Rows = new List<SettingsRow>();
+
+        /// <summary>
+        /// A section heading: a line of text in the game's font that groups the rows added after it, until the next header.
+        /// Not a setting: nothing to edit, and the controller cursor skips it. Works on "All worlds" and "This world" pages.
+        /// </summary>
+        public void Header(string text) => Rows.Add(new SettingsRow(SettingsRowKind.Header, text, null, null, 0, 0));
+
+        /// <summary>
+        /// A short paragraph of plain text (wraps), for a warning or an explanation. Not a setting; the controller cursor skips it.
+        /// Works on "All worlds" and "This world" pages.
+        /// </summary>
+        public void Note(string text) => Rows.Add(new SettingsRow(SettingsRowKind.Note, text, null, null, 0, 0));
 
         /// <summary>On/off row.</summary>
         public void Toggle(string label, ConfigEntry<bool> entry) => Rows.Add(new SettingsRow(SettingsRowKind.Toggle, label, entry, null, 0, 0));
@@ -68,7 +80,7 @@ namespace ModdingToolkit
         public void Slider(string label, WorldSetting<int> setting, int min, int max) => Rows.Add(new SettingsRow(SettingsRowKind.Slider, label, null, null, min, max) { World = setting });
     }
 
-    internal enum SettingsRowKind { Toggle, Choice, Slider }
+    internal enum SettingsRowKind { Toggle, Choice, Slider, Header, Note }
 
     internal sealed class SettingsRow
     {

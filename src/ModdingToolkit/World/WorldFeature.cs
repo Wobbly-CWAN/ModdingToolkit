@@ -29,7 +29,7 @@ namespace ModdingToolkit
             internal bool Active, Dirty; internal int Slot; internal string Path, TmpPath;
             internal int Failures; internal float RetryAt;
             internal readonly HashSet<string> Warned = new HashSet<string>();
-            internal WorldSetting<bool> Activation; internal string ActivationLabel;
+            internal WorldSetting<bool> Activation; internal string ActivationLabel; internal string ActivationConfirm;
         }
 
         private static readonly Dictionary<string, FileState> ByGuid = new Dictionary<string, FileState>();
@@ -131,12 +131,13 @@ namespace ModdingToolkit
 
         internal static bool CanEdit(WorldConfigFile f) => IsLoaded(f) && NetFeature.IsAuthority();
 
-        internal static WorldSetting<bool> UseActivation(WorldConfigFile f, string label)
+        internal static WorldSetting<bool> UseActivation(WorldConfigFile f, string label, string confirmOn)
         {
             var st = ByFile[f];
             if (st.Activation == null)
             {
                 st.ActivationLabel = string.IsNullOrEmpty(label) ? "Active in this world" : label;
+                st.ActivationConfirm = string.IsNullOrEmpty(confirmOn) ? null : confirmOn;
                 st.Activation = Bind<bool>(f, "Toolkit", "Active", () => false, "Whether " + st.Guid + " is on in this world");
             }
             return st.Activation;
@@ -144,6 +145,9 @@ namespace ModdingToolkit
 
         internal static WorldSetting<bool> Activation(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) ? st.Activation : null;
         internal static string ActivationLabel(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) ? st.ActivationLabel : null;
+
+        /// <summary>The text to confirm before switching the mod on in a world, or null if it switches on without asking.</summary>
+        internal static string ActivationConfirm(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) ? st.ActivationConfirm : null;
 
         internal static bool IsActivated(WorldConfigFile f)
         {

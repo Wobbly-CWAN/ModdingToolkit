@@ -34,9 +34,17 @@ namespace ModdingToolkit
         /// player turns it on. It's shown first on the mod's world settings page, and the in-game mods menu lists the mod only while
         /// it's on. Calling it again returns the same switch.
         /// </summary>
-        public WorldSetting<bool> UseActivation(string label = "Active in this world") => WorldFeature.UseActivation(this, label);
+        public WorldSetting<bool> UseActivation(string label = "Active in this world") => WorldFeature.UseActivation(this, label, null);
 
-        /// <summary>The activation switch, or null if the mod didn't call <see cref="UseActivation"/>.</summary>
+        /// <summary>
+        /// Like <see cref="UseActivation(string)"/>, but switching the mod on in a world asks first: the Mods window shows
+        /// <paramref name="confirmOn"/> with "Turn on" and "Cancel" when Apply would switch it on, and the console's
+        /// <c>config</c> command needs a trailing <c>confirm</c>. Use it when switching on has a lasting effect, such as
+        /// <see cref="Achievements.SwitchOffInThisWorld"/>.
+        /// </summary>
+        public WorldSetting<bool> UseActivation(string label, string confirmOn) => WorldFeature.UseActivation(this, label, confirmOn);
+
+        /// <summary>The activation switch, or null if the mod didn't call <see cref="UseActivation(string)"/>.</summary>
         public WorldSetting<bool> Activation => WorldFeature.Activation(this);
 
         /// <summary>True while this world's values are here: loaded from the slot on the authority, or received from the host on a client.</summary>

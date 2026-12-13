@@ -29,7 +29,7 @@ namespace ModdingToolkit
         // ---- private game members, resolved once in Install ----
         internal static AccessTools.FieldRef<UIOptionsCanvas, Button> CanvasLB, CanvasRB;
         internal static FieldInfo CanvasGlyphs;                       // UIOptionsButtonControllerGlypth[] (an internal type)
-        internal static FieldInfo GlyphClickButton;
+        internal static FieldInfo GlyphClickButton, GlyphActionName;   // the action name is optional (the confirm dialog's B)
         internal static MethodInfo GlyphUpdate, GlyphPostUpdate, GlyphIsSelected;
         internal static AccessTools.FieldRef<UIOptionsPage, UIOptionsMenuSettingSelection> PageSelectionPrefab;
         internal static AccessTools.FieldRef<UIOptionsPage, UIOptionsMenuSettingSlider> PageSliderPrefab;
@@ -52,6 +52,7 @@ namespace ModdingToolkit
             CanvasGlyphs = AccessTools.DeclaredField(typeof(UIOptionsCanvas), "controllerGlypths") ?? throw new MissingFieldException(nameof(UIOptionsCanvas), "controllerGlypths");
             var glyphType = CanvasGlyphs.FieldType.GetElementType() ?? throw new MissingFieldException(nameof(UIOptionsCanvas), "controllerGlypths[]");
             GlyphClickButton = AccessTools.DeclaredField(glyphType, "clickButton") ?? throw new MissingFieldException(glyphType.Name, "clickButton");
+            GlyphActionName = AccessTools.DeclaredField(glyphType, "actionName");
             GlyphUpdate = AccessTools.DeclaredMethod(glyphType, "Update", new[] { typeof(Player) }) ?? throw new MissingMethodException(glyphType.Name, "Update");
             GlyphPostUpdate = AccessTools.DeclaredMethod(glyphType, "PostUpdate", Type.EmptyTypes) ?? throw new MissingMethodException(glyphType.Name, "PostUpdate");
             GlyphIsSelected = AccessTools.DeclaredMethod(glyphType, "IsSelected", new[] { typeof(GameObject) }) ?? throw new MissingMethodException(glyphType.Name, "IsSelected");

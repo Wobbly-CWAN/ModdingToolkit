@@ -1,0 +1,44 @@
+using System;
+using BepInEx;
+
+namespace ModdingToolkit
+{
+    /// <summary>
+    /// Switches Steam achievements off for the loaded world, for good. A mod that changes progress (a cheats menu, say) calls
+    /// <see cref="SwitchOffInThisWorld"/>; from then on the world never earns achievements, even if the mod is turned off later.
+    /// Only mods that call it do this. The mark lives in the toolkit's own per-world file (Achievements.OffBy), so the host's
+    /// mark reaches every modded client, and each machine blocks the achievements of its own local players.
+    /// The first time a world is marked, its save slot folder is copied to a timestamped backup, so a clean copy stays available.
+    /// </summary>
+    public static class Achievements
+    {
+        /// <summary>
+        /// False when the game's achievement code was not found or changed, so achievements can NOT be blocked. A mod that depends on
+        /// the block should warn the player. <see cref="SwitchOffInThisWorld"/> does nothing then.
+        /// </summary>
+        public static bool Available => AchievementsFeature.Available;
+
+        /// <summary>
+        /// True while the loaded world is marked: on the host from the world's file, on a modded client from the host's value.
+        /// False outside a world (main menu), where achievements work as normal.
+        /// </summary>
+        public static bool OffInThisWorld => AchievementsFeature.Off;
+
+        /// <summary>Which mods switched achievements off in this world and why, as one line for a UI. Empty when they are on.</summary>
+        public static string OffReason => AchievementsFeature.Reason;
+
+        /// <summary>The mark or the loaded world changed (a mod marked the world, a world loaded or unloaded, or the host sent a new value).</summary>
+        public static event Action Changed;
+        internal static void RaiseChanged() => Callbacks.Guard(null, "Achievements.Changed", () => Changed?.Invoke());
+
+        /// <summary>
+        /// Switches achievements off in the loaded world, for good. Host or offline only: on a client it does nothing and logs once.
+        /// It also does nothing outside a world, or when <see cref="Available"/> is false. If the world isn't marked yet, its
+        /// save slot folder is copied first (a failed copy is logged and the world is marked anyway), then it is marked.
+        /// Calling it again, from the same mod or another, is harmless; each mod's reason is kept.
+        /// </summary>
+        /// <param name="mod">The mod asking.</param>
+        /// <param name="reason">Short text for players, such as "Cheats Menu was used".</param>
+        public static void SwitchOffInThisWorld(BaseUnityPlugin mod, string reason) => AchievementsFeature.SwitchOff(mod, reason);
+    }
+}

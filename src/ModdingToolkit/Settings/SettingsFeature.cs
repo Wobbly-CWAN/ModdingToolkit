@@ -212,6 +212,28 @@ namespace ModdingToolkit
 
         internal static void DiscardAll() => pending.Clear();
 
+        /// <summary>A mod to ask about before Apply: its name and its <see cref="WorldConfigFile.UseActivation(string, string)"/> text.</summary>
+        internal sealed class Confirmation { internal string Name, Text; }
+
+        /// <summary>
+        /// The mods whose activation switch goes from off to on with this Apply, that have a confirm text, in a world whose
+        /// file can be edited. Empty: Apply goes ahead without asking.
+        /// </summary>
+        internal static List<Confirmation> PendingConfirmations()
+        {
+            var list = new List<Confirmation>();
+            foreach (var kv in pending)
+            {
+                if (!(kv.Key is IWorldSetting ws) || !(kv.Value.Value is bool on) || !on) continue;
+                var file = ws.File;
+                if (file == null || !ReferenceEquals(file.Activation, ws) || (ws.BoxedValue is bool was && was)) continue;
+                string text = WorldFeature.ActivationConfirm(file);
+                if (string.IsNullOrEmpty(text) || !file.CanEdit) continue;
+                list.Add(new Confirmation { Name = Callbacks.Name(kv.Value.Owner), Text = text });
+            }
+            return list;
+        }
+
         /// <summary>
         /// The Default button: the shown page's rows go back to their defaults, as pending edits. The activation switch
         /// is left alone: turning a mod off in this world isn't a default setting.
