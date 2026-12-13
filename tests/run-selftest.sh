@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# Unattended ToolkitSelfTest run on a CWAN copy whose saves are redirected into the prefix. Settings: local.env.
+# Usage: [COPY=<copy dir>] tests/run-selftest.sh [exe]   exe: "Wobbly Life_EOS.exe" (default) or "Wobbly Life.exe"
+# COPY comes from local.env (the main test copy, called realcopy-1 below). For any other copy the whole save folder and BepInEx/config are snapshotted and put
+# back, and Playable Area Expansion isn't deployed (NO_PAE=1 skips it on realcopy-1 too).
+# 1. builds the toolkit with the DEFAULT build (GameLibs, no -p:WobblyLifeDir: the WobblyLifeDir build adds
+#    IgnoresAccessChecksTo and would hide private-access crashes) and refuses a DLL that carries the attribute;
+# 2. builds the self-test; backs up the prefix saves and the copy's ModdingToolkit.dll;
+# 3. deploys toolkit + self-test + Playable Area Expansion 1.0.0 (if the copy lacks it), parks CheatsProbe;
+# 4. starts the game (route A), waits for the RESULT line, closes only the game it started;
+# 5. copies log and screenshots to runs/<time>/, then (trap EXIT, also on abort) puts the copy back as it was.
+set -u
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+[ -f "$repo/local.env" ] || { echo "Copy $repo/local.env.example to $repo/local.env and fill it in." >&2; exit 1; }
+. "$repo/local.env"
+ws="$WS"
+here="$repo/tests"
+copy="${COPY:?set COPY in local.env}"
+copy_name=$(basename "$copy")
+no_pae=${NO_PAE:-0}; [ "$copy_name" != realcopy-1 ] && no_pae=1
+plugins="$copy/BepInEx/plugins"
+exe="${1:-Wobbly Life_EOS.exe}"
+ll="$STEAM_LIBRARY/steamapps/compatdata/1211020/pfx/drive_c/users/steamuser/AppData/LocalLow/RubberBandGames"
+steam_saves="$ll/Wobbly Life/Save"
+tk_dll="$repo/src/ModdingToolkit/bin/Release/net472/ModdingToolkit.dll"
+tk_xml="${tk_dll%.dll}.xml"
+st_dll="$here/ToolkitSelfTest/bin/Release/net472/ToolkitSelfTest.dll"
+pae_dll="${PAE_DLL:-$WORK/downloads/pae-v1.0.0/unzipped/PlayableAreaExpansion/PlayableAreaExpansion.dll}"   # the released v1.0.0 DLL
+ts=$(date +%Y%m%d-%H%M%S)
+out="$WORK/toolkit-selftest/runs/$ts"; mkdir -p "$out" "$WORK/backups"
+log="$copy/BepInEx/LogOutput.log"
+cfg="$copy/BepInEx/config/cwan.toolkitselftest.cfg"
+park="$copy/BepInEx/parked-$ts"
+tk_bak="$WORK/backups/ModdingToolkit.dll.bak-$ts"
+tk_xml_bak="$WORK/backups/ModdingToolkit.xml.bak-$ts"
+launcher=""
+
+# The world the tests play (slot 5 of the copy's own saves). Its Mods folder holds per-world files the tests write,
+# including the toolkit's achievements mark, so it's saved before the run and put back after it.
+copy_id=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$copy/CWAN/instance.json" 2>/dev/null || true)
+slot_mods=""
+[ -n "$copy_id" ] && slot_mods=$(ls -d "$ll/Wobbly Life/CWAN/$copy_id/Save"/*/GameSaves/SaveSlot_5 2>/dev/null | head -1)
+[ -n "$slot_mods" ] && slot_mods="$slot_mods/Mods"
+cwan_backups=""; [ -n "$copy_id" ] && cwan_backups="$ll/Wobbly Life/CWAN/$copy_id/Save/CWAN-backups"
+mods_snap="$WORK/backups/SaveSlot_5-Mods.bak-$ts"
+full_restore=0; [ "$copy_name" != realcopy-1 ] && [ -n "$copy_id" ] && full_restore=1
+saves_dir="$ll/Wobbly Life/CWAN/$copy_id"
+saves_snap="$WORK/backups/saves-$copy_name.bak-$ts.tar.gz"
+cfg_snap="$WORK/backups/config-$copy_name.bak-$ts.tar.gz"
+
+# ---- restore: runs on every exit, so an aborted run leaves the copy as it was ----
+did_tk=0; had_tk=0; parked=0; did_pae=0; did_st=0; had_cfg=0; pae_cfg_new=0
+restore() {
+  trap - EXIT
+  if [ -n "$launcher" ] && kill -0 "$launcher" 2>/dev/null; then
+    for p in $(game_pids "$copy_name"); do kill "$p" 2>/dev/null; done
+    for i in $(seq 1 30); do kill -0 "$launcher" 2>/dev/null || break; sleep 2; done
+  fi
+  if [ $did_tk = 1 ]; then
+    if [ $had_tk = 1 ]; then cp "$tk_bak" "$plugins/ModdingToolkit/ModdingToolkit.dll" && echo "restored the copy's original ModdingToolkit.dll"
+    else rm -f "$plugins/ModdingToolkit/ModdingToolkit.dll"; fi
+    if [ -f "$tk_xml_bak" ]; then cp "$tk_xml_bak" "$plugins/ModdingToolkit/ModdingToolkit.xml"; else rm -f "$plugins/ModdingToolkit/ModdingToolkit.xml"; fi
+  fi
+  if [ $did_st = 1 ]; then cp -r "$plugins/ToolkitSelfTest" "$WORK/backups/ToolkitSelfTest-plugin.bak-$ts" 2>/dev/null; rm -rf "$plugins/ToolkitSelfTest"; fi
+  if [ $did_pae = 1 ]; then
+    cp -r "$plugins/PlayableAreaExpansion" "$WORK/backups/PlayableAreaExpansion-plugin.bak-$ts" 2>/dev/null; rm -rf "$plugins/PlayableAreaExpansion"
+    if [ $pae_cfg_new = 1 ] && [ -f "$copy/BepInEx/config/cwan.playableareaexpansion.cfg" ]; then
+      cp "$copy/BepInEx/config/cwan.playableareaexpansion.cfg" "$WORK/backups/cwan.playableareaexpansion.cfg.bak-$ts"
+      rm -f "$copy/BepInEx/config/cwan.playableareaexpansion.cfg"
+    fi
+    echo "removed Playable Area Expansion (deployed for this run only)"
+  fi
+  if [ $parked = 1 ] && [ -d "$park/CheatsProbe" ]; then
+    mv "$park/CheatsProbe" "$plugins/CheatsProbe" && rmdir "$park" && echo "restored the CheatsProbe plugin folder"
+  fi
+  [ -f "$cfg" ] && sed -i 's/^Auto = true/Auto = false/' "$cfg"
+  if [ -n "$slot_mods" ] && [ -d "$mods_snap" ]; then
+    [ -d "$slot_mods" ] && mv "$slot_mods" "$out/SaveSlot_5-Mods-after-run"
+    cp -r "$mods_snap/Mods" "$slot_mods" 2>/dev/null || mkdir -p "$slot_mods"
+    echo "put slot 5's Mods folder back (the run's version is in $out/SaveSlot_5-Mods-after-run)"
+  fi
+  if [ -n "$cwan_backups" ] && [ -d "$cwan_backups" ]; then
+    for b in "$cwan_backups"/*; do
+      [ -e "$b" ] || continue
+      grep -qxF "$(basename "$b")" "$out/cwan-backups-before.txt" 2>/dev/null && continue
+      mkdir -p "$out/cwan-backups-made"; mv "$b" "$out/cwan-backups-made/" && echo "moved the run's save backup $(basename "$b") into $out/cwan-backups-made"
+    done
+  fi
+  if [ $full_restore = 1 ] && [ -f "$saves_snap" ] && [ -f "$cfg_snap" ]; then
+    tar -czf "$out/saves-after-run.tar.gz" -C "$(dirname "$saves_dir")" "$copy_id" 2>/dev/null
+    tar -czf "$out/config-after-run.tar.gz" -C "$copy/BepInEx" config 2>/dev/null
+    t=$(mktemp -d /dev/shm/tk-restore.XXXX)
+    tar -xzf "$saves_snap" -C "$t" && mv "$saves_dir" "$t/replaced" && mv "$t/$copy_id" "$saves_dir" && rm -rf "$t" && echo "put $copy_name's save folder back ($(find "$saves_dir" -type f | wc -l) files; the run's version is in $out/saves-after-run.tar.gz)"
+    t=$(mktemp -d /dev/shm/tk-restore.XXXX)
+    tar -xzf "$cfg_snap" -C "$t" && mv "$copy/BepInEx/config" "$t/replaced" && mv "$t/config" "$copy/BepInEx/config" && rm -rf "$t" && echo "put $copy_name's BepInEx/config back"
+  fi
+  echo "out: $out"
+}
+trap restore EXIT
+
+if [ $full_restore = 1 ]; then
+  tar -czf "$saves_snap" -C "$(dirname "$saves_dir")" "$copy_id" || { echo "save snapshot failed" >&2; exit 1; }
+  tar -czf "$cfg_snap" -C "$copy/BepInEx" config || { echo "config snapshot failed" >&2; exit 1; }
+  echo "$copy_name: saves ($(tar -tzf "$saves_snap" | grep -c -v '/$') files) and config snapshotted"
+fi
+# Snapshot slot 5's Mods folder and list the existing CWAN-backups, so restore() can undo what the run writes.
+if [ -n "$slot_mods" ]; then
+  mkdir -p "$mods_snap"; [ -d "$slot_mods" ] && cp -r "$slot_mods" "$mods_snap/Mods"
+  echo "slot 5's Mods folder saved: $mods_snap"
+else
+  echo "WARNING: slot 5 of $copy_name not found; its Mods folder won't be put back" >&2
+fi
+[ -n "$cwan_backups" ] && ls "$cwan_backups" 2>/dev/null > "$out/cwan-backups-before.txt"
+
+# Game processes by their first argument (Proton runs the exe as a wine process); never pgrep -f, which can
+# match this script's own command line.
+game_pids() { for p in /proc/[0-9]*; do a=$(tr '\0' '\n' 2>/dev/null < $p/cmdline | head -1 || true)
+  case "$a" in *"$1"*.exe) case "$a" in *UnityCrashHandler*) ;; *"Wobbly Life"*) basename $p;; esac;; esac; done; }
+running=$(game_pids "")
+if [ -n "$running" ]; then echo "A Wobbly Life exe is already running (pids $running); not starting (shared prefix)." >&2; exit 1; fi
+
+# ---- 1. build the toolkit, default flavour only ----
+(cd "$repo" && dotnet build -c Release) > "$out/build-toolkit.log" 2>&1 || { echo "Toolkit build failed, see $out/build-toolkit.log" >&2; exit 1; }
+[ -f "$tk_dll" ] || { echo "Toolkit DLL missing: $tk_dll" >&2; exit 1; }
+n=$(DOTNET_ROLL_FORWARD=Major ~/.dotnet/tools/ilspycmd "$tk_dll" 2>/dev/null | grep -c IgnoresAccessChecksTo)
+if [ "${n:-1}" != "0" ]; then echo "ModdingToolkit.dll carries IgnoresAccessChecksTo ($n hits): not the default GameLibs build. Refusing." >&2; exit 1; fi
+echo "toolkit built (default flavour, no IgnoresAccessChecksTo): $(sha256sum "$tk_dll" | cut -c1-16)"
+
+# ---- 2. build the self-test against it ----
+(cd "$here" && dotnet build ToolkitSelfTest -c Release -p:WobblyLifeDir="$GAME_REF_COPY") > "$out/build-selftest.log" 2>&1 || { echo "Self-test build failed, see $out/build-selftest.log" >&2; exit 1; }
+[ -f "$st_dll" ] || { echo "Self-test DLL missing: $st_dll" >&2; exit 1; }
+[ -f "$pae_dll" ] || { echo "Playable Area Expansion DLL not found: $pae_dll" >&2; exit 1; }
+
+hashes() { (cd "$steam_saves" && find . -type f -print0 | sort -z | xargs -0 sha256sum); }
+bak="$WORK/backups/prefix-wobbly-locallow.bak-$ts.tar.gz"
+tar -czf "$bak" -C "$ll" "Wobbly Life" || { echo "Backup failed" >&2; exit 1; }
+echo "prefix saves backed up: $bak ($(tar -tzf "$bak" | grep -c -v '/$') files)"
+hashes > "$out/steam-saves-before.sha256"
+
+# ---- 3. deploy ----
+mkdir -p "$plugins/ModdingToolkit"
+if [ -f "$plugins/ModdingToolkit/ModdingToolkit.dll" ]; then
+  cp "$plugins/ModdingToolkit/ModdingToolkit.dll" "$tk_bak" || { echo "Toolkit backup failed" >&2; exit 1; }
+  had_tk=1; echo "copy's ModdingToolkit.dll backed up: $tk_bak"
+fi
+[ -f "$plugins/ModdingToolkit/ModdingToolkit.xml" ] && cp "$plugins/ModdingToolkit/ModdingToolkit.xml" "$tk_xml_bak"
+did_tk=1
+cp "$tk_dll" "$plugins/ModdingToolkit/ModdingToolkit.dll"
+cp "$tk_xml" "$plugins/ModdingToolkit/ModdingToolkit.xml" 2>/dev/null
+
+if [ -d "$plugins/CheatsProbe" ]; then mkdir -p "$park" && mv "$plugins/CheatsProbe" "$park/CheatsProbe" && parked=1 && echo "CheatsProbe parked in $park"; fi
+
+# The self-test defaults to Auto = false (hands-on); turn it on for this run only.
+if [ -f "$cfg" ]; then had_cfg=1; cp "$cfg" "$WORK/backups/cwan.toolkitselftest.cfg.bak-$ts"; sed -i 's/^Auto = false/Auto = true/' "$cfg"
+else mkdir -p "$(dirname "$cfg")"; printf '[SelfTest]\nAuto = true\n' > "$cfg"; fi
+did_st=1
+mkdir -p "$plugins/ToolkitSelfTest"
+cp "$st_dll" "$plugins/ToolkitSelfTest/"
+
+pae_present=0
+[ -e "$plugins/PlayableAreaExpansion/PlayableAreaExpansion.dll" ] && pae_present=1
+if [ $pae_present = 0 ] && [ $no_pae = 0 ]; then
+  [ -f "$copy/BepInEx/config/cwan.playableareaexpansion.cfg" ] || pae_cfg_new=1
+  mkdir -p "$plugins/PlayableAreaExpansion"; did_pae=1
+  cp "$pae_dll" "$plugins/PlayableAreaExpansion/"
+fi
+if [ -d "$copy/ToolkitSelfTest-shots" ]; then mv "$copy/ToolkitSelfTest-shots" "$WORK/backups/ToolkitSelfTest-shots.old-$ts"; fi
+echo "deployed: toolkit $(sha256sum "$tk_dll" | cut -c1-16), self-test $(sha256sum "$st_dll" | cut -c1-16), PAE $(sha256sum "$pae_dll" | cut -c1-16) (already in the copy: $pae_present)"
+
+# ---- 4. run ----
+"$repo/tools/launch-proton.sh" "$copy" "$exe" > "$out/launch.log" 2>&1 &
+launcher=$!; start=$(date +%s); result=""
+while kill -0 $launcher 2>/dev/null && [ $(( $(date +%s)-start )) -lt 1200 ]; do
+  sleep 5
+  # Guard: no save redirect means the toolkit didn't load, and the game would write the real Steam saves.
+  if [ $(( $(date +%s)-start )) -ge 90 ] && ! { [ -f "$log" ] && [ "$(stat -c %Y "$log")" -ge "$start" ] && grep -q 'saves go to' "$log"; }; then
+    echo "ABORT: no 'saves go to' line 90 s after launch (the toolkit didn't load?); closing the game before it saves" >&2
+    for p in $(game_pids "$copy_name"); do kill "$p" 2>/dev/null; done
+    result="ABORTED: no save redirect"; break
+  fi
+  if [ -f "$log" ] && [ "$(stat -c %Y "$log")" -ge "$start" ] && grep -q '\[selftest\] RESULT' "$log"; then
+    result="after $(( $(date +%s)-start ))s"; break
+  fi
+done
+echo "self-test result: ${result:-none within $(( $(date +%s)-start ))s}"
+# The self-test quits the game itself; give it time, then close only the exe from this copy.
+for i in $(seq 1 30); do kill -0 $launcher 2>/dev/null || break; sleep 2; done
+if kill -0 $launcher 2>/dev/null; then
+  echo "game still running; closing the copy's exe"
+  for p in $(game_pids "$copy_name"); do kill "$p" 2>/dev/null; done
+  for i in $(seq 1 30); do kill -0 $launcher 2>/dev/null || break; sleep 2; done
+fi
+wait $launcher 2>/dev/null; launcher=""
+
+# ---- 5. collect ----
+cp "$log" "$out/LogOutput.log" 2>/dev/null
+cp -r "$copy/ToolkitSelfTest-shots" "$out/shots" 2>/dev/null
+cp "$ll/Wobbly Life/Player.log" "$out/Player.log" 2>/dev/null
+hashes > "$out/steam-saves-after.sha256"
+diff -q "$out/steam-saves-before.sha256" "$out/steam-saves-after.sha256" >/dev/null && echo "Steam saves: unchanged" || echo "Steam saves: CHANGED"
+grep -oE '\[selftest\] (PASS|FAIL|SKIP)' "$out/LogOutput.log" | sort | uniq -c
+grep -E '\[selftest\] (FAIL|RESULT)' "$out/LogOutput.log" | head -40
+echo "--- Playable Area Expansion 1.0.0 beside the toolkit ---"
+banner=$(grep -E "Loading \[Playable Area Expansion 1\.0\.0\]" "$out/LogOutput.log" | head -1)
+echo "banner: ${banner:-NOT FOUND}"
+pae_bad=$(grep -E "MissingMethodException|TypeLoadException|MissingFieldException|MethodAccessException|FieldAccessException" "$out/LogOutput.log" | grep -iE "PlayableAreaExpansion|Playable Area" )
+echo "PAE load exceptions: ${pae_bad:-none}"
+any_bad=$(grep -cE "MissingMethodException|TypeLoadException|MissingFieldException|MethodAccessException|FieldAccessException" "$out/LogOutput.log")
+echo "same exceptions anywhere in the log: $any_bad"
+echo "PAE RESULT SUMMARY: banner=$([ -n "$banner" ] && echo yes || echo NO) load-exceptions=$([ -z "$pae_bad" ] && echo none || echo PRESENT)" | tee "$out/pae-summary.txt"

@@ -5,3 +5,9 @@ obj/
 .idea/
 *.nupkg
 artifacts/
+
+# Machine settings and test output
+local.env
+runs/
+*.log
+*.out
