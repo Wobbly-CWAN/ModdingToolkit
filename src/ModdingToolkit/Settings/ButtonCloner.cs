@@ -15,12 +15,20 @@ namespace ModdingToolkit
         internal Selectable Neighbour;
         internal Navigation SourceNav, NeighbourNav, LinkedSourceNav, LinkedNeighbourNav;
         internal bool NavFixed;
+        /// <summary>Buttons moved aside to make room, with no layout group to do it (0.9's main menu), and whether they're moved now.</summary>
+        internal List<KeyValuePair<RectTransform, Vector2>> Moved;
+        private bool movedApplied = true;
 
         /// <summary>Shows or hides the clone and links or unlinks it from its neighbours' explicit navigation.</summary>
         internal void SetVisible(bool visible)
         {
             if (!Unit) return;
             if (Unit.activeSelf != visible) Unit.SetActive(visible);
+            if (Moved != null && movedApplied != visible)
+            {
+                foreach (var kv in Moved) if (kv.Key) kv.Key.anchoredPosition += visible ? kv.Value : -kv.Value;
+                movedApplied = visible;
+            }
             if (!NavFixed) return;
             if (Source) Source.navigation = visible ? LinkedSourceNav : SourceNav;
             if (Neighbour) Neighbour.navigation = visible ? LinkedNeighbourNav : NeighbourNav;
@@ -65,7 +73,7 @@ namespace ModdingToolkit
                 var layout = parent.GetComponent<LayoutGroup>();
                 bool horizontal = layout is HorizontalLayoutGroup;
                 if (horizontal) ButtonRowFit.Attach((HorizontalLayoutGroup)layout);
-                if (!layout) PlaceWithoutLayout(go.transform as RectTransform, unit as RectTransform);
+                if (!layout) bc.Moved = PlaceWithoutLayout(go.transform as RectTransform, unit as RectTransform);
 
                 var nav = source.navigation;
                 if (nav.mode == Navigation.Mode.Explicit)
@@ -97,18 +105,55 @@ namespace ModdingToolkit
             finally { UnityEngine.Object.Destroy(staging); }
         }
 
-        /// <summary>No layout group: put the clone below the lowest button, one row step down.</summary>
-        private static void PlaceWithoutLayout(RectTransform clone, RectTransform src)
+        /// <summary>
+        /// No layout group, so place the clone by hand. In a row (another button on the source's line, as on 0.9's main menu):
+        /// the order becomes source, clone, next, one button step apart, and the row grows away from the parent's edge it sits
+        /// nearer (0.9's row is at the right edge, so the source and the buttons left of it move one step left). Otherwise, a column: below
+        /// the lowest button, one step down. Returns the buttons it moved, with how far.
+        /// </summary>
+        private static List<KeyValuePair<RectTransform, Vector2>> PlaceWithoutLayout(RectTransform clone, RectTransform src)
         {
-            if (!clone || !src) return;
-            var ys = new List<float>();
+            var moved = new List<KeyValuePair<RectTransform, Vector2>>();
+            if (!clone || !src) return moved;
+            var buttons = new List<RectTransform>();
             foreach (Transform t in src.parent)
-                if (t != clone && t is RectTransform rt && t.gameObject.activeSelf && t.GetComponentInChildren<Selectable>(true)) ys.Add(rt.anchoredPosition.y);
+                if (t != clone && t is RectTransform rt && t.gameObject.activeSelf && t.GetComponentInChildren<Selectable>(true)) buttons.Add(rt);
+            float h = Mathf.Max(1f, src.rect.height);
+            var line = buttons.FindAll(b => Mathf.Abs(b.localPosition.y - src.localPosition.y) < h * 0.25f);
+            if (line.Count >= 2)
+            {
+                line.Sort((a, b) => a.localPosition.x.CompareTo(b.localPosition.x));
+                float step = float.MaxValue;
+                for (int i = 1; i < line.Count; i++) { float d = line[i].localPosition.x - line[i - 1].localPosition.x; if (d > 1f && d < step) step = d; }
+                if (step == float.MaxValue) step = src.rect.width;
+                // Grow away from the edge the row sits nearer (by more than a step); a row about centred grows both ways.
+                float f = 0.5f;
+                if (src.parent is RectTransform pr)
+                {
+                    float lo = float.MaxValue, hi = float.MinValue;
+                    foreach (var x in line) { lo = Mathf.Min(lo, x.localPosition.x + x.rect.xMin); hi = Mathf.Max(hi, x.localPosition.x + x.rect.xMax); }
+                    float roomLeft = lo - pr.rect.xMin, roomRight = pr.rect.xMax - hi;
+                    if (roomRight + step < roomLeft) f = 1f; else if (roomLeft + step < roomRight) f = 0f;
+                }
+                float x0 = src.localPosition.x;
+                foreach (var b in line)
+                {
+                    var d = new Vector2(b.localPosition.x <= x0 + 0.5f ? -step * f : step * (1f - f), 0f);
+                    if (d.x == 0f) continue;
+                    b.anchoredPosition += d;
+                    moved.Add(new KeyValuePair<RectTransform, Vector2>(b, d));
+                }
+                clone.anchoredPosition = src.anchoredPosition + new Vector2(step, 0f);   // src has moved already when it grows left
+                return moved;
+            }
+            var ys = new List<float>();
+            foreach (var b in buttons) ys.Add(b.anchoredPosition.y);
             ys.Sort((a, b) => b.CompareTo(a));
-            float step = src.rect.height;
-            for (int i = 1; i < ys.Count; i++) { float d = ys[i - 1] - ys[i]; if (d > 1f && d < step) step = d; }
+            float vstep = src.rect.height;
+            for (int i = 1; i < ys.Count; i++) { float d = ys[i - 1] - ys[i]; if (d > 1f && d < vstep) vstep = d; }
             float lowest = ys.Count > 0 ? ys[ys.Count - 1] : src.anchoredPosition.y;
-            clone.anchoredPosition = new Vector2(src.anchoredPosition.x, lowest - step);
+            clone.anchoredPosition = new Vector2(src.anchoredPosition.x, lowest - vstep);
+            return moved;
         }
 
         /// <summary>Removes Unity Localization components (LocalizeStringEvent, GameObjectLocalizer), which overwrite text on enable.</summary>

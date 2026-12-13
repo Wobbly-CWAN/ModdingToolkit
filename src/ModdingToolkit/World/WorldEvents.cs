@@ -40,9 +40,25 @@ namespace ModdingToolkit
             loadStartedAt = Time.realtimeSinceStartup;
             Ready = true;
             // Closing the window from a world (Alt+F4) loads no scene; end the world before objects go, so scope undos run
-            // before the game's own save in SaveGameManager.OnDestroy.
-            Application.quitting += () => { try { BeginUnload(); } catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] quit handling failed: " + e); } };
+            // before the game's own save in SaveGameManager.OnDestroy. Per-world settings flush after it (it skips its own quit
+            // flush while this feature is on), so values Unloading handlers and undos write still reach the file.
+            Application.quitting += OnQuit;
             plugin.StartCoroutine(Pump());
+        }
+
+        private static void OnQuit()
+        {
+            try
+            {
+                BeginUnload();
+                ModScope.EndAllForUnload();   // also the scopes begun during a loading screen, when there was no world to end
+            }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] quit handling failed: " + e); }
+            finally
+            {
+                try { WorldFeature.QuitFlush(); }
+                catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] writing world values at quit failed: " + e); }
+            }
         }
 
         /// <summary>Marks a dispatch of Loaded or ActiveHereChanged; an unload asked for inside it runs when the outermost ends.</summary>
@@ -125,7 +141,7 @@ namespace ModdingToolkit
                 // A change the pre-load hook didn't see (no hook on this build, or a load path that skips it).
                 nextLiveCheck = now + 0.5f;
                 var live = ReadKind();
-                if (live != Current) { BeginUnload(); awaitHawk = false; }
+                if (live != Current) { awaitHawk = false; BeginUnload(); }   // in this order: a load started from a handler sets it again
             }
             if (now >= nextFreemodeCheck)
             {

@@ -74,7 +74,10 @@ namespace ModdingToolkit
         /// The world is about to be replaced: a new world, the main menu, leaving a session, or quitting the game. Fires before
         /// the old scenes go, while its objects still exist. Inside the handlers <see cref="Kind"/>, <see cref="IsFreeRoam"/> and
         /// <see cref="WorldConfigFile.ActiveHere"/> still describe the world that's ending. <see cref="ModScope"/>s end right
-        /// after these handlers; then Kind is None.
+        /// after these handlers; then Kind is None. Normally all of this runs before the game's own pre-load work (its save, the
+        /// island switching off). One exception: a scene load started from inside a <see cref="Loaded"/> or
+        /// <see cref="WorldConfigFile.ActiveHereChanged"/> handler gets its Unloading once those handlers have all run, which is
+        /// after the game's pre-load work. Start such loads a frame later if your undos must come before the game saves.
         /// </summary>
         public static event Action<WorldKind> Unloading
         {

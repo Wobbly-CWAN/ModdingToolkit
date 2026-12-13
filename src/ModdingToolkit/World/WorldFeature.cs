@@ -50,7 +50,7 @@ namespace ModdingToolkit
             ready = true;
             NetFeature.SessionChanged += OnSessionChanged;
             SyncInit(plugin);
-            Application.quitting += () => FlushAll(true);
+            Application.quitting += () => { if (!WorldEvents.Ready) FlushAll(true); };   // otherwise WorldEvents flushes, after its Unloading
             plugin.StartCoroutine(Pump());
             Log("per-world settings on");
         }
@@ -369,6 +369,9 @@ namespace ModdingToolkit
         }
 
         /// <summary>Writes dirty files. A file whose last write failed waits for its backoff delay unless force is set (unload, quit).</summary>
+        /// <summary>The quit flush, called by WorldEvents after its Unloading so values written there still reach the file.</summary>
+        internal static void QuitFlush() { if (ready) FlushAll(true); }
+
         private static void FlushAll(bool force)
         {
             float now = Time.realtimeSinceStartup;

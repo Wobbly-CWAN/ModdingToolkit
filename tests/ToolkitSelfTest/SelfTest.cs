@@ -672,6 +672,11 @@ namespace ToolkitSelfTest
                 var label = t.GetComponentInChildren<TMP_Text>(true)?.text ?? t.GetComponentInChildren<Text>(true)?.text ?? t.name;
                 items.Add((t, label.Trim(), Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y))));
             }
+            // Only the line the source button is on (0.9's main menu keeps Play World and Play Arcade in the same parent), plus Mods.
+            var src = items.FirstOrDefault(i => i.t.GetSiblingIndex() == unit.GetSiblingIndex() - 1);
+            if (src.t == null) return "the button before Mods (" + (unit.GetSiblingIndex() > 0 ? row.GetChild(unit.GetSiblingIndex() - 1).name : "none") + ") isn't a visible button";
+            float half = (horizontal ? src.r.height : src.r.width) / 2f;
+            items = items.Where(i => i.t == unit || Mathf.Abs(horizontal ? i.r.center.y - src.r.center.y : i.r.center.x - src.r.center.x) < half).ToList();
             // visual order: left to right, or top to bottom (screen y grows upwards)
             items.Sort((p, q) => horizontal ? p.r.center.x.CompareTo(q.r.center.x) : q.r.center.y.CompareTo(p.r.center.y));
             detail = string.Join(", ", items.Select(i => $"{i.name} {i.r.xMin:0},{i.r.yMin:0} {i.r.width:0}x{i.r.height:0}"));

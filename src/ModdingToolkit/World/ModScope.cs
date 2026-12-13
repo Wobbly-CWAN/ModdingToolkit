@@ -137,10 +137,14 @@ namespace ModdingToolkit
                 Last[f] = now;
                 if (!first || now) changed.Add(new KeyValuePair<WorldConfigFile, bool>(f, now));
             }
-            ModScope.EndInactive();
-            if (changed.Count == 0) return;
-            WorldEvents.EnterDispatch();   // a handler that loads a scene gets its Unloading after every handler here has run
-            try { foreach (var kv in changed) kv.Key.RaiseActiveHereChanged(kv.Value); }
+            // An undo or a handler that loads a scene gets its Unloading after every handler here has run (an undo too, so the
+            // changes below aren't raised after the world has ended).
+            WorldEvents.EnterDispatch();
+            try
+            {
+                ModScope.EndInactive();
+                foreach (var kv in changed) kv.Key.RaiseActiveHereChanged(kv.Value);
+            }
             finally { WorldEvents.ExitDispatch(); }
         }
     }

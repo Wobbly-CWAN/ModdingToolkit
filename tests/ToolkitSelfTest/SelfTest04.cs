@@ -217,6 +217,7 @@ namespace ToolkitSelfTest
         [MethodImpl(MethodImplOptions.NoInlining)] private static int T3() => 3;
         [MethodImpl(MethodImplOptions.NoInlining)] private static int T4() => 4;
         [MethodImpl(MethodImplOptions.NoInlining)] private static int T5() => 5;
+        [MethodImpl(MethodImplOptions.NoInlining)] private static int T6() => 6;
         private static void Plus100(ref int __result) => __result += 100;
 
         private static void PatchPlus(PatchGroup g, string target) =>
@@ -252,10 +253,28 @@ namespace ToolkitSelfTest
             string Dup(string name) { try { ModPatches.Group(this, name, g => { }); return null; } catch (ArgumentException e) { return e.Message; } }
             var dup1 = Dup("ST good"); var dup2 = Dup("st GOOD");
             Check("ModPatches.Group: a second group with the same name (any case) is refused", dup1 != null && dup2 != null, dup1 ?? "accepted");
-            var dotted = ModPatches.Group(this, "ST parent.ST child", g => { });
-            Check("ModPatches.Group: a dotted name doesn't take a child's Harmony id", dotted.Active && dotted.Harmony.Id != child.Harmony.Id, dotted.Harmony.Id);
-            string DupChild() { try { parent.Optional("ST child", c => { }); return null; } catch (ArgumentException e) { return e.Message; } }
-            Check("PatchGroup.Optional: a second child with the same name is refused", DupChild() != null);
+            PatchGroup dotted = null; string dottedErr = null;
+            try { dotted = ModPatches.Group(this, "ST parent.ST child", g => { }); } catch (Exception e) { dottedErr = e.GetType().Name + ": " + e.Message; }
+            Check("ModPatches.Group: a dotted name doesn't take a child's Harmony id", dotted != null && dotted.Active && dotted.Harmony.Id != child.Harmony.Id, dottedErr ?? dotted.Harmony.Id);
+            bool ranDup = false; PatchGroup dupChild = null; string dupErr = null;
+            try { dupChild = parent.Optional("ST child", c => ranDup = true); } catch (Exception e) { dupErr = e.GetType().Name + ": " + e.Message; }
+            Check("PatchGroup.Optional: a second child with the same name is off and never runs, and its parent stays on",
+                dupChild != null && !dupChild.Active && !ranDup && (dupChild.Error ?? "").Contains("Harmony id") && parent.Active && !parent.Children.Contains(dupChild),
+                dupErr ?? $"{dupChild}; error '{dupChild?.Error}'; parent {parent.Active}");
+            // Another owner already patching with the id the group would get (another mod's Harmony instance).
+            var foreign = new Harmony(Guid + ".st-foreign");
+            bool ranForeign = false; PatchGroup clashed = null; string clashErr = null; int t3During = 0;
+            try
+            {
+                foreign.Patch(AccessTools.Method(typeof(SelfTest), nameof(T6)), postfix: new HarmonyMethod(typeof(SelfTest), nameof(Plus100)));
+                try { clashed = ModPatches.Group(this, "ST foreign", g => ranForeign = true); } catch (Exception e) { clashErr = e.GetType().Name + ": " + e.Message; }
+                t3During = T6();
+            }
+            finally { foreign.UnpatchSelf(); }
+            Check("ModPatches.Group: an id that already has another owner's patches gives an off group that never runs",
+                clashed != null && !clashed.Active && !ranForeign && (clashed.Error ?? "").Contains("already has patches") && clashed.Harmony.Id != Guid + ".st-foreign"
+                && !ModPatches.Of(this).Contains(clashed), clashErr ?? $"{clashed}; error '{clashed?.Error}'; id {clashed?.Harmony.Id}");
+            Check("ModPatches.Group: the other owner's patch was left alone, and is gone after it unpatched", t3During == 106 && T6() == 6, $"during {t3During}, after {T6()}");
 
             // The automatic patches' group, through the internal entry ToolkitMod uses (all-or-nothing on the given instance).
             var def = AccessTools.Method(typeof(ModPatches), "Default");

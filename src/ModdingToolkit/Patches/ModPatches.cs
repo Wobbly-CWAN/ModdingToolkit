@@ -21,13 +21,19 @@ namespace ModdingToolkit
         /// Runs <paramref name="apply"/> with a new group whose Harmony instance is "&lt;mod GUID&gt;.&lt;name&gt;". Patch with
         /// <see cref="PatchGroup.Harmony"/> and look members up with <see cref="PatchGroup.Method(Type, string, Type[])"/> and
         /// friends, which throw a clear error when the member is gone. If anything throws, the group's patches (and its
-        /// <see cref="PatchGroup.Optional"/> children's) are removed and the group is off. Never throws.
+        /// <see cref="PatchGroup.Optional"/> children's) are removed and the group is off. If another mod's patches already use
+        /// that Harmony id, the group is off without running. Throws <see cref="ArgumentException"/> only for a missing name or one
+        /// this mod already used (any case); otherwise never throws.
         /// </summary>
         public static PatchGroup Group(BaseUnityPlugin mod, string name, Action<PatchGroup> apply)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             if (string.IsNullOrEmpty(name)) throw new ArgumentException("a patch group needs a name", nameof(name));
-            var g = new PatchGroup(mod, name, null, new Harmony(UniqueId(mod, mod.Info.Metadata.GUID + "." + IdPart(name), name)));
+            var id = mod.Info.Metadata.GUID + "." + IdPart(name);
+            var clash = IdClash(mod, id, out bool sameMod);
+            if (clash != null && sameMod) throw new ArgumentException($"patch group '{name}': {clash}; give each group its own name", nameof(name));
+            if (clash != null) return PatchGroup.Refused(mod, name, null, id, clash);
+            var g = new PatchGroup(mod, name, null, new Harmony(id));
             Register(g);
             g.Run(apply);
             return g;
@@ -66,17 +72,28 @@ namespace ModdingToolkit
         /// <summary>A Harmony id part: lower case, spaces as dashes.</summary>
         internal static string IdPart(string name) => name.Trim().ToLowerInvariant().Replace(' ', '-').Replace('.', '-');
 
-        // Two groups on one Harmony id would share patches: one failing would remove the other's while it still reads on.
-        internal static string UniqueId(BaseUnityPlugin mod, string id, string name)
+        // Two groups on one Harmony id would share patches: one failing would remove the other's while it still reads on. Checks
+        // every mod's groups (default ids are GUIDs), the loaded plugins' GUIDs, and ids that already patch something. A mod
+        // loaded later whose GUID equals an existing group's id isn't caught: its default group keeps the GUID (PAE needs it).
+        internal static string IdClash(BaseUnityPlugin mod, string id, out bool sameMod)
         {
+            sameMod = false;
             lock (ByMod)
-            {
-                if (ByMod.TryGetValue(mod, out var l))
-                    foreach (var g in l)
+                foreach (var kv in ByMod)
+                    foreach (var g in kv.Value)
                         if (string.Equals(g.Harmony.Id, id, StringComparison.OrdinalIgnoreCase))
-                            throw new ArgumentException($"patch group '{name}' would share the Harmony id {id} with '{g.FullName}'; give each group its own name", nameof(name));
+                        {
+                            sameMod = kv.Key == mod;
+                            return $"its Harmony id {id} is already {(sameMod ? "" : Callbacks.Name(kv.Key) + "'s ")}'{g.FullName}''s";
+                        }
+            try
+            {
+                foreach (var guid in BepInEx.Bootstrap.Chainloader.PluginInfos.Keys)
+                    if (string.Equals(guid, id, StringComparison.OrdinalIgnoreCase)) return $"its Harmony id {id} is the mod {guid}'s own";
+                if (Harmony.HasAnyPatches(id)) return $"its Harmony id {id} already has patches from elsewhere";
             }
-            return id;
+            catch { }
+            return null;
         }
 
         /// <summary>The line a settings page shows for a group that is off.</summary>
@@ -123,12 +140,17 @@ namespace ModdingToolkit
 
         /// <summary>
         /// A child group, set up right away with its own Harmony instance ("&lt;parent id&gt;.&lt;name&gt;"). If the child throws,
-        /// only the child is off; the parent carries on. If the parent fails later, the child's patches go too.
+        /// only the child is off; the parent carries on. If the parent fails later, the child's patches go too. A name this group
+        /// already used, or a Harmony id in use elsewhere, gives an off child that never runs (logged), not an exception that
+        /// would take the parent down.
         /// </summary>
         public PatchGroup Optional(string name, Action<PatchGroup> apply)
         {
             if (string.IsNullOrEmpty(name)) throw new ArgumentException("a patch group needs a name", nameof(name));
-            var g = new PatchGroup(Mod, name, this, new Harmony(ModPatches.UniqueId(Mod, Harmony.Id + "." + ModPatches.IdPart(name), name)));
+            var id = Harmony.Id + "." + ModPatches.IdPart(name);
+            var clash = ModPatches.IdClash(Mod, id, out _);
+            if (clash != null) return Refused(Mod, name, this, id, clash);
+            var g = new PatchGroup(Mod, name, this, new Harmony(id));
             children.Add(g);
             ModPatches.Register(g);
             if (ran && !Active) { g.Error = "its group " + Name + " is off"; return g; }   // added after the parent failed
@@ -206,6 +228,16 @@ namespace ModdingToolkit
         }
 
         internal string FullName => Parent == null ? Name : Parent.FullName + " > " + Name;
+
+        private static int refusedCount;
+
+        /// <summary>A group refused before it ran: off, not listed, on a Harmony id of its own so patching with it anyway clashes with nothing.</summary>
+        internal static PatchGroup Refused(BaseUnityPlugin mod, string name, PatchGroup parent, string id, string clash)
+        {
+            var g = new PatchGroup(mod, name, parent, new Harmony(id + ".refused-" + ++refusedCount)) { ran = true, Error = clash };
+            ModdingToolkitPlugin.LogSource?.LogError($"[{Callbacks.Name(mod)}] patch group {g.FullName} is off: {clash}. Give it another name.");
+            return g;
+        }
 
         private static string Describe(Exception e)
         {
