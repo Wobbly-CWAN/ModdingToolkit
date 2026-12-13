@@ -183,6 +183,7 @@ namespace ToolkitSelfTest
             yield return Guard("debug screen", DebugChecks());
             yield return Guard("channel", ChannelChecks());
             yield return Guard("achievements", AchievementChecks());
+            yield return Guard("saves and the own-world mark", SavesChecks());
             yield return Guard("0.4 world", WorldChecks04());
             yield return Guard("0.4 patch groups", PatchGroupChecks04());   // last: its failing groups change this mod's page and the debug screen
         }
@@ -219,6 +220,142 @@ namespace ToolkitSelfTest
             Check("achievements: the world's toolkit file holds the mark", text.Contains("OffBy") && text.Contains(Guid), file);
             Achievements.SwitchOffInThisWorld(this, "self-test again");
             Check("achievements: marking twice makes no second backup and keeps one entry", found().Length == before + 1 && Achievements.OffReason.Split(';').Length == 1, Achievements.OffReason);
+        }
+
+        // ================================================================== saves and the own-world mark (0.4.0)
+        // Runs after the achievements checks, which mark the slot first. SaveNow really saves the loaded slot, and each save adds one of the
+        // game's own _Backups zips. BackupMyWorld copies land in CWAN-backups, which the runner moves away afterwards. The online client's
+        // writer is driven on one of those copies, never on another real slot.
+        private IEnumerator SavesChecks()
+        {
+            string root = SaveGameManager.Instance.GetFullSavePath().TrimEnd('/', '\\');
+            int slot = _wc.Slot;
+            string slotDir = System.IO.Path.GetFullPath(root + "/GameSaves/SaveSlot_" + slot);
+            string slotInfo = System.IO.Path.Combine(slotDir, "SlotInfo.sav");
+            string liveCfg = System.IO.Path.Combine(slotDir, "Mods", "cwan.moddingtoolkit.cfg");
+            string backups = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(root), "CWAN-backups");
+            Func<int> count = () => Directory.Exists(backups) ? Directory.GetDirectories(backups, "SaveSlot_" + slot + "-*").Length : 0;
+            Func<string, string[]> files = d => Directory.GetFiles(d, "*", SearchOption.AllDirectories)
+                .Select(f => f.Substring(d.Length).TrimStart('/', '\\').Replace('\\', '/')).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+
+            // ---- BackupMyWorld ----
+            string b = ModSaves.BackupMyWorld(this, "self-test backup");
+            bool bOk = b != null && Directory.Exists(b);
+            Check("saves: BackupMyWorld returns an existing folder", bOk, b ?? "null");
+            if (bOk)
+            {
+                string[] want = files(slotDir), got = files(b);
+                Check("saves: the backup holds the slot's files, SlotInfo.sav included", got.SequenceEqual(want) && got.Contains("SlotInfo.sav"), $"{got.Length} files, the slot has {want.Length}");
+                Check("saves: the backup is CWAN-backups/SaveSlot_N-<time>, outside GameSaves",
+                    System.IO.Path.GetFileName(b).StartsWith("SaveSlot_" + slot + "-") && System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(b)) == "CWAN-backups"
+                    && !b.Replace('\\', '/').Contains("/GameSaves/"), b);
+            }
+            bool nullBackup = false, nullSave = false;
+            try { ModSaves.BackupMyWorld(null, "x"); } catch (ArgumentNullException) { nullBackup = true; }
+            try { ModSaves.SaveNow(null, null); } catch (ArgumentNullException) { nullSave = true; }
+            Check("saves: BackupMyWorld and SaveNow refuse a null mod", nullBackup && nullSave);
+
+            // ---- SaveNow, then a second one from inside the first's callback. The game skips a save within 10 s of the last one on
+            // 0.9 and 1.0, and while the previous one finishes on 1.1 and later, so the second has to wait that out. ----
+            DateTime m0 = File.GetLastWriteTimeUtc(slotInfo), m1 = default(DateTime), m2 = default(DateTime);
+            int n1 = 0, n2 = 0; bool r1 = false, r2 = false;
+            float a1 = Time.realtimeSinceStartup, t1 = 0f, a2 = 0f, t2 = 0f;
+            Action<bool> second = ok => { n2++; r2 = ok; t2 = Time.realtimeSinceStartup; m2 = File.GetLastWriteTimeUtc(slotInfo); };
+            ModSaves.SaveNow(this, ok =>
+            {
+                n1++; r1 = ok; t1 = Time.realtimeSinceStartup; m1 = File.GetLastWriteTimeUtc(slotInfo);
+                a2 = Time.realtimeSinceStartup;
+                ModSaves.SaveNow(this, second);
+            });
+            bool sync = n1 > 0;
+            yield return WaitFor(() => n2 > 0, 70f);
+            yield return new WaitForSecondsRealtime(1.5f);
+            Check("saves: SaveNow never calls back inside the call", !sync);
+            Check("saves: SaveNow calls back true within 30 s in a loaded world", n1 >= 1 && r1 && t1 - a1 <= 30.5f, n1 == 0 ? "no callback" : $"{r1} after {t1 - a1:F1} s");
+            Check("saves: that save rewrote the slot's SlotInfo.sav", n1 >= 1 && m1 != m0, $"{m0:HH:mm:ss.fff} -> {m1:HH:mm:ss.fff}");
+            Check("saves: a second SaveNow right after (from the callback) also ends true within 30 s", n2 >= 1 && r2 && t2 - a2 <= 30.5f, n2 == 0 ? "no callback" : $"{r2} after {t2 - a2:F1} s");
+            Check("saves: the second is a new save (SlotInfo.sav newer again)", n2 >= 1 && m2 > m1, $"{m1:HH:mm:ss.fff} -> {m2:HH:mm:ss.fff}");
+            Check("saves: each callback ran exactly once", n1 == 1 && n2 == 1, $"{n1}, {n2}");
+            Info($"saves: the second save took {t2 - a2:F1} s (about 10 s expected on game 0.9 and 1.0, 1 to 2 s on 1.1 and later)");
+
+            // ---- two requests at once share one game save; a callback that throws is logged and doesn't stop the other ----
+            int n3 = 0, n4 = 0, gameSaves = 0; bool r4 = false;
+            Action counter = () => gameSaves++;
+            SaveGameManager.onPreSave += counter;
+            Info("saves: the next SaveNow callback throws on purpose; its error line in the log is expected");
+            ModSaves.SaveNow(this, ok => { n3++; throw new InvalidOperationException("self-test: a SaveNow callback that throws"); });
+            ModSaves.SaveNow(this, ok => { n4++; r4 = ok; });
+            yield return WaitFor(() => n3 > 0 && n4 > 0, 35f);
+            yield return new WaitForSecondsRealtime(1.5f);
+            SaveGameManager.onPreSave -= counter;
+            Check("saves: two waiting requests both end; a throwing callback doesn't stop the other", n3 == 1 && n4 == 1 && r4, $"{n3}, {n4}, {r4}");
+            Check("saves: the two requests started one game save between them", gameSaves == 1, gameSaves + " saves");
+
+            // ---- SwitchOffInMyWorld on the host is SwitchOffInThisWorld. The achievements checks marked the slot already, and a mod's
+            // second mark is a no-op, so the toolkit's own plugin stands in as a second mod. ----
+            if (!Achievements.Available) Skip("own-world mark (host): achievements can't be blocked on this game", "not available");
+            else
+            {
+                var tk = BepInEx.Bootstrap.Chainloader.PluginInfos["cwan.moddingtoolkit"].Instance;
+                bool wasOff = Achievements.OffInThisWorld; string before = Achievements.OffReason; int nb = count(), changed = 0;
+                Action h = () => changed++;
+                Achievements.Changed += h;
+                bool marked = Achievements.SwitchOffInMyWorld(tk, "self-test my world");
+                Achievements.Changed -= h;
+                Check("own-world mark (host): returns true and the loaded world is marked", marked && Achievements.OffInThisWorld, $"{marked}, {Achievements.OffInThisWorld}");
+                Check("own-world mark (host): the reason is kept, after the earlier marks", Achievements.OffReason.Contains("cwan.moddingtoolkit: self-test my world") && Achievements.OffReason.StartsWith(before), Achievements.OffReason);
+                Check("own-world mark (host): Changed fired", changed > 0, changed + "x");
+                Check("own-world mark (host): a backup only if the world wasn't marked yet", count() == nb + (wasOff ? 0 : 1), $"{nb} -> {count()} (already marked: {wasOff})");
+                yield return WaitFor(() => File.Exists(liveCfg) && File.ReadAllText(liveCfg).Contains("self-test my world"), 4f);
+                Check("own-world mark (host): the world's toolkit file holds it", File.Exists(liveCfg) && File.ReadAllText(liveCfg).Contains("self-test my world"), liveCfg);
+                string reason1 = Achievements.OffReason;
+                bool again = Achievements.SwitchOffInMyWorld(tk, "self-test my world again");
+                Check("own-world mark (host): marking again returns true and changes nothing", again && Achievements.OffReason == reason1, Achievements.OffReason);
+            }
+
+            // ---- the online client's writer, on a backup copy of the slot (the client branch itself needs two PCs) ----
+            var markOnDisk = HarmonyLib.AccessTools.Method(typeof(Achievements).Assembly.GetType("ModdingToolkit.AchievementsFeature"), "MarkOnDisk",
+                new[] { typeof(string), typeof(string), typeof(int), typeof(string), typeof(string), typeof(bool) });
+            Check("own-world mark (client writer): the writer was found", markOnDisk != null);
+            string scratch = ModSaves.BackupMyWorld(this, "self-test scratch copy for the client writer");
+            Check("own-world mark (client writer): a scratch copy of the slot was made", scratch != null && File.Exists(System.IO.Path.Combine(scratch, "SlotInfo.sav")), scratch ?? "null");
+            if (markOnDisk != null && scratch != null)
+            {
+                string tmpDir = System.IO.Path.GetDirectoryName(root);   // beside the save root, where the toolkit puts its temp files
+                string cfg = System.IO.Path.Combine(scratch, "Mods", "cwan.moddingtoolkit.cfg");
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(cfg));
+                File.AppendAllText(cfg, "\n[SelfTestSentinel]\nKeep = yes\n");
+                int modsFiles = Directory.GetFiles(System.IO.Path.GetDirectoryName(cfg)).Length;
+                bool hadMark = File.ReadAllText(cfg).Contains(Guid + ": self-test");   // false where achievements can't be blocked
+                Func<string, string, string, bool> mark = (dir, id, why) => (bool)markOnDisk.Invoke(null, new object[] { dir, tmpDir, slot, id, why, false });
+
+                bool w1 = mark(scratch, "cwan.toolkitselftest.client", "self-test client's \"own\" world");
+                string text1 = File.ReadAllText(cfg);
+                Check("own-world mark (client writer): writes the mark into the slot's toolkit file", w1 && text1.Contains("cwan.toolkitselftest.client: self-test client"), text1.Replace("\n", " | "));
+                Check("own-world mark (client writer): keeps the file's other keys and the earlier marks", text1.Contains("Keep = yes") && (!hadMark || text1.Contains(Guid + ": self-test")), text1.Replace("\n", " | "));
+                Check("own-world mark (client writer): no temp file left beside the save root or in the slot",
+                    Directory.GetFiles(tmpDir, "*-direct.tmp").Length == 0 && Directory.GetFiles(System.IO.Path.GetDirectoryName(cfg)).Length == modsFiles);
+                bool w2 = mark(scratch, "cwan.toolkitselftest.client", "a different reason");
+                Check("own-world mark (client writer): the same mod again changes nothing", w2 && File.ReadAllText(cfg) == text1);
+                bool w3 = mark(scratch, "cwan.toolkitselftest.client2", "second client mod");
+                string text3 = File.ReadAllText(cfg);
+                Check("own-world mark (client writer): another mod's mark is appended; quotes aren't escaped twice",
+                    w3 && text3.Contains("cwan.toolkitselftest.client2: second client mod") && text3.Contains("cwan.toolkitselftest.client: self-test client") && !text3.Contains("\\\\"), text3.Replace("\n", " | "));
+                // The first mark in a slot backs it up, unless a backup made since the game's last save exists: the scratch copy is one.
+                File.WriteAllLines(cfg, File.ReadAllLines(cfg).Where(l => !l.TrimStart().StartsWith("OffBy")).ToArray());
+                int nb2 = count();
+                bool w6 = (bool)markOnDisk.Invoke(null, new object[] { scratch, tmpDir, slot, "cwan.toolkitselftest.client4", "first mark", true });
+                text3 = File.ReadAllText(cfg);
+                Check("own-world mark (client writer): a first mark reuses a backup made since the last save", w6 && text3.Contains("cwan.toolkitselftest.client4: first mark") && count() == nb2,
+                    $"{w6}, backups {nb2} -> {count()}");
+                File.Delete(System.IO.Path.Combine(scratch, "SlotInfo.sav"));
+                bool w4 = mark(scratch, "cwan.toolkitselftest.client3", "x");
+                Check("own-world mark (client writer): refuses a slot without SlotInfo.sav, writes nothing", !w4 && File.ReadAllText(cfg) == text3);
+                bool w5 = mark(slotDir, "cwan.toolkitselftest.client3", "x");
+                Check("own-world mark (client writer): refuses the world loaded on this machine", !w5 && !(File.Exists(liveCfg) && File.ReadAllText(liveCfg).Contains("client3")));
+                try { Directory.Delete(scratch, true); } catch (Exception e) { Info("could not delete the scratch copy " + scratch + ": " + e.Message); }
+            }
+            Skip("own-world mark and saves on an online client: the client branch, the client's own slot, the host's mark kept for the session, the mark read when the client next loads that world; SaveNow and BackupMyWorld writing the client's slot", "needs two PCs");
         }
 
         private void Finish()

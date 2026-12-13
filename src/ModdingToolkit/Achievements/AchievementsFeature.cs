@@ -13,7 +13,7 @@ namespace ModdingToolkit
     /// own local players' achievements), with a prefix that says no while the loaded world is marked.
     /// The mark is the string setting Achievements.OffBy in the toolkit's own per-world file: "guid: reason; guid: reason".
     /// </summary>
-    internal static class AchievementsFeature
+    internal static partial class AchievementsFeature
     {
         private static WorldSetting<string> offBy;
         private static bool available;
@@ -108,7 +108,7 @@ namespace ModdingToolkit
             var id = Id(mod);
             var current = offBy.Value ?? "";
             if (HasEntry(current, id)) return;
-            if (current.Length == 0) Backup(file.Slot);
+            if (current.Length == 0) SlotBackup.Make(file.Slot, "achievements", "backed up the world before marking it", "the world backup failed (the world is marked anyway)");
             var entry = id + ": " + Clean(reason);
             offBy.Value = current.Length == 0 ? entry : current + "; " + entry;
             Log("achievements are off in this world for good: " + entry);
@@ -127,40 +127,6 @@ namespace ModdingToolkit
         {
             s = (s ?? "").Replace(';', ',').Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ').Replace('\\', '/').Trim();
             return s.Length > 200 ? s.Substring(0, 200) : s;
-        }
-
-        /// <summary>
-        /// Copies GameSaves/SaveSlot_N to CWAN-backups/SaveSlot_N-yyyyMMdd-HHmmss, in the folder that holds the save root (the game's own
-        /// backups copy the save root, so the copy sits beside it, not inside). A slot is a few small files; copied on the main thread.
-        /// Failure is logged and the world is marked anyway.
-        /// </summary>
-        private static void Backup(int slot)
-        {
-            try
-            {
-                var root = GameWorld.SaveRoot();
-                if (root == null || slot < 1) throw new IOException("save root or slot unknown");
-                var src = root + "GameSaves/SaveSlot_" + slot;
-                if (!Directory.Exists(src)) throw new DirectoryNotFoundException(src);
-                var parent = Path.GetDirectoryName(root.TrimEnd('/', '\\')) ?? throw new IOException("no folder beside the save root");
-                var stem = Path.Combine(parent, "CWAN-backups", "SaveSlot_" + slot + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-                var dest = stem;
-                for (int i = 2; Directory.Exists(dest) || Directory.Exists(dest + ".partial"); i++) dest = stem + "-" + i;
-                // Copy under a temporary name, so a copy that fails half way never looks like a complete backup.
-                var tmp = dest + ".partial";
-                try { CopyDir(src, tmp); }
-                catch { try { Directory.Delete(tmp, true); } catch { } throw; }
-                Directory.Move(tmp, dest);
-                Log("backed up the world before marking it: " + dest);
-            }
-            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[achievements] the world backup failed (the world is marked anyway): " + e.GetType().Name + ": " + e.Message); }
-        }
-
-        private static void CopyDir(string src, string dest)
-        {
-            Directory.CreateDirectory(dest);
-            foreach (var f in Directory.GetFiles(src)) File.Copy(f, Path.Combine(dest, Path.GetFileName(f)));
-            foreach (var d in Directory.GetDirectories(src)) CopyDir(d, Path.Combine(dest, Path.GetFileName(d)));
         }
     }
 }

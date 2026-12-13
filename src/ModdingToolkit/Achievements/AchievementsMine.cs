@@ -1,0 +1,60 @@
+using System;
+using System.IO;
+using BepInEx;
+
+namespace ModdingToolkit
+{
+    /// <summary>
+    /// Achievements.SwitchOffInMyWorld: the mark for the world this machine keeps its local players' characters in.
+    /// On the host or offline that's the loaded world, so it's SwitchOffInThisWorld. On an online client it's the client's own
+    /// active slot (the world picked before joining). A client never writes the host's values into files, so the mark goes
+    /// straight into that slot's toolkit file on disk. The host's mark still decides for the session; this one is read the next
+    /// time this machine loads that world itself.
+    /// </summary>
+    internal static partial class AchievementsFeature
+    {
+        internal static bool SwitchOffMine(BaseUnityPlugin mod, string reason)
+        {
+            if (mod == null) throw new ArgumentNullException(nameof(mod));
+            if (!NetFeature.IsOnlineClient())
+            {
+                SwitchOff(mod, reason);
+                return available && offBy != null && offBy.File.IsLoaded && HasEntry(offBy.Value ?? "", Id(mod));
+            }
+            if (!available) { if (Warned.Add("unavailable")) Warn("achievements can't be blocked on this game; " + Id(mod) + " asked to switch them off"); return false; }
+            int slot; string root;
+            try { slot = GameWorld.ActiveSlot(); root = GameWorld.SaveRoot(); }
+            catch (Exception e) { Warn(Id(mod) + " asked to switch achievements off in this machine's own world, which couldn't be found: " + e.Message); return false; }
+            if (slot < 1 || root == null) { Warn(Id(mod) + " asked to switch achievements off in this machine's own world, but no save slot is active; nothing was marked"); return false; }
+            var parent = Path.GetDirectoryName(root.TrimEnd('/', '\\'));
+            return MarkOnDisk(root + "GameSaves/SaveSlot_" + slot, parent, slot, Id(mod), reason, true);
+        }
+
+        /// <summary>
+        /// Adds "id: reason" to Achievements.OffBy in a slot folder's toolkit file, keeping every other entry and key. The first
+        /// mark backs the slot up first, unless a backup made since the game's last save exists. True when the file holds the
+        /// entry (now or from before). The self-test drives this on a backup copy.
+        /// </summary>
+        internal static bool MarkOnDisk(string slotDir, string tmpDir, int slot, string id, string reason, bool backup)
+        {
+            id = Clean(id);
+            var entry = id + ": " + Clean(reason);
+            var refusal = WorldFeature.DirectRefusal(slotDir, tmpDir);
+            if (refusal != null) { Warn($"{id} asked to switch achievements off in slot {slot}, which can't be marked: {refusal}"); return false; }
+            string current;
+            try { current = WorldFeature.ReadDirect(slotDir, ModdingToolkitPlugin.PluginGuid, "Achievements", "OffBy") ?? ""; }
+            catch (Exception e) { Warn($"{id} asked to switch achievements off in slot {slot}, whose toolkit file can't be read ({e.Message}); nothing was marked"); return false; }
+            if (HasEntry(current, id)) return true;
+            if (backup && current.Length == 0)
+            {
+                var recent = SlotBackup.Current(slot);
+                if (recent != null) Log($"slot {slot} was backed up since the game's last save, so no second backup before marking it: {recent}");
+                else SlotBackup.Make(slot, "achievements", "backed up this machine's own world before marking it", "the world backup failed (the world is marked anyway)");
+            }
+            bool ok = WorldFeature.WriteDirect(slotDir, tmpDir, slot, ModdingToolkitPlugin.PluginGuid, "Achievements", "OffBy",
+                old => { old = old ?? ""; return HasEntry(old, id) ? null : old.Length == 0 ? entry : old + "; " + entry; });
+            if (ok) Log($"achievements are off for good in this machine's own world (slot {slot}), from the next time it loads here: {entry}");
+            return ok;
+        }
+    }
+}

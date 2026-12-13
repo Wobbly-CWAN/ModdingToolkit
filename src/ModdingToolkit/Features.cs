@@ -14,6 +14,7 @@ namespace ModdingToolkit
             Start("in-game mods menu", () => MenuFeature.Init(plugin));
             Start("debug screen", () => DebugFeature.Init(plugin));
             Start("achievements switch-off", () => AchievementsFeature.Init(plugin));
+            Start("saves", () => SavesFeature.Init(plugin));
             Start("console commands", () => ConsoleFeature.Init(plugin));
         }
 

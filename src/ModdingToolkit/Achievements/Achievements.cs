@@ -40,5 +40,24 @@ namespace ModdingToolkit
         /// <param name="mod">The mod asking.</param>
         /// <param name="reason">Short text for players, such as "Cheats Menu was used".</param>
         public static void SwitchOffInThisWorld(BaseUnityPlugin mod, string reason) => AchievementsFeature.SwitchOff(mod, reason);
+
+        /// <summary>
+        /// Switches achievements off, for good, in the world this machine keeps its local players' characters in. Use it when a
+        /// change lands in this machine's own save, for example an unlock on an online client.
+        /// <list type="bullet">
+        /// <item>Host or offline: the loaded world, exactly as <see cref="SwitchOffInThisWorld"/>.</item>
+        /// <item>Online client: the player's own world (the save slot picked before joining). The mark is written into that slot's
+        /// files, after backing the slot up the first time (unless a backup made since the game's last save exists, such as one
+        /// from <see cref="ModSaves.BackupMyWorld"/>). The host's mark still decides for this session; this one takes effect the
+        /// next time this machine loads that world itself. Refused (false, logged) when the slot has no SlotInfo.sav yet, because
+        /// the toolkit would treat its file as an abandoned world's and replace it.</item>
+        /// </list>
+        /// Does nothing when <see cref="Available"/> is false. Calling it again, from the same mod or another, is harmless; each
+        /// mod's reason is kept.
+        /// </summary>
+        /// <param name="mod">The mod asking.</param>
+        /// <param name="reason">Short text for players, such as "Cheats Menu unlocked shop items".</param>
+        /// <returns>True when that world carries this mod's mark (now or from before).</returns>
+        public static bool SwitchOffInMyWorld(BaseUnityPlugin mod, string reason) => AchievementsFeature.SwitchOffMine(mod, reason);
     }
 }

@@ -108,6 +108,19 @@ public class MyMod : ToolkitMod
 - Channels only carry traffic to machines whose toolkit answered the host's hello. Offline, nothing is sent; handle local players directly. Payloads are at most 1000 bytes.
 - Per-world values are read from the save on the host. Modded clients get the host's values from the toolkit (`IsLoaded` turns true when they arrive) and can't change them.
 - Achievements: a mod that changes progress calls `Achievements.SwitchOffInThisWorld(this, "Cheats Menu was used")` on the host. That world never earns Steam achievements again, even if the mod is turned off, and its save slot is copied to `CWAN-backups/SaveSlot_N-<time>` first. Modded clients follow the host's mark. Read `Achievements.OffInThisWorld`, `OffReason` and `Changed` for your UI, and `Achievements.Available` (false when the game's code changed and achievements can't be blocked) to warn players. Mods that don't call it leave achievements alone.
+- A change that lands in this machine's own save (an unlock on an online client, say) calls `Achievements.SwitchOffInMyWorld(this, reason)` instead. On the host or offline it's `SwitchOffInThisWorld`. On an online client it marks the player's own world, the save slot they picked before joining: the slot is backed up the first time, the mark is written into its files, and it takes effect the next time that machine loads the world itself (the host's mark still decides for the session). It returns false, and logs why, when it can't mark, for example in a slot that has never been saved.
+- Saves: `ModSaves.SaveNow(this, ok => ...)` asks the game to save now and calls back once, on the main thread: true once the game has written this machine's world, false if it didn't within 30 s. When the game skips the save (a loading screen, the last save still finishing, or less than 10 s since the last one on game 0.9 and 1.0), the toolkit asks again. `ModSaves.BackupMyWorld(this, reason)` copies this machine's save slot to `CWAN-backups/SaveSlot_N-<time>` and returns the folder, or null. Save first if the backup should include the latest changes:
+
+  ```csharp
+  ModSaves.SaveNow(this, saved =>
+  {
+      if (!saved || ModSaves.BackupMyWorld(this, "before unlocking") == null) return;   // stop before changing anything
+      if (Net.IsOnlineClient && !Achievements.SwitchOffInMyWorld(this, "My Mod unlocked items")) return;
+      // ... change the world, then ModSaves.SaveNow(this, null) to write it
+  });
+  ```
+
+  Each save adds one of the game's own save backups (it keeps 20), so don't call `SaveNow` in a loop.
 - Menu and settings labels are plain text (no localization).
 - Default keys: R3 / Tab and F2 for the mods menu, F3 for the debug screen, F6 for the console. Change them on the toolkit's own page under Mods, or in `BepInEx/config/cwan.moddingtoolkit.cfg`.
 - The console's `config` command reads and changes every mod's settings with no code in the mod: `config` lists mods, `config <mod>` lists its settings, `config <mod> <Section.Key> [value]` reads or writes one. Per-world settings: player 1 on the host only; switching a mod on or a `ConfirmChanges` setting needs `confirm` at the end.
