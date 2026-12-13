@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- In-game self-test kit: the SelfTestPlugin base class every mod's self-test derives from. Never installed for players.
+       Not in the solution and not packed yet: built locally until its API settles (it isn't bound by the toolkit's rule
+       that public members never change). Game references work like the toolkit's: WobblyLife.GameLibs by default,
+       or the real DLLs (see below). -->
+  <PropertyGroup>
+    <AssemblyName>ModdingToolkit.Testing</AssemblyName>
+    <RootNamespace>ModdingToolkit.Testing</RootNamespace>
+    <Product>ModdingToolkit.Testing</Product>
+    <Version>0.1.0</Version>
+    <Description>Base class and helpers for in-game self-tests of Wobbly Life mods built on ModdingToolkit.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591;BepInEx001</NoWarn>
+    <PackageId>WobblyCWAN.ModdingToolkit.Testing</PackageId>
+    <PackageLicenseExpression>LGPL-3.0-only</PackageLicenseExpression>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" />
+    <PackageReference Include="UnityEngine.Modules" Version="2022.3.62" IncludeAssets="compile" />
+    <PackageReference Include="BepInEx.Analyzers" Version="1.0.8" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <ProjectReference Include="../ModdingToolkit/ModdingToolkit.csproj" Private="false" />
+  </ItemGroup>
+
+  <!-- Game references, three ways:
+         default                       WobblyLife.GameLibs (publicized stubs), as the toolkit
+         -p:WobblyLifeDir=<install>    the real DLLs, publicized at build time
+         -p:StrictGameDir=<install>    the real DLLs as they are (tools/strict-check.sh): an error is a private member
+                                       that would compile against GameLibs and then throw in game -->
+  <PropertyGroup>
+    <GameMode Condition="'$(StrictGameDir)' != ''">strict</GameMode>
+    <GameMode Condition="'$(StrictGameDir)' == '' And '$(WobblyLifeDir)' != ''">real</GameMode>
+    <GameMode Condition="'$(StrictGameDir)' == '' And '$(WobblyLifeDir)' == ''">libs</GameMode>
+    <GameManagedDir Condition="'$(GameMode)' == 'strict'">$(StrictGameDir)/Wobbly Life_Data/Managed</GameManagedDir>
+    <GameManagedDir Condition="'$(GameMode)' == 'strict' And !Exists('$(GameManagedDir)')">$(StrictGameDir)/Wobbly Life_EOS_Data/Managed</GameManagedDir>
+    <GameManagedDir Condition="'$(GameMode)' == 'real'">$(WobblyLifeDir)/Wobbly Life_Data/Managed</GameManagedDir>
+    <GameManagedDir Condition="'$(GameMode)' == 'libs'">$(PkgWobblyLife_GameLibs)/lib</GameManagedDir>
+    <PublicizeGame>false</PublicizeGame>
+    <PublicizeGame Condition="'$(GameMode)' == 'real'">true</PublicizeGame>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(GameMode)' == 'libs'">
+    <PackageReference Include="WobblyLife.GameLibs" Version="1.2.0" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GameMode)' == 'real'">
+    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Game" HintPath="$(GameManagedDir)/Game.dll" Private="false" Publicize="$(PublicizeGame)" />
+    <Reference Include="HawkNetworking" HintPath="$(GameManagedDir)/HawkNetworking.dll" Private="false" Publicize="$(PublicizeGame)" />
+    <Reference Include="Utils" HintPath="$(GameManagedDir)/Utils.dll" Private="false" Publicize="$(PublicizeGame)" />
+  </ItemGroup>
+</Project>

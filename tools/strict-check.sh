@@ -34,4 +34,14 @@ errs=$(printf '%s\n' "$out" | grep -E 'error CS' | sed "s|$tmp/src/||" | sort -u
 n=$(printf '%s' "$errs" | grep -c . || true)
 echo "non-public game members used: $n"
 printf '%s\n' "$errs" | sed 's/ \[.*//' | head -100
-[ "$n" -eq 0 ]
+
+# The self-test kit, if this tree has it: its csproj builds against the real DLLs as they are with StrictGameDir.
+kn=0
+if [ -f "$repo/src/ModdingToolkit.Testing/ModdingToolkit.Testing.csproj" ]; then
+  kout=$(cd "$repo" && dotnet build src/ModdingToolkit.Testing/ModdingToolkit.Testing.csproj -c Release -o "$tmp/kit-out" -p:StrictGameDir="$GAME_REF_COPY" 2>&1 || true)
+  kerrs=$(printf '%s\n' "$kout" | grep -E 'error CS|error MSB|error NU' | sed "s|$repo/||" | sort -u || true)
+  kn=$(printf '%s' "$kerrs" | grep -c . || true)
+  echo "self-test kit, non-public game members used: $kn"
+  printf '%s\n' "$kerrs" | sed 's/ \[.*//' | head -100
+fi
+[ "$n" -eq 0 ] && [ "$kn" -eq 0 ]
