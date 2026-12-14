@@ -236,8 +236,12 @@ namespace ToolkitSelfTest
         }
 
         // A real death on this machine (the authority): IsDead is true while the dead character is there, stays true once the
-        // game has removed it (the toolkit follows the game's death event), and is false after the respawn. Free roam respawns
-        // the player itself; if a respawn picker holds it, the test asks for the first spawn point. Last in the run.
+        // game has removed it (the toolkit follows the game's death event), and is false after the respawn. Free roam asks
+        // for the respawn in the frame the dead character goes, which leaves no gap on the host (on a client the respawn
+        // comes later), so the test holds that request for half a second and makes it itself. Last in the run.
+        private static bool _holdRespawn;
+        private static bool HoldRespawnPrefix() => !_holdRespawn;   // FreemodeGamemode.OnServerPlayerDied: base is empty, then ClientRequestRespawn
+
         private IEnumerator DeathChecks045()
         {
             var p1 = Net.LocalPlayers.FirstOrDefault();
@@ -247,6 +251,10 @@ namespace ToolkitSelfTest
             var ch = pc.GetPlayerCharacter();
             if (!ch) { Check("death: the player has a character", false); yield break; }
             Check("death: alive before", p1.IsDead == false, $"{p1.IsDead}");
+            var hold = new HarmonyLib.Harmony("cwan.toolkitselftest.respawn");
+            var died = HarmonyLib.AccessTools.Method(typeof(FreemodeGamemode), "OnServerPlayerDied");
+            if (died != null) hold.Patch(died, prefix: new HarmonyLib.HarmonyMethod(typeof(SelfTest), nameof(HoldRespawnPrefix)));
+            _holdRespawn = died != null;
             ch.Kill(1f);   // the game's own death, its character removed 1 s later
             yield return Frames(3);
             bool deadWhileThere = p1.IsDead == true && pc.GetPlayerCharacter() == ch;
@@ -254,14 +262,25 @@ namespace ToolkitSelfTest
             // Every frame from then to the new character: the frames with no character at all are what the toolkit's memory
             // of the death is for. Free roam on the host may respawn in the frame the old character goes.
             int gapFrames = 0, gapTrue = 0; string gapOther = "";
-            float t0 = Time.realtimeSinceStartup;
-            while (Time.realtimeSinceStartup - t0 < 8f)
+            float t0 = Time.realtimeSinceStartup, goneAt = -1f;
+            try
             {
-                var now = pc.GetPlayerCharacter();
-                if (now && now != ch) break;
-                if (!now) { gapFrames++; var d = p1.IsDead; if (d == true) gapTrue++; else if (gapOther.Length < 40) gapOther += (d?.ToString() ?? "null") + " "; }
-                yield return null;
+                while (Time.realtimeSinceStartup - t0 < 8f)
+                {
+                    var now = pc.GetPlayerCharacter();
+                    if (now && now != ch) break;
+                    if (!now)
+                    {
+                        gapFrames++;
+                        var d = p1.IsDead;
+                        if (d == true) gapTrue++; else if (gapOther.Length < 40) gapOther += (d?.ToString() ?? "null") + " ";
+                        if (goneAt < 0f) goneAt = Time.realtimeSinceStartup;
+                        if (_holdRespawn && Time.realtimeSinceStartup - goneAt > 0.5f) { _holdRespawn = false; pc.ClientRequestRespawn(); }
+                    }
+                    yield return null;
+                }
             }
+            finally { _holdRespawn = false; hold.UnpatchSelf(); }
             if (gapFrames == 0) Skip("death: IsDead stays true once the game has removed the character, until the respawn",
                 "world: the game respawned in the frame the old character went, so there was no gap to read (a two-PC check: on a client the respawn arrives later)");
             else Check("death: IsDead stays true once the game has removed the character, until the respawn", gapTrue == gapFrames,
