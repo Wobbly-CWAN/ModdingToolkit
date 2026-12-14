@@ -33,6 +33,7 @@ namespace ToolkitSelfTest
         // ---- config ----
         private ConfigEntry<bool> _auto, _quit, _cfgToggle;
         private ConfigEntry<int> _slot, _cfgLevel;
+        private ConfigEntry<string> _only;
         private ConfigEntry<string> _cfgChoice;
         private ConfigEntry<float> _cfgSlider;
         private ConfigEntry<KeyCode> _cfgEnum;
@@ -59,6 +60,7 @@ namespace ToolkitSelfTest
             L = Log;
             _auto = BindConfig("SelfTest", "Auto", false, "Run every check by itself from the main menu, then quit. Loads a save slot and changes its per-world settings: use a copy.");
             _quit = BindConfig("SelfTest", "QuitWhenDone", true, "Quit the game after the automatic run.");
+            _only = BindConfig("SelfTest", "Only", "", "Run only the sections whose names contain one of these comma-separated words (empty: all). For quick iteration only: a release needs the full run.");
             _slot = BindConfig("SelfTest", "SaveSlot", 5, "Save slot the automatic run loads (1-5).", new AcceptableValueRange<int>(1, 5));
             _cfgToggle = BindConfig("Page", "Toggle", false, "A toggle.");
             _cfgChoice = BindConfig("Page", "Choice", "Alpha", "A choice.", new AcceptableValueList<string>(Choices));
@@ -188,6 +190,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4 world", WorldChecks04());
             yield return Guard("0.4.1 cameras, graphics, time", Checks042());
             yield return Guard("0.4.1 split-screen", SplitChecks042());
+            yield return Guard("0.4.2 interact", InteractChecks042(), 420f);
             yield return Guard("0.4 patch groups", PatchGroupChecks04());   // its failing groups change this mod's page and the debug screen
             yield return Guard("0.4.1 time on a world load", TimeReloadChecks041(), 420f);   // last: it leaves the world and loads it again
         }
@@ -1319,8 +1322,16 @@ namespace ToolkitSelfTest
 
         // ================================================================== harness
 
+        private bool SkippedByOnly(string what)
+        {
+            var only = _only?.Value?.Trim();
+            if (string.IsNullOrEmpty(only) || what == "world" || what == "world checks") return false;
+            return !only.Split(',').Select(w => w.Trim()).Any(w => w.Length > 0 && what.Contains(w));
+        }
+
         internal IEnumerator Guard(string what, IEnumerator e, float limit = 300f)
         {
+            if (SkippedByOnly(what)) { L.LogInfo($"[selftest] --- {what} --- (not run: Only = {_only.Value})"); yield break; }
             L.LogInfo($"[selftest] --- {what} ---");
             float t0 = Time.realtimeSinceStartup;
             var stack = new Stack<IEnumerator>();

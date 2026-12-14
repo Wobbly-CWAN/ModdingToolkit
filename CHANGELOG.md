@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.2 (unreleased)
+
+Interactable objects. Nothing public from 0.4.1 changed.
+
+- **`ModInteract.Add(mod, name, target, onUse, options)`** makes any object usable with the game's interact key and prompt, and returns a `ModInteractable` (`Active`, `Error`, `Highlight`, `HighlightColor`, `HighlightRimColor`, `PriorityRange`, `IsTargetedBy`, `Dispose`). `ModInteractOptions`: `CanUse`, `Prompt`, `PriorityRange`, `Highlight`, `HighlightColor`, `HighlightRimColor`. Also `ModInteract.Available`, `HighlightAvailable`, `DefaultHighlightColor` and `DefaultHighlightRimColor`.
+  - The game's own scan picks the object and shows its prompt, so split-screen, menus, free cam and death behave as for the game's own interactables. `CanUse` is asked again inside the use, because the game reuses a scan for 0.3 s.
+  - `PriorityRange`: up close the object beats every game interactable, car seats included; a step away it isn't offered.
+  - The outline is hard-edged and drawn on top, in the targeting player's view only, in the game's selected-button colours by default.
+
 ## 0.4.1 (2026-12-14)
 
 Cameras, graphics options, post-processing and time for graphics mods (the graphics overhaul, Disasters). Nothing public from 0.4.0 changed.

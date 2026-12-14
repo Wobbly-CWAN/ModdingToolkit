@@ -364,6 +364,14 @@ namespace ModdingToolkit
             catch (Exception e) { if (GameCall.Missing(e)) countBroken = true; Warn("count", "ModCameras.Count counts the listed cameras: " + e.Message); return Live.Count; }
         }
 
+        /// <summary>The camera's game PlayerController, or null.</summary>
+        internal static object ControllerOf(ModCamera mc)
+        {
+            if (controllerBroken || mc == null) return null;
+            try { return ControllerGame(mc.Game); }
+            catch (Exception e) { if (GameCall.Missing(e)) controllerBroken = true; Warn("controller", "a camera's player can't be read: " + e.Message); return null; }
+        }
+
         internal static ModPlayer PlayerOf(ModCamera mc)
         {
             if (controllerBroken || mc == null) return null;

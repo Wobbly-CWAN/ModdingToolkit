@@ -54,3 +54,9 @@ Game|SaveGameManager|method|get_IsSaving|
 # tests/ToolkitSelfTest, MainMenuChecks: closes the Early Access notice game 0.9 shows over the main menu.
 Game|UIPromptsCanvas|method|IsShowingEarlyAccessPrompt|
 Game|UIPromptsCanvas|method|HideEarlyAccessPrompt|System.Boolean
+# ModInteract (InteractFeature): the interactor's target and scan time, read and written through FieldInfo, and its scan, patched.
+Game|PlayerControllerInteractor|field|nearbyAction|
+Game|PlayerControllerInteractor|field|updateActionsTime|
+Game|PlayerControllerInteractor|method|ActionInteratorUpdate|
+Game|PlayerControllerInteractor|method|ShowInteractNotification|System.Object,System.String,System.String,System.Boolean
+Game|PlayerControllerInteractor|method|HideInteractNotification|System.Object

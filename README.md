@@ -12,6 +12,7 @@ Package: `WobblyCWAN.ModdingToolkit` on nuget.org. Mod: `ModdingToolkit` in the 
 - A small "Modded" label in the bottom-left corner of the main menu, so a modded game is easy to tell from the Steam one. In a CWAN copy it adds the copy's folder name, e.g. "Modded · Wobbly Life (modded)". Turn it off with `ShowModdedLabel` under `Display` in `BepInEx/config/cwan.moddingtoolkit.cfg` or in ConfigurationManager (F1).
 - `[TestedGameVersions("1.2.0.0")]`: one to four version parts per entry. A warning is logged when the running game matches none.
 - Menus, settings and multiplayer helpers (0.3.0), described below.
+- Interactable objects with the game's interact key, prompt and an outline (0.4.2), described below.
 - No public or protected member exposes a game type, so you can use the toolkit without referencing the game DLLs. The two hooks that hand you a game object (`ModPlayer.GameController`, `MenuPage.GamePage`) type it as `object`.
 
 ## Depending on it
@@ -223,6 +224,33 @@ void NearTornado(ModPlayer p, float closeness)
 - **`ModPostFx.AddVolume`**: a global post-processing volume per camera, on that camera's layer, for cameras now and later. `Weight`, `SetWeight(camera, w)` (multiplied; cheap enough for every frame), `Priority`, `Enabled`, `For(camera)`. The game's own volume is priority 0. Give each camera its own profile if their values differ.
 - **`ModTime`**: `TimeOfDay` (0 morning, 90 midday, 180 evening, 270 midnight), `IsDay`, `HasCycle`, `Sun`, `Moon` and `DayChanged`. Works on online clients too. `DayChanged` isn't raised while a world loads: read `IsDay` in `ModWorld.Loaded`, then follow `DayChanged`. An online client's clock catches up with the host's for a few seconds after joining, which can raise one event after `Loaded`.
 - **`ModPlayer.ShakeCamera(seconds, strength, buildUp)`**: the game's own camera shake, lasting `seconds + buildUp` (it eases in and out over `buildUp`). On this PC's players anywhere; on remote players from the host.
+
+## Interactable objects
+
+`ModInteract` makes any object usable with the game's interact key (F on a keyboard, Y on a pad), with the game's own prompt, and outlines it for the player who would use it.
+
+```csharp
+ModInteractable handle;
+
+void AddButton(GameObject button)
+{
+    handle = ModInteract.Add(this, "doorbell", button, player => Ring(player), new ModInteractOptions
+    {
+        CanUse = player => !ringing,         // asked by the game's scan, and again when the key is pressed
+        Prompt = player => "Ring",           // null shows the game's own "Interact"
+        PriorityRange = 0.6f,                // optional: up close it beats a car's seats, a step away it doesn't
+    });
+    if (handle.Error != null) Log.LogWarning(handle.Error);   // e.g. no collider the game's scan can see
+}
+```
+
+- **The game does the rest.** Its scan finds the object within about a metre of the player's hips, through any enabled collider at or under it (a trigger is fine), shows the prompt with that player's key, routes split-screen players, and stays quiet in menus, free cam, vehicles and while dead. The nearest interactable wins, measured to its transform.
+- **`onUse` runs on this PC**, for the local player who pressed the key. Send what the rest of the session must see yourself.
+- **`CanUse`** is asked about three times a second and again inside the use, so two quick presses never use something that said no in between. A handler that throws reads as false.
+- **`PriorityRange`** (metres, from the hips to the object's colliders): within it the object beats every game interactable; beyond it, it isn't offered at all. Leave it null for the game's own pick.
+- **The outline** shows exactly while the game shows the prompt for it, in that player's view only, on top of everything (the player's own body included). By default it looks like the game's selected buttons: a dark brown line, then a pale yellow band. `Highlight`, `HighlightColor` and `HighlightRimColor` (alpha 0 for no line) can be changed on the handle at any time. `ModInteract.HighlightAvailable` is false where it can't be drawn; interaction still works.
+- **`IsTargetedBy(localPlayer)`**: the game shows the prompt for this object to that player right now.
+- **`Error`** says why an object can't work, for example a target without a collider the scan sees (it skips the Audio, Ragdoll, OnlyRagdoll and Tunnel layers). The options are copied when it's added. Dispose the handle to remove it, or tie it to a `ModScope`; destroying the object ends it too.
 
 ## Building this repo
 

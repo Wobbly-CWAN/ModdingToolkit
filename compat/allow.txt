@@ -14,3 +14,5 @@ UIOptionsButtonControllerGlypth|
 UIOptionsCanvas::controllerGlypths
 # 0.9.6.5 has no reflections option: GraphicsFeature looks the field up with AccessTools and ModGraphicsOptions.Reflections reads null.
 SaveGraphicsData::bReflections
+# 0.9.6.5 has no VehicleSceneCollidersPerformance: InteractFeature.VehicleFar's guarded call switches that check off there (the game's scan has no such skip on 0.9.6.5 either).
+VehicleSceneCollidersPerformance
