@@ -9,7 +9,9 @@ namespace ModdingToolkit
     internal static class NetWire
     {
         internal const byte Magic0 = 0x54, Magic1 = 0x4B, Version = 1;
-        internal const byte Hello = 1, HelloAck = 2, Data = 3;
+        internal const byte Hello = 1, HelloAck = 2, Data = 3, Message = 4, Ack = 5;
+        /// <summary>Capability bits in the hello's block: reads type 4 class 1 (PLAIN), reads class 0 and type 5 (ORDERED).</summary>
+        internal const uint CapPlain = 1, CapOrdered = 2;
         internal const int HeaderSize = 8;
         internal const int MaxHelloSize = 16384;
 
@@ -19,6 +21,10 @@ namespace ModdingToolkit
             internal readonly Dictionary<string, string> Mods = new Dictionary<string, string>();
             internal readonly Dictionary<string, string> Sides = new Dictionary<string, string>();
             internal readonly List<string> Channels = new List<string>();
+            /// <summary>The capability block (0.4.4 and later). An older hello has none: HasCaps false, Caps 0.</summary>
+            internal bool HasCaps;
+            internal uint Caps, Epoch, MaxMessage;
+            internal ushort Window;
         }
 
         /// <summary>FNV-1a over the UTF-8 name: stable across runs and machines.</summary>
@@ -62,6 +68,8 @@ namespace ModdingToolkit
                 w.Write(h.Mods.Count); foreach (var kv in h.Mods) { w.Write(kv.Key); w.Write(kv.Value ?? ""); }
                 w.Write(h.Sides.Count); foreach (var kv in h.Sides) { w.Write(kv.Key); w.Write(kv.Value ?? ""); }
                 w.Write(h.Channels.Count); foreach (var c in h.Channels) w.Write(c);
+                // The capability block: its length, then caps, epoch, max message, window. Readers skip what they don't know.
+                w.Write((ushort)14); w.Write(h.Caps); w.Write(h.Epoch); w.Write(h.MaxMessage); w.Write(h.Window);
                 w.Flush();
                 var body = ms.ToArray();
                 return Frame(type, 0, body, body.Length);
@@ -80,6 +88,18 @@ namespace ModdingToolkit
                 int n = Count(r, frame); for (int i = 0; i < n; i++) { var k = r.ReadString(); h.Mods[k] = r.ReadString(); }
                 n = Count(r, frame); for (int i = 0; i < n; i++) { var k = r.ReadString(); h.Sides[k] = r.ReadString(); }
                 n = Count(r, frame); for (int i = 0; i < n; i++) h.Channels.Add(r.ReadString());
+                // The capability block, if there is one. Fields the block is too short for stay 0; bytes after it are ignored.
+                if (ms.Length - ms.Position >= 2)
+                {
+                    int len = r.ReadUInt16();
+                    if (len > ms.Length - ms.Position) throw new InvalidDataException("capability block past the hello's end");
+                    long end = ms.Position + len;
+                    h.HasCaps = true;
+                    if (end - ms.Position >= 4) h.Caps = r.ReadUInt32();
+                    if (end - ms.Position >= 4) h.Epoch = r.ReadUInt32();
+                    if (end - ms.Position >= 4) h.MaxMessage = r.ReadUInt32();
+                    if (end - ms.Position >= 2) h.Window = r.ReadUInt16();
+                }
             }
             return h;
         }

@@ -16,3 +16,13 @@ jobs:
       project: src/ModdingToolkit/ModdingToolkit.csproj
       mod-id: ModdingToolkit
       pack: true
+
+  # The message layer's offline tests: no game DLLs needed (tests/NetLayerTests links the engine's own sources).
+  net-layer-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test tests/NetLayerTests --logger "console;verbosity=normal"
