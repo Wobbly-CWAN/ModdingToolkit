@@ -139,6 +139,10 @@ namespace ToolkitSelfTest
             rc.Wakeup(true);
             yield return WaitFor(() => p1.IsKnockedOut == false, 5f);
             Check("reads: IsKnockedOut follows the game's knockout and wake-up", ko == true && p1.IsKnockedOut == false, $"knocked out {ko}, after wake-up {p1.IsKnockedOut}");
+            // The true cases that need a vehicle, water or a death: seen by hand (and on the two-PC test for remote players).
+            Skip("reads: seated in a vehicle, InVehicle is true and Position is still the body, not the vehicle");
+            Skip("reads: swimming, InWater is true");
+            Skip("reads: after a death IsDead is true, stays true once the character is gone, and is false again after the respawn");
             yield return Frames(30);
         }
     }

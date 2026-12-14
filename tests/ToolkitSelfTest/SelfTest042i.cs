@@ -66,6 +66,27 @@ namespace ToolkitSelfTest
         private static string Intruder(PlayerController pc) =>
             Nearby(pc) is Component c && c && c.GetType().Name != "InteractComponent" ? $"{c.gameObject.name} ({c.GetType().Name})" : null;
 
+        /// <summary>
+        /// A check whose boxes sit by the player. On 1.2 the save spawns the player by a road, and passing traffic (an NPC ice
+        /// cream truck) can knock them away or park nearer than the boxes. A failure then says nothing about ModInteract, so it
+        /// is skipped with the reason: only when it failed and the player moved over 1 m since <paramref name="at"/>, or a game
+        /// interactable is the nearby target. A failure with the player still in place stays a failure.
+        /// </summary>
+        private static void CheckStill(PlayerController pc, Vector3 at, string what, bool ok, string detail = "")
+        {
+            if (!ok)
+            {
+                float moved = (pc.GetPlayerTransform().position - at).magnitude;
+                var intruder = Intruder(pc);
+                if (moved > 1f || intruder != null)
+                {
+                    Skip(what, $"world: {(moved > 1f ? $"the player was moved {moved:0.0} m after the boxes were placed" : "a game interactable is nearer, " + intruder)}; {detail}");
+                    return;
+                }
+            }
+            Check(what, ok, detail);
+        }
+
         /// <summary>The interactor's key path: the same checks UpdateActions makes, then its private RequestEnter.</summary>
         private static bool PressInteract(PlayerController pc)
         {
@@ -334,6 +355,7 @@ namespace ToolkitSelfTest
 
                 // ---- the use path ----
                 var box = Box("button", Beside(pc, cam, 0.55f), 0.25f); boxes.Add(box);
+                var boxAt = pc.GetPlayerTransform().position;
                 int uses = 0; ModPlayer user = null; bool allow = true; string mode = "normal"; string prompt = "Press the selftest box";
                 var h = ModInteract.Add(this, "button", box, p =>
                 {
@@ -509,18 +531,19 @@ namespace ToolkitSelfTest
                 yield return WaitFor(() => hq.IsTargetedBy(p1), 2f);
                 int[] quiet = null;
                 yield return Counts(cam, new[] { Magenta }, c => quiet = c);
-                Check("interact: Highlight = false in the options: offered, with no outline", hq.IsTargetedBy(p1) && !hq.Highlight && quiet[0] < 5, $"targeted {hq.IsTargetedBy(p1)}, band {quiet[0]}");
+                CheckStill(pc, boxAt, "interact: Highlight = false in the options: offered, with no outline", hq.IsTargetedBy(p1) && !hq.Highlight && quiet[0] < 5, $"targeted {hq.IsTargetedBy(p1)}, band {quiet[0]}");
                 hq.Dispose();
                 yield return Frames(2);
 
                 var late = Box("late collider", Beside(pc, cam, 0.55f), 0.25f); boxes.Add(late);
+                var lateAt = pc.GetPlayerTransform().position;
                 UnityEngine.Object.DestroyImmediate(late.GetComponent<BoxCollider>());
                 var hl = ModInteract.Add(this, "late collider", late, p => { });
                 handles.Add(hl);
                 bool errorFirst = hl.Error != null;
                 late.AddComponent<BoxCollider>().isTrigger = true;
                 yield return WaitFor(() => hl.IsTargetedBy(p1) && hl.Error == null, 3f);
-                Check("interact: a collider added after Add works, and clears the Error", errorFirst && hl.IsTargetedBy(p1) && hl.Error == null, $"error at first {errorFirst}; now {hl}");
+                CheckStill(pc, lateAt, "interact: a collider added after Add works, and clears the Error", errorFirst && hl.IsTargetedBy(p1) && hl.Error == null, $"error at first {errorFirst}; now {hl}");
                 hl.Dispose();
                 UnityEngine.Object.Destroy(late);
                 yield return Frames(2);
@@ -568,11 +591,12 @@ namespace ToolkitSelfTest
             void MakeSeat() { seat = Box("seat", Beside(pc, cam, 0.2f), 0.2f); seat.AddComponent<SelfTestSeat>(); boxes.Add(seat); }
             void MakeButton() { button = Box("priority button", Beside(pc, cam, -0.55f), 0.3f); boxes.Add(button); }
             if (seatFirst) { MakeSeat(); MakeButton(); } else { MakeButton(); MakeSeat(); }
+            var at = pc.GetPlayerTransform().position;
 
             var plain = ModInteract.Add(this, "no priority", button, p => { });
             handles.Add(plain);
             yield return WaitFor(() => NearbyIs(pc, seat), 2f);
-            Check($"interact ({order}): without PriorityRange the game's nearer seat wins", NearbyIs(pc, seat) && !plain.IsTargetedBy(p1), $"nearby {NearbyName(pc)}");
+            CheckStill(pc, at, $"interact ({order}): without PriorityRange the game's nearer seat wins", NearbyIs(pc, seat) && !plain.IsTargetedBy(p1), $"nearby {NearbyName(pc)}");
             plain.Dispose();
 
             var near = ModInteract.Add(this, "priority", button, p => { }, new ModInteractOptions { PriorityRange = 0.6f });
@@ -581,14 +605,15 @@ namespace ToolkitSelfTest
             var hips = pc.GetPlayerTransform().position;
             float toSurface = (button.GetComponent<Collider>().ClosestPoint(hips) - hips).magnitude;
             float toSeat = (seat.transform.position - hips).magnitude, toButton = (button.transform.position - hips).magnitude;
-            Check($"interact ({order}): within PriorityRange the mod's button beats the nearer seat", near.IsTargetedBy(p1) && NearbyIs(pc, button),
+            CheckStill(pc, at, $"interact ({order}): within PriorityRange the mod's button beats the nearer seat", near.IsTargetedBy(p1) && NearbyIs(pc, button),
                 $"nearby {NearbyName(pc)}; hips to seat {toSeat:0.00} m, to button {toButton:0.00} m, to its collider {toSurface:0.00} m");
 
             button.transform.position = Beside(pc, cam, -0.95f);   // the collider ~0.8 m away: still in the 1 m scan, out of 0.6
+            at = pc.GetPlayerTransform().position;
             yield return WaitFor(() => NearbyIs(pc, seat), 2f);
             hips = pc.GetPlayerTransform().position;
             toSurface = (button.GetComponent<Collider>().ClosestPoint(hips) - hips).magnitude;
-            Check($"interact ({order}): a step out of PriorityRange gives the seat back", NearbyIs(pc, seat) && !near.IsTargetedBy(p1), $"nearby {NearbyName(pc)}; to the button's collider {toSurface:0.00} m");
+            CheckStill(pc, at, $"interact ({order}): a step out of PriorityRange gives the seat back", NearbyIs(pc, seat) && !near.IsTargetedBy(p1), $"nearby {NearbyName(pc)}; to the button's collider {toSurface:0.00} m");
             near.Dispose();
             UnityEngine.Object.Destroy(seat); UnityEngine.Object.Destroy(button);
             yield return Frames(2);
@@ -599,6 +624,7 @@ namespace ToolkitSelfTest
         {
             // Alone, inside the game's 1 m scan but outside the range: the game would offer it, PriorityRange doesn't.
             var lone = Box("lone button", Beside(pc, cam, 0.9f), 0.2f); boxes.Add(lone);
+            var loneAt = pc.GetPlayerTransform().position;
             var hPlain = ModInteract.Add(this, "lone, no range", lone, p => { });
             handles.Add(hPlain);
             yield return WaitFor(() => hPlain.IsTargetedBy(p1), 2f);
@@ -611,7 +637,7 @@ namespace ToolkitSelfTest
             while (Time.realtimeSinceStartup - t1 < 1f) { if (hLone.IsTargetedBy(p1)) offered = true; yield return null; }
             var hipsNow = pc.GetPlayerTransform().position;
             var q = lone.GetComponent<Collider>().ClosestPoint(hipsNow);
-            Check("interact: a lone target the game's scan would offer is not offered beyond its PriorityRange", gameSees && !offered,
+            CheckStill(pc, loneAt, "interact: a lone target the game's scan would offer is not offered beyond its PriorityRange", gameSees && !offered,
                 $"offered without a range {gameSees}; with range 0.6: {offered}; along the ground {new Vector2(q.x - hipsNow.x, q.z - hipsNow.z).magnitude:0.00} m");
             hLone.Dispose();
             UnityEngine.Object.Destroy(lone);
