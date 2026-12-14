@@ -64,7 +64,7 @@ namespace ModdingToolkit
         {
             if (applying > 0) applying--;
             Raise(AppliedHandlers, "ModGraphics.Applied");
-            return __exception;
+            return PassOn.Keep(__exception);
         }
 
         private static void PostLoadPostfix(object __instance)

@@ -189,7 +189,7 @@ namespace ModdingToolkit
                 }
             }
             catch (Exception e) { Warn("assign", "a camera switching on: " + e.Message); }
-            return __exception;   // the game's own exception, if any, goes on as before
+            return PassOn.Keep(__exception);   // the game's own exception, if any, goes on as before, with its trace
         }
 
         private static Exception UnassignFinalizer(object __0, Exception __exception)
@@ -204,7 +204,7 @@ namespace ModdingToolkit
                 }
             }
             catch (Exception e) { Warn("unassign", "a camera switching off: " + e.Message); }
-            return __exception;
+            return PassOn.Keep(__exception);
         }
 
         // ---- the registry ----

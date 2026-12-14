@@ -380,5 +380,37 @@ namespace ToolkitSelfTest
             Skip("travel: Travel(Space) shows the game's Yes/No (Started) or its training reason (RequirementsNotMet); Yes takes everyone to Space");
             yield return Frames(30);
         }
+
+        // A game exception passed on by the toolkit's finalizers keeps its stack trace (PassOn). Without that, Harmony's rethrow
+        // leaves only the patched method's DMD frame, and the game's shutdown NRE in WobblyTerrain.OnApplySettings showed up as
+        // the toolkit's. A throwing handler on the game's own onApplySettings, subscribed last, then ApplyAllSettings: the
+        // toolkit's ModGraphics finalizer is on that method.
+        private IEnumerator TraceChecks045()
+        {
+            var sgm = SaveGameManager.Instance;
+            if (sgm == null) { Check("trace: a SaveGameManager", false); yield break; }
+            Info($"trace: the toolkit's ApplyAllSettings finalizer is {(ModGraphics.Available ? "on" : "off (nothing to pass on)")}");
+            Action thrower = TraceCheckThrower;
+            SaveGameManager.onApplySettings += thrower;
+            Exception got = null;
+            try { sgm.ApplyAllSettings(); }
+            catch (Exception e) { got = e; }
+            finally { SaveGameManager.onApplySettings -= thrower; }
+            Check("trace: the game's exception still reaches the caller, same type", got is TraceCheckException, got?.GetType().Name ?? "nothing thrown");
+            string st = got?.StackTrace ?? "", first = st.Split('\n').FirstOrDefault()?.Trim() ?? "";
+            Check("trace: its stack trace starts where it was thrown", first.Contains(nameof(TraceCheckThrower)), first);
+            string logged = got == null ? "" : StackTraceUtility.ExtractStringFromException(got);
+            Check("trace: and Unity's log text has that frame", logged.Contains(nameof(TraceCheckThrower)), logged.Split('\n').Skip(1).FirstOrDefault()?.Trim());
+            sgm.ApplyAllSettings();   // once more without the thrower, so every handler has run on the current settings
+            yield return Frames(2);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void TraceCheckThrower() => throw new TraceCheckException();
+
+        private sealed class TraceCheckException : Exception
+        {
+            public TraceCheckException() : base("the self-test's onApplySettings handler") { }
+        }
     }
 }

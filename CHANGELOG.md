@@ -21,6 +21,9 @@ The message layer and typed messages. Nothing public from 0.4.4 changed.
   - Ordered, recovered delivery of messages up to 1 MB is built in, but stays off until the two-PC test: hidden option `Network/OrderedDelivery`.
   - Older toolkits get the same frames as before.
 
+**Fixed**
+- **A game exception passed on by a toolkit patch lost its stack trace** (0.4.1 to 0.4.4). The toolkit's finalizers on `GameplayCameraManager.AssignActive`/`UnassignActive` and `SaveGameManager.ApplyAllSettings` hand the game's own exception on unchanged, but Harmony's rethrow reset its trace to the patched method. So the game's NullReferenceException in `WobblyTerrain.OnApplySettings`, when a world unloads, was logged as if it came from `UnassignActive`. The trace now starts where the game threw. The exception is the same object, with the same type and message.
+
 ## 0.4.4 (2026-12-14)
 
 The map's own icons. Nothing public from 0.4.3 changed.
