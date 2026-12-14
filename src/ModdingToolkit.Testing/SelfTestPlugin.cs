@@ -51,6 +51,11 @@ namespace ModdingToolkit.Testing
         protected virtual float SettleSeconds => 15f;
         /// <summary>The default time limit of one <see cref="Guard"/> section.</summary>
         protected virtual float SectionLimit => 300f;
+        /// <summary>
+        /// The time limit of the whole of <see cref="MenuChecks"/>, <see cref="WorldChecks"/> or <see cref="HandsOn"/>. Every
+        /// section inside stops when this does, whatever its own limit, so keep it above their sum.
+        /// </summary>
+        protected virtual float WorldLimit => 1800f;
 
         /// <summary>True between the island scene loading and the next main menu.</summary>
         protected bool IslandLoaded { get; private set; }
@@ -108,11 +113,11 @@ namespace ModdingToolkit.Testing
         {
             yield return Wait(3f);
             yield return CloseEarlyAccessNotice();
-            yield return Guard("main menu", MenuChecks());
+            yield return Guard("main menu", MenuChecks(), WorldLimit);
             var world = new Outcome();
             yield return EnterWorld(SaveSlot.Value, world, BeforeWorld);
             if (!world.Ok) { Finish(); yield break; }
-            yield return Guard("world", WorldChecks());
+            yield return Guard("world", WorldChecks(), WorldLimit);
             Finish();
         }
 
@@ -156,7 +161,7 @@ namespace ModdingToolkit.Testing
                 {
                     Running = true;
                     ResetCounts();
-                    yield return Guard("hands-on", HandsOn());
+                    yield return Guard("hands-on", HandsOn(), WorldLimit);
                     L.LogInfo($"{Prefix}hands-on result: {_pass} passed, {_fail} failed, {_skip} skipped");
                     Running = false;
                 }
@@ -203,7 +208,9 @@ namespace ModdingToolkit.Testing
 
         /// <summary>
         /// Runs a section: unrolls nested IEnumerators, turns an exception into one FAIL line, and stops the section after
-        /// <paramref name="limit"/> seconds (default <see cref="SectionLimit"/>). Either way the caller carries on.
+        /// <paramref name="limit"/> seconds (default <see cref="SectionLimit"/>). Either way the caller carries on. A Guard
+        /// inside another stops when the outer one does, so the outer limit caps the inner one: the automatic run's outer
+        /// sections use <see cref="WorldLimit"/>.
         /// </summary>
         protected IEnumerator Guard(string what, IEnumerator e, float limit = -1f)
         {
