@@ -250,11 +250,22 @@ namespace ToolkitSelfTest
             ch.Kill(1f);   // the game's own death, its character removed 1 s later
             yield return Frames(3);
             bool deadWhileThere = p1.IsDead == true && pc.GetPlayerCharacter() == ch;
-            yield return WaitFor(() => !ch, 5f);
-            bool? afterGone = p1.IsDead;
-            bool goneBeforeRespawn = !ch && !pc.GetPlayerCharacter();
-            Check("death: IsDead is true while the dead character is there, and stays true once the game has removed it",
-                deadWhileThere && (afterGone == true || !goneBeforeRespawn), $"while there {deadWhileThere}, after removal {afterGone} (respawned already: {!goneBeforeRespawn})");
+            Check("death: IsDead is true while the dead character is there", deadWhileThere, $"{p1.IsDead}");
+            // Every frame from then to the new character: the frames with no character at all are what the toolkit's memory
+            // of the death is for. Free roam on the host may respawn in the frame the old character goes.
+            int gapFrames = 0, gapTrue = 0; string gapOther = "";
+            float t0 = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - t0 < 8f)
+            {
+                var now = pc.GetPlayerCharacter();
+                if (now && now != ch) break;
+                if (!now) { gapFrames++; var d = p1.IsDead; if (d == true) gapTrue++; else if (gapOther.Length < 40) gapOther += (d?.ToString() ?? "null") + " "; }
+                yield return null;
+            }
+            if (gapFrames == 0) Skip("death: IsDead stays true once the game has removed the character, until the respawn",
+                "world: the game respawned in the frame the old character went, so there was no gap to read (a two-PC check: on a client the respawn arrives later)");
+            else Check("death: IsDead stays true once the game has removed the character, until the respawn", gapTrue == gapFrames,
+                $"{gapTrue} of {gapFrames} frames with no character read true; others: {gapOther}");
             yield return WaitFor(() => pc.GetPlayerCharacter(), 10f);
             if (!pc.GetPlayerCharacter())
             {
