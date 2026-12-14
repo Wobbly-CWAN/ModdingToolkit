@@ -115,3 +115,9 @@ Packs the current tree into the local feed (`$WORK/local-feed`) for mods to buil
 ## Pausing a matrix
 
 `touch /tmp/wobbly-life-selftest.pause` (or the matrix's `PAUSE` file): the matrix finishes its current run, then waits before the next one until the file is removed. Never stop or kill `matrix.sh` or `run.sh` instead: on 2026-12-14 a `SIGSTOP` on the matrix made its caller end it, and the run it was waiting on was killed before it could put its game copy back (restored by hand from that run's snapshots in `$WORK/backups`).
+
+## Runner gotchas
+
+- **Other sessions run `run.sh` from this working tree.** Bash reads a script as it runs, so an in-place edit can change a run in progress. Replace it with a new file and a rename (`os.replace`, `mv`); a running copy keeps the old file.
+- **Libraries go in under their assembly name.** BepInEx finds a referenced assembly by file name. The runner installs `KIT` as `ModdingToolkit.Testing.dll` and `TK` as `ModdingToolkit.dll`, whatever their names in the local feed. A self-test whose base class doesn't resolve is skipped without a log line; the runner catches that from the missing `Loading [<test plugin name> ` line once the chainloader is done, and stops the run.
+- **BepInEx's cfg files have CRLF line endings,** so don't anchor a grep on them with `$`.

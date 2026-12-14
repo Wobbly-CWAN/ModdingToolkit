@@ -155,8 +155,11 @@ if [ -n "${TK:-}" ]; then
   cp "$TK" "$plugins/ModdingToolkit/ModdingToolkit.dll" || exit 1
   [ -f "${TK%.dll}.xml" ] && cp "${TK%.dll}.xml" "$plugins/ModdingToolkit/"
 fi
-deploy() { deployed+=("$1"); mkdir -p "$plugins/$1" && cp "$2" "$plugins/$1/"; }
-[ -f "$kit" ] && { deploy ModdingToolkit.Testing "$kit" || exit 1; }
+# deploy <folder> <dll> [file name]. BepInEx's resolver finds a referenced assembly by file name, so a library goes in
+# under its assembly name: the Testing kit from the local feed is ModdingToolkit.Testing-<commit>.dll, and under that
+# name the self-test's base class doesn't resolve and BepInEx skips the test without a word.
+deploy() { deployed+=("$1"); mkdir -p "$plugins/$1" && cp "$2" "$plugins/$1/${3:-$(basename "$2")}"; }
+[ -f "$kit" ] && { deploy ModdingToolkit.Testing "$kit" ModdingToolkit.Testing.dll || exit 1; }
 deploy "$test_name" "$test_dll" || exit 1
 for i in "${!plug_dirs[@]}"; do deploy "${plug_dirs[$i]}" "${plug_dlls[$i]}" || exit 1; done
 printf '[SelfTest]\nAuto = true\nQuitWhenDone = true\nSaveSlot = %s\n%b\n' "$slot" "${CFG:-}" > "$config/$guid.cfg" || exit 1
@@ -165,6 +168,18 @@ echo "toolkit: $(sha256sum "$plugins/ModdingToolkit/ModdingToolkit.dll" | cut -c
 for d in "${deployed[@]}"; do echo "deployed $d: $(sha256sum "$plugins/$d"/*.dll | cut -c1-16)"; done
 
 # ---- 3. run ----
+# The test's BepInPlugin name, read from its attribute blob: 01 00, then length-prefixed UTF-8 strings guid, name, version.
+# Empty when it can't be read; then the not-loaded check is off.
+test_plugin=$(python3 -I - "$test_dll" "$guid" <<'PY' 2>/dev/null
+import sys
+data = open(sys.argv[1], "rb").read(); g = sys.argv[2].encode()
+i = data.find(b"\x01\x00" + bytes([len(g)]) + g) if len(g) < 128 else -1
+if i >= 0:
+    j = i + 3 + len(g); n = data[j]
+    if n < 128: print(data[j + 1:j + 1 + n].decode("utf-8", "replace"))
+PY
+)
+echo "test plugin: ${test_plugin:-(name not read; the not-loaded check is off)}"
 "$launch" "$copy" "$exe" > "$out/launch.log" 2>&1 &
 launcher=$!; start=$(date +%s); result=""
 fresh() { [ -f "$log" ] && [ "$(stat -c %Y "$log")" -ge "$start" ]; }
@@ -174,6 +189,12 @@ while true; do
     if grep -qE 'Could not load \[|Skipping \[|Skipping type \[' "$log"; then
       result="ABORTED: a plugin didn't load: $(grep -E 'Could not load \[|Skipping \[|Skipping type \[' "$log" | head -1 | cut -c1-200)"; break; fi
     grep -q '\[selftest\] RESULT' "$log" && { result="RESULT after ${el}s"; break; }
+    # BepInEx logs "Loading [<name> <version>]" for each plugin it loads, and nothing for one whose type didn't resolve.
+    # No such line for the test once the chainloader is done: the test never loaded.
+    if [ -n "$test_plugin" ] && [ -z "${loaded_seen:-}" ] && grep -q 'Chainloader startup complete' "$log"; then
+      if grep -qF "Loading [$test_plugin " "$log"; then loaded_seen=1
+      else result="ABORTED: the test plugin ($test_plugin) didn't load: no 'Loading [$test_plugin ...]' by the end of the chainloader (a DLL it needs deployed under a name that isn't its assembly name?)"; break; fi
+    fi
   fi
   if [ $el -ge "$redirect_wait" ] && ! { fresh && grep -q 'saves go to' "$log"; }; then
     result="ABORTED: no 'saves go to' line ${redirect_wait}s after launch (the toolkit didn't load?)"; break; fi

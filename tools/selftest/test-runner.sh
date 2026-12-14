@@ -20,13 +20,14 @@ echo own-tk > "$C/BepInEx/plugins/ModdingToolkit/ModdingToolkit.dll"
 echo some > "$C/BepInEx/plugins/SomeMod/SomeMod.dll"; echo loose > "$C/BepInEx/plugins/Loose.dll"
 printf '[A]\nB = 1\n' > "$C/BepInEx/config/some.cfg"
 echo '{"id": "fakeid"}' > "$C/CWAN/instance.json"; touch "$C/Wobbly Life_EOS.exe" "$C/Wobbly Life.exe"
-echo test > "$T/MyTest.dll"; echo mod > "$T/MyMod.dll"; echo new-tk > "$T/tk.dll"; printf 'x IgnoresAccessChecksToAttribute x' > "$T/bad-tk.dll"
+printf 'MZ test \x01\x00\x0bcwan.mytest\x07My Test\x031.0 x' > "$T/MyTest.dll"; echo mod > "$T/MyMod.dll"; echo new-tk > "$T/tk.dll"; printf 'x IgnoresAccessChecksToAttribute x' > "$T/bad-tk.dll"
 cat > "$T/repo/local.env" <<EOF
 WORK="$T/work"
 STEAM_LIBRARY="$T/steam"
 COPY="$C"
 EOF
-# The fake launcher. MODE: pass | fail | noredirect | loadfail | hang | dirty | crash
+# The fake launcher. MODE: pass | fail | noredirect | loadfail | hang | dirty | crash | notloaded
+# KIT_CHECK=1: the fake game fails unless the Testing kit went in as ModdingToolkit.Testing.dll.
 cat > "$T/launch" <<'EOF'
 #!/bin/bash
 copy=$1; log="$copy/BepInEx/LogOutput.log"
@@ -36,10 +37,14 @@ sleep 1; : > "$log"
 echo "[Info: BepInEx] Loading [Some Plugin 1.0]" >> "$log"
 case "$MODE" in loadfail) echo "[Error: BepInEx] Could not load [My Mod 1.0] because it has missing dependencies" >> "$log"; wait $g; exit;; esac
 [ "$MODE" != noredirect ] && echo "[Info: ModdingToolkit] saves go to X" >> "$log"
+# the test plugin loading (not when its type didn't resolve), then the end of the chainloader
+[ "$MODE" != notloaded ] && echo "[Info   :   BepInEx] Loading [My Test 1.0]" >> "$log"
+[ "$MODE" != noredirect ] && echo "[Message:   BepInEx] Chainloader startup complete" >> "$log"
+[ "${KIT_CHECK:-}" = 1 ] && [ ! -f "$copy/BepInEx/plugins/ModdingToolkit.Testing/ModdingToolkit.Testing.dll" ] && MODE=fail
 echo "x" > "$FAKE_LL/CWAN/fakeid/Save/x/GameSaves/SaveSlot_5/b.sav"; echo new > "$FAKE_LL/CWAN/fakeid/Save/x/GameSaves/SaveSlot_5/new.sav"
 echo "changed = 1" >> "$copy/BepInEx/config/some.cfg"; mkdir -p "$copy/MyTest-shots"; echo png > "$copy/MyTest-shots/01.png"
 [ "$MODE" = dirty ] && echo hacked > "$FAKE_LL/Save/SaveSlot_1/a.sav"
-case "$MODE" in noredirect|hang) wait $g; exit;; crash) sleep 1; kill $g; exit;; esac
+case "$MODE" in noredirect|hang|notloaded) wait $g; exit;; crash) sleep 1; kill $g; exit;; esac
 sleep 1
 [ "$MODE" = fail ] && echo "[Info: MyTest] [selftest] RESULT FAIL: 3 passed, 1 failed, 0 skipped" >> "$log" || echo "[Info: MyTest] [selftest] RESULT PASS: 4 passed, 0 failed, 0 skipped" >> "$log"
 echo "[Info: X] border stays vanilla" >> "$log"
@@ -58,6 +63,7 @@ run() {   # run <name> <want exit> <env...>
     echo "$o" | grep -q 'THE REAL STEAM SAVES CHANGED' || { ok=0; why="$why; no warning"; }
     echo real > "$LL/Save/SaveSlot_1/a.sav"
   fi
+  [ "$name" = notloaded ] && { echo "$o" | grep -q "didn't load" || { ok=0; why="no 'didn't load' abort"; }; }
   local now; now=$(state)
   [ "$rc" = "$want" ] || { ok=0; why="$why; exit $rc, wanted $want"; }
   [ "$now" = "$before" ] || { ok=0; why="$why; the tree changed: $(diff <(echo "$before") <(echo "$now") | head -4 | tr '\n' ' ')"; }
@@ -73,6 +79,9 @@ run noredirect 1 MODE=noredirect
 run loadfail 1 MODE=loadfail
 run hang 1 MODE=hang REDIRECT_WAIT=3
 run crash 1 MODE=crash
+run notloaded 1 MODE=notloaded
+echo kit > "$T/ModdingToolkit.Testing-abc1234.dll"
+run kit-name 0 MODE=pass KIT="$T/ModdingToolkit.Testing-abc1234.dll" KIT_CHECK=1
 run dirty 1 MODE=dirty
 run bad-tk 2 MODE=pass TK="$T/bad-tk.dll"
 run bad-plugin-item 2 MODE=pass PLUGINS="NoEquals"

@@ -212,16 +212,30 @@ namespace ModdingToolkit.Testing
             float t0 = Time.realtimeSinceStartup;
             var stack = new Stack<IEnumerator>();
             stack.Push(e);
-            while (stack.Count > 0)
+            try
             {
-                var top = stack.Peek();
-                bool more;
-                try { more = top.MoveNext(); }
-                catch (Exception ex) { Check($"{what}: runs without exceptions", false, ex.ToString()); yield break; }
-                if (!more) { stack.Pop(); continue; }
-                if (Time.realtimeSinceStartup - t0 > limit) { Check($"{what}: finishes within {limit:F0} s", false); yield break; }
-                if (top.Current is IEnumerator nested) { stack.Push(nested); continue; }
-                yield return top.Current;
+                while (stack.Count > 0)
+                {
+                    var top = stack.Peek();
+                    bool more;
+                    try { more = top.MoveNext(); }
+                    catch (Exception ex) { Check($"{what}: runs without exceptions", false, ex.ToString()); yield break; }
+                    if (!more) { stack.Pop(); continue; }
+                    if (Time.realtimeSinceStartup - t0 > limit) { Check($"{what}: finishes within {limit:F0} s", false); yield break; }
+                    if (top.Current is IEnumerator nested) { stack.Push(nested); continue; }
+                    yield return top.Current;
+                }
+            }
+            finally
+            {
+                // A section stopped early (timeout, exception, or this Guard itself abandoned by an outer one): dispose what's
+                // left, innermost first, so the tests' finally blocks run their cleanup (a spawned object, the time of day).
+                while (stack.Count > 0)
+                {
+                    var left = stack.Pop();
+                    try { (left as IDisposable)?.Dispose(); }
+                    catch (Exception ex) { Check($"{what}: cleanup after stopping runs without exceptions", false, ex.ToString()); }
+                }
             }
         }
 
