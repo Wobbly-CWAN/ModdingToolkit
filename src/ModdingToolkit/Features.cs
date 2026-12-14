@@ -10,6 +10,10 @@ namespace ModdingToolkit
             Start("network", () => NetFeature.Init(plugin));
             Start("per-world settings", () => WorldFeature.Init(plugin));
             Start("world events", () => WorldEvents.Init(plugin));
+            Start("cameras", () => CamerasFeature.Init(plugin));
+            Start("graphics options", () => GraphicsFeature.Init(plugin));
+            Start("post-processing", () => PostFxFeature.Init(plugin));
+            Start("time of day", () => TimeFeature.Init(plugin));
             Start("Mods window", () => SettingsFeature.Init(plugin));
             Start("in-game mods menu", () => MenuFeature.Init(plugin));
             Start("debug screen", () => DebugFeature.Init(plugin));

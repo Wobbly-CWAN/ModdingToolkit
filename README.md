@@ -179,6 +179,51 @@ public class MyMod : ToolkitMod
 - **Players and peers**: `Net.PlayerFor(controller)` from a game `PlayerController` in a patch, `Net.PlayerById(networkId)`, `ModPlayer.Peer`, `ModPlayer.HasMod(guid)`, `ModPeer.HasMod(guid)` and `Net.HostHasMod(guid)`. Only the host knows which machine a remote player is on, so on a client `Peer` is null and `HasMod` false for every remote player; ask `Net.HostHasMod` about the host. They count ToolkitMods, and ModdingToolkit itself (on every machine that has it).
 - **Per-world values the setting doesn't accept**, read from the world's file or received from the host (a hand edit, or a value written by another version of the mod), load as the default. They're never clamped, since a clamped value can mean the opposite (0 is "no limit" for some settings). The file keeps what it had. Values set by code are still clamped.
 
+## Cameras, graphics and time
+
+For graphics mods and anything that changes how the world looks per player (fog, sky, tints, shakes). Split-screen is the hard part: up to four cameras, each with its own fog, ambient light and post-processing, and the game rewrites some of that for every camera, every frame.
+
+```csharp
+ModCameraHook fog;
+ModVolume tint;
+
+void Awake()
+{
+    // Each camera, each frame, after the game wrote its own fog and before the reflection probes render.
+    fog = ModCameras.OnBeforeRender(this, "storm fog", cam =>
+    {
+        if (cam.InAmbientTrigger) return;   // indoors and in caves the game uses its own ambient light
+        RenderSettings.fogEndDistance = 60f;
+    });
+    // Keep a quality knob through every apply (load, Options, remaps, a split-screen player joining or leaving).
+    ModGraphics.QualityReset += () => QualitySettings.shadowDistance = 150f;
+    // One volume per camera, seen by that camera only; pick its profile per camera.
+    tint = ModPostFx.AddVolume(this, "storm tint", 2000f, cam => myStormProfile);
+    ModTime.DayChanged += day => Log.LogInfo(day ? "morning" : "evening");
+}
+
+void NearTornado(ModPlayer p, float closeness)
+{
+    var cam = ModCameras.All.FirstOrDefault(c => c.Player == p);
+    if (cam != null) tint.SetWeight(cam, closeness);
+    p.ShakeCamera(0.5f, 0.2f * closeness);
+}
+```
+
+- **`ModCameras`**:
+  - `All` lists the gameplay cameras, one per local player, by `LocalPlayerId`.
+  - `Count` is the game's count, which already includes a joining player.
+  - `Added`, `Changed` and `Removed` fire as cameras come and go. A joining player's camera is added once the game has given it its real id. A join fires `ModGraphics.QualityReset`, `Applied`, then `Added`; a leave fires them in that order with `Removed`.
+  - `OnBeforeRender` and `OnAfterRender` give per-camera hooks: before-hooks run lowest order first, after-hooks the reverse. A hook whose handler throws stops (logged once, `Error` says why). Dispose a hook to stop it, or tie it to a `ModScope`.
+  - The game rewrites fog end, fog colour, `ambientSkyColor`, the sun and moon and `QualitySettings.shadows` per camera. Anything else you set in `OnBeforeRender` (ambient mode, LOD bias, shadow distance, the skybox), restore in `OnAfterRender`.
+  - `ModCamera.InAmbientTrigger` is true inside the game's ambient areas: tunnels, caves, the museum and the like.
+- **`ModGraphics`**:
+  - `Options` holds the player's quality level, anti-aliasing, shadows, render distance, HDR and reflections (`Reflections` is null on 0.9.6.5).
+  - `QualityReset` fires right after the game resets the quality level, before its own settings handlers; `Applied` fires after them.
+- **`ModPostFx.AddVolume`**: a global post-processing volume per camera, on that camera's layer, for cameras now and later. `Weight`, `SetWeight(camera, w)` (multiplied), `Priority`, `Enabled`, `For(camera)`. The game's own volume is priority 0. Give each camera its own profile if their values differ.
+- **`ModTime`**: `TimeOfDay` (0 morning, 90 midday, 180 evening, 270 midnight), `IsDay`, `HasCycle`, `Sun`, `Moon` and `DayChanged`. Works on online clients too. Not raised for the time a world loads with.
+- **`ModPlayer.ShakeCamera(seconds, strength, buildUp)`**: the game's own camera shake. On this PC's players anywhere; on remote players from the host.
+
 ## Building this repo
 
 ```

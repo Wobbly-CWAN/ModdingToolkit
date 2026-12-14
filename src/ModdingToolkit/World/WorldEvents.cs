@@ -197,7 +197,7 @@ namespace ModdingToolkit
             }
         }
 
-        private static string Owner(Delegate d)
+        internal static string Owner(Delegate d)
         {
             try { return d.Method.DeclaringType?.Assembly.GetName().Name ?? "?"; } catch { return "?"; }
         }

@@ -12,3 +12,5 @@ HawkNetworking.HawkNetworkManager|method|HawkSendMessage|HawkNetworking.HawkDeli
 # 0.9.6.5's Options screen has no controller glyphs; the Mods window reads B itself there (0.3.1).
 UIOptionsButtonControllerGlypth|
 UIOptionsCanvas::controllerGlypths
+# 0.9.6.5 has no reflections option: GraphicsFeature looks the field up with AccessTools and ModGraphicsOptions.Reflections reads null.
+SaveGraphicsData::bReflections

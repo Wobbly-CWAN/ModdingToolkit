@@ -21,7 +21,7 @@ s = re.sub(r'\s*<ItemGroup Condition="\'\$\(WobblyLifeDir\)\' [!=]= \'\'">.*?</I
 s = re.sub(r'\s*<PropertyGroup Condition="\'\$\(WobblyLifeDir\)\' [!=]= \'\'">.*?</PropertyGroup>', '', s, flags=re.S)
 s = re.sub(r'\s*<Target Name="DeployToGame".*?</Target>', '', s, flags=re.S)
 s = re.sub(r'\s*<None Include="\.\./\.\./README.md".*?/>', '', s)
-libs = ["Game","Assembly-CSharp","HawkNetworking","HawkNetworkingPlugins","ModWobblyLife","Sandbox","Space","Utils","IngameDebugConsole.Runtime","Rewired_Core","UnityEngine.UI","Unity.TextMeshPro","Unity.Addressables","Unity.ResourceManager","Unity.Localization"]
+libs = ["Game","Assembly-CSharp","HawkNetworking","HawkNetworkingPlugins","ModWobblyLife","Sandbox","Space","Utils","IngameDebugConsole.Runtime","Rewired_Core","UnityEngine.UI","Unity.TextMeshPro","Unity.Addressables","Unity.ResourceManager","Unity.Localization","Unity.Postprocessing.Runtime"]
 refs = "".join(f'    <Reference Include="{l}" HintPath="{sys.argv[2]}/{l}.dll" Private="false" />\n' for l in libs)
 s = s.replace("</Project>", f"  <ItemGroup>\n{refs}  </ItemGroup>\n</Project>")
 p.write_text(s)

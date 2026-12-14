@@ -2,6 +2,14 @@
 
 ## 0.4.1 (unreleased)
 
+Cameras, graphics options, post-processing and time for graphics mods (the graphics overhaul, Disasters). Nothing public from 0.4.0 changed.
+
+- **`ModCameras`**: `All`, `Count`, the `Added` / `Changed` / `Removed` events, and the per-camera, per-frame hooks `OnBeforeRender` / `OnAfterRender`, which return a `ModCameraHook` (`Active`, `Error`, `Dispose`). `ModCamera` has `Camera`, `LocalPlayerId`, `PlayerLayer`, `Player`, `IsValid`, `InAmbientTrigger` and `GameCamera`. The before-hook runs after the game's own per-camera fog and light writes and before the reflection probes, which a subscriber to the game's camera event can't do.
+- **`ModGraphics`**: `Options` (quality level, anti-aliasing as `ModAntialiasing`, shadows, render distance, HDR, reflections), and the `QualityReset` / `Applied` events around the game's settings apply.
+- **`ModPostFx.AddVolume`**: a mod's post-processing volume on every gameplay camera, returned as a `ModVolume` (`Priority`, `Weight`, `SetWeight(camera, w)`, `Enabled`, `For(camera)`, `Dispose`).
+- **`ModTime`**: `TimeOfDay`, `IsDay`, `HasCycle`, `Sun`, `Moon`, `DayChanged`.
+- **`ModPlayer.ShakeCamera(seconds, strength, buildUp)`**.
+
 - **Fix: per-world settings could go stale on clients of the Crossplay (EOS) exe.** That build's "reliable" delivery doesn't keep order, so after a lost packet a client could keep an older value until the next change, or, with a large snapshot, until the world reloaded. A new format fixes it: numbered snapshots, applied once complete and only if newer. Clients read it now; hosts send it to clients with 0.4.1 or later once it has been tested between two machines (until then hosts send the old format). Clients with 0.3.x or 0.4.0 always get the old format, and a 0.4.1 client still reads it from an older host.
   - The new format is also paced (about 2 KB per client per frame) and recovers a lost message: the host names its latest snapshot every 5 s, and a client missing it asks again. On the Steam exe a full send queue drops messages without an error.
   - Changed values reach clients up to 0.2 s after they're set, several at once. On a 0.4.1 client a change applies as one update, so a value set and set back within that time fires no Changed there.

@@ -67,6 +67,7 @@
     <Reference Include="Unity.Addressables" HintPath="$(GameManagedDir)/Unity.Addressables.dll" Private="false" />
     <Reference Include="Unity.ResourceManager" HintPath="$(GameManagedDir)/Unity.ResourceManager.dll" Private="false" />
     <Reference Include="Unity.Localization" HintPath="$(GameManagedDir)/Unity.Localization.dll" Private="false" />
+    <Reference Include="Unity.Postprocessing.Runtime" HintPath="$(GameManagedDir)/Unity.Postprocessing.Runtime.dll" Private="false" />
   </ItemGroup>
   <ItemGroup Condition="'$(WobblyLifeDir)' != ''">
     <Reference Include="Game" HintPath="$(GameManagedDir)/Game.dll" Private="false" Publicize="true" />
@@ -84,6 +85,7 @@
     <Reference Include="Unity.Addressables" HintPath="$(GameManagedDir)/Unity.Addressables.dll" Private="false" />
     <Reference Include="Unity.ResourceManager" HintPath="$(GameManagedDir)/Unity.ResourceManager.dll" Private="false" />
     <Reference Include="Unity.Localization" HintPath="$(GameManagedDir)/Unity.Localization.dll" Private="false" />
+    <Reference Include="Unity.Postprocessing.Runtime" HintPath="$(GameManagedDir)/Unity.Postprocessing.Runtime.dll" Private="false" />
   </ItemGroup>
 
   <ItemGroup>

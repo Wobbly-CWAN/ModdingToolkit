@@ -186,6 +186,8 @@ namespace ToolkitSelfTest
             yield return Guard("achievements", AchievementChecks());
             yield return Guard("saves and the own-world mark", SavesChecks());
             yield return Guard("0.4 world", WorldChecks04());
+            yield return Guard("0.4.2 cameras, graphics, time", Checks042());
+            yield return Guard("0.4.2 split-screen", SplitChecks042());
             yield return Guard("0.4 patch groups", PatchGroupChecks04());   // last: its failing groups change this mod's page and the debug screen
         }
 
