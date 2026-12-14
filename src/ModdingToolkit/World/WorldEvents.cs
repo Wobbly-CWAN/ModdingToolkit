@@ -20,6 +20,8 @@ namespace ModdingToolkit
         internal static bool Loading => loading;
         internal static bool Freemode { get; private set; }
         internal static Action<WorldKind> LoadedHandlers, UnloadingHandlers;
+        /// <summary>Goes up by one at every Loaded and Unloading: a key for anything cached per world.</summary>
+        internal static int LoadCount { get; private set; }
 
         // awaitHawk: this load began with the game's pre-load, so Loaded waits for its Single scene to finish.
         private static bool hooked, loading = true, awaitHawk, updateFailed;
@@ -111,6 +113,7 @@ namespace ModdingToolkit
             unloadingNow = true;
             try
             {
+                LoadCount++;
                 Raise(UnloadingHandlers, was, "ModWorld.Unloading");
                 ModScope.EndAllForUnload();
                 MapFeature.EndAllForUnload(); MapEntries.EndAllForUnload();
@@ -185,6 +188,7 @@ namespace ModdingToolkit
             EnterDispatch();
             try
             {
+                LoadCount++;
                 Raise(LoadedHandlers, kind, "ModWorld.Loaded");
                 Here.Check();
             }

@@ -93,15 +93,17 @@ namespace ModdingToolkit
         // ---- state reads: null means this machine can't know (read them on the main thread) ----
 
         /// <summary>
-        /// Where this player's body is: the character, also while seated in a vehicle (not the vehicle). Known on every
-        /// machine; a remote player's is replicated, so slightly behind. Null when there's no character (not spawned yet,
+        /// Where this player's body is: the character, not the seat or vehicle it sits in (checked for this machine's
+        /// players). Known on every machine; a remote player's is replicated, so slightly behind. Null when there's no character (not spawned yet,
         /// dead and waiting to respawn, an arcade game), the player has gone, or off the main thread.
         /// </summary>
         public UnityEngine.Vector3? Position => PlayerReads.Position(this);
 
         /// <summary>
-        /// Dead, until the respawn. The game tells every machine. It removes a dead player's character a few seconds
-        /// later; after that this stays true if a read saw the death, and is null if none did.
+        /// Dead, until the respawn. The game tells every machine, and the toolkit follows its death and spawn events for
+        /// every player it has seen, so this stays true after the game removes the dead character (0 to 2 s later) and
+        /// turns false at the respawn. Null when there's no character for another reason (not spawned yet, a respawn from
+        /// the pause menu, an arcade game) or the death came before this machine first saw the player.
         /// </summary>
         public bool? IsDead => PlayerReads.Dead(this);
 
@@ -112,10 +114,11 @@ namespace ModdingToolkit
         public bool? IsKnockedOut => PlayerReads.KnockedOut(this);
 
         /// <summary>
-        /// Seated: in a vehicle, or on a ride such as the frog. Known on every machine. It can flicker for a frame when the
-        /// game swaps a vehicle.
+        /// Seated in anything the game seats a player in: a vehicle, but also a bed, a toilet, a swing, a cinema seat, the
+        /// changing room or a ride such as the frog. Known on every machine. It can flicker for a frame when the game swaps
+        /// a vehicle.
         /// </summary>
-        public bool? InVehicle => PlayerReads.InVehicle(this);
+        public bool? IsSeated => PlayerReads.Seated(this);
 
         /// <summary>In water. Known on every machine.</summary>
         public bool? InWater => PlayerReads.InWater(this);

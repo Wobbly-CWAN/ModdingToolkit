@@ -57,7 +57,10 @@ namespace ModdingToolkit
         /// <summary>How many typed handlers are running (main thread only).</summary>
         internal static int DispatchDepth;
         private static ModPeer[] peerSnapshot = new ModPeer[0];
-        private static int mainThread;
+        private static int mainThread = -1;
+
+        /// <summary>Records Unity's main thread. The plugin's Awake calls it first, so OnMain doesn't depend on any feature starting.</summary>
+        internal static void MarkMainThread() => mainThread = Thread.CurrentThread.ManagedThreadId;
         private static Kind kind;
         private static PeerState hostState = PeerState.Unknown;
         private static float joinedAt = -1f;
@@ -66,7 +69,6 @@ namespace ModdingToolkit
         internal static void Init(ModdingToolkitPlugin plugin)
         {
             GameNet.Probe();
-            mainThread = Thread.CurrentThread.ManagedThreadId;
             var hidden = new HiddenOption();
             orderedOption = plugin.Config.Bind("Network", "OrderedDelivery", false, new ConfigDescription(
                 "Ordered, recovered delivery between machines that both turn it on (the message layer, D62). Off until the two-PC test passes. Read at session start.", null, hidden));
@@ -415,7 +417,7 @@ namespace ModdingToolkit
                 if (host == null) return hostState == PeerState.Absent ? ModSendResult.NoToolkit : ModSendResult.NotReadyYet;
                 return SendOne(c, host, data, null);
             }, ModSendResult.Busy);
-        }, ModSendResult.NoSession);
+        }, ModSendResult.Failed);
 
         internal static ModSendResult TypedTo(ModChannel c, ModPeer peer, byte[] data) => Guarded(() =>
         {
@@ -428,7 +430,7 @@ namespace ModdingToolkit
                 if (rec == null || !(rec.Tag is PeerTag t) || t.Peer != peer) return ModSendResult.NoPeer;
                 return SendOne(c, rec, data, null);
             }, ModSendResult.Busy);
-        }, ModSendResult.NoSession);
+        }, ModSendResult.Failed);
 
         internal static int TypedToClients(ModChannel c, byte[] data) => Guarded(() =>
         {
@@ -464,7 +466,7 @@ namespace ModdingToolkit
                 }
                 return SendOne(c, core.Find(peer.ConnectionId), data, player.NetworkId);
             }, ModSendResult.Busy);
-        }, ModSendResult.NoSession);
+        }, ModSendResult.Failed);
 
         /// <summary>A channel's MaxMessageSize changed: peers get the new largest message in a fresh hello.</summary>
         internal static void CapsChanged() { if (Ready) RunOnMain(() => core.SendInfoToAll()); }

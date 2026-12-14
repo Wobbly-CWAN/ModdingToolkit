@@ -13,16 +13,47 @@ namespace ModdingToolkit
     /// </summary>
     internal static class PlayerReads
     {
-        private static bool cutsceneMissing, warned;
-        // Players a read saw dead whose character has gone since: dead until a live character shows up. Per session.
+        private static bool cutsceneMissing, warned, eventsBroken;
+        // Players who died and haven't respawned yet, by network id: the game removes a dead character within 0 to 2 s,
+        // so after that this is the only record. Set by the game's death event (or a read that sees the dead character),
+        // cleared by its spawn event, on every machine; emptied when the session changes.
         private static readonly HashSet<uint> SeenDead = new HashSet<uint>();
         private static bool hooked;
+
+        private static void Hook()
+        {
+            if (hooked) return;
+            hooked = true;
+            NetFeature.SessionChanged += () => SeenDead.Clear();
+        }
 
         private static bool Usable(ModPlayer p)
         {
             if (p == null || !NetFeature.OnMain || !p.IsValid) return false;
-            if (!hooked) { hooked = true; NetFeature.SessionChanged += () => SeenDead.Clear(); }
+            Hook();
             return true;
+        }
+
+        /// <summary>
+        /// Follows one controller's deaths and respawns. <see cref="Players.For"/> calls it for every new ModPlayer, so
+        /// a death is known even if no mod reads the player while it happens. Main thread; never throws.
+        /// </summary>
+        internal static void Watch(object controller)
+        {
+            if (eventsBroken || controller == null || !NetFeature.OnMain) return;
+            try { Hook(); GameWatch(controller); }
+            catch (Exception e)
+            {
+                eventsBroken = true;
+                ModdingToolkitPlugin.LogSource?.LogWarning("[players] the game's death and spawn events can't be followed; IsDead knows a death only while the character is still there: " + e.Message);
+            }
+        }
+
+        private static void Remember(object controller, bool dead)
+        {
+            var d = GameNet.Describe(controller);
+            if (!d.HasNetworkId) return;
+            if (dead) SeenDead.Add(d.NetworkId); else SeenDead.Remove(d.NetworkId);
         }
 
         private static T? Read<T>(ModPlayer p, Func<object, T?> read) where T : struct
@@ -44,29 +75,33 @@ namespace ModdingToolkit
             if (!Usable(p)) return null;
             if (d == true) { SeenDead.Add(p.NetworkId); return true; }
             if (d == false) { SeenDead.Remove(p.NetworkId); return false; }
-            // No character: dead and waiting to respawn if a read saw this player dead, else unknown (not spawned yet,
-            // an arcade game, or a death nobody read in the seconds before the game removed the character).
+            // No character: dead and waiting to respawn if the death was seen, else unknown (not spawned yet, an arcade
+            // game, a respawn from the pause menu, or a death before this machine knew the player).
             return SeenDead.Contains(p.NetworkId) ? true : (bool?)null;
         }
 
         internal static bool? KnockedOut(ModPlayer p)
         {
             // The game sets the flag on the host only; a client reads false for everyone, its own players included.
-            if (!NetFeature.IsAuthority()) return null;
+            if (!Usable(p) || !NetFeature.IsAuthority()) return null;
             return Read(p, GameKnockedOut);
         }
 
-        internal static bool? InVehicle(ModPlayer p) => Read(p, GameInVehicle);
+        internal static bool? Seated(ModPlayer p) => Read(p, GameSeated);
 
         internal static bool? InWater(ModPlayer p) => Read(p, GameInWater);
 
         internal static bool? InCutscene(ModPlayer p)
         {
             // The owner sets it and tells the host; nobody tells other clients.
-            if (cutsceneMissing || !p.IsLocal && !NetFeature.IsAuthority()) return null;
-            if (!Usable(p)) return null;
+            if (cutsceneMissing || !Usable(p) || !p.IsLocal && !NetFeature.IsAuthority()) return null;
             try { return GameInCutscene(p.GameController); }
-            catch (MissingMethodException) { cutsceneMissing = true; return null; }   // 0.9.6.5 doesn't track it
+            catch (MissingMethodException)
+            {
+                cutsceneMissing = true;   // 0.9.6.5 doesn't track it
+                ModdingToolkitPlugin.LogSource?.LogInfo("[players] this game version doesn't track cutscenes per player, so ModPlayer.InCutscene reads null.");
+                return null;
+            }
             catch (Exception e)
             {
                 if (!warned) { warned = true; ModdingToolkitPlugin.LogSource?.LogWarning("[players] a player state read failed; it reads null (later failures aren't logged): " + e); }
@@ -106,7 +141,38 @@ namespace ModdingToolkit
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static bool? GameInVehicle(object controller)
+        private static void GameWatch(object controller)
+        {
+            var pc = (PlayerController)controller;
+            pc.onPlayerSpawned -= OnSpawned;
+            pc.onPlayerSpawned += OnSpawned;
+            WatchCharacter(pc.GetPlayerCharacter());
+            var ch = pc.GetPlayerCharacter();
+            if (ch && ch.IsDead()) Remember(pc, true);
+        }
+
+        private static void WatchCharacter(PlayerCharacter ch)
+        {
+            if (!ch) return;
+            ch.onPlayerCharacterKilled -= OnKilled;
+            ch.onPlayerCharacterKilled += OnKilled;
+        }
+
+        // Both run on every machine: the game sends the death to all (RPC_CLIENT_DEAD) and each machine finds the new character.
+        private static void OnSpawned(PlayerController pc, PlayerCharacter ch)
+        {
+            try { if (pc) Remember(pc, false); WatchCharacter(ch); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogOnce("players:spawned", "[players] following a respawn failed (logged once): " + e); }
+        }
+
+        private static void OnKilled(PlayerCharacter ch)
+        {
+            try { var pc = ch ? ch.GetPlayerController() : null; if (pc) Remember(pc, true); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogOnce("players:killed", "[players] following a death failed (logged once): " + e); }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool? GameSeated(object controller)
         {
             var pc = (PlayerController)controller;
             var ch = Character(controller);
@@ -114,7 +180,7 @@ namespace ModdingToolkit
             var follows = pc.GetPlayerTransform();
             var body = ch.GetPlayerTransform();
             if (!follows || !body) return null;
-            return follows != body;   // seated, the controller follows the vehicle's root (synced to every machine)
+            return follows != body;   // seated anywhere (a vehicle, a bed, a swing): the controller follows the seat (synced to every machine)
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

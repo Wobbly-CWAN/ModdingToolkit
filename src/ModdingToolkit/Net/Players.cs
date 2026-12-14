@@ -29,15 +29,17 @@ namespace ModdingToolkit
                 if (!d.HasNetworkId) return null;
                 int index = d.IsLocal ? GameNet.LocalIndexOf(controller) : -1;
                 int key = uo.GetInstanceID();
+                ModPlayer p;
                 lock (Cache)
                 {
-                    if (Cache.TryGetValue(key, out var p) && p.NetworkId == d.NetworkId && p.ConnectionId == d.ConnectionId && p.LocalPlayerId == d.LocalPlayerId
+                    if (Cache.TryGetValue(key, out p) && p.NetworkId == d.NetworkId && p.ConnectionId == d.ConnectionId && p.LocalPlayerId == d.LocalPlayerId
                         && p.IsLocal == d.IsLocal && p.LocalIndex == index && p.Name == (d.Name ?? ""))
                         return p;
                     p = new ModPlayer(controller, d.NetworkId, index, d.IsLocal, d.ConnectionId, d.LocalPlayerId, d.Name);
                     Cache[key] = p;
-                    return p;
                 }
+                PlayerReads.Watch(controller);   // outside the lock: it subscribes to game events
+                return p;
             }
             catch (Exception e)
             {

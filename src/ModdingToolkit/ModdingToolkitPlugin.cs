@@ -36,6 +36,7 @@ namespace ModdingToolkit
 
         private void Awake()
         {
+            NetFeature.MarkMainThread();
             try
             {
                 showModdedLabel = Config.Bind("Display", "ShowModdedLabel", true,

@@ -8,9 +8,11 @@ namespace ModdingToolkit
     /// <summary>What <see cref="ModWorld.Travel"/> did. This enum may gain values.</summary>
     public enum ModTravelResult
     {
+        /// <summary>Something in the toolkit or the game failed; it's in the log. Also what a variable holds before it's set.</summary>
+        Failed = 0,
         /// <summary>The game's trip started: the player sees the game's Yes/No, then everyone else votes, as when the NPC by the rocket starts it.</summary>
         Started,
-        /// <summary>This game version has no trips between worlds (before 1.0), or the toolkit's world feature is off.</summary>
+        /// <summary>This game version has no trips between worlds (before 1.0).</summary>
         NotAvailable,
         /// <summary>No trip goes from this world to that one: only the island and Space connect, each to the other.</summary>
         NoRoute,
@@ -20,10 +22,19 @@ namespace ModdingToolkit
         RequirementsNotMet,
         /// <summary>The player is on a job: the game asked whether to quit it, as the NPC does. Ask again once they have.</summary>
         QuitJobFirst,
-        /// <summary>The player is dead, knocked out, in a cutscene or a minigame that holds respawns, or the call came off the main thread.</summary>
+        /// <summary>
+        /// Not from where the player is now: dead, in a cutscene, asleep in bed, in a minigame or seat that holds respawns, at
+        /// work where jobs can't be quit, the game's UI for the player isn't up yet, or the call came off the main thread.
+        /// On the host or offline also when knocked out (a client can't see that, so there the game's own prompt decides).
+        /// </summary>
         NotNow,
         /// <summary>Someone in the session has no character (joining, or between death and respawn). The game's vote can't run until everyone has one.</summary>
         WaitForEveryone,
+        /// <summary>
+        /// The player already has one of the game's prompts open, such as another player's travel vote, which a new prompt
+        /// would replace (that vote would then count as No). Try again once it's closed.
+        /// </summary>
+        PromptOpen,
     }
 
     /// <summary>
@@ -72,9 +83,23 @@ namespace ModdingToolkit
                 var pc = (PlayerController)player.GameController;
                 var why = Blocked(pc, player);
                 if (why != ModTravelResult.Started) return why;
+                // The game's request returns without a word when any of these is missing, so they're checked first.
+                var ready = GameTravel.Ready(pc);
+                if (ready != ModTravelResult.Started) return ready;
+                // Every prompt below replaces an open one (the game shows one basic prompt at a time and deletes the old
+                // one's buttons), which would turn another player's travel vote into a No.
+                if (GameTravel.PromptShowing(pc)) return ModTravelResult.PromptOpen;
 
-                // As the NPC does: on a job, the game asks whether to quit it first. Both prompts at once can't work (the game
-                // shows one basic prompt at a time), so the player asks again after.
+                // Unmet requirements first, so a player isn't asked to quit their job for a trip they can't take. The game's
+                // request shows its own reason, and nothing loads.
+                if (!GameTravel.RequirementsMet())
+                {
+                    MenuFeature.Close(player);
+                    GameTravel.Request(pc);
+                    return ModTravelResult.RequirementsNotMet;
+                }
+
+                // As the NPC does: on a job, the game asks whether to quit it first; the player asks again after.
                 var emp = pc.GetPlayerControllerEmployment();
                 if (emp != null && !emp.CanWork())
                 {
@@ -86,12 +111,10 @@ namespace ModdingToolkit
 
                 // The game's prompt needs the player's input, which the Mods menu holds while it's open.
                 MenuFeature.Close(player);
-                // Unmet requirements: the game's own request shows the reason, and nothing loads.
-                bool met = GameTravel.RequirementsMet();
                 GameTravel.Request(pc);
-                return met ? ModTravelResult.Started : ModTravelResult.RequirementsNotMet;
+                return ModTravelResult.Started;
             }
-            catch (Exception e) { Failed(e); return ModTravelResult.NotAvailable; }
+            catch (Exception e) { Failed(e); return ModTravelResult.Failed; }
         }
 
         /// <summary>
@@ -134,15 +157,58 @@ namespace ModdingToolkit
                 throw new TypeLoadException("WobblySceneTransition.ClientRequestTransition(PlayerController) or IsRequirementsMet()");
         }
 
+        // The world's transition, looked up once per world (CanTravel may be polled every frame); a world without one is
+        // remembered as such until the next. Typed as Object: a field of a type 0.9.6.5 lacks would fail the whole class.
+        private static UnityEngine.Object cached;
+        private static bool cachedNone;
+        private static int cachedAt = -1;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static WobblySceneTransition Find()
+        {
+            if (cachedAt == WorldEvents.LoadCount && (cachedNone || cached)) return cachedNone ? null : (WobblySceneTransition)cached;
+            var t = UnityEngine.Object.FindObjectOfType<WobblySceneTransition>();
+            cached = t; cachedNone = !t; cachedAt = WorldEvents.LoadCount;
+            return t;
+        }
+
         /// <summary>One transition per main scene: the island's goes to Space, Space's to the island.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static bool Exists() => UnityEngine.Object.FindObjectOfType<WobblySceneTransition>() != null;
+        internal static bool Exists() => Find() != null;
+
+        /// <summary>
+        /// What the game's request needs before it does anything: the transition on the network, the player's UI, the
+        /// game's error texts (the Yes/No labels). Started when all are there.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static ModTravelResult Ready(PlayerController pc)
+        {
+            var t = Find();
+            if (t == null || t.networkObject == null || !pc.GetPlayerBasedUI() || !pc.GetPlayerBasedUI().GetUIPromptCanvas()) return ModTravelResult.NotNow;
+            var content = UnitySingleton<PersistentContentManager>.GetRawInstance();
+            if (!content || !content.GetErrorData()) return ModTravelResult.Failed;
+            return ModTravelResult.Started;
+        }
+
+        /// <summary>The player has the game's basic prompt, the wait-for-everyone prompt or the trip's vote panel open.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool PromptShowing(PlayerController pc)
+        {
+            var canvas = pc.GetPlayerBasedUI()?.GetUIPromptCanvas();
+            if (!canvas) return false;
+            var basic = canvas.GetComponentInChildren<UIPlayerBasedPromptBasicPrompt>(true);
+            if (basic && basic.IsShowing()) return true;
+            var wait = canvas.GetComponentInChildren<UIPlayerBasedPromptWaitForOtherPlayers>(true);
+            if (wait && wait.IsShowing()) return true;
+            var vote = canvas.GetSceneTransition();
+            return vote && vote.IsShowing();
+        }
 
         /// <summary>This machine's save has what the trip needs (astronaut training for Space; nothing for the way back).</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static bool RequirementsMet()
         {
-            var t = UnityEngine.Object.FindObjectOfType<WobblySceneTransition>();
+            var t = Find();
             return t != null && t.IsRequirementsMet();
         }
 
@@ -150,7 +216,7 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void Request(PlayerController pc)
         {
-            var t = UnityEngine.Object.FindObjectOfType<WobblySceneTransition>();
+            var t = Find();
             if (t != null) t.ClientRequestTransition(pc);
         }
     }

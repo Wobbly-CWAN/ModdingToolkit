@@ -87,6 +87,31 @@ namespace ToolkitSelfTest
             Check(what, ok, detail);
         }
 
+        /// <summary>
+        /// The split-screen form of <see cref="CheckStill"/>: a failure while a game interactable is either player's nearby
+        /// target is skipped with the reason.
+        /// </summary>
+        private static void CheckSplit(List<PlayerController> pcs, string what, bool ok, string detail = "")
+        {
+            var intruder = ok ? null : pcs.Select(Intruder).FirstOrDefault(x => x != null);
+            if (intruder != null) { Skip(what, "world: a game interactable is nearer, " + intruder + "; " + detail); return; }
+            Check(what, ok, detail);
+        }
+
+        /// <summary>
+        /// Presses only when <paramref name="target"/> is what the game would use. A press with a game interactable nearer
+        /// would use that instead: on 0.9.6.5 it put the player in a parked garbage truck, which drove off with them.
+        /// </summary>
+        private static bool PressOn(PlayerController pc, GameObject target) => NearbyIs(pc, target) && PressInteract(pc);
+
+        /// <summary>Out of any seat the game put the player in (a press that reached a vehicle), so later stages start standing.</summary>
+        internal static void LeaveSeat(PlayerController pc)
+        {
+            if (!pc || !pc.GetPlayerCharacter() || pc.GetPlayerTransform() == pc.GetPlayerCharacter().GetPlayerTransform()) return;
+            Info("the player is seated (" + pc.GetPlayerTransform().name + "); asking the game to let them out");
+            pc.GetPlayerControllerInteractor()?.ForceRequestExit();
+        }
+
         /// <summary>The interactor's key path: the same checks UpdateActions makes, then its private RequestEnter.</summary>
         private static bool PressInteract(PlayerController pc)
         {
@@ -369,7 +394,7 @@ namespace ToolkitSelfTest
                     ReferenceEquals(h.Mod, this) && h.Name == "button" && h.Target == box && h.PriorityRange == null && h.ToString().Contains("button") && h.HighlightColor == Magenta && h.HighlightRimColor == Cyan,
                     h.ToString());
                 yield return WaitFor(() => h.IsTargetedBy(p1), 3f);
-                Check("interact: the game's scan picks the box, and IsTargetedBy(player 1) is true", h.IsTargetedBy(p1) && NearbyIs(pc, box), $"nearby {NearbyName(pc)}");
+                CheckStill(pc, boxAt, "interact: the game's scan picks the box, and IsTargetedBy(player 1) is true", h.IsTargetedBy(p1) && NearbyIs(pc, box), $"nearby {NearbyName(pc)}");
                 yield return WaitFor(() => _lastPrompt == prompt, 1f);
                 Check("interact: the prompt shows the mod's text", _lastPrompt == prompt, $"prompt \"{_lastPrompt}\"");
                 prompt = null;
@@ -394,7 +419,7 @@ namespace ToolkitSelfTest
                 Info($"interact: outline pixels around the box {on[0]} band / {on[1]} rim, elsewhere {stray[0]} / {stray[1]}; off: around the box {off[0]} / {off[1]}, elsewhere {offStray[0]} / {offStray[1]}; box centre {centre}");
                 string whereOne = LastWhere;
                 // "Elsewhere" against the outline-off shot: scenery can carry a few pixels of a test colour (1.1 showed 12 red).
-                Check("interact: the outline draws a band and a rim around the box, where the box is on screen",
+                CheckStill(pc, boxAt, "interact: the outline draws a band and a rim around the box, where the box is on screen",
                     on[0] > 150 && on[1] > 80 && stray[0] - offStray[0] < 10 && stray[1] - offStray[1] < 10,
                     $"around the box: band {on[0]}, rim {on[1]}; elsewhere: band {stray[0]}, rim {stray[1]} (scenery {offStray[0]} / {offStray[1]}); {whereOne}");
                 Check("interact: Highlight = false draws nothing around the box", off[0] < 5 && off[1] < 5, $"band {off[0]}, rim {off[1]}");
@@ -412,7 +437,7 @@ namespace ToolkitSelfTest
                 string whereStale = LastWhere;
                 cam.nonJitteredProjectionMatrix = liveProj;
                 Info($"interact: with a stale unjittered matrix (CTAA {(ctaaOn ? "on: it replaces the matrix every frame" : "off")}): around the box {st[0]} / {st[1]}, elsewhere {stStray[0]} / {stStray[1]}");
-                Check("interact: a stale unjittered projection (CTAA switched off) doesn't move the outline off the box",
+                CheckStill(pc, boxAt, "interact: a stale unjittered projection (CTAA switched off) doesn't move the outline off the box",
                     st[0] > 150 && st[1] > 80 && stStray[0] - offStray[0] < 10 && stStray[1] - offStray[1] < 10,
                     $"around the box {st[0]} / {st[1]}, elsewhere {stStray[0]} / {stStray[1]}; {whereStale}");
                 int[] greenBase = null;
@@ -421,7 +446,7 @@ namespace ToolkitSelfTest
                 int[] live = null, liveStray = null;
                 yield return Where(cam, box, new[] { Green, Magenta }, (i, o) => { live = i; liveStray = o; });
                 h.HighlightColor = Magenta;
-                Check("interact: HighlightColor set on the handle shows from the next frame", live[0] - greenBase[0] > 150 && live[1] < 5,
+                CheckStill(pc, boxAt, "interact: HighlightColor set on the handle shows from the next frame", live[0] - greenBase[0] > 150 && live[1] < 5,
                     $"green {live[0]} (scenery alone {greenBase[0]}), magenta {live[1]}");
 
                 // vertex colours: a mesh whose every vertex colour is clear. Internal-Colored multiplies by them and would draw
@@ -435,7 +460,7 @@ namespace ToolkitSelfTest
                 yield return Where(cam, box, new[] { Magenta, Cyan }, (i, o) => { vc = i; vcStray = o; });
                 mf.sharedMesh = cube;
                 UnityEngine.Object.Destroy(tinted);
-                Check("interact: a mesh with clear vertex colours still gets the whole outline", vc[0] > 150 && vc[1] > 80,
+                CheckStill(pc, boxAt, "interact: a mesh with clear vertex colours still gets the whole outline", vc[0] > 150 && vc[1] > 80,
                     $"band {vc[0]}, rim {vc[1]} (mask shader {OutlineShader()})");
 
                 // How a mid-tone comes out on screen (Easy Buttons' gold showed as about #FFEC00): the band alone, the pixels
@@ -444,9 +469,9 @@ namespace ToolkitSelfTest
 
                 // a use: once, from player 1
                 yield return WaitFor(() => h.IsTargetedBy(p1), 2f);
-                bool pressed = PressInteract(pc);
+                bool pressed = PressOn(pc, box);
                 yield return Frames(2);
-                Check("interact: a use runs onUse once, with player 1", pressed && uses == 1 && user != null && user.Equals(p1) && user.IsLocal && user.LocalIndex == 0,
+                CheckStill(pc, boxAt, "interact: a use runs onUse once, with player 1", pressed && uses == 1 && user != null && user.Equals(p1) && user.IsLocal && user.LocalIndex == 0,
                     $"pressed {pressed}, uses {uses}, user {user}");
                 Check("interact: after a use the key isn't held (the game's pending request is cleared)", !(bool)RequestingField.GetValue(pc.GetPlayerControllerInteractor()));
 
@@ -457,13 +482,16 @@ namespace ToolkitSelfTest
                 bool freshFrame = (float)ScanTimeField.GetValue(it) == Time.time;
                 mode = "once"; uses = 0;
                 var action = Nearby(pc);
-                RequestEnterMethod.Invoke(it, new[] { action });
-                RequestEnterMethod.Invoke(it, new[] { action });
-                Check("interact: two presses on one scan, CanUse false after the first: onUse runs once", uses == 1, $"uses {uses}");
+                if (NearbyIs(pc, box))
+                {
+                    RequestEnterMethod.Invoke(it, new[] { action });
+                    RequestEnterMethod.Invoke(it, new[] { action });
+                }
+                CheckStill(pc, boxAt, "interact: two presses on one scan, CanUse false after the first: onUse runs once", uses == 1, $"uses {uses}");
                 // the prompt doesn't come back on the stale scan
                 bool cameBack = false; float t0 = Time.realtimeSinceStartup;
                 while (Time.realtimeSinceStartup - t0 < 0.5f) { if (h.IsTargetedBy(p1)) cameBack = true; yield return null; }
-                Check("interact: after a use that made CanUse false, the prompt and outline don't come back (pressed on a fresh scan)", freshFrame && !cameBack && !NearbyIs(pc, box),
+                CheckStill(pc, boxAt, "interact: after a use that made CanUse false, the prompt and outline don't come back (pressed on a fresh scan)", freshFrame && !cameBack && !NearbyIs(pc, box),
                     $"pressed on a fresh scan {freshFrame}, came back {cameBack}, nearby {NearbyName(pc)}");
                 allow = true; mode = "normal";
                 yield return WaitFor(() => h.IsTargetedBy(p1), 2f);
@@ -477,12 +505,12 @@ namespace ToolkitSelfTest
                 else
                 {
                     mode = "throw"; uses = 0;
-                    PressInteract(pc);
+                    PressOn(pc, box);
                     yield return Frames(2);
                     bool held = (bool)RequestingField.GetValue(it);
                     mode = "normal";
                     yield return WaitFor(() => h.IsTargetedBy(p1), 2f);
-                    bool again = PressInteract(pc);
+                    bool again = PressOn(pc, box);
                     yield return Frames(2);
                     Check("interact: a throwing onUse doesn't hold the key; the next use works at once", !held && again && uses == 2, $"held {held}, pressed again {again}, uses {uses}, nearby {NearbyName(pc)}");
                 }
@@ -510,7 +538,7 @@ namespace ToolkitSelfTest
                 int[] behind = null;
                 yield return Counts(cam, new[] { Magenta }, c => behind = c);
                 yield return Shot("42i-outline-behind-body");
-                Check("interact: with the player's body in front of the box, the outline still draws (on top)", h.IsTargetedBy(p1) && behind[0] > 150, $"targeted {h.IsTargetedBy(p1)}, band {behind[0]}");
+                CheckStill(pc, boxAt, "interact: with the player's body in front of the box, the outline still draws (on top)", h.IsTargetedBy(p1) && behind[0] > 150, $"targeted {h.IsTargetedBy(p1)}, band {behind[0]}");
 
                 // the variants for the owner: game look, white, gold; day and night; beside and beyond the body
                 yield return Variants(pc, cam, h, box);
@@ -581,6 +609,7 @@ namespace ToolkitSelfTest
                 foreach (var x in handles) x.Dispose();
                 foreach (var b in boxes) if (b) UnityEngine.Object.Destroy(b);
                 spy.UnpatchSelf();
+                LeaveSeat(pc);
             }
         }
 
@@ -746,7 +775,7 @@ namespace ToolkitSelfTest
                 yield return WaitFor(() => ha.IsTargetedBy(p1) && hb.IsTargetedBy(p2), 10f);
                 Info($"interact split-screen: player 2 {InteractorState(pcs[1])}; hips to its box {(pcs[1].GetPlayerTransform().position - b.transform.position).magnitude:0.00} m; " +
                      $"CanUse asked for local index 0: {asked[0]}, 1: {asked[1]}; player 1 {InteractorState(pcs[0])}");
-                Check("interact split-screen: each player targets their own box, and not the other's", ha.IsTargetedBy(p1) && hb.IsTargetedBy(p2) && !ha.IsTargetedBy(p2) && !hb.IsTargetedBy(p1),
+                CheckSplit(pcs, "interact split-screen: each player targets their own box, and not the other's", ha.IsTargetedBy(p1) && hb.IsTargetedBy(p2) && !ha.IsTargetedBy(p2) && !hb.IsTargetedBy(p1),
                     $"1: {NearbyName(pcs[0])}, 2: {NearbyName(pcs[1])}");
                 yield return Frames(4);
                 yield return Capture(t => shot = t);
@@ -758,10 +787,10 @@ namespace ToolkitSelfTest
                 string whereA = LastWhere;
                 yield return Where(c1.Camera, b, new[] { colB }, (i, o) => { bIn = i; bOut = o; });
                 string whereB = LastWhere;
-                Check("interact split-screen: each outline is where its box is in that player's view", aIn[0] > 100 && aOut[0] < 20 && bIn[0] > 100 && bOut[0] < 20,
+                CheckSplit(pcs, "interact split-screen: each outline is where its box is in that player's view", aIn[0] > 100 && aOut[0] < 20 && bIn[0] > 100 && bOut[0] < 20,
                     $"player 1: around its box {aIn[0]}, elsewhere {aOut[0]} ({whereA}); player 2: around its box {bIn[0]}, elsewhere {bOut[0]} ({whereB})");
                 yield return Shot("42i-split-screen");
-                Check("interact split-screen: each outline draws in its own player's viewport only", m0 > 100 && m1 < 20 && y1 > 100 && y0 < 20 && baseline[picked[1]] < 20,
+                CheckSplit(pcs, "interact split-screen: each outline draws in its own player's viewport only", m0 > 100 && m1 < 20 && y1 > 100 && y0 < 20 && baseline[picked[1]] < 20,
                     $"player 1's colour {m0} / {m1}, player 2's {y0} / {y1}; {Rects()}");
                 ha.Dispose(); hb.Dispose();
             }

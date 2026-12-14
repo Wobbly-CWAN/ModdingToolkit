@@ -164,7 +164,27 @@ namespace ToolkitSelfTest
             var hn = ModUI.CloneButton(this, source, "Self-test next", () => { });
             yield return Frames(3);
             Check("clone button (next to source): made and shown", hn.Active && hn.Visible, $"{hn}");
-            hn.Dispose();
+            if (srcNav.mode == Navigation.Mode.Explicit)
+            {
+                // Two copies of one source: source, second, first, then what followed. Removing the first keeps the second linked.
+                var h2 = ModUI.CloneButton(this, source, "Self-test second", () => { });
+                yield return Frames(3);
+                bool row = source.navigation.selectOnRight == h2.Button;
+                Selectable Next(Selectable s) => row ? s.navigation.selectOnRight : s.navigation.selectOnDown;
+                Selectable Prev(Selectable s) => row ? s.navigation.selectOnLeft : s.navigation.selectOnUp;
+                var first = hn.Button;
+                var after = Next(first);
+                bool chain = Next(source) == h2.Button && Next(h2.Button) == first && Prev(first) == h2.Button;
+                bool pointedBack = after && Prev(after) == first;
+                hn.Dispose();
+                yield return Frames(2);
+                bool kept = Next(source) == h2.Button && Next(h2.Button) == after && (!pointedBack || Prev(after) == h2.Button);
+                Check("clone button: two copies of one source link in order, and removing the first keeps the second on the arrow path",
+                    chain && kept, $"chain {chain}, kept {kept}, after {(after ? after.name : "none")}");
+                h2.Dispose();
+                yield return Frames(2);
+            }
+            else hn.Dispose();
             yield return Frames(3);
             var moved = before.Where(kv => kv.Key && (kv.Key.anchoredPosition - kv.Value).sqrMagnitude > 0.01f).Select(kv => kv.Key.name).ToList();
             var nav = source.navigation;
@@ -181,13 +201,14 @@ namespace ToolkitSelfTest
             var p1 = Net.LocalPlayers.FirstOrDefault();
             if (p1 == null) { Check("reads: a local player", false); yield break; }
             var pc = (PlayerController)p1.GameController;
+            if (p1.IsSeated == true) { LeaveSeat(pc); yield return WaitFor(() => p1.IsSeated == false, 5f); }
             var chr = pc.GetPlayerCharacter();
             if (!chr) { Check("reads: the player has a character", false); yield break; }
 
             var pos = p1.Position;
             Check("reads: Position is the character's body position", pos.HasValue && (pos.Value - chr.GetPlayerPosition()).sqrMagnitude < 0.01f, $"{pos} vs {chr.GetPlayerPosition()}");
-            Check("reads: a standing player isn't dead, knocked out or seated", p1.IsDead == false && p1.IsKnockedOut == false && p1.InVehicle == false,
-                $"dead {p1.IsDead}, knocked out {p1.IsKnockedOut}, seated {p1.InVehicle}");
+            Check("reads: a standing player isn't dead, knocked out or seated", p1.IsDead == false && p1.IsKnockedOut == false && p1.IsSeated == false,
+                $"dead {p1.IsDead}, knocked out {p1.IsKnockedOut}, seated {p1.IsSeated}");
             Check("reads: InWater is known", p1.InWater.HasValue, $"{p1.InWater}");
             bool tracksCutscenes = typeof(PlayerCharacter).GetMethod("IsInCutscene", Type.EmptyTypes) != null;
             Check(tracksCutscenes ? "reads: InCutscene is false outside a cutscene" : "reads: InCutscene is null on a game without it (0.9.6.5), and the other reads still work",
@@ -209,9 +230,40 @@ namespace ToolkitSelfTest
             yield return WaitFor(() => p1.IsKnockedOut == false, 5f);
             Check("reads: IsKnockedOut follows the game's knockout and wake-up", ko == true && p1.IsKnockedOut == false, $"knocked out {ko}, after wake-up {p1.IsKnockedOut}");
             // The true cases that need a vehicle, water or a death: seen by hand (and on the two-PC test for remote players).
-            Skip("reads: seated in a vehicle, InVehicle is true and Position is still the body, not the vehicle");
+            Skip("reads: seated in a vehicle or a bed, IsSeated is true and Position is still the body, not the seat");
             Skip("reads: swimming, InWater is true");
-            Skip("reads: after a death IsDead is true, stays true once the character is gone, and is false again after the respawn");
+            yield return Frames(30);
+        }
+
+        // A real death on this machine (the authority): IsDead is true while the dead character is there, stays true once the
+        // game has removed it (the toolkit follows the game's death event), and is false after the respawn. Free roam respawns
+        // the player itself; if a respawn picker holds it, the test asks for the first spawn point. Last in the run.
+        private IEnumerator DeathChecks045()
+        {
+            var p1 = Net.LocalPlayers.FirstOrDefault();
+            if (p1 == null || !Net.IsAuthority) { Check("death: a local player on the authority", false); yield break; }
+            var pc = (PlayerController)p1.GameController;
+            if (p1.IsSeated == true) { LeaveSeat(pc); yield return WaitFor(() => p1.IsSeated == false, 5f); }
+            var ch = pc.GetPlayerCharacter();
+            if (!ch) { Check("death: the player has a character", false); yield break; }
+            Check("death: alive before", p1.IsDead == false, $"{p1.IsDead}");
+            ch.Kill(1f);   // the game's own death, its character removed 1 s later
+            yield return Frames(3);
+            bool deadWhileThere = p1.IsDead == true && pc.GetPlayerCharacter() == ch;
+            yield return WaitFor(() => !ch, 5f);
+            bool? afterGone = p1.IsDead;
+            bool goneBeforeRespawn = !ch && !pc.GetPlayerCharacter();
+            Check("death: IsDead is true while the dead character is there, and stays true once the game has removed it",
+                deadWhileThere && (afterGone == true || !goneBeforeRespawn), $"while there {deadWhileThere}, after removal {afterGone} (respawned already: {!goneBeforeRespawn})");
+            yield return WaitFor(() => pc.GetPlayerCharacter(), 10f);
+            if (!pc.GetPlayerCharacter())
+            {
+                Info("death: no respawn after 10 s (a respawn picker?); asking for the first spawn point");
+                pc.ClientRequestRespawn(0);
+                yield return WaitFor(() => pc.GetPlayerCharacter(), 15f);
+            }
+            yield return Frames(5);
+            Check("death: after the respawn IsDead is false", pc.GetPlayerCharacter() && p1.IsDead == false, $"character {(bool)pc.GetPlayerCharacter()}, dead {p1.IsDead}");
             yield return Frames(30);
         }
 
@@ -239,6 +291,20 @@ namespace ToolkitSelfTest
             t.Start();
             yield return WaitFor(() => done, 3f);
             Check("travel: off the main thread, NotNow and CanTravel false", done && off == ModTravelResult.NotNow && !offCan, $"{off}, can {offCan}");
+
+            // An open prompt (here a stand-in for another player's travel vote) isn't replaced: PromptOpen, and it's still open.
+            {
+                var canvas = ((PlayerController)p1.GameController).GetPlayerBasedUI().GetUIPromptCanvas();
+                canvas.ShowPrompt("Toolkit self-test", "A prompt that's already open", new PromptButtonAction("OK", null));
+                yield return Frames(3);
+                var basic = canvas.GetComponentInChildren<UIPlayerBasedPromptBasicPrompt>(true);
+                var r = ModWorld.Travel(p1, WorldKind.Space);
+                bool stillOpen = basic && basic.IsShowing();
+                canvas.HidePrompt();
+                yield return Frames(3);
+                Check("travel: with a prompt already open, PromptOpen, and that prompt stays", r == ModTravelResult.PromptOpen && stillOpen, $"{r}, still open {stillOpen}");
+            }
+            Check("travel: a ModTravelResult nobody set reads Failed, not Started", default(ModTravelResult) == ModTravelResult.Failed && default(ModSendResult) == ModSendResult.Failed);
 
             // Knocked out: refused before anything shows. The game ignores a knockout within 0.5 s of the last one (the reads
             // stage just did one), so Travel is only called once the knockout has taken: on a standing player it would open

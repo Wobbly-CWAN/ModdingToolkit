@@ -12,14 +12,18 @@ namespace ModdingToolkit
     {
         internal Button Source, Clone;
         internal GameObject Unit;   // what was cloned: the button, or the holder it sits alone in
-        internal Selectable Neighbour;
-        internal Navigation SourceNav, NeighbourNav, LinkedSourceNav, LinkedNeighbourNav;
-        internal bool NavFixed;
+        /// <summary>The source's explicit arrows are linked through the clone, along a row (left/right) or a column (up/down).</summary>
+        internal bool NavFixed, Horizontal;
+        /// <summary>The source's label was all capitals when the clone was made, so labels set later are too.</summary>
+        internal bool Upper;
         /// <summary>Buttons moved aside to make room, with no layout group to do it (0.9's main menu), and whether they're moved now.</summary>
         internal List<KeyValuePair<RectTransform, Vector2>> Moved;
         private bool movedApplied = true;
 
-        /// <summary>Shows or hides the clone and links or unlinks it from its neighbours' explicit navigation.</summary>
+        /// <summary>
+        /// Shows or hides the clone and links it into, or out of, the explicit arrows around it. Only the arrows that point
+        /// at the clone change, so two clones after one source keep each other reachable, and arrows a mod set elsewhere stay.
+        /// </summary>
         internal void SetVisible(bool visible)
         {
             if (!Unit) return;
@@ -29,9 +33,54 @@ namespace ModdingToolkit
                 foreach (var kv in Moved) if (kv.Key) kv.Key.anchoredPosition += visible ? kv.Value : -kv.Value;
                 movedApplied = visible;
             }
-            if (!NavFixed) return;
-            if (Source) Source.navigation = visible ? LinkedSourceNav : SourceNav;
-            if (Neighbour) Neighbour.navigation = visible ? LinkedNeighbourNav : NeighbourNav;
+            if (!NavFixed || !Clone) return;
+            if (visible) Link(); else Unlink();
+        }
+
+        private Selectable Next(Navigation n) => Horizontal ? n.selectOnRight : n.selectOnDown;
+        private Selectable Prev(Navigation n) => Horizontal ? n.selectOnLeft : n.selectOnUp;
+        private void SetNext(ref Navigation n, Selectable s) { if (Horizontal) n.selectOnRight = s; else n.selectOnDown = s; }
+        private void SetPrev(ref Navigation n, Selectable s) { if (Horizontal) n.selectOnLeft = s; else n.selectOnUp = s; }
+
+        /// <summary>source → clone → what came after the source; that one's way back now leads to the clone.</summary>
+        private void Link()
+        {
+            if (!Source || Source.navigation.mode != Navigation.Mode.Explicit) return;
+            var sn = Source.navigation;
+            var next = Next(sn);
+            if (next == Clone) return;
+            var cn = Clone.navigation;
+            cn.mode = Navigation.Mode.Explicit;
+            SetPrev(ref cn, Source);
+            SetNext(ref cn, next);
+            Clone.navigation = cn;
+            SetNext(ref sn, Clone);
+            Source.navigation = sn;
+            if (next && next.navigation.mode == Navigation.Mode.Explicit && Prev(next.navigation) == Source)
+            {
+                var nn = next.navigation;
+                SetPrev(ref nn, Clone);
+                next.navigation = nn;
+            }
+        }
+
+        /// <summary>The buttons either side point at each other again, where they pointed at the clone.</summary>
+        private void Unlink()
+        {
+            var cn = Clone.navigation;
+            Selectable prev = Prev(cn), next = Next(cn);
+            if (prev && prev.navigation.mode == Navigation.Mode.Explicit && Next(prev.navigation) == Clone)
+            {
+                var pn = prev.navigation;
+                SetNext(ref pn, next);
+                prev.navigation = pn;
+            }
+            if (next && next.navigation.mode == Navigation.Mode.Explicit && Prev(next.navigation) == Clone)
+            {
+                var nn = next.navigation;
+                SetPrev(ref nn, prev);
+                next.navigation = nn;
+            }
         }
     }
 
@@ -48,7 +97,7 @@ namespace ModdingToolkit
         /// </summary>
         internal static ClonedButton Clone(Button source, string label, UnityAction onClick, bool place = true)
         {
-            var bc = new ClonedButton { Source = source, SourceNav = source.navigation };
+            var bc = new ClonedButton { Source = source };
             // A button wrapped alone in a holder that sits in the layout: clone the holder.
             var unit = source.transform;
             var p = unit.parent;
@@ -57,15 +106,17 @@ namespace ModdingToolkit
             // The staging parent stays inactive, so no Awake/OnEnable (localizers) runs on the copy before it's fixed.
             var staging = new GameObject("ModdingToolkit staging");
             staging.SetActive(false);
+            GameObject go = null;
             try
             {
-                var go = UnityEngine.Object.Instantiate(unit.gameObject, staging.transform, false);
+                bc.Upper = IsUpper(FirstText(unit.gameObject));
+                go = UnityEngine.Object.Instantiate(unit.gameObject, staging.transform, false);
                 go.name = label + Suffix;
                 StripLocalizers(go);
                 var btn = go.GetComponentInChildren<Button>(true);
                 btn.onClick = new Button.ButtonClickedEvent();
                 btn.onClick.AddListener(onClick);
-                SetLabel(go, label);
+                SetLabel(go, label, bc.Upper);
                 go.transform.SetParent(parent, false);
                 go.transform.SetSiblingIndex(unit.GetSiblingIndex() + 1);
                 bc.Unit = go;
@@ -74,34 +125,22 @@ namespace ModdingToolkit
                 var layout = parent.GetComponent<LayoutGroup>();
                 bool horizontal = layout is HorizontalLayoutGroup;
                 if (horizontal) ButtonRowFit.Attach((HorizontalLayoutGroup)layout);
-                if (!layout) bc.Moved = PlaceWithoutLayout(go.transform as RectTransform, unit as RectTransform);
+                if (!layout) bc.Moved = PlaceWithoutLayout(go.transform as RectTransform, unit as RectTransform, out horizontal);
 
-                var nav = source.navigation;
-                if (nav.mode == Navigation.Mode.Explicit)
+                if (source.navigation.mode == Navigation.Mode.Explicit)
                 {
-                    var next = horizontal ? nav.selectOnRight : nav.selectOnDown;
-                    var cn = nav;
-                    if (horizontal) { cn.selectOnLeft = source; cn.selectOnRight = next; } else { cn.selectOnUp = source; cn.selectOnDown = next; }
-                    btn.navigation = cn;
-                    var sn = nav;
-                    if (horizontal) sn.selectOnRight = btn; else sn.selectOnDown = btn;
-                    bc.LinkedSourceNav = sn;
-                    if (next)
-                    {
-                        bc.Neighbour = next;
-                        bc.NeighbourNav = next.navigation;
-                        var nn = next.navigation;
-                        if (nn.mode == Navigation.Mode.Explicit)
-                        {
-                            if (horizontal && nn.selectOnLeft == source) nn.selectOnLeft = btn;
-                            if (!horizontal && nn.selectOnUp == source) nn.selectOnUp = btn;
-                        }
-                        bc.LinkedNeighbourNav = nn;
-                    }
+                    bc.Horizontal = horizontal;
                     bc.NavFixed = true;
                     bc.SetVisible(true);
                 }
                 return bc;
+            }
+            catch
+            {
+                // Nothing half-made stays behind with the mod's click wired to it.
+                if (go) UnityEngine.Object.Destroy(go);
+                bc.Unit = null; bc.Clone = null;
+                throw;
             }
             finally { UnityEngine.Object.Destroy(staging); }
         }
@@ -112,9 +151,10 @@ namespace ModdingToolkit
         /// nearer (0.9's row is at the right edge, so the source and the buttons left of it move one step left). Otherwise, a column: below
         /// the lowest button, one step down. Returns the buttons it moved, with how far.
         /// </summary>
-        private static List<KeyValuePair<RectTransform, Vector2>> PlaceWithoutLayout(RectTransform clone, RectTransform src)
+        private static List<KeyValuePair<RectTransform, Vector2>> PlaceWithoutLayout(RectTransform clone, RectTransform src, out bool row)
         {
             var moved = new List<KeyValuePair<RectTransform, Vector2>>();
+            row = false;
             if (!clone || !src) return moved;
             var buttons = new List<RectTransform>();
             foreach (Transform t in src.parent)
@@ -123,6 +163,7 @@ namespace ModdingToolkit
             var line = buttons.FindAll(b => Mathf.Abs(b.localPosition.y - src.localPosition.y) < h * 0.25f);
             if (line.Count >= 2)
             {
+                row = true;
                 line.Sort((a, b) => a.localPosition.x.CompareTo(b.localPosition.x));
                 float step = float.MaxValue;
                 for (int i = 1; i < line.Count; i++) { float d = line[i].localPosition.x - line[i - 1].localPosition.x; if (d > 1f && d < step) step = d; }
@@ -165,15 +206,24 @@ namespace ModdingToolkit
                     UnityEngine.Object.DestroyImmediate(c);
         }
 
-        internal static void SetLabel(GameObject go, string text)
+        /// <summary>Sets every text in the copy. With <paramref name="upper"/> unset, each text keeps its own casing style ("OPTIONS" becomes "MODS").</summary>
+        internal static void SetLabel(GameObject go, string text, bool? upper = null)
         {
-            foreach (var t in go.GetComponentsInChildren<TMP_Text>(true)) t.text = Cased(t.text, text);
-            foreach (var t in go.GetComponentsInChildren<Text>(true)) t.text = Cased(t.text, text);
+            foreach (var t in go.GetComponentsInChildren<TMP_Text>(true)) t.text = Cased(upper ?? IsUpper(t.text), text);
+            foreach (var t in go.GetComponentsInChildren<Text>(true)) t.text = Cased(upper ?? IsUpper(t.text), text);
         }
 
-        // Keep the source's casing style: "OPTIONS" becomes "MODS".
-        private static string Cased(string old, string text) =>
-            !string.IsNullOrEmpty(old) && old.ToUpperInvariant() == old && old.ToLowerInvariant() != old ? text.ToUpperInvariant() : text;
+        private static string FirstText(GameObject go)
+        {
+            var tmp = go.GetComponentInChildren<TMP_Text>(true);
+            if (tmp) return tmp.text;
+            var t = go.GetComponentInChildren<Text>(true);
+            return t ? t.text : null;
+        }
+
+        private static bool IsUpper(string s) => !string.IsNullOrEmpty(s) && s.ToUpperInvariant() == s && s.ToLowerInvariant() != s;
+
+        private static string Cased(bool upper, string text) => upper ? text.ToUpperInvariant() : text;
 
         internal static bool HasPersistent(Button b, string method)
         {

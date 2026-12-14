@@ -11,6 +11,8 @@ namespace ModdingToolkit
     /// </summary>
     public enum ModSendResult
     {
+        /// <summary>Something in the toolkit failed; it's in the log, and nothing was sent. Also what a variable holds before it's set.</summary>
+        Failed = 0,
         /// <summary>Accepted for a machine with the toolkit and the channel.</summary>
         Queued,
         /// <summary>
