@@ -152,9 +152,9 @@ namespace ModdingToolkit
             float rim = h.HighlightRimColor.a > 0f ? Mathf.Max(1f, Mathf.Round(RimPx * scale)) : 0f;
             float outer = rim + (h.HighlightColor.a > 0f ? Mathf.Max(1f, Mathf.Round(BandPx * scale)) : 0f);
             // Not GL.GetGPUProjectionMatrix: SetViewProjectionMatrices converts for the GPU and the target itself, and a second
-            // conversion remaps depth twice. The unjittered matrix, so a temporal AA jitter doesn't shimmer the outline.
+            // conversion remaps depth twice.
             var view = cam.worldToCameraMatrix;
-            var proj = cam.nonJitteredProjectionMatrix;
+            var proj = Unjittered(cam, rect);
 
             var cb = st.Buffer;
             cb.Clear();
@@ -163,6 +163,26 @@ namespace ModdingToolkit
             if (rim > 0f) Pass(cb, h, view, proj, st, rect, rim, st.Rim, h.HighlightRimColor);
             cb.SetGlobalFloat(GuiZTest, zTest);
             st.Filled = true;
+        }
+
+        /// <summary>
+        /// The camera's projection without a temporal AA jitter, so the outline doesn't shimmer. The game's CTAA sets
+        /// nonJitteredProjectionMatrix every frame while it's on, but nothing resets it when CTAA goes off: after split-screen
+        /// it kept the half-width aspect and stretched the outline 2x sideways (1.0.0.3, toolkit 0.4.2 and 0.4.3). A jitter
+        /// only moves m02 and m12, by under a few pixels, so the unjittered matrix is used only when it agrees with the live
+        /// one apart from that; otherwise it's stale and the live matrix is right.
+        /// </summary>
+        internal static Matrix4x4 Unjittered(Camera cam, Rect rect)
+        {
+            var live = cam.projectionMatrix;
+            var nj = cam.nonJitteredProjectionMatrix;
+            for (int i = 0; i < 16; i++)
+            {
+                if (i == 8 || i == 9) continue;   // m02 and m12 (column-major)
+                if (Mathf.Abs(live[i] - nj[i]) > 1e-4f * Mathf.Max(1f, Mathf.Abs(live[i]))) return live;
+            }
+            if (Mathf.Abs(live.m02 - nj.m02) > 8f / Mathf.Max(1f, rect.width) || Mathf.Abs(live.m12 - nj.m12) > 8f / Mathf.Max(1f, rect.height)) return live;
+            return nj;
         }
 
         /// <summary>The silhouette grown by <paramref name="radius"/> pixels, minus the silhouette, blitted in one colour.</summary>

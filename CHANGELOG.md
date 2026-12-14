@@ -15,6 +15,9 @@ The map's own icons. Nothing public from 0.4.3 changed.
   - Hiding wins over the game's own visibility changes and over other filters.
   - Filters last across worlds.
 
+**Fixed**
+- **The `ModInteract` outline could be drawn twice as wide and off its object** (0.4.2 and 0.4.3). It read the camera's unjittered projection, which the game's CTAA anti-aliasing stops updating when it's switched off. After split-screen, that stale matrix kept the half-width aspect. The outline now uses that matrix only when it matches the camera's live one. Seen on 1.0.0.3.
+
 ## 0.4.3 (2026-12-14)
 
 Map icons. Nothing public from 0.4.2 changed.

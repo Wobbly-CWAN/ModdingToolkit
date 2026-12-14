@@ -377,6 +377,22 @@ namespace ToolkitSelfTest
                     $"around the box: band {on[0]}, rim {on[1]}; elsewhere: band {stray[0]}, rim {stray[1]} (scenery {offStray[0]} / {offStray[1]}); {whereOne}");
                 Check("interact: Highlight = false draws nothing around the box", off[0] < 5 && off[1] < 5, $"band {off[0]}, rim {off[1]}");
                 Check("interact: the inside is cut out: the box itself shows, not the outline", !IsColor(centre, Magenta) && !IsColor(centre, Cyan), centre.ToString());
+
+                // A stale unjittered matrix. The game's CTAA sets nonJitteredProjectionMatrix every frame while it's on, and
+                // nothing resets it when CTAA goes off: after split-screen it kept the half-width aspect and the outline was
+                // drawn 2x wide, off the box (1.0.0.3). Recreated here, with an offset too so it shows wherever the box is.
+                var liveProj = cam.projectionMatrix;
+                var stale = liveProj; stale.m00 *= 2f; stale.m02 += 0.4f;
+                bool ctaaOn = cam.GetComponents<MonoBehaviour>().Any(m => m && m.enabled && m.GetType().Name == "CTAA_PC");
+                cam.nonJitteredProjectionMatrix = stale;
+                int[] st = null, stStray = null;
+                yield return Where(cam, box, new[] { Magenta, Cyan }, (i, o) => { st = i; stStray = o; });
+                string whereStale = LastWhere;
+                cam.nonJitteredProjectionMatrix = liveProj;
+                Info($"interact: with a stale unjittered matrix (CTAA {(ctaaOn ? "on: it replaces the matrix every frame" : "off")}): around the box {st[0]} / {st[1]}, elsewhere {stStray[0]} / {stStray[1]}");
+                Check("interact: a stale unjittered projection (CTAA switched off) doesn't move the outline off the box",
+                    st[0] > 150 && st[1] > 80 && stStray[0] - offStray[0] < 10 && stStray[1] - offStray[1] < 10,
+                    $"around the box {st[0]} / {st[1]}, elsewhere {stStray[0]} / {stStray[1]}; {whereStale}");
                 int[] greenBase = null;
                 yield return Where(cam, box, new[] { Green }, (i, o) => greenBase = i);
                 h.HighlightColor = Green;
