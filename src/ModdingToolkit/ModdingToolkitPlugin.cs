@@ -87,6 +87,7 @@ namespace ModdingToolkit
 
         private void Update()
         {
+            InteractFeature.Tick();
             if (labelBroken || showModdedLabel == null || !showModdedLabel.Value) { menuVisible = false; return; }
             if (Time.unscaledTime < nextMenuCheck) return;
             nextMenuCheck = Time.unscaledTime + 1f;

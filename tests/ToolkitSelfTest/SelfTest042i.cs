@@ -179,6 +179,7 @@ namespace ToolkitSelfTest
             Check("interact: ModInteract is available", ModInteract.Available);
             Info($"interact: the outline is {(ModInteract.HighlightAvailable ? "available" : "NOT available")}");
             Check("interact: the outline is available (its shaders and the UI material exist, ModCameras is on)", ModInteract.HighlightAvailable, "mask shader " + OutlineShader());
+            Check("interact: the outline's mask uses Hidden/BlitCopy (Internal-Colored, the fallback, is tinted by vertex colours)", OutlineShader() == "Hidden/BlitCopy", OutlineShader());
             string internals0 = Internals();
             Info("interact: toolkit bookkeeping at the start: " + internals0);
             Check("interact: the default colours are the game's selected button: pale yellow #FFF386 and dark brown #4D2600",
@@ -275,11 +276,28 @@ namespace ToolkitSelfTest
                     $"around the box: band {on[0]}, rim {on[1]}; elsewhere: band {stray[0]}, rim {stray[1]}");
                 Check("interact: Highlight = false draws nothing", off[0] < 5 && off[1] < 5, $"band {off[0]}, rim {off[1]}");
                 Check("interact: the inside is cut out: the box itself shows, not the outline", !IsColor(centre, Magenta) && !IsColor(centre, Cyan), centre.ToString());
+                int[] greenBase = null;
+                yield return Where(cam, box, new[] { Green }, (i, o) => greenBase = i);
                 h.HighlightColor = Green;
                 int[] live = null, liveStray = null;
                 yield return Where(cam, box, new[] { Green, Magenta }, (i, o) => { live = i; liveStray = o; });
                 h.HighlightColor = Magenta;
-                Check("interact: HighlightColor set on the handle shows from the next frame", live[0] > 150 && live[1] < 5, $"green {live[0]}, magenta {live[1]}");
+                Check("interact: HighlightColor set on the handle shows from the next frame", live[0] - greenBase[0] > 150 && live[1] < 5,
+                    $"green {live[0]} (scenery alone {greenBase[0]}), magenta {live[1]}");
+
+                // vertex colours: a mesh whose every vertex colour is clear. Internal-Colored multiplies by them and would draw
+                // nothing; the BlitCopy mask ignores them.
+                var mf = box.GetComponent<MeshFilter>();
+                var cube = mf.sharedMesh;
+                var tinted = UnityEngine.Object.Instantiate(cube);
+                tinted.colors = Enumerable.Repeat(Color.clear, tinted.vertexCount).ToArray();
+                mf.sharedMesh = tinted;
+                int[] vc = null, vcStray = null;
+                yield return Where(cam, box, new[] { Magenta, Cyan }, (i, o) => { vc = i; vcStray = o; });
+                mf.sharedMesh = cube;
+                UnityEngine.Object.Destroy(tinted);
+                Check("interact: a mesh with clear vertex colours still gets the whole outline", vc[0] > 150 && vc[1] > 80,
+                    $"band {vc[0]}, rim {vc[1]} (mask shader {OutlineShader()})");
 
                 // a use: once, from player 1
                 yield return WaitFor(() => h.IsTargetedBy(p1), 2f);

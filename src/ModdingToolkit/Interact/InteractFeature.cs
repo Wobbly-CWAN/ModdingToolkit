@@ -175,6 +175,26 @@ namespace ModdingToolkit
             if (dead != null) foreach (var key in dead) { Interactors.Remove(key); Shown.Remove(key); }
         }
 
+        private static float nextTick;
+
+        /// <summary>
+        /// Once a second, from the plugin's Update (never inside the game's scan, which may still read the target): ends
+        /// handles whose target is gone, and re-reads targets still missing a collider, so a late one clears the Error even
+        /// where nothing else looks at the target.
+        /// </summary>
+        internal static void Tick()
+        {
+            if (!Ready || Live.Count == 0 || Time.unscaledTime < nextTick) return;
+            nextTick = Time.unscaledTime + 1f;
+            try
+            {
+                PruneDead();
+                foreach (var h in Live)
+                    if (h.Error != null && h.Error.StartsWith(ColliderErrorStart, StringComparison.Ordinal)) Fresh(h);
+            }
+            catch (Exception e) { Warn("tick", "the once-a-second check: " + e.Message); }
+        }
+
         /// <summary>Reads the target's renderers and colliders again (a mod can add them after Add), at most once a second.</summary>
         internal static void Fresh(ModInteractable h)
         {
