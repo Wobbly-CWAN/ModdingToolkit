@@ -17,13 +17,12 @@ namespace ModdingToolkit
         private static readonly object Handle = new object();
         private readonly ConsoleWindow window = new ConsoleWindow();
         private object locked;              // player 1's PlayerControllerInputManager while we hold it, typed object on purpose
-        private bool keyboardOff, mouseOff; // Rewired controllers we turned off
-        private bool releasePending;        // closed: give them back once the keys that closed it are up
         private bool savedVisible;
         private CursorLockMode savedLock;
         private int toggledFrame = -1;
         private bool sceneClosing;          // closed by a full scene load: the cursor snapshot belongs to the old scene
         private int errors;
+        private bool dropFocus;           // closed: IMGUI's focus is dropped at the next OnGUI
 
         private void Awake()
         {
@@ -43,7 +42,7 @@ namespace ModdingToolkit
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
             Close();
-            GiveKeyboardMouseBack();
+            KeyboardHold.ReleaseAll();
             ConsoleLog.Stop();
             if (Instance == this) Instance = null;
         }
@@ -69,7 +68,6 @@ namespace ModdingToolkit
                     if (WindowOpen) Close(); else Open();
                 }
                 if (WindowOpen) Hold();
-                else if (releasePending && !ClosingKeysHeld()) GiveKeyboardMouseBack();
             }
             catch (Exception e) { Fail("update", e); }
         }
@@ -82,14 +80,19 @@ namespace ModdingToolkit
 
         private void OnGUI()
         {
-            if (!WindowOpen) return;
+            if (!WindowOpen)
+            {
+                if (dropFocus) { dropFocus = false; try { window.DropFocus(); } catch { } }
+                return;
+            }
             try
             {
                 GUI.depth = -1000;   // above the debug screen and other IMGUI, and first to get the events
                 var e = Event.current;
                 // The key that opened it this frame must not reach the input line.
                 if (Time.frameCount == toggledFrame && (e.type == EventType.KeyDown || e.type == EventType.KeyUp)) { e.Use(); return; }
-                if (!window.Draw()) Close();
+                // Esc, the console key (also seen here, in case the frame's Update missed it) or the X.
+                if (!window.Draw()) { toggledFrame = Time.frameCount; Close(); }
             }
             catch (Exception ex) { Fail("drawing", ex); Close(); }
         }
@@ -98,7 +101,6 @@ namespace ModdingToolkit
         {
             if (WindowOpen) return;
             WindowOpen = true;
-            releasePending = false;
             savedVisible = Cursor.visible;
             savedLock = Cursor.lockState;
             window.OnOpen();
@@ -109,13 +111,13 @@ namespace ModdingToolkit
         {
             if (!WindowOpen) return;
             WindowOpen = false;
+            dropFocus = true;
             // With a live player, Unlock sets the cursor by the game's own rule (a menu opened by a pad meanwhile keeps it);
             // with none (main menu, loading), put back the cursor as it was when the window opened.
             bool gameSetCursor = ReleasePlayer();
             if (!sceneClosing && !gameSetCursor) { Cursor.visible = savedVisible; Cursor.lockState = savedLock; }
-            // Giving Rewired the keyboard back while Esc is still down would read as a fresh press (the pause menu).
-            releasePending = keyboardOff || mouseOff;
-            if (releasePending && !ClosingKeysHeld()) GiveKeyboardMouseBack();
+            // Rewired gets the keyboard back once the keys that closed the window are up (KeyboardHold).
+            KeyboardHold.Give(Handle);
         }
 
         /// <summary>Each frame while open: player 1 may appear, change or go; Rewired controllers may be turned back on.</summary>
@@ -133,8 +135,7 @@ namespace ModdingToolkit
                 }
             }
             catch (Exception e) { Fail("turning off player 1's input", e); }
-            try { ConsoleGame.HoldKeyboardMouse(ref keyboardOff, ref mouseOff); }
-            catch (Exception e) { Fail("turning off Rewired's keyboard and mouse", e); }
+            KeyboardHold.Take(Handle, mouse: true);
             KeepCursor();
         }
 
@@ -148,26 +149,10 @@ namespace ModdingToolkit
             catch (Exception e) { Fail("giving player 1's input back", e); return false; }
         }
 
-        private void GiveKeyboardMouseBack()
-        {
-            bool kb = keyboardOff, ms = mouseOff;
-            keyboardOff = mouseOff = releasePending = false;
-            if (!kb && !ms) return;
-            try { ConsoleGame.ReleaseKeyboardMouse(kb, ms); }
-            catch (Exception e) { Fail("giving Rewired's keyboard and mouse back", e); }
-        }
-
         private static void KeepCursor()
         {
             if (!Cursor.visible) Cursor.visible = true;
             if (Cursor.lockState == CursorLockMode.Locked) Cursor.lockState = CursorLockMode.Confined;
-        }
-
-        private static bool ClosingKeysHeld()
-        {
-            var key = ConsoleFeature.Key?.Value.MainKey ?? KeyCode.None;
-            return Input.GetKey(KeyCode.Escape) || Input.GetKey(KeyCode.Return) || Input.GetKey(KeyCode.KeypadEnter)
-                || (key != KeyCode.None && Input.GetKey(key)) || Input.GetMouseButton(0) || Input.GetMouseButton(1) || Input.GetMouseButton(2);
         }
 
         private static bool Alive(object o) => o != null && (!(o is UnityEngine.Object u) || u != null);

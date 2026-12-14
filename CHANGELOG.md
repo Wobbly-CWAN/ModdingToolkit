@@ -20,8 +20,16 @@ The message layer and typed messages. Nothing public from 0.4.4 changed.
   - Between 0.4.5 machines messages go as plain frames, up to 1000 bytes, and can carry the target player.
   - Ordered, recovered delivery of messages up to 1 MB is built in, but stays off until the two-PC test: hidden option `Network/OrderedDelivery`.
   - Older toolkits get the same frames as before.
+- **`ModNotify`: text on a player's screen, prompts and an input line,** in that player's own view (split-screen too), in the game's font:
+  - `Show(mod, player, place, text, options)`: the **feed** (8 lines at the left above the minimap, newest at the bottom, each fading after its own time), **Center** (one message, like a countdown) or **UpperCenter** (one headline). A new message in Center or UpperCenter replaces the old. `Seconds` (0: until cleared) and `Color` options; `Clear(mod, player, place)` takes off only that mod's text.
+  - `Prompt(mod, player, title, text, choices, done, options)`: the game's own prompt with 0 to 8 choices (0 shows the game's OK; from 4 they stand in two columns). One at a time per player, after any prompt already open. `done` runs exactly once with the choice or how it ended (`Closed`, `ClosedByGame`, `TimedOut`, `PlayerLeft`, `WorldUnloaded`, `NotShown`). `TimeoutSeconds`; the `ModPrompt` handle can `Close()`.
+  - `Input(mod, player, label, done, options)`: a text line under the feed (`Custom Text> …`) for player 1, who has the keyboard. Enter sends, Esc cancels; the player's movement and camera are off while typing. `IsTyping` tells other mods to keep their keys off.
+  - From the host, `Show`, `Clear` and `Prompt` reach other machines' players (they need toolkit 0.4.5 there, else `PeerTooOld`); a remote prompt's answer comes back to the host, and it times out after 60 s by default.
+- **The console window:** the input line has the keys as soon as the window opens (it could need a click after an earlier open), the console key (F6) closes it as well as Esc, and a small X in the corner closes it.
 
 **Fixed**
+- ModMap: Space's museum icon (`SpaceMuseum`) is a Museum entry, not a Shop.
+- ModMap: `GameSprite("waypoint")` and `GameSprite("player")` are read again in each world instead of keeping the first world's sprite.
 - **A game exception passed on by a toolkit patch lost its stack trace** (0.4.1 to 0.4.4). The toolkit's finalizers on `GameplayCameraManager.AssignActive`/`UnassignActive` and `SaveGameManager.ApplyAllSettings` hand the game's own exception on unchanged, but Harmony's rethrow reset its trace to the patched method. So the game's NullReferenceException in `WobblyTerrain.OnApplySettings`, when a world unloads, was logged as if it came from `UnassignActive`. The trace now starts where the game threw. The exception is the same object, with the same type and message.
 
 ## 0.4.4 (2026-12-14)

@@ -197,7 +197,11 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.4 map entries and filters", MapEntryChecks044(), 180f);
             yield return Guard("0.4.5 typed messages", TypedChecks045());
             yield return Guard("0.4.5 game exceptions keep their trace", TraceChecks045());
+            yield return Guard("0.4.5 on-screen text", NotifyChecks045(), 240f);
+            yield return Guard("0.4.5 on-screen text, split-screen", NotifySplitChecks045(), 240f);
+            yield return Guard("0.4.5 console focus and close", ConsoleChecks045(), 60f);
             yield return Guard("0.4.5 player reads", PlayerReadChecks045());
+            if (ProbeWanted) yield return Guard("notifyprobe", NotifyProbe(), 400f);   // a design probe, only with Only = notifyprobe
             yield return Guard("0.4.5 trips between worlds", TravelChecks045());
             yield return Guard("0.4.3 map in split-screen", MapSplitChecks043(), 300f);
             yield return Guard("0.4.4 map filters in split-screen", MapEntrySplitChecks044(), 300f);

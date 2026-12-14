@@ -74,15 +74,17 @@ namespace ModdingToolkit
         }
 
         /// <summary>
-        /// Turns off Rewired's keyboard and mouse, so typing and clicking reach no game action (pause, map, emotes, the game's
-        /// menus under the window). Sets the flags for the ones it turned off; leaves ones already off alone.
+        /// Turns off Rewired's keyboard (and the mouse when asked), so typing and clicking reach no game action (pause, map,
+        /// emotes, the game's menus under the window). Sets the flags for the ones it turned off; leaves ones already off alone.
+        /// Through <see cref="KeyboardHold"/>, which counts who holds them.
         /// </summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static void HoldKeyboardMouse(ref bool keyboard, ref bool mouse)
+        internal static void HoldKeyboardMouse(ref bool keyboard, ref bool mouse, bool withMouse)
         {
             if (!ReInput.isReady) return;
             var kb = ReInput.controllers.Keyboard;
             if (kb != null && kb.enabled) { kb.enabled = false; keyboard = true; }
+            if (!withMouse) return;
             var ms = ReInput.controllers.Mouse;
             if (ms != null && ms.enabled) { ms.enabled = false; mouse = true; }
         }

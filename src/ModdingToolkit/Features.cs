@@ -18,6 +18,7 @@ namespace ModdingToolkit
             Start("interact", () => InteractFeature.Init(plugin));
             Start("map icons", () => MapFeature.Init(plugin));
             Start("map icon list and filters", () => MapEntries.Init(plugin));
+            Start("on-screen text", () => NotifyFeature.Init(plugin));
             Start("Mods window", () => SettingsFeature.Init(plugin));
             Start("in-game mods menu", () => MenuFeature.Init(plugin));
             Start("debug screen", () => DebugFeature.Init(plugin));

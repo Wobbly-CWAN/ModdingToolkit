@@ -45,11 +45,22 @@ namespace ModdingToolkit
         private readonly List<string> history = new List<string>();
         private int histPos = -1;
         private string draft = "";
-        private bool focusPending, caretToEnd;
+        private bool caretToEnd;
+        private int ourId;
 
-        internal void OnOpen() { focusPending = true; stick = true; histPos = -1; }
+        /// <summary>For the self-test: the focused control's name at the last Repaint ("toolkit_console_input" when typing goes in).</summary>
+        internal static string FocusSeen = "";
 
-        /// <summary>Draws the window and handles its keys. Returns false when Esc asked to close it.</summary>
+        internal void OnOpen() { caretToEnd = true; stick = true; histPos = -1; FocusSeen = ""; }
+
+        /// <summary>On close: drop IMGUI's keyboard focus if the input line still has it, so the next open starts clean.</summary>
+        internal void DropFocus()
+        {
+            if (ourId != 0 && GUIUtility.keyboardControl == ourId) GUIUtility.keyboardControl = 0;
+            ourId = 0;
+        }
+
+        /// <summary>Draws the window and handles its keys. Returns false when Esc, the console key or the X asked to close it.</summary>
         internal bool Draw()
         {
             var e = Event.current;
@@ -68,18 +79,21 @@ namespace ModdingToolkit
                 GUI.color = oldColor;
             }
 
-            // Header: hints and two buttons.
+            // Header: hints and three buttons (Copy, Clear, a small X that closes).
             float bh = rowH + pad;
             var copyC = new GUIContent("Copy");
             var clearC = new GUIContent("Clear");
+            var closeC = new GUIContent("X", "Close");
             float copyW = button.CalcSize(copyC).x + pad * 2, clearW = button.CalcSize(clearC).x + pad * 2;
-            var clearR = new Rect(w - pad - clearW, pad, clearW, bh);
+            var closeR = new Rect(w - pad - bh, pad, bh, bh);
+            var clearR = new Rect(closeR.x - pad * 2 - clearW, pad, clearW, bh);
             var copyR = new Rect(clearR.x - pad - copyW, pad, copyW, bh);
             string tip = Time.realtimeSinceStartup < copiedUntil ? "Copied to the clipboard."
-                : "Enter runs, Up/Down: history, drag to select, Ctrl+C or right-click copies, Esc closes. Try help or config.";
+                : $"Enter runs, Up/Down: history, drag to select, Ctrl+C or right-click copies, {ConsoleFeature.KeyName} or Esc closes. Try help or config.";
             GUI.Label(new Rect(pad, pad + (bh - rowH) / 2f, copyR.x - pad * 2, rowH), "Console   " + tip, hint);
             if (GUI.Button(copyR, copyC, button)) Copy(hasSel ? Selected() : All());
             if (GUI.Button(clearR, clearC, button)) { ConsoleLog.Clear(); hasSel = false; }
+            bool closeAsked = GUI.Button(closeR, closeC, button);
 
             float inputH = rowH + pad * 2;
             var inputR = new Rect(pad, h - pad - inputH, w - pad * 2, inputH);
@@ -91,7 +105,7 @@ namespace ModdingToolkit
             // Clicks and the wheel on the panel stop here, so nothing under it reacts.
             if ((e.type == EventType.MouseDown || e.type == EventType.MouseUp || e.type == EventType.MouseDrag || e.type == EventType.ScrollWheel)
                 && panel.Contains(e.mousePosition)) e.Use();
-            return true;
+            return !closeAsked;
         }
 
         // ---- keys (before the text field sees them) ----
@@ -99,7 +113,7 @@ namespace ModdingToolkit
         private bool Keys(Event e)
         {
             var k = e.keyCode;
-            if (k == KeyCode.Escape) { e.Use(); return false; }
+            if (k == KeyCode.Escape || ConsoleFeature.IsKey(e)) { e.Use(); return false; }
             if (k == KeyCode.Return || k == KeyCode.KeypadEnter)
             {
                 var line = input;
@@ -382,13 +396,18 @@ namespace ModdingToolkit
             if (e.type == EventType.MouseDown && fr.Contains(e.mousePosition)) hasSel = false;
             GUI.SetNextControlName(InputName);
             input = GUI.TextField(fr, input ?? "", field);
-            if (focusPending || (GUIUtility.keyboardControl == 0 && e.type == EventType.Repaint))
+            // The input line always has the keys while the window is open: nothing else in it takes typing (copy is Ctrl+C in
+            // Keys, selecting the log is a mouse drag). Refocusing whenever it's lost, at Layout (before the frame's key events)
+            // and Repaint, covers a stale focus id left from an earlier open or from another IMGUI window.
+            bool ours = GUI.GetNameOfFocusedControl() == InputName;
+            if (ours && e.type == EventType.Repaint) ourId = GUIUtility.keyboardControl;
+            if (e.type == EventType.Repaint) FocusSeen = ours ? InputName : "other:" + GUIUtility.keyboardControl;
+            if (!ours && GUIUtility.hotControl == 0 && (e.type == EventType.Layout || e.type == EventType.Repaint))
             {
                 GUI.FocusControl(InputName);
                 caretToEnd = true;
-                if (e.type == EventType.Repaint) focusPending = false;
             }
-            else if (caretToEnd && GUI.GetNameOfFocusedControl() == InputName)
+            else if (caretToEnd && ours)
             {
                 if (GUIUtility.GetStateObject(typeof(TextEditor), GUIUtility.keyboardControl) is TextEditor te)
                 {

@@ -30,7 +30,10 @@ namespace ModdingToolkit
         NotReadyYet,
         /// <summary>The other machine has the toolkit but not this channel (the mod isn't installed there).</summary>
         NoChannel,
-        /// <summary>The other machine's toolkit can't take this message: over 1000 bytes needs ordered delivery on both.</summary>
+        /// <summary>
+        /// The other machine's toolkit can't take this: over 1000 bytes needs ordered delivery on both, or a toolkit feature it
+        /// predates (<see cref="ModNotify"/> needs 0.4.5 there).
+        /// </summary>
         PeerTooOld,
         /// <summary>Over what the other machine takes, or over 1 MB.</summary>
         TooLarge,

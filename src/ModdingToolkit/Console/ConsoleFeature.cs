@@ -65,6 +65,24 @@ namespace ModdingToolkit
 
         internal static bool KeyDown() => Key != null && Key.Value.IsDown();
 
+        /// <summary>The console key's name for hints ("F6").</summary>
+        internal static string KeyName
+        {
+            get { try { var k = Key?.Value ?? KeyboardShortcut.Empty; return k.MainKey == KeyCode.None ? "Esc" : k.ToString(); } catch { return "F6"; } }
+        }
+
+        /// <summary>An IMGUI key event for the console key with exactly its modifiers.</summary>
+        internal static bool IsKey(Event e)
+        {
+            if (Key == null || e == null || e.type != EventType.KeyDown) return false;
+            var k = Key.Value;
+            if (k.MainKey == KeyCode.None || e.keyCode != k.MainKey) return false;
+            bool Wants(KeyCode l, KeyCode r) => System.Linq.Enumerable.Contains(k.Modifiers, l) || System.Linq.Enumerable.Contains(k.Modifiers, r);
+            return Wants(KeyCode.LeftControl, KeyCode.RightControl) == e.control
+                && Wants(KeyCode.LeftShift, KeyCode.RightShift) == e.shift
+                && Wants(KeyCode.LeftAlt, KeyCode.RightAlt) == e.alt;
+        }
+
         /// <summary>Called from ConsoleBehaviour.Start, after every plugin's Awake. Registers the queued commands with the library.</summary>
         internal static void OnToolkitStart()
         {
