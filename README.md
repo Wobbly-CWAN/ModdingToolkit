@@ -204,7 +204,7 @@ void Awake()
 
 void NearTornado(ModPlayer p, float closeness)
 {
-    var cam = ModCameras.All.FirstOrDefault(c => c.Player == p);
+    var cam = ModCameras.All.FirstOrDefault(c => p.Equals(c.Player));   // ModPlayer compares by NetworkId
     if (cam != null) tint.SetWeight(cam, closeness);
     p.ShakeCamera(0.5f, 0.2f * closeness);
 }
@@ -214,15 +214,15 @@ void NearTornado(ModPlayer p, float closeness)
   - `All` lists the gameplay cameras, one per local player, by `LocalPlayerId`.
   - `Count` is the game's count, which already includes a joining player.
   - `Added`, `Changed` and `Removed` fire as cameras come and go. A joining player's camera is added once the game has given it its real id. A join fires `ModGraphics.QualityReset`, `Applied`, then `Added`; a leave fires them in that order with `Removed`.
-  - `OnBeforeRender` and `OnAfterRender` give per-camera hooks: before-hooks run lowest order first, after-hooks the reverse. A hook whose handler throws stops (logged once, `Error` says why). Dispose a hook to stop it, or tie it to a `ModScope`.
+  - `OnBeforeRender` and `OnAfterRender` give per-camera hooks: before-hooks run lowest order first, after-hooks the reverse. A hook whose handler throws stops (logged once, `Error` says why), and so do your mod's other hooks with the same name. Give a before-hook and the after-hook that restores what it set the same name, so one never runs without the other. When the before-hook throws, its after-hooks run once more for that camera and then stop, so restore only what was saved that frame. Add and dispose hooks outside rendering (in `Update` or an event handler). Dispose a hook to stop it, or tie it to a `ModScope`.
   - The game rewrites fog end, fog colour, `ambientSkyColor`, the sun and moon and `QualitySettings.shadows` per camera. Anything else you set in `OnBeforeRender` (ambient mode, LOD bias, shadow distance, the skybox), restore in `OnAfterRender`.
   - `ModCamera.InAmbientTrigger` is true inside the game's ambient areas: tunnels, caves, the museum and the like.
 - **`ModGraphics`**:
   - `Options` holds the player's quality level, anti-aliasing, shadows, render distance, HDR and reflections (`Reflections` is null on 0.9.6.5).
   - `QualityReset` fires right after the game resets the quality level, before its own settings handlers; `Applied` fires after them.
-- **`ModPostFx.AddVolume`**: a global post-processing volume per camera, on that camera's layer, for cameras now and later. `Weight`, `SetWeight(camera, w)` (multiplied), `Priority`, `Enabled`, `For(camera)`. The game's own volume is priority 0. Give each camera its own profile if their values differ.
-- **`ModTime`**: `TimeOfDay` (0 morning, 90 midday, 180 evening, 270 midnight), `IsDay`, `HasCycle`, `Sun`, `Moon` and `DayChanged`. Works on online clients too. Not raised for the time a world loads with.
-- **`ModPlayer.ShakeCamera(seconds, strength, buildUp)`**: the game's own camera shake. On this PC's players anywhere; on remote players from the host.
+- **`ModPostFx.AddVolume`**: a global post-processing volume per camera, on that camera's layer, for cameras now and later. `Weight`, `SetWeight(camera, w)` (multiplied; cheap enough for every frame), `Priority`, `Enabled`, `For(camera)`. The game's own volume is priority 0. Give each camera its own profile if their values differ.
+- **`ModTime`**: `TimeOfDay` (0 morning, 90 midday, 180 evening, 270 midnight), `IsDay`, `HasCycle`, `Sun`, `Moon` and `DayChanged`. Works on online clients too. `DayChanged` isn't raised while a world loads: read `IsDay` in `ModWorld.Loaded`, then follow `DayChanged`. An online client's clock catches up with the host's for a few seconds after joining, which can raise one event after `Loaded`.
+- **`ModPlayer.ShakeCamera(seconds, strength, buildUp)`**: the game's own camera shake, lasting `seconds + buildUp` (it eases in and out over `buildUp`). On this PC's players anywhere; on remote players from the host.
 
 ## Building this repo
 

@@ -80,11 +80,13 @@ namespace ModdingToolkit
         public bool HasMod(string guid) => IsLocal ? Net.HereHas(guid) : Peer?.HasMod(guid) == true;
 
         /// <summary>
-        /// Shakes this player's camera the way the game does for explosions and quakes: for <paramref name="seconds"/>, the
-        /// camera jumps up to <paramref name="strength"/> metres (and tilts up to that many degrees) each frame, easing in and
-        /// out over <paramref name="buildUp"/> seconds. Works for this PC's players everywhere, and on the host for remote players
-        /// too (through the game's own message, so their machine needs no mod). A new shake replaces one in progress. Returns
-        /// false when it can't: a remote player seen from a client, a player that's gone, or a game version without it.
+        /// Shakes this player's camera the way the game does for explosions and quakes: the camera jumps up to
+        /// <paramref name="strength"/> metres (and tilts up to that many degrees) each frame, easing in over
+        /// <paramref name="buildUp"/> seconds, holding for <paramref name="seconds"/>, then easing out over the same build-up
+        /// time, so it lasts seconds + buildUp. Works for this PC's players everywhere, and on the host for remote players too
+        /// (through the game's own message, so their machine needs no mod). A new shake replaces one in progress. Returns false
+        /// when it can't: a remote player seen from a client, a player that's gone or has no camera yet, or a game version
+        /// without it.
         /// </summary>
         public bool ShakeCamera(float seconds, float strength, float buildUp = 0f) => PlayerActions.Shake(this, seconds, strength, buildUp);
 

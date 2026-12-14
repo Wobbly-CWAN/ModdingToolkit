@@ -18,7 +18,6 @@ namespace ModdingToolkit
     {
         internal static bool Ready;
         private static readonly List<ModVolume> Volumes = new List<ModVolume>();
-        private static bool warned;
 
         internal static void Init(ModdingToolkitPlugin plugin)
         {
@@ -88,30 +87,34 @@ namespace ModdingToolkit
             ScriptableObject profile = null;
             try { profile = v.ProfileFor(c); }
             catch (Exception e) { ModSafe.Report(v.Mod, "post-processing volume " + v.Name + ": profileFor", e); return; }
-            if (profile == null) return;
-            SafeRun(v, "making a volume", () =>
+            // profileFor is the mod's code: it may have disposed the volume, or built this camera's through a nested call.
+            if (profile == null || !v.Active || !c.Live || v.Volumes.ContainsKey(c)) return;
+            try
             {
                 var comp = MakeVolume(c, profile, v.Name);
                 if (comp != null) { v.Volumes[c] = comp; Apply(v, c, comp); }
-            });
+            }
+            catch (Exception e) { ModSafe.Report(v.Mod, "post-processing volume " + v.Name + ": making a volume", e); }
         }
 
+        /// <summary>Every camera's volume (priority, weight, enabled). Apply calls no mod code, so the dictionary can't change.</summary>
         internal static void Refresh(ModVolume v)
         {
             if (!v.Active) return;
-            foreach (var kv in v.Volumes.ToArray())
-                if (kv.Value != null) SafeRun(v, "updating a volume", () => Apply(v, kv.Key, kv.Value));
+            foreach (var kv in v.Volumes) RefreshOne(v, kv.Key, kv.Value);
         }
 
-        private static void SafeRun(ModVolume v, string what, Action a)
+        /// <summary>One camera's volume: what SetWeight needs, every frame if a mod likes, without allocating.</summary>
+        internal static void RefreshOne(ModVolume v, ModCamera c)
         {
-            try { a(); }
-            catch (Exception e)
-            {
-                if (warned) return;
-                warned = true;
-                ModdingToolkitPlugin.LogSource?.LogWarning($"[postfx] {Callbacks.Name(v.Mod)} {v.Name}: {what} failed (later problems here aren't logged): {e.Message}");
-            }
+            if (v.Active && v.Volumes.TryGetValue(c, out var comp)) RefreshOne(v, c, comp);
+        }
+
+        private static void RefreshOne(ModVolume v, ModCamera c, Component comp)
+        {
+            if (comp == null) return;
+            try { Apply(v, c, comp); }
+            catch (Exception e) { ModSafe.Report(v.Mod, "post-processing volume " + v.Name + ": updating a volume", e); }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -144,7 +147,13 @@ namespace ModdingToolkit
 
         private static void DestroyVolume(Component comp)
         {
-            try { if (comp != null) UnityEngine.Object.Destroy(comp.gameObject); } catch { }
+            try
+            {
+                if (comp == null) return;
+                comp.gameObject.SetActive(false);   // Destroy waits for the frame's end; a rebuilt volume must not blend with it meanwhile
+                UnityEngine.Object.Destroy(comp.gameObject);
+            }
+            catch { }
         }
     }
 }

@@ -186,9 +186,10 @@ namespace ToolkitSelfTest
             yield return Guard("achievements", AchievementChecks());
             yield return Guard("saves and the own-world mark", SavesChecks());
             yield return Guard("0.4 world", WorldChecks04());
-            yield return Guard("0.4.2 cameras, graphics, time", Checks042());
-            yield return Guard("0.4.2 split-screen", SplitChecks042());
-            yield return Guard("0.4 patch groups", PatchGroupChecks04());   // last: its failing groups change this mod's page and the debug screen
+            yield return Guard("0.4.1 cameras, graphics, time", Checks042());
+            yield return Guard("0.4.1 split-screen", SplitChecks042());
+            yield return Guard("0.4 patch groups", PatchGroupChecks04());   // its failing groups change this mod's page and the debug screen
+            yield return Guard("0.4.1 time on a world load", TimeReloadChecks041(), 420f);   // last: it leaves the world and loads it again
         }
 
         // ================================================================== achievements switch-off
@@ -1318,7 +1319,7 @@ namespace ToolkitSelfTest
 
         // ================================================================== harness
 
-        internal IEnumerator Guard(string what, IEnumerator e)
+        internal IEnumerator Guard(string what, IEnumerator e, float limit = 300f)
         {
             L.LogInfo($"[selftest] --- {what} ---");
             float t0 = Time.realtimeSinceStartup;
@@ -1331,7 +1332,7 @@ namespace ToolkitSelfTest
                 try { more = top.MoveNext(); }
                 catch (Exception ex) { Check($"{what}: runs without exceptions", false, ex.ToString()); yield break; }
                 if (!more) { stack.Pop(); continue; }
-                if (Time.realtimeSinceStartup - t0 > 300f) { Check($"{what}: finishes within 300 s", false); yield break; }
+                if (Time.realtimeSinceStartup - t0 > limit) { Check($"{what}: finishes within {limit:0} s", false); yield break; }
                 if (top.Current is IEnumerator nested) { stack.Push(nested); continue; }
                 yield return top.Current;
             }

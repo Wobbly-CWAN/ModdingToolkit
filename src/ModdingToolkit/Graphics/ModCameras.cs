@@ -54,8 +54,13 @@ namespace ModdingToolkit
         /// Calls <paramref name="handler"/> for each gameplay camera, each frame, after the game's own per-camera writers and
         /// before the reflection probes. Lowest <paramref name="order"/> first, so on a value two mods both set the higher order
         /// wins; equal orders run in the order they were added. Inside the handler the camera's transform includes the game's
-        /// camera shake. A handler that throws is switched off (logged once; see <see cref="ModCameraHook.Error"/>).
-        /// Dispose the handle to stop, or tie it to a <see cref="ModScope"/>: <c>scope.OnEnd(hook.Dispose)</c>.
+        /// camera shake. A handler that throws is switched off (logged once; see <see cref="ModCameraHook.Error"/>), and so
+        /// are your mod's other hooks with the same <paramref name="name"/>: give a before-hook and the after-hook that
+        /// restores what it set the same name, so one never runs without the other. When the before-hook throws, its
+        /// after-hooks still run once for that camera, then stop, so restore only what the before-hook saved that frame
+        /// (keep a saved flag). Add and dispose hooks outside rendering
+        /// (in Update, or an event handler), so a camera never runs one half of a pair. Dispose the handle to stop, or tie it
+        /// to a <see cref="ModScope"/>: <c>scope.OnEnd(hook.Dispose)</c>.
         /// </summary>
         public static ModCameraHook OnBeforeRender(BaseUnityPlugin mod, string name, Action<ModCamera> handler, int order = 0) =>
             CamerasFeature.Hook(true, mod, name, handler, order);
@@ -76,6 +81,7 @@ namespace ModdingToolkit
         internal readonly int Order;
         internal readonly long Seq;
         internal readonly bool Before;
+        internal object FinalFor;   // stopped with its failed before-hook: runs once more, after this camera renders
 
         internal ModCameraHook(bool before, BaseUnityPlugin mod, string name, Action<ModCamera> handler, int order, long seq)
         {
@@ -88,10 +94,10 @@ namespace ModdingToolkit
         /// <summary>The name it was added with (used in its log line).</summary>
         public string Name { get; }
 
-        /// <summary>True while it runs: false once disposed, once its handler threw, or when <see cref="ModCameras.Available"/> is false.</summary>
+        /// <summary>True while it runs: false once disposed, once its handler (or its pair's) threw, or when <see cref="ModCameras.Available"/> is false.</summary>
         public bool Active { get; internal set; }
 
-        /// <summary>Why it stopped on its own (its handler's exception, or the feature being off), or null.</summary>
+        /// <summary>Why it stopped on its own (its handler's exception, its pair's, or the feature being off), or null.</summary>
         public string Error { get; internal set; }
 
         /// <summary>Stops the hook. Safe to call more than once.</summary>
@@ -102,13 +108,14 @@ namespace ModdingToolkit
             CamerasFeature.Unhook(this);
         }
 
-        internal void Fail(Exception e)
+        internal void Fail(Exception e, object game)
         {
             if (!Active) return;
             Active = false;
             Error = e.GetType().Name + ": " + e.Message;
             ModSafe.Report(Mod, (Before ? "camera hook (before render) " : "camera hook (after render) ") + Name, e);
             CamerasFeature.Unhook(this);
+            CamerasFeature.FailPair(this, game);
         }
 
         /// <inheritdoc/>

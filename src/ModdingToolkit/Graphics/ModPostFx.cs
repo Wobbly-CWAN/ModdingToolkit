@@ -46,7 +46,7 @@ namespace ModdingToolkit
         /// <summary>The name it was added with (its objects are named after it).</summary>
         public string Name { get; }
 
-        /// <summary>True until disposed. False from the start when <see cref="ModPostFx.Available"/> is false.</summary>
+        /// <summary>True until disposed. False from the start when <see cref="ModPostFx.Available"/> is false or no profileFor was given.</summary>
         public bool Active { get; internal set; }
 
         /// <summary>The volumes' priority: higher wins over lower where both set a value.</summary>
@@ -58,12 +58,16 @@ namespace ModdingToolkit
         /// <summary>Whether the volumes blend at all.</summary>
         public bool Enabled { get => enabled; set { enabled = value; PostFxFeature.Refresh(this); } }
 
-        /// <summary>One camera's weight, 0 to 1 (1 until set): the effect near a storm on one player's view only, for example.</summary>
+        /// <summary>
+        /// One camera's weight, 0 to 1 (1 until set): the effect near a storm on one player's view only, for example. Cheap
+        /// enough to call every frame. Ignored for a camera that isn't in <see cref="ModCameras.All"/>; a camera that's added
+        /// again starts at 1.
+        /// </summary>
         public void SetWeight(ModCamera camera, float weight)
         {
-            if (camera == null) return;
+            if (camera == null || !camera.Live || !Active) return;
             CameraWeights[camera] = Mathf.Clamp01(weight);
-            PostFxFeature.Refresh(this);
+            PostFxFeature.RefreshOne(this, camera);
         }
 
         /// <summary>

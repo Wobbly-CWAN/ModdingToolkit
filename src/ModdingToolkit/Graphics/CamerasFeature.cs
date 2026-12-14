@@ -23,11 +23,14 @@ namespace ModdingToolkit
     /// camera through onLocalPlayeridAssigned. So a camera is Added once its controller's SetLocalPlayerid has run (a prefix
     /// there marks it) and the camera's id matches; a camera still pending after <see cref="PendingLimit"/> seconds is added
     /// as it is, so a path where the id never comes can't hide it. Later calls with another id are Changed.</item>
-    /// <item>GameplayCameraManager.AssignActive / UnassignActive: postfixes, after the game re-applied its settings for the new
-    /// layout. Unassign is Removed; an Assign of a camera that had an id before (switched on again) is Added again.</item>
+    /// <item>GameplayCameraManager.AssignActive / UnassignActive: finalizers, after the game re-applied its settings for the new
+    /// layout. Finalizers, not postfixes: both run the game's onApplySettings, which other mods subscribe to, and a throwing
+    /// subscriber would skip a postfix (Unity logs the exception and the game carries on, with the camera in its list).
+    /// Unassign is Removed; an Assign of a camera that had an id before (switched on again) is Added again.</item>
     /// </list>
     /// Patch arguments are taken as object by position (__0), so no game type is in their signatures and a renamed parameter
-    /// doesn't matter. Main thread only, like the game's cameras.
+    /// doesn't matter. Each game read is a guarded wrapper calling a NoInlining method, because a JIT failure (a member a game
+    /// update renamed) is raised at the caller. Main thread only, like the game's cameras.
     /// </summary>
     internal static class CamerasFeature
     {
@@ -53,16 +56,19 @@ namespace ModdingToolkit
         private static readonly List<ModCameraHook> Hooks = new List<ModCameraHook>();
         private static ModCameraHook[] before = new ModCameraHook[0], after = new ModCameraHook[0];
         private static long hookSeq;
-        private static bool inBefore, inAfter, warned;
+        private static bool inBefore, inAfter;
         private static FieldInfo useCustomAmbient;
+        private static object ambientManager;
+        private static bool[] ambientFlags;
+        private static bool cameraBroken, controllerBroken, countBroken, ambientBroken;
 
         internal static void Init(ModdingToolkitPlugin plugin)
         {
             Patch();
             Ready = true;
             try { useCustomAmbient = AmbientField(); }
-            catch (Exception e) { Warn("InAmbientTrigger reads false: " + e.Message); }
-            if (useCustomAmbient == null) Warn("InAmbientTrigger reads false: PlayerAmbientManager.bUseCustomAmbient is missing");
+            catch (Exception e) { Warn("ambient", "InAmbientTrigger reads false: " + e.Message); }
+            if (useCustomAmbient == null) Warn("ambient", "InAmbientTrigger reads false: PlayerAmbientManager.bUseCustomAmbient is missing");
             ModdingToolkitPlugin.LogSource?.LogInfo("[cameras] on: per-camera hooks and the camera list");
         }
 
@@ -84,8 +90,8 @@ namespace ModdingToolkit
             {
                 harmony.Patch(prePostCull, prefix: Hook(nameof(PrePostCullPrefix)));
                 harmony.Patch(postRender, prefix: Hook(nameof(PostRenderPrefix)));
-                harmony.Patch(assign, postfix: Hook(nameof(AssignPostfix)));
-                harmony.Patch(unassign, postfix: Hook(nameof(UnassignPostfix)));
+                harmony.Patch(assign, finalizer: Hook(nameof(AssignFinalizer)));
+                harmony.Patch(unassign, finalizer: Hook(nameof(UnassignFinalizer)));
                 harmony.Patch(setId, postfix: Hook(nameof(SetIdPostfix)));
                 harmony.Patch(pcSetId, prefix: Hook(nameof(ControllerIdPrefix)));
             }
@@ -136,14 +142,25 @@ namespace ModdingToolkit
                 }
                 if (!mc.Live && Assigned.Contains(__instance) && IdFinal(mc)) Add(mc);
             }
-            catch (Exception e) { Warn("a camera's player id: " + e.Message); }
+            catch (Exception e) { Warn("id", "a camera's player id: " + e.Message); }
         }
 
-        /// <summary>Its controller's id has been set and the camera has the same one.</summary>
+        /// <summary>Its controller's id has been set and the camera has the same one. False when that can't be read (then the
+        /// pending limit adds the camera).</summary>
         private static bool IdFinal(ModCamera mc)
         {
-            var pc = ControllerOf(mc.Game);
-            return pc != null && IdSet.Contains(pc) && ControllerId(pc) == mc.LocalPlayerId;
+            if (controllerBroken) return false;
+            try
+            {
+                var pc = ControllerGame(mc.Game);
+                return pc != null && IdSet.Contains(pc) && ControllerIdGame(pc) == mc.LocalPlayerId;
+            }
+            catch (Exception e)
+            {
+                if (GameCall.Missing(e)) controllerBroken = true;
+                Warn("controller", "a camera's player can't be read, so cameras are added " + PendingLimit + " s after their id and Player is null: " + e.Message);
+                return false;
+            }
         }
 
         private static int Pending => Known.Count - Live.Count;
@@ -155,36 +172,44 @@ namespace ModdingToolkit
             {
                 if (game == null || !Known.TryGetValue(game, out var mc) || mc.Live || !Assigned.Contains(game)) return;
                 if (mc.PendingSince < 0f) mc.PendingSince = UnityEngine.Time.realtimeSinceStartup;
-                if (IdFinal(mc) || UnityEngine.Time.realtimeSinceStartup - mc.PendingSince > PendingLimit) Add(mc);
+                // The limit first: it's what adds a camera when the id can't be read.
+                if (UnityEngine.Time.realtimeSinceStartup - mc.PendingSince > PendingLimit || IdFinal(mc)) Add(mc);
             }
-            catch (Exception e) { Warn("a pending camera: " + e.Message); }
+            catch (Exception e) { Warn("pending", "a pending camera: " + e.Message); }
         }
 
-        private static void AssignPostfix(object __0)
+        private static Exception AssignFinalizer(object __0, Exception __exception)
         {
             try
             {
-                if (__0 == null) return;
-                Assigned.Add(__0);
-                if (Known.TryGetValue(__0, out var mc) && !mc.Live)
+                if (__0 != null)
                 {
-                    mc.PendingSince = UnityEngine.Time.realtimeSinceStartup;
-                    if (IdFinal(mc)) Add(mc);
+                    Assigned.Add(__0);
+                    Prune();
+                    if (Known.TryGetValue(__0, out var mc) && !mc.Live)
+                    {
+                        mc.PendingSince = UnityEngine.Time.realtimeSinceStartup;
+                        if (IdFinal(mc)) Add(mc);
+                    }
                 }
             }
-            catch (Exception e) { Warn("a camera switching on: " + e.Message); }
+            catch (Exception e) { Warn("assign", "a camera switching on: " + e.Message); }
+            return __exception;   // the game's own exception, if any, goes on as before
         }
 
-        private static void UnassignPostfix(object __0)
+        private static Exception UnassignFinalizer(object __0, Exception __exception)
         {
             try
             {
-                if (__0 == null) return;
-                Assigned.Remove(__0);
-                if (Known.TryGetValue(__0, out var mc) && mc.Live) Remove(mc);
-                Prune();
+                if (__0 != null)
+                {
+                    Assigned.Remove(__0);
+                    if (Known.TryGetValue(__0, out var mc) && mc.Live) Remove(mc);
+                    Prune();
+                }
             }
-            catch (Exception e) { Warn("a camera switching off: " + e.Message); }
+            catch (Exception e) { Warn("unassign", "a camera switching off: " + e.Message); }
+            return __exception;
         }
 
         // ---- the registry ----
@@ -224,7 +249,8 @@ namespace ModdingToolkit
             if (dead == null) return;
             foreach (var k in dead)
             {
-                var mc = Known[k];
+                // TryGetValue: a Removed handler that reads ModCameras.All prunes again, inside this loop.
+                if (!Known.TryGetValue(k, out var mc)) continue;
                 Known.Remove(k);
                 Assigned.Remove(k);
                 if (mc.Live) Remove(mc);
@@ -267,6 +293,23 @@ namespace ModdingToolkit
             if (Hooks.Remove(h)) RebuildHooks();
         }
 
+        /// <summary>
+        /// A hook failed: its mod's other hooks with the same name (its save-and-restore pair) stop with it. When a before-hook
+        /// failed on a camera, its after-hooks still run once, for that camera only, so they can undo what it wrote before it
+        /// threw; then they go.
+        /// </summary>
+        internal static void FailPair(ModCameraHook failed, object game)
+        {
+            foreach (var h in Hooks.ToArray())
+            {
+                if (ReferenceEquals(h, failed) || !h.Active || !ReferenceEquals(h.Mod, failed.Mod) || h.Name != failed.Name) continue;
+                h.Active = false;
+                h.Error = $"stopped with its pair ({(failed.Before ? "before" : "after")} render), which failed: {failed.Error}";
+                if (failed.Before && !h.Before && game != null) { h.FinalFor = game; continue; }   // Dispatch runs it once more, then unhooks it
+                Unhook(h);
+            }
+        }
+
         private static void RebuildHooks()
         {
             // Dispatch reads these arrays; a hook added or removed mid-dispatch takes effect from the next camera.
@@ -278,7 +321,7 @@ namespace ModdingToolkit
         {
             var list = isBefore ? before : after;
             if (list.Length == 0 || game == null) return;
-            if (isBefore ? inBefore : inAfter) return;   // a handler rendered a camera itself: don't re-enter
+            if (inBefore || inAfter) return;   // a handler rendered a camera itself: neither pass runs for that render
             if (!Known.TryGetValue(game, out var mc) || !mc.Live) return;
             if (isBefore) inBefore = true; else inAfter = true;
             try
@@ -286,73 +329,104 @@ namespace ModdingToolkit
                 for (int i = 0; i < list.Length; i++)
                 {
                     var h = list[i];
-                    if (!h.Active) continue;
+                    if (!h.Active)
+                    {
+                        if (h.FinalFor == null) continue;
+                        bool mine = ReferenceEquals(h.FinalFor, game);   // the camera its failed before-hook ran on
+                        h.FinalFor = null;
+                        Unhook(h);
+                        if (!mine) continue;
+                        try { h.Handler(mc); }
+                        catch (Exception e) { ModSafe.Report(h.Mod, "camera hook (after render) " + h.Name, e); }
+                        continue;
+                    }
                     try { h.Handler(mc); }
-                    catch (Exception e) { h.Fail(e); }
+                    catch (Exception e) { h.Fail(e, game); }
                 }
             }
             finally { if (isBefore) inBefore = false; else inAfter = false; }
         }
 
-        // ---- game reads, each its own method so a missing member fails only that read ----
+        // ---- game reads: a guarded wrapper, then a NoInlining game call, so a missing member fails only that read ----
+
+        internal static Camera CameraOf(object game)
+        {
+            if (cameraBroken || game == null) return null;
+            try { return CameraGame(game); }
+            catch (Exception e) { if (GameCall.Missing(e)) cameraBroken = true; Warn("camera", "ModCamera.Camera reads null: " + e.Message); return null; }
+        }
+
+        internal static int GameCount()
+        {
+            if (!Ready) return 0;
+            if (countBroken) return Live.Count;
+            try { return CountGame(); }
+            catch (Exception e) { if (GameCall.Missing(e)) countBroken = true; Warn("count", "ModCameras.Count counts the listed cameras: " + e.Message); return Live.Count; }
+        }
+
+        internal static ModPlayer PlayerOf(ModCamera mc)
+        {
+            if (controllerBroken || mc == null) return null;
+            try
+            {
+                var pc = ControllerGame(mc.Game);
+                return pc != null ? Players.For(pc) : null;
+            }
+            catch (Exception e) { if (GameCall.Missing(e)) controllerBroken = true; Warn("controller", "ModCamera.Player reads null: " + e.Message); return null; }
+        }
+
+        internal static bool InAmbient(ModCamera mc)
+        {
+            if (ambientBroken || useCustomAmbient == null || mc == null) return false;
+            try
+            {
+                int id = mc.LocalPlayerId;
+                var flags = AmbientFlags();
+                return flags != null && id >= 0 && id < flags.Length && flags[id] && ControllerGame(mc.Game) != null;
+            }
+            catch (Exception e) { if (GameCall.Missing(e)) ambientBroken = true; Warn("ambient", "InAmbientTrigger reads false: " + e.Message); return false; }
+        }
+
+        /// <summary>The manager's flags, one per local player. The game makes the array once, in the manager's Awake.</summary>
+        private static bool[] AmbientFlags()
+        {
+            var mgr = AmbientManagerGame();
+            if (mgr == null) { ambientManager = null; ambientFlags = null; return null; }
+            if (!ReferenceEquals(mgr, ambientManager)) { ambientManager = mgr; ambientFlags = useCustomAmbient.GetValue(mgr) as bool[]; }
+            return ambientFlags;
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static Camera CameraOf(object game) => game is GameplayCamera gc && gc ? gc.GetCamera() : null;
+        private static Camera CameraGame(object game) => game is GameplayCamera gc && gc ? gc.GetCamera() : null;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static object ControllerOf(object game)
+        private static object ControllerGame(object game)
         {
             var pc = game is GameplayCamera gc && gc ? gc.GetPlayerController() : null;
             return pc ? pc : null;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static int ControllerId(object pc) => ((PlayerController)pc).GetLocalPlayerid();
+        private static int ControllerIdGame(object pc) => ((PlayerController)pc).GetLocalPlayerid();
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static int GameCount()
-        {
-            if (!Ready) return 0;
-            try { return UnitySingleton<GameplayCameraManager>.InstanceExists ? UnitySingleton<GameplayCameraManager>.GetRawInstance().GetCameras().Count : 0; }
-            catch (Exception e) { Warn("counting cameras: " + e.Message); return Live.Count; }
-        }
+        private static int CountGame() =>
+            UnitySingleton<GameplayCameraManager>.InstanceExists ? UnitySingleton<GameplayCameraManager>.GetRawInstance().GetCameras().Count : 0;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static ModPlayer PlayerOf(ModCamera mc)
+        private static object AmbientManagerGame()
         {
-            try
-            {
-                var pc = mc.Game is GameplayCamera gc && gc ? gc.GetPlayerController() : null;
-                return pc ? Players.For(pc) : null;
-            }
-            catch (Exception e) { Warn("a camera's player: " + e.Message); return null; }
-        }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static bool InAmbient(ModCamera mc)
-        {
-            try
-            {
-                if (useCustomAmbient == null || !(mc.Game is GameplayCamera gc) || !gc || !gc.GetPlayerController()) return false;
-                if (!UnitySingleton<PlayerAmbientManager>.InstanceExists) return false;
-                var flags = useCustomAmbient.GetValue(UnitySingleton<PlayerAmbientManager>.GetRawInstance()) as bool[];
-                int id = mc.LocalPlayerId;
-                return flags != null && id >= 0 && id < flags.Length && flags[id];
-            }
-            catch (Exception e) { Warn("InAmbientTrigger: " + e.Message); return false; }
+            if (!UnitySingleton<PlayerAmbientManager>.InstanceExists) return null;
+            var m = UnitySingleton<PlayerAmbientManager>.GetRawInstance();
+            return m ? m : null;
         }
 
         private static void Internal(Action a)
         {
             if (!PostFxFeature.Ready) return;
-            try { a(); } catch (Exception e) { Warn("post-processing volumes: " + e.Message); }
+            try { a(); } catch (Exception e) { Warn("postfx", "post-processing volumes: " + e.Message); }
         }
 
-        private static void Warn(string msg)
-        {
-            if (warned) return;
-            warned = true;
-            ModdingToolkitPlugin.LogSource?.LogWarning("[cameras] " + msg + " (later problems here aren't logged)");
-        }
+        private static void Warn(string key, string msg) => ModdingToolkitPlugin.LogSource?.LogOnce("cameras:" + key, "[cameras] " + msg);
     }
 }

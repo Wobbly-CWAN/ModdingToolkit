@@ -13,7 +13,7 @@ namespace ModdingToolkit
     /// one of the game's onApplySettings handlers threw (it's a plain multicast Action, which would skip a postfix).</item>
     /// <item>SaveGraphicsData.PostLoad: a postfix, raised as QualityReset only inside an apply. PostLoad ends with
     /// SetQualityLevel, and ApplyAllSettings runs it before the options and onApplySettings (where the 40 m shadow switch reads
-    /// shadowDistance). 1.0.0.3 also runs PostLoad from SaveGameManager.OnEnable just before an apply; that one is skipped.</item>
+    /// shadowDistance). 1.0.0.3 also runs PostLoad from SaveGameManager.Awake just before an apply; that one is skipped.</item>
     /// </list>
     /// There's no fallback: a polling one would miss camera joins and remaps, fire too late, and couldn't be tested.
     /// </summary>
@@ -53,7 +53,8 @@ namespace ModdingToolkit
         private static HarmonyMethod Hook(string name) => new HarmonyMethod(AccessTools.Method(typeof(GraphicsFeature), name));
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static FieldInfo ReflectionsField() => AccessTools.Field(typeof(SaveGraphicsData), "bReflections");
+        // Plain reflection, not AccessTools: that logs a warning when the field is missing, which is expected on 0.9.6.5.
+        private static FieldInfo ReflectionsField() => typeof(SaveGraphicsData).GetField("bReflections", BindingFlags.Public | BindingFlags.Instance);
 
         // ---- the patches ----
 
@@ -98,7 +99,8 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static object GameData() => SaveGameManager.InstanceExists ? SaveGameManager.InstanceRaw.GetGraphicsData() : null;
 
-        // Each field in its own method, so one missing on some game version doesn't take the others down.
+        // Each field in its own NoInlining method, so a missing one fails this read (and Options keeps the last good one), not the
+        // patch that calls it. All five are on every build; reflections is the one that isn't, and reads null there.
         private static ModGraphicsOptions Read(object data)
         {
             if (data == null) return null;

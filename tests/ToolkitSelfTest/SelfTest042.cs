@@ -1,4 +1,4 @@
-// ToolkitSelfTest: checks for ModdingToolkit 0.4.2: ModCameras, ModGraphics, ModPostFx, ModTime and ModPlayer.ShakeCamera
+// ToolkitSelfTest: checks for ModdingToolkit 0.4.1's graphics part: ModCameras, ModGraphics, ModPostFx, ModTime and ModPlayer.ShakeCamera
 // (graphics.md section 4). The split-screen checks add a second local player the way LocalPlayerManager does when a pad presses
 // join: the next free local id, the Rewired player of that id, a player profile, then ClientRequestLocalPlayerJoin (private on
 // 0.9.6.5, so all of it goes through reflection). Then it drops that player out again.
@@ -95,7 +95,7 @@ namespace ToolkitSelfTest
 
         private IEnumerator Checks042()
         {
-            Check("0.4.2: every facade is available", ModCameras.Available && ModGraphics.Available && ModPostFx.Available && ModTime.Available,
+            Check("0.4.1 graphics: every facade is available", ModCameras.Available && ModGraphics.Available && ModPostFx.Available && ModTime.Available,
                 $"cameras {ModCameras.Available}, graphics {ModGraphics.Available}, postfx {ModPostFx.Available}, time {ModTime.Available}");
             var all = ModCameras.All;
             Check("cameras: one camera for the one local player", all.Count == 1 && ModCameras.Count == 1, $"All {all.Count}, Count {ModCameras.Count}");
@@ -174,6 +174,19 @@ namespace ToolkitSelfTest
                 $"active {thrower.Active}, error {thrower.Error}, throws {seq.Count(s => s == "throw")}");
             Check("cameras: disposed hooks stop", hooks.All(h => !h.Active));
 
+            // A failing hook stops its pair (the mod's other hooks with the same name), and nothing else. A failed before-hook's
+            // after-hook runs once more for that camera, to undo what it wrote before throwing.
+            var pairSeq = new List<string>();
+            var pairBefore = ModCameras.OnBeforeRender(this, "pair", c => { pairSeq.Add("b"); throw new InvalidOperationException("selftest pair"); });
+            var pairAfter = ModCameras.OnAfterRender(this, "pair", c => pairSeq.Add("a"));
+            var notPair = ModCameras.OnAfterRender(this, "not the pair", c => pairSeq.Add("o"));
+            yield return Frames(3);
+            notPair.Dispose();
+            Check("cameras: a failing before-hook stops its pair (same mod and name) after one last restore, and nothing else",
+                !pairBefore.Active && !pairAfter.Active && pairAfter.Error != null && pairAfter.Error.Contains("pair")
+                && pairSeq.Count(x => x == "b") == 1 && pairSeq.Count(x => x == "a") == 1 && pairSeq.IndexOf("a") > pairSeq.IndexOf("b") && pairSeq.Contains("o"),
+                $"before {pairBefore}; after {pairAfter}; ran {string.Join(" ", pairSeq.Take(8))}");
+
             // ModGraphics: QualityReset before the game's settings handlers, then Applied; Options read the game's data.
             var ev = new List<string>();
             float shadowSeen = -1f;
@@ -195,7 +208,7 @@ namespace ToolkitSelfTest
             Check("graphics: an apply raises QualityReset then Applied, once each", string.Join(" ", ev) == "reset:1 applied", string.Join(" ", ev));
             Check("graphics: a value set in QualityReset is there for the game's settings handlers", Mathf.Approximately(shadowSeen, 77.7f), shadowSeen.ToString("0.0"));
             var o = ModGraphics.Options;
-            var reflField = AccessTools.Field(typeof(SaveGraphicsData), "bReflections");
+            var reflField = typeof(SaveGraphicsData).GetField("bReflections", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
             bool? reflGame = reflField == null ? (bool?)null : (bool)reflField.GetValue(data);
             Check("graphics: Options match the game's data after the apply", o != null && o.QualityLevel == data.qualityLevel && (int)o.Antialiasing == (int)data.antialiasingMode
                 && o.Shadows == data.shadows && Mathf.Approximately(o.RenderDistance, distNew) && o.Hdr == data.bAllowHDR && o.Reflections == reflGame,
@@ -226,6 +239,16 @@ namespace ToolkitSelfTest
             cycle.SetTimeOfDay(0.1f); yield return Frames(3);
             Check("time: past midnight to 0.1 raises DayChanged(true) once", days.Count == 1 && days[0] && ModTime.IsDay, string.Join(",", days));
             ModTime.DayChanged -= onDay;
+
+            // A handler that changes the time back gets no nested event; the new state follows once every handler saw the first.
+            var rounds = new List<string>();
+            Action<bool> flipBack = d => { rounds.Add("A:" + d); if (!d) cycle.SetTimeOfDay(0.2f); };
+            Action<bool> second = d => rounds.Add("B:" + d);
+            ModTime.DayChanged += flipBack; ModTime.DayChanged += second;
+            try { cycle.SetTimeOfDay(181f); yield return Frames(3); }
+            finally { ModTime.DayChanged -= flipBack; ModTime.DayChanged -= second; }
+            Check("time: a handler that changes the time: every handler sees false, then every handler sees true", string.Join(" ", rounds) == "A:False B:False A:True B:True" && ModTime.IsDay,
+                string.Join(" ", rounds));
             cycle.SetTimeOfDay(t0);
 
             // ModPlayer.ShakeCamera.
@@ -352,6 +375,50 @@ namespace ToolkitSelfTest
             yield return Frames(2);
             Check("postfx: Dispose leaves no volume objects", !UnityEngine.Object.FindObjectsOfType<PostProcessVolume>().Any(v => v.gameObject.name == "ModPostFx selftest tint") && !vol.Active);
             if (_joined != null) { var again = new Outcome(); yield return DropSecondPlayer(again); }
+        }
+    
+        // ================================================================== time on a world load
+        // Last: it leaves the world. A night is saved (the run script puts the copy's saves back), the world loads again, and
+        // nothing may fire from the leave until after Loaded, while IsDay already reads night in Loaded. If the time doesn't
+        // come back near 250 the save didn't keep it, and the check says so instead of passing on a day load.
+        private IEnumerator TimeReloadChecks041()
+        {
+            var cycle = DayNightCycle.InstanceExists ? DayNightCycle.Instance : null;
+            if (!ModTime.HasCycle || cycle == null) { Skip("time on a reload: no cycle on the island"); yield break; }
+            cycle.SetTimeOfDay(250f);
+            yield return Frames(3);
+            int calls = 0; bool savedOk = false;
+            ModSaves.SaveNow(this, ok => { calls++; savedOk = ok; });
+            float t0 = Time.realtimeSinceStartup;
+            while (calls == 0 && Time.realtimeSinceStartup - t0 < 40f) yield return null;
+            if (!savedOk) { Check("time on a reload: the night saves", false, calls == 0 ? "no callback in 40 s" : "SaveNow reported false"); yield break; }
+
+            var events = new List<string>();
+            bool? dayAtLoaded = null; float timeAtLoaded = -1f;
+            Action<bool> onDay = d => events.Add($"{d} (kind {ModWorld.Kind}, time {ModTime.TimeOfDay:0.0})");
+            Action<WorldKind> onLoaded = k => { if (k == WorldKind.Island) { dayAtLoaded = ModTime.IsDay; timeAtLoaded = ModTime.TimeOfDay; } };
+            ModTime.DayChanged += onDay; ModWorld.Loaded += onLoaded;
+            try
+            {
+                Info("time on a reload: leaving for the main menu");
+                WobblyNetworkManager.Instance?.Disconnect();
+                UnitySingleton<GameInstance>.Instance.Load(LoadScene.MainMenu);
+                t0 = Time.realtimeSinceStartup;
+                while (ModWorld.Kind != WorldKind.MainMenu && Time.realtimeSinceStartup - t0 < 120f) yield return null;
+                if (ModWorld.Kind != WorldKind.MainMenu) { Check("time on a reload: the main menu loads", false, "120 s"); yield break; }
+                Info($"time on a reload: main menu, cycle {ModTime.HasCycle}, time {ModTime.TimeOfDay:0.0}, day {ModTime.IsDay}");
+                yield return new WaitForSecondsRealtime(3f);
+                SaveGameManager.Instance.SetActiveSlot(slot => UnitySingleton<GameInstance>.Instance.Play(false, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), _slot.Value);
+                t0 = Time.realtimeSinceStartup;
+                while (dayAtLoaded == null && Time.realtimeSinceStartup - t0 < 180f) yield return null;
+                if (dayAtLoaded == null) { Check("time on a reload: the island loads again", false, "no ModWorld.Loaded(Island) in 180 s"); yield break; }
+                yield return new WaitForSecondsRealtime(5f);
+            }
+            finally { ModTime.DayChanged -= onDay; ModWorld.Loaded -= onLoaded; }
+            Info($"time on a reload: in Loaded time {timeAtLoaded:0.0}, day {dayAtLoaded}; 5 s later time {ModTime.TimeOfDay:0.0}; events: {(events.Count == 0 ? "none" : string.Join("; ", events))}");
+            Check("time on a reload: the saved night comes back (else the next checks test nothing)", Mathf.Abs(Mathf.DeltaAngle(ModTime.TimeOfDay, 250f)) < 30f, $"time {ModTime.TimeOfDay:0.0}");
+            Check("time on a reload: in ModWorld.Loaded, IsDay already reads the loaded night", dayAtLoaded == false, $"day {dayAtLoaded}, time {timeAtLoaded:0.0}");
+            Check("time on a reload: no DayChanged from leaving the world until 5 s after it loaded", events.Count == 0, string.Join("; ", events));
         }
     }
 }
