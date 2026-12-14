@@ -138,10 +138,12 @@ namespace ModdingToolkit
     /// <see cref="MaxPayload"/> bytes. Offline nothing goes on the wire: local players are on this machine, so handle them directly.
     /// Received fires on the main thread with a copy of the payload; handlers are guarded.
     /// </summary>
-    public sealed class ModChannel
+    public sealed partial class ModChannel
     {
         internal ModChannel(string name, BaseUnityPlugin owner) { Name = name; Owner = owner; }
         internal BaseUnityPlugin Owner { get; }
+        /// <summary>The largest message this channel takes from the message layer (MaxMessageSize, 64 KB by default).</summary>
+        internal volatile int ReceiveCap = 64 * 1024;
 
         public const int MaxPayload = 1000;
         public string Name { get; }

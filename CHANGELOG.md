@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.5 (unreleased)
+
+The message layer and typed messages. Nothing public from 0.4.4 changed.
+
+- **Typed messages on `ModChannel`:**
+  - `On(type, handler)` handles one message type, from other machines and from this one.
+  - `ToHost`, `To(peer)`, `ToClients` and `ToPlayer(player)` send `[type][what your write wrote]`.
+  - Each returns a `ModSendResult` (`Queued`, `RanHere`, `NoToolkit`, `NotReadyYet`, `NoChannel`, `PeerTooOld`, …) instead of failing silently.
+  - `ToPlayer` marks the message for one player, so split-screen machines can tell their players apart.
+- **`ModMessage`:** `Type`, `From`, `IsFromHost`, `Target`, `Reader`, `ReadPlayer()`, `ReadOwnPlayer()` (the authority checks the sender owns that player) and `Reply`.
+- **`ModChannel.MaxMessageSize`:** what a channel takes from other machines, 1000 bytes to 1 MB (64 KB by default).
+- **The message layer:** every channel send, raw ones included, now goes through a paced outbox per machine, so a burst can't overrun the game's transport. On the Crossplay exe an overrun disconnects the player.
+  - Between 0.4.5 machines messages go as plain frames, up to 1000 bytes, and can carry the target player.
+  - Ordered, recovered delivery of messages up to 1 MB is built in, but stays off until the two-PC test: hidden option `Network/OrderedDelivery`.
+  - Older toolkits get the same frames as before.
+
 ## 0.4.4 (2026-12-14)
 
 The map's own icons. Nothing public from 0.4.3 changed.

@@ -17,6 +17,8 @@ namespace ModdingToolkit
         internal const int FrameCeiling = 1100;
         /// <summary>The largest part of an ordered message.</summary>
         internal const int PartSize = 1024;
+        /// <summary>The most a plain (class 1) frame carries, as version 1's MaxPayload.</summary>
+        internal const int MaxPlain = 1000;
         /// <summary>Flags, epoch, sequence, total length, target: the most an ordered frame adds before an extension block.</summary>
         internal const int MaxMessageHeader = NetWire.HeaderSize + 1 + 4 + 4 + 4 + 4;
         /// <summary>The largest bitmap an ack carries in version 1 (32 frames past next).</summary>

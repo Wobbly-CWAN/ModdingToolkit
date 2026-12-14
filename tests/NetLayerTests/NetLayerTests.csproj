@@ -16,6 +16,7 @@
     <Compile Include="../../src/ModdingToolkit/Net/NetWire.cs" Link="Engine/NetWire.cs" />
     <Compile Include="../../src/ModdingToolkit/Net/MsgWire.cs" Link="Engine/MsgWire.cs" />
     <Compile Include="../../src/ModdingToolkit/Net/MsgEngine.cs" Link="Engine/MsgEngine.cs" />
+    <Compile Include="../../src/ModdingToolkit/Net/NetCore.cs" Link="Engine/NetCore.cs" />
   </ItemGroup>
 
   <ItemGroup>

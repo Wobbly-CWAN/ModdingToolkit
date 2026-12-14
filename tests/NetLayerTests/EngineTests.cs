@@ -225,6 +225,43 @@ namespace NetLayerTests
         }
 
         [Fact]
+        public void PlainSendsArePacedAndDelivered()
+        {
+            // Ordered off (what 0.4.5 ships): plain frames are the only new path, and must not outrun the link rate.
+            var sim = new Sim(21, ordered: false) { Jitter = 0 };   // plain keeps only the transport's order
+            var a = sim.S[0];
+            var r = new Random(5);
+            var sent = new List<byte[]>();
+            for (int i = 0; i < 300; i++)
+            {
+                var m = Msg(r, 1000, i);
+                Assert.Equal(MsgEngine.Result.Queued, a.Engine.EnqueuePlain(a.Link, 0x77, m, i % 3 == 0 ? 42u : (uint?)null));
+                sent.Add(m);
+            }
+            Assert.Equal(MsgEngine.Result.TooLarge, a.Engine.EnqueuePlain(a.Link, 0x77, new byte[1001], null));
+            Assert.Equal(MsgEngine.Result.Closed, a.Engine.Enqueue(a.Link, 0x77, new byte[10], null));   // no ordered on a plain link
+            sim.Run(1.0);
+            var cfg = a.Engine.Config;
+            output.WriteLine($"after 1 s: {a.BytesSent} bytes sent (rate {cfg.LinkRate}, burst {cfg.LinkBurst})");
+            Assert.True(a.BytesSent <= cfg.LinkRate * 1.0 + cfg.LinkBurst + 1100, a.BytesSent.ToString());
+            sim.Run(8);
+            Assert.Equal(sent.Select(H), sim.S[1].Got[0x77].Select(H));   // a clean network keeps the order
+            Assert.Equal(100, sim.S[1].Targets.Count(t => t == 42u));
+            Assert.True(sim.Settled);
+        }
+
+        [Fact]
+        public void PlainQueueFull()
+        {
+            var sim = new Sim(22, ordered: false);
+            var a = sim.S[0];
+            int queued = 0;
+            while (a.Engine.EnqueuePlain(a.Link, 1, new byte[1000], null) == MsgEngine.Result.Queued) queued++;
+            Assert.InRange(a.Link.PlainQueued, a.Engine.Config.QueueCap - MsgWire.FrameCeiling, a.Engine.Config.QueueCap);
+            Assert.True(queued > 1900, queued.ToString());
+        }
+
+        [Fact]
         public void QueueFullAndTooLarge()
         {
             var sim = new Sim(11, clientCap: 4096);

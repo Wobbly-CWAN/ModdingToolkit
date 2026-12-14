@@ -34,6 +34,9 @@ namespace ModdingToolkit
             internal readonly Dictionary<uint, OutStream> Out = new Dictionary<uint, OutStream>();
             internal readonly List<OutStream> OutOrder = new List<OutStream>();
             internal readonly Dictionary<uint, InStream> In = new Dictionary<uint, InStream>();
+            /// <summary>Plain frames (class 1) waiting for the pacer: built already, sent in order.</summary>
+            internal readonly Queue<byte[]> Plain = new Queue<byte[]>();
+            internal long PlainQueued;
             internal int Rr, Unacked;
             internal long Queued;
             internal double Tokens, Srtt = -1, Rttvar, Rto;
@@ -48,8 +51,8 @@ namespace ModdingToolkit
             }
 
             /// <summary>Bytes queued or in flight: what the outbox still has to deliver.</summary>
-            internal long Pending => Queued + Unacked;
-            internal bool Idle { get { foreach (var s in OutOrder) if (s.Pending.Count > 0 || s.Flight.Count > 0) return false; return true; } }
+            internal long Pending => Queued + PlainQueued + Unacked;
+            internal bool Idle { get { if (Plain.Count > 0) return false; foreach (var s in OutOrder) if (s.Pending.Count > 0 || s.Flight.Count > 0) return false; return true; } }
         }
 
         internal sealed class OutStream
@@ -126,7 +129,7 @@ namespace ModdingToolkit
             if (l == null || l.Closed || !l.Ordered) return Result.Closed;
             data = data ?? new byte[0];
             if (data.Length > Math.Min(cfg.MaxMessage, l.RemoteMaxMessage)) return Result.TooLarge;
-            if (l.Queued + data.Length > cfg.QueueCap) return Result.QueueFull;
+            if (l.Queued + l.PlainQueued + data.Length > cfg.QueueCap) return Result.QueueFull;
             if (!l.Out.TryGetValue(hash, out var s))
             {
                 s = new OutStream { Hash = hash };
@@ -134,6 +137,22 @@ namespace ModdingToolkit
             }
             s.Pending.Enqueue(new PendingMsg { Data = data, Target = target });
             l.Queued += data.Length;
+            return Result.Queued;
+        }
+
+        /// <summary>
+        /// Queues a plain message (class 1: one frame, no sequence, delivered as the transport delivers) on any link, for
+        /// the pacer. At most <see cref="MsgWire.MaxPlain"/> bytes. Plain frames go out before a tick's ordered frames.
+        /// </summary>
+        internal Result EnqueuePlain(Link l, uint hash, byte[] data, uint? target)
+        {
+            if (l == null || l.Closed) return Result.Closed;
+            data = data ?? new byte[0];
+            if (data.Length > MsgWire.MaxPlain) return Result.TooLarge;
+            var frame = MsgWire.BuildPlain(hash, target, data, 0, data.Length);
+            if (l.Queued + l.PlainQueued + frame.Length > cfg.QueueCap) return Result.QueueFull;
+            l.Plain.Enqueue(frame);
+            l.PlainQueued += frame.Length;
             return Result.Queued;
         }
 
@@ -151,6 +170,7 @@ namespace ModdingToolkit
             for (int i = 0; i < n; i++)
             {
                 var l = links[(i + tickRotor) % n];
+                SendPlain(l);
                 if (!l.Ordered) continue;
                 Resend(l, now);
                 SendNew(l, now);
@@ -166,6 +186,19 @@ namespace ModdingToolkit
             if (l.Tokens < bytes || totalTokens < bytes) return false;
             l.Tokens -= bytes; totalTokens -= bytes;
             return true;
+        }
+
+        private void SendPlain(Link l)
+        {
+            while (l.Plain.Count > 0)
+            {
+                var f = l.Plain.Peek();
+                if (!Spend(l, f.Length)) return;
+                l.Plain.Dequeue();
+                l.PlainQueued -= f.Length;
+                send(l.Conn, f);
+                l.FramesSent++;
+            }
         }
 
         private double Backoff(Link l, int sends)

@@ -2,10 +2,13 @@ using System;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using BepInEx;
 using BepInEx.Bootstrap;
+using BepInEx.Configuration;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -29,18 +32,24 @@ namespace ModdingToolkit
 
         private enum Kind { None, Offline, Host, Client }
 
-        private sealed class PeerRec
+        /// <summary>What NetFeature keeps on a core peer (its Tag).</summary>
+        private sealed class PeerTag
         {
-            internal uint Id; internal ModPeer Peer; internal string ToolkitVersion = "";
-            internal Dictionary<string, string> Sides = new Dictionary<string, string>();
+            internal ModPeer Peer;
             internal readonly HashSet<string> Notified = new HashSet<string>();
         }
 
         private static readonly object Sync = new object();
         private static readonly Dictionary<string, ModChannel> ByName = new Dictionary<string, ModChannel>();
         private static readonly Dictionary<uint, ModChannel> ByHash = new Dictionary<uint, ModChannel>();
-        private static readonly Dictionary<uint, PeerRec> PeerRecs = new Dictionary<uint, PeerRec>();
+        private static NetCore core;
+        private static readonly Stopwatch Clock = Stopwatch.StartNew();
         private static readonly Dictionary<uint, float> Pending = new Dictionary<uint, float>();
+        private static readonly HashSet<string> SendWarned = new HashSet<string>();
+        private static ConfigEntry<bool> orderedOption;
+        private static ConfigEntry<float> debugDrop;
+        private static readonly System.Random DropRng = new System.Random();
+        internal static int DebugDropped;
         private static readonly ConcurrentQueue<Action> MainQueue = new ConcurrentQueue<Action>();
         private static ModPeer[] peerSnapshot = new ModPeer[0];
         private static int mainThread;
@@ -53,10 +62,49 @@ namespace ModdingToolkit
         {
             GameNet.Probe();
             mainThread = Thread.CurrentThread.ManagedThreadId;
+            var hidden = new HiddenOption();
+            orderedOption = plugin.Config.Bind("Network", "OrderedDelivery", false, new ConfigDescription(
+                "Ordered, recovered delivery between machines that both turn it on (the message layer, D62). Off until the two-PC test passes. Read at session start.", null, hidden));
+            debugDrop = plugin.Config.Bind("Network", "DebugDropRate", 0f, new ConfigDescription(
+                "For testing recovery: the share of the message layer's frames (types 4 and 5) this machine doesn't send, 0 to 1.", new AcceptableValueRange<float>(0f, 1f), hidden));
+            core = new NetCore(new GameEnv());
+            core.PeerReady = OnCorePeerReady;
+            core.PeerUpdated = OnCorePeerUpdated;
+            core.PeerLeft = OnCorePeerLeft;
+            core.Delivered = OnCoreDelivered;
             GameNet.Subscribe();
             Ready = true;
             plugin.StartCoroutine(Pump());
             Log("network feature on (mod channel message id " + GameNet.MessageId + ")");
+        }
+
+        /// <summary>ConfigurationManager's convention, which the Mods window follows: Browsable = false keeps it off the page.</summary>
+        private sealed class HiddenOption { public bool? Browsable = false; }
+
+        /// <summary>The core's view of this machine: the game's transport and session, the channels, the clock.</summary>
+        private sealed class GameEnv : NetCore.IEnv
+        {
+            public double Now => Clock.Elapsed.TotalSeconds;
+            public void Send(uint conn, byte[] frame)
+            {
+                float drop = debugDrop?.Value ?? 0f;
+                if (drop > 0f && frame.Length > 3 && (frame[3] == NetWire.Message || frame[3] == NetWire.Ack) && DropRng.NextDouble() < drop) { DebugDropped++; return; }
+                GameNet.Send(conn, frame);
+            }
+            public bool IsAuthority => NetFeature.IsAuthority();
+            public bool IsClient => IsOnlineClient();
+            public bool IsOffline => NetFeature.IsOffline();
+            public NetWire.HelloInfo LocalInfo() => LocalHello();
+            public int ReceiveCap(uint hash) { lock (Sync) return ByHash.TryGetValue(hash, out var c) ? c.ReceiveCap : 0; }
+            public uint NewEpoch()
+            {
+                var b = new byte[4];
+                using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(b);
+                uint e = BitConverter.ToUInt32(b, 0);
+                return e == 0 ? 1u : e;
+            }
+            void NetCore.IEnv.Log(string message) => LogWarn(message);
+            public void LogOnce(string key, string message) => ModdingToolkitPlugin.LogSource?.LogOnce("net:" + key, "[net] " + message + " (logged once)");
         }
 
         internal static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo("[net] " + s);
@@ -121,7 +169,7 @@ namespace ModdingToolkit
                 c = new ModChannel(name, mod);
                 ByName[name] = c; ByHash[h] = c;
             }
-            if (Ready) RunOnMain(() => { SendInfoToAll(); foreach (var rec in SnapshotRecs()) NotifyJoins(rec); });
+            if (Ready) RunOnMain(() => { core.SendInfoToAll(); foreach (var rec in SnapshotRecs()) NotifyJoins(rec); });
             return c;
         }
 
@@ -131,8 +179,8 @@ namespace ModdingToolkit
             if (IsAuthority()) return PeerState.Present;
             var s = HostToolkit();
             if (s != PeerState.Present) return s;
-            var host = HostRec();
-            return host != null && host.Peer.HasChannel(c.Name) ? PeerState.Present : PeerState.Absent;
+            var host = core.Host();
+            return host != null && Tag(host).Peer.HasChannel(c.Name) ? PeerState.Present : PeerState.Absent;
         }
 
         internal static void SendToHost(ModChannel c, byte[] payload)
@@ -141,9 +189,9 @@ namespace ModdingToolkit
             RunOnMain(() =>
             {
                 if (!IsOnlineClient()) return; // the host and offline play handle things in-process
-                var host = HostRec();
-                if (host == null || !host.Peer.HasChannel(c.Name)) { Debug("SendToHost on '" + c.Name + "' dropped: host has no such channel"); return; }
-                GameNet.Send(host.Id, NetWire.Frame(NetWire.Data, NetWire.Hash(c.Name), data, data.Length));
+                var host = core.Host();
+                if (host == null || !Tag(host).Peer.HasChannel(c.Name)) { Debug("SendToHost on '" + c.Name + "' dropped: host has no such channel"); return; }
+                Report(c, core.Send(host, NetWire.Hash(c.Name), data, null));
             });
         }
 
@@ -153,8 +201,8 @@ namespace ModdingToolkit
             RunOnMain(() =>
             {
                 if (!IsAuthority() || IsOffline()) return;
-                var frame = NetWire.Frame(NetWire.Data, NetWire.Hash(c.Name), data, data.Length);
-                foreach (var rec in SnapshotRecs()) if (rec.Peer.HasChannel(c.Name)) GameNet.Send(rec.Id, frame);
+                uint hash = NetWire.Hash(c.Name);
+                foreach (var rec in SnapshotRecs()) if (Tag(rec).Peer.HasChannel(c.Name)) Report(c, core.Send(rec, hash, data, null));
             });
         }
 
@@ -163,8 +211,9 @@ namespace ModdingToolkit
             if (peer == null || !CheckSend(c, payload, out var data)) return;
             RunOnMain(() =>
             {
-                if (!PeerRecs.TryGetValue(peer.ConnectionId, out var rec) || rec.Peer != peer || !peer.HasChannel(c.Name)) { Debug("SendTo on '" + c.Name + "' dropped: peer not ready or lacks the channel"); return; }
-                GameNet.Send(rec.Id, NetWire.Frame(NetWire.Data, NetWire.Hash(c.Name), data, data.Length));
+                var rec = core.Find(peer.ConnectionId);
+                if (rec == null || Tag(rec).Peer != peer || !peer.HasChannel(c.Name)) { Debug("SendTo on '" + c.Name + "' dropped: peer not ready or lacks the channel"); return; }
+                Report(c, core.Send(rec, NetWire.Hash(c.Name), data, null));
             });
         }
 
@@ -184,6 +233,15 @@ namespace ModdingToolkit
 
         private static void Debug(string s) => ModdingToolkitPlugin.LogSource?.LogDebug("[net] " + s);
 
+        /// <summary>A raw send the layer refused: logged once per channel and reason (the raw members stay void, D58).</summary>
+        private static void Report(ModChannel c, NetCore.Sent r)
+        {
+            if (r == NetCore.Sent.Queued || r == NetCore.Sent.Closed) return;
+            if (SendWarned.Add(c.Name + "/" + r)) LogWarn($"channel '{c.Name}': a message wasn't sent ({r}); logged once per channel and reason");
+        }
+
+        private static PeerTag Tag(NetCore.Peer p) => (PeerTag)p.Tag;
+
         // ---- game events (main thread, or queued to it) ----
 
         /// <summary>The authority accepted a remote player: say hello. A new connection with a known id replaces the old peer.</summary>
@@ -194,20 +252,19 @@ namespace ModdingToolkit
             {
                 SyncKind();
                 if (!IsAuthority() || IsOffline()) return;
-                RemovePeer(id);
                 Pending[id] = Time.realtimeSinceStartup;
-                GameNet.Send(id, NetWire.BuildHello(NetWire.Hello, LocalHello()));
+                core.Accepted(id);   // a known id is a new connection: the old peer leaves, a fresh epoch, the hello
                 Debug("hello sent to connection " + id);
             });
         }
 
-        internal static void OnPeerGone(uint id) => RunOnMain(() => { SyncKind(); Pending.Remove(id); RemovePeer(id); });
+        internal static void OnPeerGone(uint id) => RunOnMain(() => { SyncKind(); Pending.Remove(id); core.Gone(id); });
 
         internal static void OnClientConnected() => RunOnMain(() => SyncKind()); // StartSession starts the hello timeout
 
         // Steam and EOS (online and offline) already read as disconnected when they raise this, so SyncKind ends the
         // session first. The resets after it cover any path that still reads as connected; the next poll ends that one.
-        internal static void OnDisconnected() => RunOnMain(() => { SyncKind(); ResetPeers(); hostState = PeerState.Unknown; joinedAt = -1f; Pending.Clear(); });
+        internal static void OnDisconnected() => RunOnMain(() => { SyncKind(); core.EndSession(); hostState = PeerState.Unknown; joinedAt = -1f; Pending.Clear(); });
 
         internal static void OnPacket(uint senderId, bool senderIsHost, string senderName, byte[] frame)
         {
@@ -222,96 +279,170 @@ namespace ModdingToolkit
                 try
                 {
                     SyncKind(); // a session must start (and fire SessionChanged) before any of its messages are handled
-                    Handle(senderId, senderIsHost, senderName, frame, type, hash);
+                    core.OnFrame(senderId, senderIsHost, senderName, frame);
                 }
                 catch (Exception e) { LogError("handling a message from " + senderId + " failed: " + e); }
             });
         }
 
-        private static void Handle(uint id, bool fromHost, string name, byte[] frame, byte type, uint hash)
+        // ---- the core's callbacks (main thread) ----
+
+        private static void OnCorePeerReady(NetCore.Peer p)
         {
-            bool authority = IsAuthority(), client = IsOnlineClient();
-            if (type == NetWire.Data)
-            {
-                if (!PeerRecs.TryGetValue(id, out var rec)) return;
-                ModChannel c; lock (Sync) ByHash.TryGetValue(hash, out c);
-                if (c == null) return;
-                c.RaiseReceived(rec.Peer, NetWire.Slice(frame));
-                return;
-            }
-            if (type != NetWire.Hello && type != NetWire.HelloAck) return;
-            // The authority takes answers from remote clients; a client takes the host's hello and later updates.
-            if (authority ? (fromHost || IsOffline() || type != NetWire.HelloAck) : (!client || !fromHost)) return;
-            NetWire.HelloInfo info;
-            try { info = NetWire.ParseHello(frame); }
-            catch (Exception e) { LogWarn("ignoring a malformed hello from connection " + id + ": " + e.Message); return; }
-
-            // A client answers the host's hello. Nobody answers an ack, except the host's one reply below, so nothing loops.
-            if (client && type == NetWire.Hello) GameNet.Send(id, NetWire.BuildHello(NetWire.HelloAck, LocalHello()));
-
-            bool isNew = !PeerRecs.TryGetValue(id, out var r);
-            if (isNew)
-            {
-                r = new PeerRec { Id = id, Peer = new ModPeer(id, string.IsNullOrEmpty(name) ? (client ? GameNet.HostName() : null) ?? (client ? "Host" : "Player " + id) : name, fromHost) };
-                PeerRecs[id] = r;
-            }
-            r.ToolkitVersion = info.ToolkitVersion; r.Peer.ToolkitVersion = info.ToolkitVersion; r.Sides = info.Sides;
-            r.Peer.Channels.Clear(); foreach (var ch in info.Channels) r.Peer.Channels.Add(ch);
-            r.Peer.Mods.Clear(); foreach (var kv in info.Mods) r.Peer.Mods[kv.Key] = kv.Value;
-            if (isNew)
-            {
-                Pending.Remove(id);
-                if (client) hostState = PeerState.Present;
-                // The hello this client answered may predate a channel the host opened since (SendInfoToAll skipped
-                // the client, which had no record yet), so send the current info back. The client never answers it.
-                if (authority) GameNet.Send(id, NetWire.BuildHello(NetWire.HelloAck, LocalHello()));
-                RebuildSnapshot();
-                Log($"peer {r.Peer}: ModdingToolkit {r.ToolkitVersion}, mods [{Join(info.Mods, null)}], sides [{Join(info.Sides, null)}], channels [{string.Join(", ", info.Channels)}]");
-                Raise(PeerReady, r.Peer, "PeerReady");
-            }
-            NotifyJoins(r);
+            bool client = IsOnlineClient();
+            string name = string.IsNullOrEmpty(p.Name) ? (client ? GameNet.HostName() : null) ?? (client ? "Host" : "Player " + p.Id) : p.Name;
+            var tag = new PeerTag { Peer = new ModPeer(p.Id, name, p.IsHost) };
+            p.Tag = tag;
+            Fill(p);
+            Pending.Remove(p.Id);
+            if (client) hostState = PeerState.Present;
+            RebuildSnapshot();
+            var info = p.Info;
+            Log($"peer {tag.Peer}: ModdingToolkit {info.ToolkitVersion}, mods [{Join(info.Mods, null)}], sides [{Join(info.Sides, null)}], channels [{string.Join(", ", info.Channels)}], " +
+                (p.Ordered ? "ordered delivery" : p.Plain ? "plain delivery" : "version 1 delivery"));
+            Raise(PeerReady, tag.Peer, "PeerReady");
+            NotifyJoins(p);
         }
 
-        private static void NotifyJoins(PeerRec rec)
+        private static void OnCorePeerUpdated(NetCore.Peer p) { Fill(p); NotifyJoins(p); }
+
+        private static void Fill(NetCore.Peer p)
         {
+            var peer = Tag(p).Peer; var info = p.Info;
+            peer.ToolkitVersion = info.ToolkitVersion;
+            peer.Channels.Clear(); foreach (var ch in info.Channels) peer.Channels.Add(ch);
+            peer.Mods.Clear(); foreach (var kv in info.Mods) peer.Mods[kv.Key] = kv.Value;
+        }
+
+        private static void OnCorePeerLeft(NetCore.Peer p)
+        {
+            if (!(p.Tag is PeerTag tag)) return;
+            RebuildSnapshot();
+            Log($"peer {tag.Peer} left");
+            Raise(PeerLeft, tag.Peer, "PeerLeft");
+        }
+
+        private static void OnCoreDelivered(NetCore.Peer p, uint hash, uint? target, byte[] data)
+        {
+            ModChannel c; lock (Sync) ByHash.TryGetValue(hash, out c);
+            if (c == null || !(p.Tag is PeerTag tag)) return;
+            c.RaiseReceived(tag.Peer, data);
+            c.Dispatch(tag.Peer, target, data);
+        }
+
+        // ---- typed sends (ModChannel.On / ToHost / To / ToClients / ToPlayer) ----
+
+        private static ModSendResult Map(NetCore.Sent r)
+        {
+            switch (r)
+            {
+                case NetCore.Sent.Queued: return ModSendResult.Queued;
+                case NetCore.Sent.TooLarge: return ModSendResult.TooLarge;
+                case NetCore.Sent.QueueFull: return ModSendResult.QueueFull;
+                case NetCore.Sent.PeerTooOld: return ModSendResult.PeerTooOld;
+                default: return ModSendResult.NoPeer;
+            }
+        }
+
+        /// <summary>A typed message for this machine: handled on the main thread, now when called there.</summary>
+        internal static void RunHere(ModChannel c, byte[] data, uint? target) => RunOnMain(() => c.Dispatch(null, target, data));
+
+        /// <summary>The checks every typed send to another machine makes, on the main thread, then the core's send.</summary>
+        private static ModSendResult SendOne(ModChannel c, NetCore.Peer rec, byte[] data, uint? target)
+        {
+            if (rec == null || !(rec.Tag is PeerTag tag)) return ModSendResult.NoPeer;
+            if (!tag.Peer.HasChannel(c.Name)) return ModSendResult.NoChannel;
+            return Map(core.Send(rec, NetWire.Hash(c.Name), data, target));
+        }
+
+        /// <summary>Runs on the main thread: now when called there, else after the queue drains (the caller waits).</summary>
+        private static T OnMainWait<T>(Func<T> f, T timeout)
+        {
+            if (OnMain) return f();
+            T result = timeout;
+            using (var done = new ManualResetEventSlim(false))
+            {
+                MainQueue.Enqueue(() => { try { result = f(); } finally { done.Set(); } });
+                if (!done.Wait(5000)) return timeout;
+            }
+            return result;
+        }
+
+        internal static ModSendResult TypedToHost(ModChannel c, byte[] data)
+        {
+            if (!Ready || !InSession()) return ModSendResult.NoSession;
+            if (IsAuthority()) { RunHere(c, data, null); return ModSendResult.RanHere; }
+            return OnMainWait(() =>
+            {
+                if (!IsOnlineClient()) return ModSendResult.NoSession;
+                var host = core.Host();
+                if (host == null) return hostState == PeerState.Absent ? ModSendResult.NoToolkit : ModSendResult.NotReadyYet;
+                return SendOne(c, host, data, null);
+            }, ModSendResult.NoSession);
+        }
+
+        internal static ModSendResult TypedTo(ModChannel c, ModPeer peer, byte[] data)
+        {
+            if (peer == null) return ModSendResult.NoPeer;
+            if (!Ready || !InSession() || IsOffline()) return ModSendResult.NoSession;
+            return OnMainWait(() =>
+            {
+                var rec = core.Find(peer.ConnectionId);
+                if (rec == null || !(rec.Tag is PeerTag t) || t.Peer != peer) return ModSendResult.NoPeer;
+                return SendOne(c, rec, data, null);
+            }, ModSendResult.NoSession);
+        }
+
+        internal static int TypedToClients(ModChannel c, byte[] data)
+        {
+            if (!Ready || !InSession() || IsOffline() || !IsAuthority()) return 0;
+            return OnMainWait(() =>
+            {
+                int n = 0;
+                foreach (var rec in SnapshotRecs()) if (SendOne(c, rec, data, null) == ModSendResult.Queued) n++;
+                return n;
+            }, 0);
+        }
+
+        internal static ModSendResult TypedToPlayer(ModChannel c, ModPlayer player, byte[] data)
+        {
+            if (player == null) return ModSendResult.NoPeer;
+            if (!Ready || !InSession()) return ModSendResult.NoSession;
+            if (player.IsLocal) { RunHere(c, data, player.NetworkId); return ModSendResult.RanHere; }
+            if (!IsAuthority()) return ModSendResult.NotAuthority;
+            return OnMainWait(() =>
+            {
+                var peer = Net.PeerOf(player);
+                if (peer == null) return Pending.ContainsKey(player.ConnectionId) ? ModSendResult.NotReadyYet : ModSendResult.NoToolkit;
+                return SendOne(c, core.Find(peer.ConnectionId), data, player.NetworkId);
+            }, ModSendResult.NoSession);
+        }
+
+        /// <summary>A channel's MaxMessageSize changed: peers get the new largest message in a fresh hello.</summary>
+        internal static void CapsChanged() { if (Ready) RunOnMain(() => core.SendInfoToAll()); }
+
+        private static void NotifyJoins(NetCore.Peer rec)
+        {
+            if (!(rec.Tag is PeerTag tag)) return;
             List<ModChannel> mine; lock (Sync) mine = new List<ModChannel>(ByName.Values);
             foreach (var c in mine)
-                if (rec.Peer.HasChannel(c.Name) && rec.Notified.Add(c.Name)) c.RaisePeerJoined(rec.Peer);
+                if (tag.Peer.HasChannel(c.Name) && tag.Notified.Add(c.Name)) c.RaisePeerJoined(tag.Peer);
         }
 
         // ---- peers ----
 
-        private static List<PeerRec> SnapshotRecs() => new List<PeerRec>(PeerRecs.Values);
-
-        private static PeerRec HostRec()
+        private static List<NetCore.Peer> SnapshotRecs()
         {
-            foreach (var r in PeerRecs.Values) if (r.Peer.IsHost) return r;
-            return null;
+            var r = new List<NetCore.Peer>();
+            foreach (var p in core.Peers) if (p.Tag is PeerTag) r.Add(p);
+            return r;
         }
 
         private static void RebuildSnapshot()
         {
-            var a = new ModPeer[PeerRecs.Count]; int i = 0;
-            foreach (var r in PeerRecs.Values) a[i++] = r.Peer;
-            peerSnapshot = a;
-        }
-
-        private static void RemovePeer(uint id)
-        {
-            if (!PeerRecs.TryGetValue(id, out var r)) return;
-            PeerRecs.Remove(id);
-            RebuildSnapshot();
-            Log($"peer {r.Peer} left");
-            Raise(PeerLeft, r.Peer, "PeerLeft");
-        }
-
-        private static void ResetPeers() { foreach (var id in new List<uint>(PeerRecs.Keys)) RemovePeer(id); }
-
-        private static void SendInfoToAll()
-        {
-            if (PeerRecs.Count == 0) return;
-            var frame = NetWire.BuildHello(NetWire.HelloAck, LocalHello());
-            foreach (var r in SnapshotRecs()) GameNet.Send(r.Id, frame);
+            var r = new List<ModPeer>();
+            foreach (var p in core.Peers) if (p.Tag is PeerTag t) r.Add(t.Peer);
+            peerSnapshot = r.ToArray();
         }
 
         // ---- hello content ----
@@ -371,6 +502,7 @@ namespace ModdingToolkit
                 try
                 {
                     while (MainQueue.TryDequeue(out var a)) { try { a(); } catch (Exception e) { LogError("queued action failed: " + e); } }
+                    if (kind == Kind.Host || kind == Kind.Client) core.Tick();
                     if (Time.realtimeSinceStartup >= next) { next = Time.realtimeSinceStartup + 1f; Poll(); }
                 }
                 catch (Exception e) { LogError("poll failed: " + e); }
@@ -404,7 +536,7 @@ namespace ModdingToolkit
             }
             if (k == Kind.Host)
             {
-                foreach (var r in SnapshotRecs()) if (!GameNet.HasRemote(r.Id)) RemovePeer(r.Id);
+                foreach (var r in SnapshotRecs()) if (!GameNet.HasRemote(r.Id)) core.Gone(r.Id);
                 foreach (var kv in new List<KeyValuePair<uint, float>>(Pending))
                 {
                     if (!GameNet.HasRemote(kv.Key)) Pending.Remove(kv.Key);
@@ -417,7 +549,9 @@ namespace ModdingToolkit
         private static void StartSession(Kind k)
         {
             // SyncKind runs before any message is handled, so the host's record can't exist yet; keep it Present if it does.
-            hostState = k != Kind.Client || HostRec() != null ? PeerState.Present : PeerState.Unknown;
+            hostState = k != Kind.Client || core.Host() != null ? PeerState.Present : PeerState.Unknown;
+            // Carried in this session's hellos, so it changes from the next session.
+            core.Ordered = orderedOption?.Value ?? false;
             joinedAt = k == Kind.Client ? Time.realtimeSinceStartup : -1f;
             Log($"session started ({k.ToString().ToLowerInvariant()}). Local mods: {LocalModsLine()}");
             Raise(SessionChanged, "SessionChanged");
@@ -425,7 +559,7 @@ namespace ModdingToolkit
 
         private static void EndSession()
         {
-            ResetPeers(); Pending.Clear(); hostState = PeerState.Unknown; joinedAt = -1f;
+            core.EndSession(); Pending.Clear(); hostState = PeerState.Unknown; joinedAt = -1f;
             Log("session ended");
             Raise(SessionChanged, "SessionChanged");
         }

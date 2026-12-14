@@ -194,6 +194,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.2 interact", InteractChecks042(), 420f);
             yield return Guard("0.4.3 map", MapChecks043());
             yield return Guard("0.4.4 map entries and filters", MapEntryChecks044(), 180f);
+            yield return Guard("0.4.5 typed messages", TypedChecks045());
             yield return Guard("0.4.3 map in split-screen", MapSplitChecks043(), 300f);
             yield return Guard("0.4.4 map filters in split-screen", MapEntrySplitChecks044(), 300f);
             yield return Guard("0.4 patch groups", PatchGroupChecks04());   // its failing groups change this mod's page and the debug screen
