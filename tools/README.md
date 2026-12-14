@@ -105,3 +105,9 @@ GameLibs NuGet package is missing or outdated. Never publish the output. It read
 5. Widen `game_version_max` in each netkan (`CWAN-NetKAN/NetKAN/*.netkan`) once the self-tests pass.
 6. `[TestedGameVersions]` is compiled into each DLL, so every mod warns about an untested game until it is re-released with the
    new version added.
+
+## Dev packages (`dev-pack.sh`)
+
+    tools/dev-pack.sh 0.4.2
+
+Packs the current tree into the local feed (`$WORK/local-feed`) for mods to build against before a release. It writes the package (`<version>-dev.<stamp>`), the same DLL as `ModdingToolkit-<commit>-game.dll` for game copies, and the Testing kit. The DLL itself stays at a plain version, because BepInEx 5 skips a plugin whose version has a suffix. Never pack with `-p:Version=<x>-dev...`.
