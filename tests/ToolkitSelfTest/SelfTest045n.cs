@@ -330,7 +330,7 @@ namespace ToolkitSelfTest
             yield return Frames(3);
             Check("input: Enter answers Submitted with the text", got?.How == ModInputEnd.Submitted && got.Text == "Hello world pasted text", got?.ToString());
             Check("input: closed, the player's game input and the keyboard come back", !ModNotify.IsTyping && mgr.IsGameplayInputEnabled() == before0 && before0 && kb.enabled,
-                $"typing {ModNotify.IsTyping}, gameplay {mgr.IsGameplayInputEnabled()}, keyboard {kb.enabled}");
+                $"typing {ModNotify.IsTyping}, gameplay {mgr.IsGameplayInputEnabled()} (before the line opened: {before0}), keyboard {kb.enabled}");
 
             got = null;
             line = ModNotify.Input(this, p1, "> ", a => got = a, new ModInputOptions { Text = "draft", MaxLength = 7 });
@@ -353,8 +353,16 @@ namespace ToolkitSelfTest
         private static readonly Type CBehaviour = AccessTools.TypeByName("ModdingToolkit.ConsoleBehaviour");
         private static readonly Type CWindow = AccessTools.TypeByName("ModdingToolkit.ConsoleWindow");
 
-        private static string ConsoleFocus() => AccessTools.Field(CWindow, "FocusSeen").GetValue(null) as string;
+        private static string FocusAt(string pass) => AccessTools.Field(CWindow, "FocusAt" + pass).GetValue(null) as string ?? "";
         private static bool ConsoleOpen() => (bool)AccessTools.Property(CBehaviour, "WindowOpen").GetValue(null);
+
+        /// <summary>The input line has the keys: focused at Layout (laid out like the key events' pass) and Repaint, one id.</summary>
+        private static bool ConsoleTyping(out string seen)
+        {
+            string l = FocusAt("Layout"), r = FocusAt("Repaint");
+            seen = $"layout {l}, repaint {r}";
+            return l.StartsWith("toolkit_console_input:") && l == r;
+        }
 
         /// <summary>The console window: typing goes in without a click (also after a stale focus id), F6 and Esc close it.</summary>
         private IEnumerator ConsoleChecks045()
@@ -365,15 +373,24 @@ namespace ToolkitSelfTest
             var close = AccessTools.Method(CBehaviour, "Close");
             var window = AccessTools.Field(CBehaviour, "window").GetValue(inst);
             var keys = AccessTools.Method(CWindow, "Keys");
+            var released = AccessTools.Field(CWindow, "KeyReleased");
             bool Closes(KeyCode k, EventModifiers mods = EventModifiers.None) =>
                 !(bool)keys.Invoke(window, new object[] { new Event { type = EventType.KeyDown, keyCode = k, modifiers = mods } });
+            ModConsole.Print("selftest: a line in the log, so the log draws its rows");
 
-            GUIUtility.keyboardControl = 987654;   // a stale focus id, as an earlier open or another IMGUI window can leave
             open.Invoke(inst, null);
             yield return Frames(4);
-            Check("console: opened, the input line has the keys at once (no click), even after a stale focus", ConsoleOpen() && ConsoleFocus() == "toolkit_console_input", ConsoleFocus());
+            bool typing1 = ConsoleTyping(out var seen1);
+            Check("console: opened, the input line has the keys at once, with one control id in every pass (no click needed)", ConsoleOpen() && typing1, seen1);
             yield return Shot("console-open");
-            Check("console: the console key (F6) closes it from inside the window", Closes(KeyCode.F6));
+            GUIUtility.keyboardControl = 987654;   // the focus moved away while open (a stale id, another IMGUI window)
+            yield return Frames(3);
+            Check("console: the focus moved away while open, the input line takes it back", ConsoleTyping(out var seen2), seen2);
+
+            released.SetValue(window, false);   // as if F6 were still held from opening it
+            Check("console: a held console key's repeats don't close it", !Closes(KeyCode.F6));
+            yield return Frames(3);
+            Check("console: once released, the console key (F6) closes it from inside the window", (bool)released.GetValue(window) && Closes(KeyCode.F6));
             Check("console: Esc closes it", Closes(KeyCode.Escape));
             Check("console: Shift+F6 and typing don't", !Closes(KeyCode.F6, EventModifiers.Shift) && !Closes(KeyCode.A));
             close.Invoke(inst, null);
@@ -381,7 +398,7 @@ namespace ToolkitSelfTest
             Check("console: closing drops its focus", GUIUtility.keyboardControl == 0 && !ConsoleOpen(), $"focus {GUIUtility.keyboardControl}");
             open.Invoke(inst, null);
             yield return Frames(4);
-            Check("console: opened again, the input line has the keys again", ConsoleFocus() == "toolkit_console_input", ConsoleFocus());
+            Check("console: opened again, the input line has the keys again", ConsoleTyping(out var seen3), seen3);
             close.Invoke(inst, null);
             yield return Frames(2);
         }
@@ -417,9 +434,63 @@ namespace ToolkitSelfTest
             h.Close();
             yield return WaitFor(() => !basic2.IsShowing(), 3f);
             ModNotify.Clear(this, p2, ModNotifyPlace.Feed);
-            yield return DropSecondPlayer(new Outcome());
-            yield return Frames(5);
+            ModNotify.Clear(this, p2, ModNotifyPlace.UpperCenter);
+            yield return Frames(3);
             Check("notify split: Close on player 2's prompt answers Closed", got?.How == ModPromptEnd.Closed, got?.ToString());
+
+            // Four-way: the smallest views get the 8-choice prompt, the feed and the headline (D67).
+            var joinedAll = new List<PlayerController> { _joined };
+            for (int n = 0; n < 2; n++)
+            {
+                var more = new Outcome();
+                yield return JoinSecondPlayer(more);
+                if (!more.Ok) break;
+                joinedAll.Add(_joined);
+                yield return new WaitForSecondsRealtime(2f);
+            }
+            if (joinedAll.Count < 3) Skip("notify split: four players", "the third or fourth join didn't work here");
+            else
+            {
+                var labels8 = new[] { "Harbour sprint", "Mountain climb", "Desert loop", "Space station dash", "City streets", "Island tour, the long way", "Docks figure of eight", "Skip this vote" };
+                var handles = new List<ModPrompt>();
+                var all = LocalControllers();
+                foreach (var pc in all)
+                {
+                    var mp = Net.PlayerFor(pc);
+                    for (int i = 1; i <= 3; i++) ModNotify.Show(this, mp, ModNotifyPlace.Feed, $"P{pc.GetLocalPlayerid() + 1}: feed line {i} of a chat");
+                    ModNotify.Show(this, mp, ModNotifyPlace.UpperCenter, "Lap 2/3");
+                    handles.Add(ModNotify.Prompt(this, mp, "Vote: the next race", desc, labels8, null));
+                }
+                yield return WaitFor(() => all.All(pc => Basic(pc).IsShowing()), 5f);
+                yield return Frames(4);
+                yield return Shot("notify-split4-prompt-8");
+                var outside = new List<string>();
+                foreach (var pc in all)
+                {
+                    var back4 = PromptBack(Basic(pc));
+                    var cam = pc.GetGameplayCamera()?.GetCamera();
+                    var canvas = back4 ? back4.GetComponentInParent<Canvas>().rootCanvas : null;
+                    if (!back4 || !cam || !canvas) { outside.Add($"P{pc.GetLocalPlayerid() + 1}: no frame or camera"); continue; }
+                    var cs = new Vector3[4]; back4.GetWorldCorners(cs);
+                    var a0 = RectTransformUtility.WorldToScreenPoint(canvas.worldCamera, cs[0]);
+                    var a2 = RectTransformUtility.WorldToScreenPoint(canvas.worldCamera, cs[2]);
+                    var view = cam.pixelRect;
+                    if (a0.x < view.xMin - 1 || a0.y < view.yMin - 1 || a2.x > view.xMax + 1 || a2.y > view.yMax + 1)
+                        outside.Add($"P{pc.GetLocalPlayerid() + 1}: frame {a0}-{a2} in view {view}");
+                    Info($"notify split4: P{pc.GetLocalPlayerid() + 1} canvas {(canvas.transform as RectTransform).rect.size}, view {view}, frame on screen {a0}-{a2}");
+                }
+                Check("notify split: with four players each 8-choice prompt stays inside its own view", outside.Count == 0, string.Join("; ", outside));
+                CheckAboveMinimap("notify split: player 4", all.Last());
+                foreach (var hh in handles) hh.Close();
+                foreach (var pc in all) { var mp = Net.PlayerFor(pc); ModNotify.Clear(this, mp, ModNotifyPlace.Feed); ModNotify.Clear(this, mp, ModNotifyPlace.UpperCenter); }
+                yield return WaitFor(() => all.All(pc => !Basic(pc).IsShowing()), 4f);
+            }
+            for (int i = joinedAll.Count - 1; i >= 0; i--)
+            {
+                _joined = joinedAll[i];
+                yield return DropSecondPlayer(new Outcome());
+                yield return Frames(5);
+            }
         }
     }
 }

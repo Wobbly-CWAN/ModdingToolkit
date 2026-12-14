@@ -48,10 +48,16 @@ namespace ModdingToolkit
         private bool caretToEnd;
         private int ourId;
 
-        /// <summary>For the self-test: the focused control's name at the last Repaint ("toolkit_console_input" when typing goes in).</summary>
-        internal static string FocusSeen = "";
+        /// <summary>
+        /// For the self-test: the focused control at the last Layout and Repaint passes ("toolkit_console_input", or "other:"
+        /// and the id). Key events are handled in a pass laid out like Layout, so both must name the input line, with one id.
+        /// </summary>
+        internal static string FocusAtLayout = "", FocusAtRepaint = "";
 
-        internal void OnOpen() { caretToEnd = true; stick = true; histPos = -1; FocusSeen = ""; }
+        /// <summary>The console key has been up since the window opened: until then a held key's repeats don't close it.</summary>
+        internal bool KeyReleased;
+
+        internal void OnOpen() { caretToEnd = true; stick = true; histPos = -1; FocusAtLayout = FocusAtRepaint = ""; KeyReleased = false; }
 
         /// <summary>On close: drop IMGUI's keyboard focus if the input line still has it, so the next open starts clean.</summary>
         internal void DropFocus()
@@ -113,7 +119,8 @@ namespace ModdingToolkit
         private bool Keys(Event e)
         {
             var k = e.keyCode;
-            if (k == KeyCode.Escape || ConsoleFeature.IsKey(e)) { e.Use(); return false; }
+            if (k == KeyCode.Escape) { e.Use(); return false; }
+            if (ConsoleFeature.IsKey(e)) { e.Use(); return !KeyReleased; }
             if (k == KeyCode.Return || k == KeyCode.KeypadEnter)
             {
                 var line = input;
@@ -218,7 +225,7 @@ namespace ModdingToolkit
             var lines = ConsoleLog.Lines;
             if (rows.Count == 0) return;
             Order(out var a, out var b);
-            GUI.BeginGroup(textR);
+            GUI.BeginClip(textR);   // not BeginGroup: that takes a control id, and this runs on Repaint only (ids must match every pass)
             try
             {
                 int first = Mathf.Max(0, (int)(scroll / rowH));
@@ -247,7 +254,7 @@ namespace ModdingToolkit
                     GUI.Label(new Rect(0, y, textR.width + advFallback * 4, rowH), line.Text.Substring(row.Start, row.End - row.Start), text);
                 }
             }
-            finally { GUI.EndGroup(); }
+            finally { GUI.EndClip(); }
         }
 
         private void Layout(float width)
@@ -397,12 +404,16 @@ namespace ModdingToolkit
             GUI.SetNextControlName(InputName);
             input = GUI.TextField(fr, input ?? "", field);
             // The input line always has the keys while the window is open: nothing else in it takes typing (copy is Ctrl+C in
-            // Keys, selecting the log is a mouse drag). Refocusing whenever it's lost, at Layout (before the frame's key events)
-            // and Repaint, covers a stale focus id left from an earlier open or from another IMGUI window.
+            // Keys, selecting the log is a mouse drag). It's focused again whenever it lost the focus, at Layout, which comes
+            // before the frame's key events. That needs every pass to give the field the same control id: up to 0.4.4 the log
+            // took one more id on Repaint only (BeginGroup), so focusing there picked an id no key event used, and typing
+            // needed a click.
             bool ours = GUI.GetNameOfFocusedControl() == InputName;
             if (ours && e.type == EventType.Repaint) ourId = GUIUtility.keyboardControl;
-            if (e.type == EventType.Repaint) FocusSeen = ours ? InputName : "other:" + GUIUtility.keyboardControl;
-            if (!ours && GUIUtility.hotControl == 0 && (e.type == EventType.Layout || e.type == EventType.Repaint))
+            string seen = (ours ? InputName : "other") + ":" + GUIUtility.keyboardControl;
+            if (e.type == EventType.Layout) FocusAtLayout = seen;
+            else if (e.type == EventType.Repaint) FocusAtRepaint = seen;
+            if (!ours && GUIUtility.hotControl == 0 && e.type == EventType.Layout)
             {
                 GUI.FocusControl(InputName);
                 caretToEnd = true;

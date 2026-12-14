@@ -67,7 +67,11 @@ namespace ModdingToolkit
                     toggledFrame = Time.frameCount;
                     if (WindowOpen) Close(); else Open();
                 }
-                if (WindowOpen) Hold();
+                if (WindowOpen)
+                {
+                    Hold();
+                    if (!window.KeyReleased && !ConsoleFeature.KeyHeld()) window.KeyReleased = true;
+                }
             }
             catch (Exception e) { Fail("update", e); }
         }

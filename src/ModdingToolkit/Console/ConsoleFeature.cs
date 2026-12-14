@@ -64,6 +64,7 @@ namespace ModdingToolkit
         }
 
         internal static bool KeyDown() => Key != null && Key.Value.IsDown();
+        internal static bool KeyHeld() => Key != null && Key.Value.MainKey != KeyCode.None && UnityInput.Current.GetKey(Key.Value.MainKey);
 
         /// <summary>The console key's name for hints ("F6").</summary>
         internal static string KeyName

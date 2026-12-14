@@ -76,14 +76,26 @@ namespace ModdingToolkit
         {
             if (!Ready) return ModSendResult.Failed;
             uint seq = ++nextSeq, id = ++nextId;
-            var r = Result(chan.ToPlayer(job.Player, TPrompt, w =>
+            // A full prompt is ~750 bytes in plain letters, but accented or other scripts take 2 to 3 bytes a character and
+            // can pass the 1000-byte frame. Then the text is cut (keeping title and choices) until it fits.
+            string text = job.Text ?? "";
+            ModSendResult raw;
+            while (true)
             {
-                w.Write(seq); w.Write(id); w.Write(job.Title ?? ""); w.Write(job.Text ?? "");
-                var labels = job.OkOnly ? new string[0] : job.Labels;
-                w.Write((byte)labels.Length);
-                foreach (var l in labels) w.Write(l ?? "");
-                w.Write(timeout);
-            }));
+                string t = text;
+                raw = chan.ToPlayer(job.Player, TPrompt, w =>
+                {
+                    w.Write(seq); w.Write(id); w.Write(job.Title ?? ""); w.Write(t);
+                    var labels = job.OkOnly ? new string[0] : job.Labels;
+                    w.Write((byte)labels.Length);
+                    foreach (var l in labels) w.Write(l ?? "");
+                    w.Write(timeout);
+                });
+                if ((raw != ModSendResult.TooLarge && raw != ModSendResult.PeerTooOld) || text.Length <= 20) break;
+                text = text.Substring(0, text.Length * 2 / 3) + "…";
+                NotifyFeature.Once("prompt-cut", "[notify] a prompt's text was cut to fit one network message");
+            }
+            var r = Result(raw);
             if (r == ModSendResult.Queued) { job.RemoteId = id; Pending[id] = job; }
             return r;
         }
