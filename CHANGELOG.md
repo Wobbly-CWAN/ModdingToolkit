@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.2 (unreleased)
+## 0.4.2 (2026-12-14)
 
 Interactable objects. Nothing public from 0.4.1 changed.
 
