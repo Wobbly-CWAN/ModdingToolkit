@@ -172,6 +172,33 @@ namespace ToolkitSelfTest
             got(inside, outside);
         }
 
+        private IEnumerator MeasureDrawn(Camera cam, GameObject box, ModInteractable h, Color32 want)
+        {
+            var band = h.HighlightColor; var rim = h.HighlightRimColor;
+            h.HighlightRimColor = Color.clear; h.HighlightColor = want;
+            h.Highlight = false;
+            yield return Frames(3);
+            Texture2D off = null, on = null;
+            yield return Capture(x => off = x);
+            h.Highlight = true;
+            yield return Frames(3);
+            yield return Capture(x => on = x);
+            h.HighlightColor = band; h.HighlightRimColor = rim;
+            var area = ScreenBox(cam, box, 20f * Mathf.Max(1f, cam.pixelHeight / 1080f));
+            var a = off.GetPixels32(); var b = on.GetPixels32();
+            long r = 0, g = 0, bl = 0; int n = 0;
+            for (int y = Mathf.Max(0, (int)area.yMin); y < Mathf.Min(on.height, (int)area.yMax); y++)
+                for (int x = Mathf.Max(0, (int)area.xMin); x < Mathf.Min(on.width, (int)area.xMax); x++)
+                {
+                    var p = a[y * on.width + x]; var c = b[y * on.width + x];
+                    if (Math.Abs(p.r - c.r) + Math.Abs(p.g - c.g) + Math.Abs(p.b - c.b) < 30) continue;
+                    r += c.r; g += c.g; bl += c.b; n++;
+                }
+            UnityEngine.Object.Destroy(off); UnityEngine.Object.Destroy(on);
+            Info(n == 0 ? $"interact: colour on screen: no changed pixels for #{want.r:X2}{want.g:X2}{want.b:X2}"
+                : $"interact: colour on screen: #{want.r:X2}{want.g:X2}{want.b:X2} draws as #{r / n:X2}{g / n:X2}{bl / n:X2} ({n} pixels; {QualitySettings.activeColorSpace} colour space, camera HDR {cam.allowHDR})");
+        }
+
         private static bool IsColor(Color32 c, Color want) => Math.Abs(c.r - want.r * 255) < 40 && Math.Abs(c.g - want.g * 255) < 40 && Math.Abs(c.b - want.b * 255) < 40;
 
         private IEnumerator InteractChecks042()
@@ -298,6 +325,10 @@ namespace ToolkitSelfTest
                 UnityEngine.Object.Destroy(tinted);
                 Check("interact: a mesh with clear vertex colours still gets the whole outline", vc[0] > 150 && vc[1] > 80,
                     $"band {vc[0]}, rim {vc[1]} (mask shader {OutlineShader()})");
+
+                // How a mid-tone comes out on screen (Easy Buttons' gold showed as about #FFEC00): the band alone, the pixels
+                // that change between off and on, averaged. Information for now, not a check.
+                yield return MeasureDrawn(cam, box, h, new Color32(247, 192, 0, 255));
 
                 // a use: once, from player 1
                 yield return WaitFor(() => h.IsTargetedBy(p1), 2f);
