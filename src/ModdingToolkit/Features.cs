@@ -10,6 +10,7 @@ namespace ModdingToolkit
             Start("network", () => NetFeature.Init(plugin));
             Start("per-world settings", () => WorldFeature.Init(plugin));
             Start("world events", () => WorldEvents.Init(plugin));
+            Start("trips between worlds", () => TravelFeature.Init(plugin));
             Start("cameras", () => CamerasFeature.Init(plugin));
             Start("graphics options", () => GraphicsFeature.Init(plugin));
             Start("post-processing", () => PostFxFeature.Init(plugin));

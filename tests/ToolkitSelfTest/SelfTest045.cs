@@ -145,5 +145,42 @@ namespace ToolkitSelfTest
             Skip("reads: after a death IsDead is true, stays true once the character is gone, and is false again after the respawn");
             yield return Frames(30);
         }
+
+        // ModWorld.CanTravel / Travel, the refusals. A real trip shows the game's Yes/No and can load Space mid-run (and
+        // needs a save with astronaut training), so that part is hands-on.
+        private IEnumerator TravelChecks045()
+        {
+            var p1 = Net.LocalPlayers.FirstOrDefault();
+            if (p1 == null) { Check("travel: a local player", false); yield break; }
+            bool hasSpace = HarmonyLib.AccessTools.TypeByName("WobblySceneTransition") != null;
+            Check("travel: on the island", ModWorld.Kind == WorldKind.Island, $"{ModWorld.Kind}");
+            if (!hasSpace)
+            {
+                Check("travel: a game without Space (0.9.6.5): CanTravel false, Travel NotAvailable",
+                    !ModWorld.CanTravel(p1, WorldKind.Space) && ModWorld.Travel(p1, WorldKind.Space) == ModTravelResult.NotAvailable);
+                yield break;
+            }
+            Check("travel: from the island a trip goes to Space, none to the island or the arcade",
+                ModWorld.CanTravel(p1, WorldKind.Space) && !ModWorld.CanTravel(p1, WorldKind.Island) && !ModWorld.CanTravel(p1, WorldKind.Arcade));
+            Check("travel: Travel to the island from the island is NoRoute", ModWorld.Travel(p1, WorldKind.Island) == ModTravelResult.NoRoute);
+            Check("travel: no player is NotLocal, and CanTravel is false", ModWorld.Travel(null, WorldKind.Space) == ModTravelResult.NotLocal && !ModWorld.CanTravel(null, WorldKind.Space));
+
+            ModTravelResult off = ModTravelResult.Started; bool offCan = true, done = false;
+            var t = new System.Threading.Thread(() => { off = ModWorld.Travel(p1, WorldKind.Space); offCan = ModWorld.CanTravel(p1, WorldKind.Space); done = true; });
+            t.Start();
+            yield return WaitFor(() => done, 3f);
+            Check("travel: off the main thread, NotNow and CanTravel false", done && off == ModTravelResult.NotNow && !offCan, $"{off}, can {offCan}");
+
+            // Knocked out: refused before anything shows.
+            var rc = ((PlayerController)p1.GameController).GetPlayerCharacter().GetRagdollController();
+            rc.Knockout();
+            yield return Frames(3);
+            var ko = ModWorld.Travel(p1, WorldKind.Space);
+            rc.Wakeup(true);
+            yield return WaitFor(() => p1.IsKnockedOut == false, 5f);
+            Check("travel: a knocked-out player gets NotNow", ko == ModTravelResult.NotNow, $"{ko}");
+            Skip("travel: Travel(Space) shows the game's Yes/No (Started) or its training reason (RequirementsNotMet); Yes takes everyone to Space");
+            yield return Frames(30);
+        }
     }
 }

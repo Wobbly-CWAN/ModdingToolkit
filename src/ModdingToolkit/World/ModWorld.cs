@@ -84,5 +84,22 @@ namespace ModdingToolkit
             add { WorldEvents.UnloadingHandlers += value; }
             remove { WorldEvents.UnloadingHandlers -= value; }
         }
+
+        /// <summary>
+        /// Whether a trip from this world to <paramref name="to"/> exists for this player: one of this machine's players, on
+        /// the island going to Space or in Space going back, on game 1.0 or later. No side effects. <see cref="Travel"/> can
+        /// still refuse (astronaut training, a job, the player's state) and says why. Main thread.
+        /// </summary>
+        public static bool CanTravel(ModPlayer player, WorldKind to) => TravelFeature.Can(player, to);
+
+        /// <summary>
+        /// Starts the game's own trip to <paramref name="to"/> for one of this machine's players, as the NPC by the rocket
+        /// (or by the ship home) does: on a job the game asks to quit it first, then the player gets the game's Yes/No, then
+        /// every other player votes (a No, or 20 s without an answer, cancels), the cutscene plays and the game saves on the
+        /// way. Works offline, on the host and on a client. The game's own requirement stays (astronaut training for Space);
+        /// when it isn't met the game shows its reason. Closes the Mods menu for that player, since the game's prompt needs
+        /// the input. Main thread.
+        /// </summary>
+        public static ModTravelResult Travel(ModPlayer player, WorldKind to) => TravelFeature.Go(player, to);
     }
 }
