@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.1 (unreleased)
+## 0.4.1 (2026-12-14)
 
 Cameras, graphics options, post-processing and time for graphics mods (the graphics overhaul, Disasters). Nothing public from 0.4.0 changed.
 
