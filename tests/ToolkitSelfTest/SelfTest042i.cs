@@ -496,12 +496,14 @@ namespace ToolkitSelfTest
                 allow = true; mode = "normal";
                 yield return WaitFor(() => h.IsTargetedBy(p1), 2f);
                 var intruder = h.IsTargetedBy(p1) ? null : Intruder(pc);
-                if (intruder != null) Skip("interact: CanUse true again offers it again", "world: the game offers a nearer game interactable, " + intruder);
-                else Check("interact: CanUse true again offers it again", h.IsTargetedBy(p1), $"nearby {NearbyName(pc)}");
+                bool moved = (pc.GetPlayerTransform().position - boxAt).magnitude > 1f;
+                CheckStill(pc, boxAt, "interact: CanUse true again offers it again", h.IsTargetedBy(p1), $"nearby {NearbyName(pc)}");
 
                 // a throwing onUse: logged, and the next use works at once. Not with a game interactable nearer: the press
                 // would use it (enter the truck).
-                if (intruder != null) Skip("interact: a throwing onUse doesn't hold the key; the next use works at once", "world: " + intruder + " is nearer");
+                if (intruder != null || moved)
+                    Skip("interact: a throwing onUse doesn't hold the key; the next use works at once",
+                         "world: " + (moved ? "the player was moved off the boxes" : intruder + " is nearer"));
                 else
                 {
                     mode = "throw"; uses = 0;
@@ -512,7 +514,7 @@ namespace ToolkitSelfTest
                     yield return WaitFor(() => h.IsTargetedBy(p1), 2f);
                     bool again = PressOn(pc, box);
                     yield return Frames(2);
-                    Check("interact: a throwing onUse doesn't hold the key; the next use works at once", !held && again && uses == 2, $"held {held}, pressed again {again}, uses {uses}, nearby {NearbyName(pc)}");
+                    CheckStill(pc, boxAt, "interact: a throwing onUse doesn't hold the key; the next use works at once", !held && again && uses == 2, $"held {held}, pressed again {again}, uses {uses}, nearby {NearbyName(pc)}");
                 }
 
                 // menus
