@@ -126,6 +126,34 @@ public class MyMod : ToolkitMod
 - Menu and settings labels are plain text (no localization).
 - Default keys: R3 / Tab and F2 for the mods menu, F3 for the debug screen, F6 for the console. Change them on the toolkit's own page under Mods, or in `BepInEx/config/cwan.moddingtoolkit.cfg`.
 - The console's `config` command reads and changes every mod's settings with no code in the mod: `config` lists mods, `config <mod>` lists its settings, `config <mod> <Section.Key> [value]` reads or writes one. Per-world settings: player 1 on the host only; switching a mod on or a `ConfirmChanges` setting needs `confirm` at the end.
+- **A copy of one of the game's buttons:** `ModUI.CloneButton(this, source, "Make this my home", OnClick)` gives the game's look and sounds with your label and a click event of its own (the game's handlers and translators aren't copied). `ModUIPlacement.NextToSource` (the default) puts it after the source and links the arrow keys, making room in a row that has no layout group; `Manual` leaves it where the source is for you to place. The `ModUIButton` handle has `Button`, `Label`, `Visible`, `Error` and `Dispose`, which puts the neighbours back. It goes with the game's screen.
+
+### Typed messages
+
+Sending `[type][payload]` and finding out what happened, instead of raw bytes that vanish when the other side can't take them:
+
+```csharp
+const byte Ask = 1, Answer = 2;
+channel = Net.Channel(this);
+channel.On(Ask, m =>
+{
+    var who = m.ReadOwnPlayer();          // on the host: the player, only if the sender's machine owns them
+    if (who == null) return;
+    m.Reply(Answer, w => w.Write(who.Name));
+});
+channel.On(Answer, m => Log.LogInfo("host says " + m.Reader.ReadString()));
+
+var r = channel.ToHost(Ask, w => w.Write(player.NetworkId));
+if (r == ModSendResult.NoToolkit) { /* a vanilla host: do the fallback */ }
+```
+
+- **Sends:** `ToHost`, `To(peer)`, `ToClients` (the host; returns how many machines it was queued to) and `ToPlayer(player)`, which reaches the machine that player is on and marks the message for them (`ModMessage.Target`, `TargetId`), since one machine can have two split-screen players.
+- **`ModSendResult`** says what happened: `Queued` (accepted for a machine with the toolkit and the channel; not "delivered"), `RanHere` (it was for this machine), `NoSession`, `NotAuthority`, `NoToolkit` (a vanilla machine), `NotReadyYet` (their hello hasn't arrived), `NoChannel` (they don't have the mod), `PeerTooOld`, `TooLarge`, `QueueFull`, `NoPeer`, `Busy`. It may gain values.
+- **A message for this machine** (the host's own `ToHost`, a local player's `ToPlayer`) runs its handler at once from the main thread, or by the next frame when sent from inside a handler or another thread, so handlers that answer each other can't recurse.
+- **Sizes:** `MaxMessageSize` per channel, 1000 bytes to 1 MB (64 KB by default), checked when you send. Messages over 1000 bytes need ordered delivery on both machines (`PeerTooOld` otherwise); it ships switched off until it has been tested between two PCs.
+- **Threads:** `write` runs at once on your thread (an exception from it reaches you, and nothing is sent); handlers run on the main thread. From another thread a send waits for the main thread, up to 5 s (`Busy` after that).
+- `Received` still gets every message on the channel, with its own copy of the bytes. Use one style per channel.
+- The format is `[type byte][BinaryWriter UTF-8 payload]`, which Cheats Menu's channel already uses.
 
 ## Game updates, worlds and players
 
@@ -179,6 +207,8 @@ public class MyMod : ToolkitMod
 - **`WorldConfigFile.ActiveHere`**: this world's settings are loaded, the mod is switched on in it, and the player is in free roam. `ActiveHereChanged` fires when that changes.
 - **`ModScope`**: what a mod added for one purpose, undone together, newest first, on `End()`, on unload, or (begun with a `WorldConfigFile`) when the mod stops being active here.
 - **Players and peers**: `Net.PlayerFor(controller)` from a game `PlayerController` in a patch, `Net.PlayerById(networkId)`, `ModPlayer.Peer`, `ModPlayer.HasMod(guid)`, `ModPeer.HasMod(guid)` and `Net.HostHasMod(guid)`. Only the host knows which machine a remote player is on, so on a client `Peer` is null and `HasMod` false for every remote player; ask `Net.HostHasMod` about the host. They count ToolkitMods, and ModdingToolkit itself (on every machine that has it).
+- **Player state:** `ModPlayer.Position` (the body, also while seated), `IsDead`, `IsKnockedOut`, `InVehicle`, `InWater` and `InCutscene`. Each is nullable, and null means this machine can't know: no character yet, a flag only the host keeps (`IsKnockedOut` on a client; `InCutscene` for another machine's player), a game version without it (`InCutscene` on 0.9.6.5), or a read off the main thread. Don't treat null as false.
+- **Trips between worlds:** `ModWorld.Travel(player, WorldKind.Space)` starts the game's own trip, as the NPC by the rocket does: the job prompt first if needed, the player's Yes/No, everyone's vote, the cutscene, a save. It returns a `ModTravelResult` (`Started`, `RequirementsNotMet` with the game's own reason shown, `QuitJobFirst`, `WaitForEveryone`, `NotNow`, `NoRoute`, `NotLocal`, `NotAvailable` before game 1.0). `ModWorld.CanTravel(player, to)` says whether such a trip exists here, with no side effects. It never loads a world directly: that would skip the vote and disconnect clients without astronaut training.
 - **Per-world values the setting doesn't accept**, read from the world's file or received from the host (a hand edit, or a value written by another version of the mod), load as the default. They're never clamped, since a clamped value can mean the opposite (0 is "no limit" for some settings). The file keeps what it had. Values set by code are still clamped.
 
 ## Cameras, graphics and time

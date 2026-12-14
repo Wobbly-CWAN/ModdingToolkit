@@ -8,7 +8,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using ModdingToolkit;
+using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace ToolkitSelfTest
 {
@@ -106,6 +108,73 @@ namespace ToolkitSelfTest
             for (byte b = 1; b <= 10; b++) ch.On(b, null);
         }
 
+        // ModUI.CloneButton on the main menu, beside the toolkit's own Mods button (cloned from the game's Options button).
+        private IEnumerator CloneButtonChecks045()
+        {
+            var mm = FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
+            var mods = mm ? FindButton(mm.transform.root, "Mods") : null;
+            if (!mods) { Check("clone button: the main menu's Mods button is there to work beside", false); yield break; }
+            // The cloner's rule: a button alone in a holder that sits in a layout is cloned with its holder.
+            Transform UnitOf(Transform b)
+            {
+                var par = b.parent;
+                return par && !par.GetComponent<LayoutGroup>() && par.parent && par.parent.GetComponent<LayoutGroup>() && par.GetComponentsInChildren<Selectable>(true).Length == 1 ? par : b;
+            }
+            var unit = UnitOf(mods.transform);
+            var srcUnit = unit.parent.GetChild(Math.Max(0, unit.GetSiblingIndex() - 1));
+            var source = srcUnit.GetComponentInChildren<Button>(true);
+            if (!source || source == mods) { Check("clone button: the game's button before Mods", false); yield break; }
+
+            var bad = ModUI.CloneButton(this, null, "x", () => { });
+            Check("clone button: no source gives an inactive handle with an Error, no throw", !bad.Active && bad.Button == null && bad.Error != null, $"{bad}");
+
+            // Manual: where the source is, nothing else changes.
+            var before = unit.parent.Cast<Transform>().OfType<RectTransform>().ToDictionary(t => t, t => t.anchoredPosition);
+            var srcNav = source.navigation;
+            int clicks = 0;
+            var h = ModUI.CloneButton(this, source, "Self-test manual", () => clicks++, ModUIPlacement.Manual);
+            yield return Frames(2);
+            string Text(ModUIButton b) => b.Button ? b.Button.GetComponentInChildren<TMP_Text>(true)?.text : null;
+            Check("clone button (manual): made, with the label, a click event of its own and none of the game's handlers",
+                h.Active && Text(h) == "Self-test manual" && h.Button.onClick.GetPersistentEventCount() == 0 && h.Visible, $"{h}, text '{Text(h)}'");
+            var hUnit = UnitOf(h.Button.transform);
+            bool laidOut = srcUnit.parent.GetComponent<LayoutGroup>();   // a layout group places the extra child, moving the others itself
+            Check("clone button (manual): under the source's parent, right after it, and (with no layout group) nothing moved",
+                hUnit.parent == srcUnit.parent && hUnit.GetSiblingIndex() == srcUnit.GetSiblingIndex() + 1 && (laidOut || before.All(kv => !kv.Key || kv.Key.anchoredPosition == kv.Value)),
+                $"sibling {hUnit.GetSiblingIndex()} after {srcUnit.GetSiblingIndex()}, layout group {laidOut}");
+            h.Button.onClick.Invoke();
+            h.Label = "Self-test renamed";
+            yield return null;
+            Check("clone button: a click runs onClick once; Label changes the text", clicks == 1 && Text(h) == "Self-test renamed" && h.Label == "Self-test renamed", $"clicks {clicks}, text '{Text(h)}'");
+            h.Visible = false;
+            Check("clone button: Visible false hides it", !h.Visible && !hUnit.gameObject.activeSelf);
+            h.Dispose(); h.Dispose();
+            yield return Frames(2);
+            Check("clone button: Dispose removes it (twice is harmless)", !h.Active && h.Button == null && !hUnit);
+
+            // A throwing onClick is logged with the mod's name, never thrown into the game's click.
+            var ht = ModUI.CloneButton(this, source, "Self-test throws", () => throw new InvalidOperationException("selftest: a throwing onClick"), ModUIPlacement.Manual);
+            bool threw = false;
+            try { ht.Button.onClick.Invoke(); } catch { threw = true; }
+            Check("clone button: an onClick that throws doesn't throw into the click", ht.Active && !threw);
+            ht.Dispose();
+
+            // Next to the source: the toolkit makes room (0.9's row has no layout group) and links the arrows; Dispose puts
+            // the neighbours and their arrows back.
+            var hn = ModUI.CloneButton(this, source, "Self-test next", () => { });
+            yield return Frames(3);
+            Check("clone button (next to source): made and shown", hn.Active && hn.Visible, $"{hn}");
+            hn.Dispose();
+            yield return Frames(3);
+            var moved = before.Where(kv => kv.Key && (kv.Key.anchoredPosition - kv.Value).sqrMagnitude > 0.01f).Select(kv => kv.Key.name).ToList();
+            var nav = source.navigation;
+            Check("clone button (next to source): after Dispose every neighbour is back in place, and the source's arrows are its own again",
+                moved.Count == 0 && nav.mode == srcNav.mode && nav.selectOnRight == srcNav.selectOnRight && nav.selectOnDown == srcNav.selectOnDown,
+                $"moved: {string.Join(", ", moved)}; nav {nav.mode}");
+            var p0 = ButtonLineProblems(mods, true, out var d0);
+            Check("clone button: the Mods button still lines up with the row afterwards", p0 == "", p0 + " | " + d0);
+        }
+
         // ModPlayer's nullable state reads, on this machine (the authority). Remote and client-side nulls are two-PC checks.
         private IEnumerator PlayerReadChecks045()
         {
@@ -171,14 +240,27 @@ namespace ToolkitSelfTest
             yield return WaitFor(() => done, 3f);
             Check("travel: off the main thread, NotNow and CanTravel false", done && off == ModTravelResult.NotNow && !offCan, $"{off}, can {offCan}");
 
-            // Knocked out: refused before anything shows.
-            var rc = ((PlayerController)p1.GameController).GetPlayerCharacter().GetRagdollController();
-            rc.Knockout();
-            yield return Frames(3);
-            var ko = ModWorld.Travel(p1, WorldKind.Space);
+            // Knocked out: refused before anything shows. The game ignores a knockout within 0.5 s of the last one (the reads
+            // stage just did one), so Travel is only called once the knockout has taken: on a standing player it would open
+            // the game's real Yes/No.
+            var pc = (PlayerController)p1.GameController;
+            var rc = pc.GetPlayerCharacter().GetRagdollController();
+            for (int attempt = 0; attempt < 3 && p1.IsKnockedOut != true; attempt++)
+            {
+                yield return new WaitForSecondsRealtime(0.6f);
+                rc.Knockout();
+                yield return WaitFor(() => p1.IsKnockedOut == true, 1f);
+            }
+            if (p1.IsKnockedOut != true) Skip("travel: a knocked-out player gets NotNow", "world: the game didn't knock the player out");
+            else
+            {
+                var ko = ModWorld.Travel(p1, WorldKind.Space);
+                if (ko == ModTravelResult.Started || ko == ModTravelResult.RequirementsNotMet)
+                    pc.GetPlayerBasedUI().GetUIPromptCanvas().HidePrompt();   // closed unanswered: nothing goes to the host
+                Check("travel: a knocked-out player gets NotNow", ko == ModTravelResult.NotNow, $"{ko}");
+            }
             rc.Wakeup(true);
             yield return WaitFor(() => p1.IsKnockedOut == false, 5f);
-            Check("travel: a knocked-out player gets NotNow", ko == ModTravelResult.NotNow, $"{ko}");
             Skip("travel: Travel(Space) shows the game's Yes/No (Started) or its training reason (RequirementsNotMet); Yes takes everyone to Space");
             yield return Frames(30);
         }

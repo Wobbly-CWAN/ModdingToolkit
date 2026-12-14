@@ -46,7 +46,7 @@ namespace ModdingToolkit
         /// Clones <paramref name="source"/> under the same parent, right after it. RemoveAllListeners keeps persistent
         /// calls, so the clone gets a new ButtonClickedEvent. Localizers would overwrite the label on enable, so they go.
         /// </summary>
-        internal static ClonedButton Clone(Button source, string label, UnityAction onClick)
+        internal static ClonedButton Clone(Button source, string label, UnityAction onClick, bool place = true)
         {
             var bc = new ClonedButton { Source = source, SourceNav = source.navigation };
             // A button wrapped alone in a holder that sits in the layout: clone the holder.
@@ -70,6 +70,7 @@ namespace ModdingToolkit
                 go.transform.SetSiblingIndex(unit.GetSiblingIndex() + 1);
                 bc.Unit = go;
                 bc.Clone = btn;
+                if (!place) return bc;   // where the source is, as its next sibling; the caller places it and sets its arrows
                 var layout = parent.GetComponent<LayoutGroup>();
                 bool horizontal = layout is HorizontalLayoutGroup;
                 if (horizontal) ButtonRowFit.Attach((HorizontalLayoutGroup)layout);

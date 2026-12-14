@@ -153,6 +153,7 @@ namespace ToolkitSelfTest
             yield return Guard("main menu", MainMenuChecks());
             yield return Guard("0.4 main menu", MenuChecks04());
             yield return Guard("0.4.3 map on the main menu", MenuMapChecks043());
+            yield return Guard("0.4.5 cloned buttons", CloneButtonChecks045());
             yield return Guard("0.4.1 world settings sync", SyncChecks041());
 
             float t0 = Time.realtimeSinceStartup;
