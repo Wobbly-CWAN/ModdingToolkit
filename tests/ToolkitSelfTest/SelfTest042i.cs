@@ -59,6 +59,13 @@ namespace ToolkitSelfTest
         private static bool NearbyIs(PlayerController pc, GameObject go) => Nearby(pc) is Component c && c && c.gameObject == go;
         private static string NearbyName(PlayerController pc) => Nearby(pc) is Component c && c ? c.gameObject.name : "none";
 
+        /// <summary>
+        /// A game interactable the game offers instead of ours (an NPC ice cream truck parked by the test spot on 1.2), or null.
+        /// Without PriorityRange the game's nearest pick is the documented behaviour, so such a check can't be decided.
+        /// </summary>
+        private static string Intruder(PlayerController pc) =>
+            Nearby(pc) is Component c && c && c.GetType().Name != "InteractComponent" ? $"{c.gameObject.name} ({c.GetType().Name})" : null;
+
         /// <summary>The interactor's key path: the same checks UpdateActions makes, then its private RequestEnter.</summary>
         private static bool PressInteract(PlayerController pc)
         {
@@ -389,18 +396,25 @@ namespace ToolkitSelfTest
                     $"pressed on a fresh scan {freshFrame}, came back {cameBack}, nearby {NearbyName(pc)}");
                 allow = true; mode = "normal";
                 yield return WaitFor(() => h.IsTargetedBy(p1), 2f);
-                Check("interact: CanUse true again offers it again", h.IsTargetedBy(p1));
+                var intruder = h.IsTargetedBy(p1) ? null : Intruder(pc);
+                if (intruder != null) Skip("interact: CanUse true again offers it again", "world: the game offers a nearer game interactable, " + intruder);
+                else Check("interact: CanUse true again offers it again", h.IsTargetedBy(p1), $"nearby {NearbyName(pc)}");
 
-                // a throwing onUse: logged, and the next use works at once
-                mode = "throw"; uses = 0;
-                PressInteract(pc);
-                yield return Frames(2);
-                bool held = (bool)RequestingField.GetValue(it);
-                mode = "normal";
-                yield return WaitFor(() => h.IsTargetedBy(p1), 2f);
-                bool again = PressInteract(pc);
-                yield return Frames(2);
-                Check("interact: a throwing onUse doesn't hold the key; the next use works at once", !held && again && uses == 2, $"held {held}, pressed again {again}, uses {uses}");
+                // a throwing onUse: logged, and the next use works at once. Not with a game interactable nearer: the press
+                // would use it (enter the truck).
+                if (intruder != null) Skip("interact: a throwing onUse doesn't hold the key; the next use works at once", "world: " + intruder + " is nearer");
+                else
+                {
+                    mode = "throw"; uses = 0;
+                    PressInteract(pc);
+                    yield return Frames(2);
+                    bool held = (bool)RequestingField.GetValue(it);
+                    mode = "normal";
+                    yield return WaitFor(() => h.IsTargetedBy(p1), 2f);
+                    bool again = PressInteract(pc);
+                    yield return Frames(2);
+                    Check("interact: a throwing onUse doesn't hold the key; the next use works at once", !held && again && uses == 2, $"held {held}, pressed again {again}, uses {uses}, nearby {NearbyName(pc)}");
+                }
 
                 // menus
                 var pm = UnitySingleton<UIPauseMenuCanvas>.Instance;
