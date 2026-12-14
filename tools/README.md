@@ -111,3 +111,7 @@ GameLibs NuGet package is missing or outdated. Never publish the output. It read
     tools/dev-pack.sh 0.4.2
 
 Packs the current tree into the local feed (`$WORK/local-feed`) for mods to build against before a release. It writes the package (`<version>-dev.<stamp>`), the same DLL as `ModdingToolkit-<commit>-game.dll` for game copies, and the Testing kit. The DLL itself stays at a plain version, because BepInEx 5 skips a plugin whose version has a suffix. Never pack with `-p:Version=<x>-dev...`.
+
+## Pausing a matrix
+
+`touch /tmp/wobbly-life-selftest.pause` (or the matrix's `PAUSE` file): the matrix finishes its current run, then waits before the next one until the file is removed. Never stop or kill `matrix.sh` or `run.sh` instead: on 2026-12-14 a `SIGSTOP` on the matrix made its caller end it, and the run it was waiting on was killed before it could put its game copy back (restored by hand from that run's snapshots in `$WORK/backups`).
