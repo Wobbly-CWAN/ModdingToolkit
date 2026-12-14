@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.3 (unreleased)
+## 0.4.3 (2026-12-14)
 
 Map icons. Nothing public from 0.4.2 changed.
 
