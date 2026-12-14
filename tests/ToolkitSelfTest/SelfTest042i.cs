@@ -24,7 +24,9 @@ namespace ToolkitSelfTest
         private static readonly FieldInfo RequestingField = AccessTools.Field(typeof(PlayerControllerInteractor), "bRequestEnterExit");
         private static readonly MethodInfo RequestEnterMethod = AccessTools.Method(typeof(PlayerControllerInteractor), "RequestEnter", new[] { typeof(IActionEnterExitInteract) });
         private static string _lastPrompt;
-        private static readonly Color Magenta = new Color(1f, 0f, 1f), Cyan = new Color(0f, 1f, 1f), NoRim = new Color(0f, 0f, 0f, 0f);
+        // The band and rim test colours: magenta and cyan unless the scene has them (1.1's has cyan); picked from a baseline shot.
+        private static Color Magenta = new Color(1f, 0f, 1f), Cyan = new Color(0f, 1f, 1f);
+        private static readonly Color NoRim = new Color(0f, 0f, 0f, 0f);
 
         private static void PromptSpy(object __instance, object __0, string __2) { if (ReferenceEquals(__0, __instance)) _lastPrompt = __2; }
 
@@ -161,14 +163,21 @@ namespace ToolkitSelfTest
             int vx0 = Mathf.Clamp((int)(vr.x * w), 0, w), vx1 = Mathf.Clamp((int)((vr.x + vr.width) * w), 0, w);
             int vy0 = Mathf.Clamp((int)(vr.y * ht), 0, ht), vy1 = Mathf.Clamp((int)((vr.y + vr.height) * ht), 0, ht);
             var inside = new int[colors.Length]; var outside = new int[colors.Length];
+            int bx0 = int.MaxValue, by0 = int.MaxValue, bx1 = -1, by1 = -1;
             for (int y = vy0; y < vy1; y++)
                 for (int x = vx0; x < vx1; x++)
                 {
                     var c = px[y * w + x];
                     for (int k = 0; k < colors.Length; k++)
-                        if (IsColor(c, colors[k])) { if (area.Contains(new Vector2(x, y))) inside[k]++; else outside[k]++; }
+                        if (IsColor(c, colors[k]))
+                        {
+                            if (area.Contains(new Vector2(x, y))) inside[k]++; else outside[k]++;
+                            if (k == 0) { bx0 = Math.Min(bx0, x); by0 = Math.Min(by0, y); bx1 = Math.Max(bx1, x); by1 = Math.Max(by1, y); }
+                        }
                 }
             UnityEngine.Object.Destroy(shot);
+            LastWhere = $"box on screen x {area.xMin:0}-{area.xMax:0} y {area.yMin:0}-{area.yMax:0} (padded), first colour at " +
+                (bx1 < 0 ? "none" : $"x {bx0}-{bx1} y {by0}-{by1}") + $", viewport {cam.pixelRect}";
             got(inside, outside);
         }
 
@@ -198,6 +207,8 @@ namespace ToolkitSelfTest
             Info(n == 0 ? $"interact: colour on screen: no changed pixels for #{want.r:X2}{want.g:X2}{want.b:X2}"
                 : $"interact: colour on screen: #{want.r:X2}{want.g:X2}{want.b:X2} draws as #{r / n:X2}{g / n:X2}{bl / n:X2} ({n} pixels; {QualitySettings.activeColorSpace} colour space, camera HDR {cam.allowHDR})");
         }
+
+        private static string LastWhere = "";
 
         private static bool IsColor(Color32 c, Color want) => Math.Abs(c.r - want.r * 255) < 40 && Math.Abs(c.g - want.g * 255) < 40 && Math.Abs(c.b - want.b * 255) < 40;
 
@@ -262,6 +273,19 @@ namespace ToolkitSelfTest
             var handles = new List<ModInteractable>();
             try
             {
+                // ---- the test colours: the two the scene shows least ----
+                {
+                    yield return Frames(3);
+                    Texture2D baseShot = null;
+                    yield return Capture(x => baseShot = x);
+                    var cands = new[] { new Color(1f, 0f, 1f), new Color(0f, 1f, 1f), new Color(1f, 0f, 0f), new Color(1f, 1f, 0f) };
+                    var seen = cands.Select(c => CountColor(baseShot, cam.rect, c)).ToArray();
+                    UnityEngine.Object.Destroy(baseShot);
+                    var order = Enumerable.Range(0, cands.Length).OrderBy(i => seen[i]).ToArray();
+                    Magenta = cands[order[0]]; Cyan = cands[order[1]];
+                    Info($"interact: test colours in the view before: {string.Join(", ", seen)} (magenta, cyan, red, yellow); band {Magenta}, rim {Cyan}");
+                }
+
                 // ---- the use path ----
                 var box = Box("button", Beside(pc, cam, 0.55f), 0.25f); boxes.Add(box);
                 int uses = 0; ModPlayer user = null; bool allow = true; string mode = "normal"; string prompt = "Press the selftest box";
@@ -299,8 +323,9 @@ namespace ToolkitSelfTest
                 yield return Counts(cam, new[] { Magenta, Cyan }, c => off = c);
                 h.Highlight = true;
                 Info($"interact: outline pixels around the box {on[0]} band / {on[1]} rim, elsewhere {stray[0]} / {stray[1]}; off {off[0]} / {off[1]}; box centre {centre}");
+                string whereOne = LastWhere;
                 Check("interact: the outline draws a band and a rim around the box, where the box is on screen", on[0] > 150 && on[1] > 80 && stray[0] < 10 && stray[1] < 10,
-                    $"around the box: band {on[0]}, rim {on[1]}; elsewhere: band {stray[0]}, rim {stray[1]}");
+                    $"around the box: band {on[0]}, rim {on[1]}; elsewhere: band {stray[0]}, rim {stray[1]}; {whereOne}");
                 Check("interact: Highlight = false draws nothing", off[0] < 5 && off[1] < 5, $"band {off[0]}, rim {off[1]}");
                 Check("interact: the inside is cut out: the box itself shows, not the outline", !IsColor(centre, Magenta) && !IsColor(centre, Cyan), centre.ToString());
                 int[] greenBase = null;
@@ -632,9 +657,11 @@ namespace ToolkitSelfTest
                 UnityEngine.Object.Destroy(shot);
                 int[] aIn = null, aOut = null, bIn = null, bOut = null;
                 yield return Where(c0.Camera, a, new[] { colA }, (i, o) => { aIn = i; aOut = o; });
+                string whereA = LastWhere;
                 yield return Where(c1.Camera, b, new[] { colB }, (i, o) => { bIn = i; bOut = o; });
+                string whereB = LastWhere;
                 Check("interact split-screen: each outline is where its box is in that player's view", aIn[0] > 100 && aOut[0] < 10 && bIn[0] > 100 && bOut[0] < 10,
-                    $"player 1: around its box {aIn[0]}, elsewhere {aOut[0]}; player 2: around its box {bIn[0]}, elsewhere {bOut[0]}");
+                    $"player 1: around its box {aIn[0]}, elsewhere {aOut[0]} ({whereA}); player 2: around its box {bIn[0]}, elsewhere {bOut[0]} ({whereB})");
                 yield return Shot("42i-split-screen");
                 Check("interact split-screen: each outline draws in its own player's viewport only", m0 > 100 && m1 < 5 && y1 > 100 && y0 < 5 && baseline[picked[1]] < 5,
                     $"player 1's colour {m0} / {m1}, player 2's {y0} / {y1}; {Rects()}");

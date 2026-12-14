@@ -13,15 +13,19 @@ namespace ModdingToolkit
     /// <item>One CommandBuffer per gameplay camera, at AfterImageEffects (after post-processing, so bloom and tonemapping
     /// don't change the colours). It's refilled each frame from a ModCameras before-render hook, with that camera's player's
     /// target, so the camera's matrices are final (shake included).</item>
-    /// <item>Per colour, a coverage mask the size of the screen, in the camera's viewport: the silhouette drawn shifted in a
-    /// circle, then drawn unshifted to cut the inside out, so the object itself shows as it is. Then the mask is blitted over
-    /// the camera's image in that colour. The band goes first, the rim over its inner part. CommandBuffer.DrawRenderer draws
-    /// each renderer as it is when the camera renders: live transform, skinned pose, static batch.</item>
+    /// <item>Per colour, a coverage mask the size of the camera's viewport: the silhouette drawn shifted in a circle, then
+    /// drawn unshifted to cut the inside out, so the object itself shows as it is. Then a quad covering the camera's viewport
+    /// draws the mask over the camera's image in that colour. The band goes first, the rim over its inner part.
+    /// CommandBuffer.DrawRenderer draws each renderer as it is when the camera renders: live transform, skinned pose, static
+    /// batch.</item>
+    /// <item>Not CommandBuffer.Blit for the last step: blitting to the camera target from a camera with a viewport (split
+    /// screen) doesn't map the source 1:1 onto that viewport, and the outline came out squashed and off its object. Our own
+    /// quad, with SetViewport and identity matrices, maps the viewport-sized mask exactly.</item>
     /// <item>Shaders that ship with every build. The mask uses Hidden/BlitCopy with a white or clear texture, which ignores
     /// the mesh's vertex colours (Hidden/Internal-Colored multiplies by them, so a vertex-coloured mesh would tint or hide the
     /// outline; it's only the fallback). The blit uses the default UI material. A custom shader would need an AssetBundle per
     /// engine version.</item>
-    /// <item>Cameras render one after another, so they share one mask.</item>
+    /// <item>One mask per camera, since split-screen viewports can differ in size.</item>
     /// </list>
     /// </summary>
     internal static class InteractOutline
@@ -32,7 +36,8 @@ namespace ModdingToolkit
         private const int Directions = 12;
         private static Material maskOn, maskCut, uiDefault;
         private static Texture2D clearTexture;
-        private static RenderTexture mask;
+        private static Mesh quad;
+        private static readonly int GuiZTest = Shader.PropertyToID("unity_GUIZTestMode");
         private static readonly Dictionary<ModCamera, State> States = new Dictionary<ModCamera, State>();
 
         private sealed class State
@@ -40,6 +45,7 @@ namespace ModdingToolkit
             public Camera Camera;
             public CommandBuffer Buffer;
             public Material Band, Rim;   // the composites, one per colour: a buffer reads a material's values when it runs
+            public RenderTexture Mask;   // the size of the camera's viewport
             public bool Filled;
         }
 
@@ -51,6 +57,12 @@ namespace ModdingToolkit
             clearTexture = new Texture2D(1, 1, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, name = "ModInteract clear" };
             clearTexture.SetPixel(0, 0, Color.clear);
             clearTexture.Apply(false, true);
+            quad = new Mesh { name = "ModInteract outline quad", hideFlags = HideFlags.HideAndDontSave };
+            quad.vertices = new[] { new Vector3(-1f, -1f, 0f), new Vector3(1f, -1f, 0f), new Vector3(1f, 1f, 0f), new Vector3(-1f, 1f, 0f) };
+            quad.uv = new[] { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f) };
+            quad.colors = new[] { Color.white, Color.white, Color.white, Color.white };
+            quad.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            quad.bounds = new Bounds(Vector3.zero, Vector3.one * 1e6f);
             var blit = Shader.Find("Hidden/BlitCopy");
             if (blit != null)
             {
@@ -125,15 +137,17 @@ namespace ModdingToolkit
 
         private static void Fill(State st, Camera cam, ModInteractable h)
         {
-            int w = cam.targetTexture != null ? cam.targetTexture.width : Screen.width;
-            int ht = cam.targetTexture != null ? cam.targetTexture.height : Screen.height;
-            if (mask == null || mask.width != w || mask.height != ht)
-            {
-                if (mask != null) { mask.Release(); UnityEngine.Object.Destroy(mask); }
-                mask = new RenderTexture(w, ht, 0, RenderTextureFormat.ARGB32) { name = "ModInteract outline mask", filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
-                mask.Create();
-            }
             var rect = cam.pixelRect;
+            int w = Mathf.RoundToInt(rect.width), ht = Mathf.RoundToInt(rect.height);
+            if (w < 1 || ht < 1) { if (st.Filled) { st.Buffer.Clear(); st.Filled = false; } return; }
+            if (st.Mask == null || st.Mask.width != w || st.Mask.height != ht)
+            {
+                FreeMask(st);
+                st.Mask = new RenderTexture(w, ht, 0, RenderTextureFormat.ARGB32) { name = "ModInteract outline mask", filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
+                st.Mask.Create();
+                st.Band.mainTexture = st.Mask;
+                st.Rim.mainTexture = st.Mask;
+            }
             float scale = rect.height / 1080f;
             float rim = h.HighlightRimColor.a > 0f ? Mathf.Max(1f, Mathf.Round(RimPx * scale)) : 0f;
             float outer = rim + (h.HighlightColor.a > 0f ? Mathf.Max(1f, Mathf.Round(BandPx * scale)) : 0f);
@@ -144,18 +158,19 @@ namespace ModdingToolkit
 
             var cb = st.Buffer;
             cb.Clear();
-            if (h.HighlightColor.a > 0f) Pass(cb, h, view, proj, rect, outer, st.Band, h.HighlightColor);
-            if (rim > 0f) Pass(cb, h, view, proj, rect, rim, st.Rim, h.HighlightRimColor);
+            float zTest = Shader.GetGlobalFloat(GuiZTest);
+            if (h.HighlightColor.a > 0f) Pass(cb, h, view, proj, st, rect, outer, st.Band, h.HighlightColor);
+            if (rim > 0f) Pass(cb, h, view, proj, st, rect, rim, st.Rim, h.HighlightRimColor);
+            cb.SetGlobalFloat(GuiZTest, zTest);
             st.Filled = true;
         }
 
         /// <summary>The silhouette grown by <paramref name="radius"/> pixels, minus the silhouette, blitted in one colour.</summary>
-        private static void Pass(CommandBuffer cb, ModInteractable h, Matrix4x4 view, Matrix4x4 proj, Rect rect, float radius, Material composite, Color color)
+        private static void Pass(CommandBuffer cb, ModInteractable h, Matrix4x4 view, Matrix4x4 proj, State st, Rect rect, float radius, Material composite, Color color)
         {
             composite.color = color;
-            cb.SetRenderTarget(mask);
+            cb.SetRenderTarget(st.Mask);   // the whole mask is the camera's viewport
             cb.ClearRenderTarget(false, true, Color.clear);
-            cb.SetViewport(rect);
             float px = 2f / rect.width, py = 2f / rect.height;
             for (int ring = 0; ring < 2; ring++)
             {
@@ -171,7 +186,13 @@ namespace ModdingToolkit
             }
             cb.SetViewProjectionMatrices(view, proj);
             Draw(cb, h, maskCut);
-            cb.Blit(mask, BuiltinRenderTextureType.CameraTarget, composite);
+            // The mask onto the camera's viewport, 1:1. UI/Default's depth test comes from a global the UI sets; Always here,
+            // since the camera's depth may be bound and the quad has no meaningful depth.
+            cb.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+            cb.SetViewport(rect);
+            cb.SetViewProjectionMatrices(Matrix4x4.identity, Matrix4x4.identity);
+            cb.SetGlobalFloat(GuiZTest, (float)CompareFunction.Always);
+            cb.DrawMesh(quad, Matrix4x4.identity, composite, 0, 0);
         }
 
         private static void Draw(CommandBuffer cb, ModInteractable h, Material m)
@@ -198,7 +219,15 @@ namespace ModdingToolkit
         {
             try { if (st.Camera != null) st.Camera.RemoveCommandBuffer(CameraEvent.AfterImageEffects, st.Buffer); } catch { }
             try { st.Buffer.Release(); } catch { }
+            FreeMask(st);
             foreach (var m in new[] { st.Band, st.Rim }) try { if (m != null) UnityEngine.Object.Destroy(m); } catch { }
+        }
+
+        private static void FreeMask(State st)
+        {
+            if (st.Mask == null) return;
+            try { st.Mask.Release(); UnityEngine.Object.Destroy(st.Mask); } catch { }
+            st.Mask = null;
         }
     }
 }
