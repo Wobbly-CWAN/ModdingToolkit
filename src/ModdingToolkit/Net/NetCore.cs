@@ -65,7 +65,17 @@ namespace ModdingToolkit
         internal NetCore(IEnv env, MsgEngine.Settings settings = null)
         {
             this.env = env;
-            engine = new MsgEngine(settings, () => env.Now, env.Send, OnDelivered, env.ReceiveCap, env.LogOnce);
+            engine = new MsgEngine(settings, () => env.Now, SafeSend, OnDelivered, env.ReceiveCap, env.LogOnce);
+        }
+
+        /// <summary>
+        /// The game's transport can throw (a game build whose send changed). That's logged once and the frame counts as
+        /// sent, so one bad send never stops the pump or the links after it.
+        /// </summary>
+        private void SafeSend(uint conn, byte[] frame)
+        {
+            try { env.Send(conn, frame); }
+            catch (Exception e) { env.LogOnce("send:" + e.GetType().Name, "a send to connection " + conn + " failed: " + e.GetType().Name + ": " + e.Message); }
         }
 
         internal MsgEngine Engine => engine;
@@ -83,7 +93,7 @@ namespace ModdingToolkit
             Remove(id);
             hold.Release(id);   // frames held for an earlier connection with this id
             epochs[id] = env.NewEpoch();
-            env.Send(id, NetWire.BuildHello(NetWire.Hello, HelloFor(id)));
+            SafeSend(id, NetWire.BuildHello(NetWire.Hello, HelloFor(id, 0)));
         }
 
         internal void Gone(uint id)
@@ -118,8 +128,10 @@ namespace ModdingToolkit
             return e;
         }
 
-        /// <summary>This machine's hello for one connection: the block carries the epoch toward it.</summary>
-        internal NetWire.HelloInfo HelloFor(uint id)
+        /// <summary>This machine's hello for one connection: the block carries the epoch toward it, and the peer's epoch it answers.</summary>
+        internal NetWire.HelloInfo HelloFor(uint id) => HelloFor(id, peers.TryGetValue(id, out var p) && p.HasCaps ? p.RemoteEpoch : 0);
+
+        private NetWire.HelloInfo HelloFor(uint id, uint echo)
         {
             var h = env.LocalInfo();
             if (!AdvertiseCaps) return h;
@@ -130,13 +142,14 @@ namespace ModdingToolkit
             foreach (var ch in h.Channels) max = Math.Max(max, env.ReceiveCap(NetWire.Hash(ch)));
             h.MaxMessage = (uint)Math.Max(max, MsgWire.MaxPlain);
             h.Window = (ushort)engine.Config.StreamWindow;
+            h.Echo = echo;
             return h;
         }
 
         /// <summary>A channel opened: every known peer gets this machine's current hello (as an ack, which nobody answers).</summary>
         internal void SendInfoToAll()
         {
-            foreach (var p in new List<Peer>(peers.Values)) env.Send(p.Id, NetWire.BuildHello(NetWire.HelloAck, HelloFor(p.Id)));
+            foreach (var p in new List<Peer>(peers.Values)) SafeSend(p.Id, NetWire.BuildHello(NetWire.HelloAck, HelloFor(p.Id)));
         }
 
         // ---- frames in ----
@@ -177,37 +190,85 @@ namespace ModdingToolkit
             try { info = NetWire.ParseHello(frame); }
             catch (Exception e) { env.Log("ignoring a malformed hello from connection " + id + ": " + e.Message); return; }
 
-            // A client answers the host's hello, carrying its epoch toward the host. Nobody answers an ack, except the host's
-            // one reply below, so nothing loops.
-            if (client && type == NetWire.Hello) env.Send(id, NetWire.BuildHello(NetWire.HelloAck, HelloFor(id)));
-
-            bool isNew = !peers.TryGetValue(id, out var p);
-            if (!isNew && (p.Info.HasCaps != info.HasCaps || info.HasCaps && info.Epoch != p.Info.Epoch))
+            bool caps = info.HasCaps && AdvertiseCaps;
+            // A hello that answers an epoch this machine no longer uses toward the connection is from an earlier handshake
+            // (an answer that crossed a newer hello): nothing in it is current.
+            if (caps && info.Echo != 0 && (!epochs.TryGetValue(id, out var mine) || info.Echo != mine))
             {
-                // The same id with another epoch: a new connection we weren't told about. Start it over.
-                Remove(id);
-                isNew = true;
+                env.LogOnce("stale-hello", "ignored a hello from connection " + id + " that answers an earlier connection's hello");
+                return;
             }
-            if (isNew) p = new Peer { Id = id, IsHost = fromHost, Name = name };
-            p.Info = info;
-            if (isNew)
+            peers.TryGetValue(id, out var p);
+            bool changed = p != null && (p.Info.HasCaps != info.HasCaps || caps && info.Epoch != p.RemoteEpoch);
+
+            if (authority)
             {
-                p.HasCaps = info.HasCaps && AdvertiseCaps;
-                p.RemoteEpoch = info.Epoch;
-                if (p.HasCaps)
-                {
-                    bool ordered = Ordered && (info.Caps & NetWire.CapOrdered) != 0;
-                    p.Link = engine.AddLink(id, EpochFor(id), info.Epoch, ordered, info.Window, (int)Math.Min(int.MaxValue, info.MaxMessage));
-                }
-                peers[id] = p;
+                // The client started a new stream on a connection we still hold: start the connection over, as for a new
+                // one. Its answer to the new hello makes the record.
+                if (changed) { Accepted(id); return; }
+                if (p != null) { Update(p, info); return; }
+                p = Create(id, fromHost, name, info, caps);
                 // The hello this client answered may predate a channel the host opened since, so the host sends its current
                 // info back once. The client never answers it.
-                if (authority) env.Send(id, NetWire.BuildHello(NetWire.HelloAck, HelloFor(id)));
-                PeerReady?.Invoke(p);
-                foreach (var held in hold.Release(id))
-                    if (peers.TryGetValue(id, out var still) && still == p && NetWire.TryHeader(held.Value, out var t, out var h)) Route(p, t, h, held.Value);
+                SafeSend(id, NetWire.BuildHello(NetWire.HelloAck, HelloFor(id)));
+                Ready(p);
+                return;
             }
-            else PeerUpdated?.Invoke(p);
+
+            if (type == NetWire.Hello)
+            {
+                // A client answers every hello from the host. A new record gets an epoch of its own before the answer
+                // carries it, so nothing from the old stream (its frames, or acks of them) passes for the new one.
+                if (caps && (p == null || changed)) epochs[id] = env.NewEpoch();
+                SafeSend(id, NetWire.BuildHello(NetWire.HelloAck, HelloFor(id, caps ? info.Epoch : 0)));
+            }
+            else if (caps && (p == null || changed))
+            {
+                // Only the host's hello starts a stream (it always sends one first); an ack that would is from an older
+                // handshake.
+                env.LogOnce("stale-ack", "ignored a hello ack from the host that doesn't match the current connection");
+                return;
+            }
+
+            if (p == null) { Ready(Create(id, fromHost, name, info, caps)); return; }
+            if (!changed) { Update(p, info); return; }
+            // The host started the connection over: the same peer, a new stream. What was queued on the old one is dropped;
+            // frames from it are told apart by their epoch.
+            engine.RemoveLink(p.Link);
+            p.Link = null;
+            p.Info = info; p.HasCaps = caps; p.RemoteEpoch = info.Epoch;
+            if (caps) p.Link = NewLink(id, info);
+            PeerUpdated?.Invoke(p);
+        }
+
+        private Peer Create(uint id, bool fromHost, string name, NetWire.HelloInfo info, bool caps)
+        {
+            var p = new Peer { Id = id, IsHost = fromHost, Name = name, Info = info, HasCaps = caps, RemoteEpoch = info.Epoch };
+            if (caps) p.Link = NewLink(id, info);
+            peers[id] = p;
+            return p;
+        }
+
+        private MsgEngine.Link NewLink(uint id, NetWire.HelloInfo info)
+        {
+            bool ordered = Ordered && (info.Caps & NetWire.CapOrdered) != 0;
+            return engine.AddLink(id, EpochFor(id), info.Epoch, ordered, info.Window, (int)Math.Min(int.MaxValue, info.MaxMessage));
+        }
+
+        /// <summary>A new record: PeerReady, then the frames that beat its hello.</summary>
+        private void Ready(Peer p)
+        {
+            PeerReady?.Invoke(p);
+            foreach (var held in hold.Release(p.Id))
+                if (peers.TryGetValue(p.Id, out var still) && still == p && NetWire.TryHeader(held.Value, out var t, out var h)) Route(p, t, h, held.Value);
+        }
+
+        /// <summary>A later hello on the same stream: channels, mods, and the largest message it takes may have changed.</summary>
+        private void Update(Peer p, NetWire.HelloInfo info)
+        {
+            p.Info = info;
+            if (p.Link != null) engine.UpdateRemote(p.Link, (int)Math.Min(int.MaxValue, info.MaxMessage));
+            PeerUpdated?.Invoke(p);
         }
 
         // ---- frames out ----
@@ -223,7 +284,7 @@ namespace ModdingToolkit
             if (p.Ordered) return Map(engine.Enqueue(p.Link, hash, data, target));
             if (data.Length > MsgWire.MaxPlain) return Sent.PeerTooOld;
             if (p.Plain) return Map(engine.EnqueuePlain(p.Link, hash, data, target));
-            env.Send(p.Id, NetWire.Frame(NetWire.Data, hash, data, data.Length));
+            SafeSend(p.Id, NetWire.Frame(NetWire.Data, hash, data, data.Length));
             return Sent.Queued;
         }
 

@@ -9,9 +9,11 @@ The message layer and typed messages. Nothing public from 0.4.4 changed.
   - `ToHost`, `To(peer)`, `ToClients` and `ToPlayer(player)` send `[type][what your write wrote]`.
   - Each returns a `ModSendResult` (`Queued`, `RanHere`, `NoToolkit`, `NotReadyYet`, `NoChannel`, `PeerTooOld`, …) instead of failing silently.
   - `ToPlayer` marks the message for one player, so split-screen machines can tell their players apart.
-- **`ModMessage`:** `Type`, `From`, `IsFromHost`, `Target`, `Reader`, `ReadPlayer()`, `ReadOwnPlayer()` (the authority checks the sender owns that player) and `Reply`.
+- **`ModMessage`:** `Type`, `From`, `IsFromHost`, `Target`, `TargetId`, `Reader`, `ReadPlayer()`, `ReadOwnPlayer()` (the authority checks the sender owns that player) and `Reply`.
+- **A message for this machine** (`ToHost` on the host, `ToPlayer` to a local player) runs its handler at once, or by the next frame when sent from inside a handler or from another thread, so two handlers that answer each other can't recurse.
+- **Raw sends copy the caller's array,** so it can be reused at once.
 - **`ModChannel.MaxMessageSize`:** what a channel takes from other machines, 1000 bytes to 1 MB (64 KB by default).
-- **The message layer:** every channel send, raw ones included, now goes through a paced outbox per machine, so a burst can't overrun the game's transport. On the Crossplay exe an overrun disconnects the player.
+- **The message layer:** between 0.4.5 machines every channel send, raw ones included, goes through a paced outbox per machine, so a burst can't overrun the game's transport (on the Crossplay exe an overrun disconnects the player). Sends to older toolkits go out as before, unpaced.
   - Between 0.4.5 machines messages go as plain frames, up to 1000 bytes, and can carry the target player.
   - Ordered, recovered delivery of messages up to 1 MB is built in, but stays off until the two-PC test: hidden option `Network/OrderedDelivery`.
   - Older toolkits get the same frames as before.

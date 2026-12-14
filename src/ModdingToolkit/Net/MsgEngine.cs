@@ -30,7 +30,9 @@ namespace ModdingToolkit
         {
             internal readonly uint Conn, LocalEpoch, RemoteEpoch;
             internal readonly bool Ordered;
-            internal readonly int RemoteWindow, RemoteMaxMessage;
+            internal readonly int RemoteWindow;
+            /// <summary>The largest message the peer takes; a later hello can change it (a channel opened, MaxMessageSize).</summary>
+            internal int RemoteMaxMessage;
             internal readonly Dictionary<uint, OutStream> Out = new Dictionary<uint, OutStream>();
             internal readonly List<OutStream> OutOrder = new List<OutStream>();
             internal readonly Dictionary<uint, InStream> In = new Dictionary<uint, InStream>();
@@ -113,6 +115,13 @@ namespace ModdingToolkit
             return l;
         }
 
+        /// <summary>A later hello from the same connection: its largest message may have changed.</summary>
+        internal void UpdateRemote(Link l, int remoteMaxMessage)
+        {
+            if (l == null) return;
+            l.RemoteMaxMessage = remoteMaxMessage <= 0 ? 0 : Math.Min(cfg.MaxMessage, remoteMaxMessage);
+        }
+
         /// <summary>The peer left or the session ended: everything queued or in flight to it is dropped.</summary>
         internal void RemoveLink(Link l)
         {
@@ -149,7 +158,7 @@ namespace ModdingToolkit
             if (l == null || l.Closed) return Result.Closed;
             data = data ?? new byte[0];
             if (data.Length > MsgWire.MaxPlain) return Result.TooLarge;
-            var frame = MsgWire.BuildPlain(hash, target, data, 0, data.Length);
+            var frame = MsgWire.BuildPlain(hash, l.LocalEpoch, target, data, 0, data.Length);
             if (l.Queued + l.PlainQueued + frame.Length > cfg.QueueCap) return Result.QueueFull;
             l.Plain.Enqueue(frame);
             l.PlainQueued += frame.Length;
@@ -288,6 +297,7 @@ namespace ModdingToolkit
             if (type == NetWire.Ack) { OnAck(l, frame); return; }
             if (type != NetWire.Message) return;
             if (!MsgWire.TryReadMessage(frame, out var m, out var error)) { logOnce("bad:" + error, "dropped a malformed message frame from connection " + l.Conn + ": " + error); return; }
+            if (m.Epoch != l.RemoteEpoch) { l.StaleDropped++; return; } // from an earlier connection that reused the id
             if (m.Class == MsgWire.ClassPlain)
             {
                 var data = new byte[m.PartLength];
@@ -296,7 +306,6 @@ namespace ModdingToolkit
                 return;
             }
             if (!l.Ordered) { logOnce("unordered:" + l.Conn, "dropped ordered frames from connection " + l.Conn + ": ordered delivery isn't on toward it"); return; }
-            if (m.Epoch != l.RemoteEpoch) { l.StaleDropped++; return; } // from an earlier connection that reused the id
             if (!l.In.TryGetValue(hash, out var st)) { st = new InStream { Hash = hash }; l.In[hash] = st; }
             MarkDirty(l, st);
             // Duplicate, old, or past the window: ack at once, so the sender stops resending what already arrived.

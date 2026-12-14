@@ -16,8 +16,14 @@ namespace NetLayerTests
             internal readonly List<string> Channels = new List<string> { "cwan.test" };
             internal readonly List<string> Logs = new List<string>();
             internal uint EpochSeed;
+            internal int Cap = 64 * 1024;
+            internal bool ThrowOnSend;
             public double Now => Sim.Now;
-            public void Send(uint conn, byte[] frame) => Sim.Push(Me, frame);
+            public void Send(uint conn, byte[] frame)
+            {
+                if (ThrowOnSend) throw new InvalidOperationException("transport gone");
+                Sim.Push(Me, frame);
+            }
             public bool IsAuthority => Authority;
             public bool IsClient => !Authority;
             public bool IsOffline => false;
@@ -27,7 +33,7 @@ namespace NetLayerTests
                 h.Channels.AddRange(Channels);
                 return h;
             }
-            public int ReceiveCap(uint hash) => Channels.Any(c => NetWire.Hash(c) == hash) ? 64 * 1024 : 0;
+            public int ReceiveCap(uint hash) => Channels.Any(c => NetWire.Hash(c) == hash) ? Cap : 0;
             public uint NewEpoch() => ++EpochSeed;
             public void Log(string m) => Logs.Add(m);
             public void LogOnce(string k, string m) => Logs.Add(m);
@@ -53,6 +59,7 @@ namespace NetLayerTests
                 C[i] = new NetCore(E[i]) { Ordered = i == 0 ? hostOrdered : clientOrdered };
                 C[i].PeerReady = p => Events.Add($"{me}:ready {p.Id}");
                 C[i].PeerLeft = p => Events.Add($"{me}:left {p.Id}");
+                C[i].PeerUpdated = p => Events.Add($"{me}:updated {p.Id}");
                 C[i].Delivered = (p, h, t, d) => { Events.Add($"{me}:got"); Got.Add((me, h, t, d)); };
             }
             C[1].AdvertiseCaps = clientCaps;
@@ -100,7 +107,7 @@ namespace NetLayerTests
             // each side's link sends with its own epoch and expects the other's
             Assert.Equal(s.HostSide.Link.RemoteEpoch, s.ClientSide.Link.LocalEpoch);
             Assert.Equal(s.ClientSide.Link.RemoteEpoch, s.HostSide.Link.LocalEpoch);
-            Assert.Equal(new[] { "1:ready 0", "0:ready 7" }, s.Events);
+            Assert.Equal(new[] { "1:ready 0", "0:ready 7" }, s.Events.Where(e => !e.Contains("updated")));
         }
 
         [Fact]
@@ -185,25 +192,113 @@ namespace NetLayerTests
             Assert.Empty(s.Got);
         }
 
-        [Fact]
-        public void AReusedConnectionIdStartsOverAndDropsTheOldConnectionsFrames()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void AReusedConnectionIdStartsOverAndDropsTheOldConnectionsFrames(bool ordered)
         {
-            var s = new CoreSim(true, true);
+            var s = new CoreSim(ordered, ordered);
             s.Connect();
             var first = s.HostSide;
             uint oldEpoch = s.ClientSide.Link.LocalEpoch;
-            // The client sends, but the host sees the connection go and a new one come with the same id before it arrives.
+            // The client's message is slow. The host sees the connection go and a new one come with the same id, and the
+            // client's answer to the new hello is slower still, so the old message arrives while frames are held.
+            s.Delay = (from, type) => from == 1 && type == NetWire.Message ? 0.1 : from == 1 && type == NetWire.HelloAck ? 0.3 : 0;
             s.C[1].Send(s.ClientSide, s.Ch, new byte[] { 1 }, null);
             s.Run(0.02);
             s.C[0].Gone(CoreSim.ClientConn);
             s.C[1].EndSession();                  // the client left; it joins again
             s.C[0].Accepted(CoreSim.ClientConn);
+            s.Run(0.2);
+            Assert.Null(s.HostSide);
+            Assert.True(s.C[0].Hold.Count > 0, "the old connection's frame is held");
             s.Run(1);
+            s.Delay = (from, type) => 0;
             Assert.NotSame(first, s.HostSide);
             Assert.NotEqual(oldEpoch, s.ClientSide.Link.LocalEpoch);
-            Assert.Empty(s.Got);                  // the old frame arrived with no peer, was held, and was purged with the new connection
+            Assert.Empty(s.Got);                  // released after the new PeerReady, and dropped: another epoch
             s.C[1].Send(s.ClientSide, s.Ch, new byte[] { 2 }, null);
             s.Run(1);
+            Assert.Equal(new byte[] { 2 }, Assert.Single(s.Got).data);
+        }
+
+        [Fact]
+        public void ASecondAcceptOnALiveConnectionStartsBothStreamsOver()
+        {
+            var s = new CoreSim(true, true);
+            s.Connect();
+            var clientPeer = s.ClientSide;
+            // Four messages from the client, whose acks are slow: they are still on the way when the connection starts over.
+            s.Delay = (from, type) => from == 0 && type == NetWire.Ack ? 1.0 : 0;
+            for (int i = 0; i < 4; i++) s.C[1].Send(s.ClientSide, s.Ch, new byte[] { (byte)i }, null);
+            s.Run(0.2);
+            Assert.Equal(4, s.Got.Count);
+            s.Got.Clear();
+            s.Delay = (from, type) => 0;
+            s.C[0].Accepted(CoreSim.ClientConn);   // the host starts the connection over
+            s.Run(0.3);
+            Assert.Same(clientPeer, s.ClientSide);  // the client keeps its peer: the same machine, a new stream
+            Assert.Contains("1:updated 0", s.Events);
+            Assert.DoesNotContain("1:left 0", s.Events);
+            Assert.Equal(s.HostSide.Link.RemoteEpoch, s.ClientSide.Link.LocalEpoch);
+            Assert.Equal(s.ClientSide.Link.RemoteEpoch, s.HostSide.Link.LocalEpoch);
+            // The new stream's first sends are lost until after the stale acks of the old stream arrive (about 1.1 s):
+            // those acks must not free the new stream's frames, so the resends deliver them.
+            double until = s.Now + 1.3;
+            s.Delay = (from, type) => from == 1 && type == NetWire.Message && s.Now < until ? -1 : 0;
+            for (int i = 10; i < 14; i++) s.C[1].Send(s.ClientSide, s.Ch, new byte[] { (byte)i }, null);
+            s.Run(6);
+            Assert.Equal(new byte[] { 10, 11, 12, 13 }, s.Got.Select(g => g.data[0]).ToArray());
+        }
+
+        [Fact]
+        public void AnAnswerThatCrossesANewerHelloIsIgnored()
+        {
+            var s = new CoreSim(true, true);
+            s.C[0].Accepted(CoreSim.ClientConn);
+            s.Run(0.02);
+            s.C[0].Accepted(CoreSim.ClientConn);   // again, before the client's answer to the first hello arrives
+            s.Run(1);
+            Assert.NotNull(s.HostSide); Assert.NotNull(s.ClientSide);
+            Assert.Equal(s.HostSide.Link.RemoteEpoch, s.ClientSide.Link.LocalEpoch);
+            Assert.Equal(s.ClientSide.Link.RemoteEpoch, s.HostSide.Link.LocalEpoch);
+            Assert.Contains(s.E[0].Logs, l => l.Contains("earlier connection"));
+            var big = new byte[5000]; new Random(2).NextBytes(big);
+            Assert.Equal(NetCore.Sent.Queued, s.C[1].Send(s.ClientSide, s.Ch, big, null));
+            Assert.Equal(NetCore.Sent.Queued, s.C[0].Send(s.HostSide, s.Ch, new byte[] { 9 }, null));
+            s.Run(2);
+            Assert.Equal(2, s.Got.Count);
+            Assert.Equal(big, s.Got.Single(g => g.side == 0).data);
+        }
+
+        [Fact]
+        public void ALaterHelloChangesTheLargestMessageThePeerTakes()
+        {
+            var s = new CoreSim(true, true);
+            s.Connect();
+            Assert.Equal(NetCore.Sent.TooLarge, s.C[0].Send(s.HostSide, s.Ch, new byte[100_000], null));
+            s.E[1].Cap = 200_000;                 // the client raised the channel's MaxMessageSize
+            s.C[1].SendInfoToAll();
+            s.Run(0.5);
+            Assert.Equal(NetCore.Sent.Queued, s.C[0].Send(s.HostSide, s.Ch, new byte[100_000], null));
+            s.Run(10);
+            Assert.Equal(100_000, Assert.Single(s.Got).data.Length);
+        }
+
+        [Fact]
+        public void ASendThatThrowsIsLoggedAndDoesNotReachTheCaller()
+        {
+            var s = new CoreSim(false, false);
+            s.Connect();
+            s.E[0].ThrowOnSend = true;
+            Assert.Equal(NetCore.Sent.Queued, s.C[0].Send(s.HostSide, s.Ch, new byte[] { 1 }, null));
+            s.C[0].Tick();
+            s.C[0].SendInfoToAll();
+            s.C[0].Accepted(99);
+            Assert.Contains(s.E[0].Logs, l => l.Contains("transport gone"));
+            s.E[0].ThrowOnSend = false;
+            Assert.Equal(NetCore.Sent.Queued, s.C[0].Send(s.HostSide, s.Ch, new byte[] { 2 }, null));
+            s.Run(0.5);
             Assert.Equal(new byte[] { 2 }, Assert.Single(s.Got).data);
         }
 

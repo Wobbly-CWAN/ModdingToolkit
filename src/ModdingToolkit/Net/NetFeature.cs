@@ -51,6 +51,11 @@ namespace ModdingToolkit
         private static readonly System.Random DropRng = new System.Random();
         internal static int DebugDropped;
         private static readonly ConcurrentQueue<Action> MainQueue = new ConcurrentQueue<Action>();
+        /// <summary>Typed messages for this machine that couldn't run at once: drained a fixed count per frame, so two handlers
+        /// that answer each other go one step a frame instead of recursing.</summary>
+        private static readonly ConcurrentQueue<Action> LocalQueue = new ConcurrentQueue<Action>();
+        /// <summary>How many typed handlers are running (main thread only).</summary>
+        internal static int DispatchDepth;
         private static ModPeer[] peerSnapshot = new ModPeer[0];
         private static int mainThread;
         private static Kind kind;
@@ -66,7 +71,7 @@ namespace ModdingToolkit
             orderedOption = plugin.Config.Bind("Network", "OrderedDelivery", false, new ConfigDescription(
                 "Ordered, recovered delivery between machines that both turn it on (the message layer, D62). Off until the two-PC test passes. Read at session start.", null, hidden));
             debugDrop = plugin.Config.Bind("Network", "DebugDropRate", 0f, new ConfigDescription(
-                "For testing recovery: the share of the message layer's frames (types 4 and 5) this machine doesn't send, 0 to 1.", new AcceptableValueRange<float>(0f, 1f), hidden));
+                "For testing recovery: the share of ordered frames and acks this machine doesn't send, 0 to 1. Plain frames, which nothing resends, always go.", new AcceptableValueRange<float>(0f, 1f), hidden));
             core = new NetCore(new GameEnv());
             core.PeerReady = OnCorePeerReady;
             core.PeerUpdated = OnCorePeerUpdated;
@@ -88,7 +93,8 @@ namespace ModdingToolkit
             public void Send(uint conn, byte[] frame)
             {
                 float drop = debugDrop?.Value ?? 0f;
-                if (drop > 0f && frame.Length > 3 && (frame[3] == NetWire.Message || frame[3] == NetWire.Ack) && DropRng.NextDouble() < drop) { DebugDropped++; return; }
+                bool resent = frame.Length > NetWire.HeaderSize && (frame[3] == NetWire.Ack || frame[3] == NetWire.Message && (frame[NetWire.HeaderSize] & MsgWire.ClassMask) == 0);
+                if (drop > 0f && resent && DropRng.NextDouble() < drop) { DebugDropped++; return; }
                 GameNet.Send(conn, frame);
             }
             public bool IsAuthority => NetFeature.IsAuthority();
@@ -227,7 +233,7 @@ namespace ModdingToolkit
                 return false;
             }
             if (!InSession() || IsOffline()) return false;
-            if (!OnMain) data = (byte[])data.Clone(); // the caller may reuse its array
+            data = (byte[])data.Clone(); // the caller may reuse its array, and the layer reads it when it sends
             return true;
         }
 
@@ -326,8 +332,10 @@ namespace ModdingToolkit
         {
             ModChannel c; lock (Sync) ByHash.TryGetValue(hash, out c);
             if (c == null || !(p.Tag is PeerTag tag)) return;
+            // Received gets the array, and the typed handler its own copy: a Received handler may change the bytes.
+            var typed = data.Length > 0 && c.HasHandler(data[0]) ? (byte[])data.Clone() : null;
             c.RaiseReceived(tag.Peer, data);
-            c.Dispatch(tag.Peer, target, data);
+            if (typed != null) c.Dispatch(tag.Peer, target, typed);
         }
 
         // ---- typed sends (ModChannel.On / ToHost / To / ToClients / ToPlayer) ----
@@ -344,8 +352,24 @@ namespace ModdingToolkit
             }
         }
 
-        /// <summary>A typed message for this machine: handled on the main thread, now when called there.</summary>
-        internal static void RunHere(ModChannel c, byte[] data, uint? target) => RunOnMain(() => c.Dispatch(null, target, data));
+        /// <summary>
+        /// A typed message for this machine: handled now on the main thread outside a handler, else from the local queue by
+        /// the next frame (a handler that sends here can't recurse).
+        /// </summary>
+        internal static void RunHere(ModChannel c, byte[] data, uint? target)
+        {
+            if (OnMain && DispatchDepth == 0) c.Dispatch(null, target, data);
+            else LocalQueue.Enqueue(() => c.Dispatch(null, target, data));
+        }
+
+        /// <summary>A typed send that fails inside the toolkit (a game build it doesn't know) says so, never throws (D50).</summary>
+        private static T Guarded<T>(Func<T> f, T fallback)
+        {
+            try { return f(); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogOnce("net:typed:" + e.GetType().Name, "[net] a typed send failed: " + e + " (logged once)"); return fallback; }
+        }
+
+        private static bool TooBig(ModChannel c, byte[] data) => data.Length > c.MaxMessageSize;
 
         /// <summary>The checks every typed send to another machine makes, on the main thread, then the core's send.</summary>
         private static ModSendResult SendOne(ModChannel c, NetCore.Peer rec, byte[] data, uint? target)
@@ -355,22 +379,34 @@ namespace ModdingToolkit
             return Map(core.Send(rec, NetWire.Hash(c.Name), data, target));
         }
 
-        /// <summary>Runs on the main thread: now when called there, else after the queue drains (the caller waits).</summary>
-        private static T OnMainWait<T>(Func<T> f, T timeout)
+        /// <summary>
+        /// Runs on the main thread: now when called there, else from the queue while the caller waits. After 5 seconds the
+        /// caller gets <paramref name="busy"/>, and the queued call is cancelled unless it has started (then it's awaited),
+        /// so a result never claims less than happened.
+        /// </summary>
+        private static T OnMainWait<T>(Func<T> f, T busy)
         {
             if (OnMain) return f();
-            T result = timeout;
+            int state = 0;   // 0 waiting, 1 running, 2 given up
+            T result = busy;
             using (var done = new ManualResetEventSlim(false))
             {
-                MainQueue.Enqueue(() => { try { result = f(); } finally { done.Set(); } });
-                if (!done.Wait(5000)) return timeout;
+                MainQueue.Enqueue(() =>
+                {
+                    if (Interlocked.CompareExchange(ref state, 1, 0) != 0) return;
+                    try { result = f(); } finally { done.Set(); }
+                });
+                if (done.Wait(5000)) return result;
+                if (Interlocked.CompareExchange(ref state, 2, 0) == 0) return busy;
+                done.Wait();
+                return result;
             }
-            return result;
         }
 
-        internal static ModSendResult TypedToHost(ModChannel c, byte[] data)
+        internal static ModSendResult TypedToHost(ModChannel c, byte[] data) => Guarded(() =>
         {
             if (!Ready || !InSession()) return ModSendResult.NoSession;
+            if (TooBig(c, data)) return ModSendResult.TooLarge;
             if (IsAuthority()) { RunHere(c, data, null); return ModSendResult.RanHere; }
             return OnMainWait(() =>
             {
@@ -378,45 +414,57 @@ namespace ModdingToolkit
                 var host = core.Host();
                 if (host == null) return hostState == PeerState.Absent ? ModSendResult.NoToolkit : ModSendResult.NotReadyYet;
                 return SendOne(c, host, data, null);
-            }, ModSendResult.NoSession);
-        }
+            }, ModSendResult.Busy);
+        }, ModSendResult.NoSession);
 
-        internal static ModSendResult TypedTo(ModChannel c, ModPeer peer, byte[] data)
+        internal static ModSendResult TypedTo(ModChannel c, ModPeer peer, byte[] data) => Guarded(() =>
         {
             if (peer == null) return ModSendResult.NoPeer;
             if (!Ready || !InSession() || IsOffline()) return ModSendResult.NoSession;
+            if (TooBig(c, data)) return ModSendResult.TooLarge;
             return OnMainWait(() =>
             {
                 var rec = core.Find(peer.ConnectionId);
                 if (rec == null || !(rec.Tag is PeerTag t) || t.Peer != peer) return ModSendResult.NoPeer;
                 return SendOne(c, rec, data, null);
-            }, ModSendResult.NoSession);
-        }
+            }, ModSendResult.Busy);
+        }, ModSendResult.NoSession);
 
-        internal static int TypedToClients(ModChannel c, byte[] data)
+        internal static int TypedToClients(ModChannel c, byte[] data) => Guarded(() =>
         {
             if (!Ready || !InSession() || IsOffline() || !IsAuthority()) return 0;
+            if (TooBig(c, data))
+            {
+                if (SendWarned.Add(c.Name + "/ToClients/TooLarge")) LogWarn($"channel '{c.Name}': ToClients got {data.Length} bytes, over its MaxMessageSize of {c.MaxMessageSize}; not sent (logged once)");
+                return 0;
+            }
             return OnMainWait(() =>
             {
                 int n = 0;
                 foreach (var rec in SnapshotRecs()) if (SendOne(c, rec, data, null) == ModSendResult.Queued) n++;
                 return n;
             }, 0);
-        }
+        }, 0);
 
-        internal static ModSendResult TypedToPlayer(ModChannel c, ModPlayer player, byte[] data)
+        internal static ModSendResult TypedToPlayer(ModChannel c, ModPlayer player, byte[] data) => Guarded(() =>
         {
             if (player == null) return ModSendResult.NoPeer;
             if (!Ready || !InSession()) return ModSendResult.NoSession;
-            if (player.IsLocal) { RunHere(c, data, player.NetworkId); return ModSendResult.RanHere; }
-            if (!IsAuthority()) return ModSendResult.NotAuthority;
+            if (!player.IsLocal && !IsAuthority()) return ModSendResult.NotAuthority;
+            if (TooBig(c, data)) return ModSendResult.TooLarge;
             return OnMainWait(() =>
             {
+                if (!player.IsValid) return ModSendResult.NoPeer;   // left; a split-screen player can go while their machine stays
+                if (player.IsLocal) { RunHere(c, data, player.NetworkId); return ModSendResult.RanHere; }
                 var peer = Net.PeerOf(player);
-                if (peer == null) return Pending.ContainsKey(player.ConnectionId) ? ModSendResult.NotReadyYet : ModSendResult.NoToolkit;
+                if (peer == null)
+                {
+                    if (!GameNet.HasRemote(player.ConnectionId)) return ModSendResult.NoPeer;
+                    return Pending.ContainsKey(player.ConnectionId) ? ModSendResult.NotReadyYet : ModSendResult.NoToolkit;
+                }
                 return SendOne(c, core.Find(peer.ConnectionId), data, player.NetworkId);
-            }, ModSendResult.NoSession);
-        }
+            }, ModSendResult.Busy);
+        }, ModSendResult.NoSession);
 
         /// <summary>A channel's MaxMessageSize changed: peers get the new largest message in a fresh hello.</summary>
         internal static void CapsChanged() { if (Ready) RunOnMain(() => core.SendInfoToAll()); }
@@ -502,6 +550,8 @@ namespace ModdingToolkit
                 try
                 {
                     while (MainQueue.TryDequeue(out var a)) { try { a(); } catch (Exception e) { LogError("queued action failed: " + e); } }
+                    // Only what was queued before this frame: a handler that sends here again runs next frame.
+                    for (int n = LocalQueue.Count; n > 0 && LocalQueue.TryDequeue(out var l); n--) { try { l(); } catch (Exception e) { LogError("queued message failed: " + e); } }
                     if (kind == Kind.Host || kind == Kind.Client) core.Tick();
                     if (Time.realtimeSinceStartup >= next) { next = Time.realtimeSinceStartup + 1f; Poll(); }
                 }

@@ -60,13 +60,14 @@ namespace ModdingToolkit
             return b;
         }
 
-        /// <summary>A plain frame: one part, no sequence, delivered as the transport delivers.</summary>
-        internal static byte[] BuildPlain(uint hash, uint? target, byte[] src, int offset, int length)
+        /// <summary>A plain frame: one part, the sender's epoch but no sequence, delivered as the transport delivers.</summary>
+        internal static byte[] BuildPlain(uint hash, uint epoch, uint? target, byte[] src, int offset, int length)
         {
             byte flags = (byte)(First | Last | (target.HasValue ? HasTarget : 0) | (ClassPlain << 4));
-            var b = new byte[NetWire.HeaderSize + 1 + (target.HasValue ? 4 : 0) + length];
+            var b = new byte[NetWire.HeaderSize + 1 + 4 + (target.HasValue ? 4 : 0) + length];
             int p = Header(b, NetWire.Message, hash);
             b[p++] = flags;
+            p = U32(b, p, epoch);
             if (target.HasValue) p = U32(b, p, target.Value);
             if (length > 0) Buffer.BlockCopy(src, offset, b, p, length);
             return b;
@@ -84,9 +85,10 @@ namespace ModdingToolkit
             if (cls != ClassOrdered && cls != ClassPlain) { error = "reserved class " + cls; return false; }
             if (cls == ClassPlain && (!m.IsFirst || !m.IsLast)) { error = "a plain frame must be one whole part"; return false; }
             if (m.Targeted && !m.IsFirst) { error = "a target on a part that isn't the first"; return false; }
+            if (!ReadU32(b, ref p, out m.Epoch)) { error = "short frame"; return false; }
             if (cls == ClassOrdered)
             {
-                if (!ReadU32(b, ref p, out m.Epoch) || !ReadU32(b, ref p, out m.Seq)) { error = "short frame"; return false; }
+                if (!ReadU32(b, ref p, out m.Seq)) { error = "short frame"; return false; }
                 if (m.IsFirst && !m.IsLast && !ReadU32(b, ref p, out m.Total)) { error = "short frame"; return false; }
             }
             if (m.Targeted && !ReadU32(b, ref p, out m.Target)) { error = "short frame"; return false; }

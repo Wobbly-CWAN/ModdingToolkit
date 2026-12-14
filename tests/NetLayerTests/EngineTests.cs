@@ -355,9 +355,13 @@ namespace NetLayerTests
             sim.S[1].Engine.OnFrame(sim.S[1].Link, NetWire.Message, 1, f);
             Assert.Empty(sim.S[1].Got);
             // plain frames still arrive, with their target
-            sim.S[1].Engine.OnFrame(sim.S[1].Link, NetWire.Message, 1, MsgWire.BuildPlain(1, 9u, new byte[] { 5 }, 0, 1));
+            sim.S[1].Engine.OnFrame(sim.S[1].Link, NetWire.Message, 1, MsgWire.BuildPlain(1, sim.S[0].Link.LocalEpoch, 9u, new byte[] { 5 }, 0, 1));
             Assert.Equal(5, sim.S[1].Got[1].Single()[0]);
             Assert.Equal(9u, sim.S[1].Targets.Single());
+            // a plain frame from an earlier connection (another epoch) is dropped
+            sim.S[1].Engine.OnFrame(sim.S[1].Link, NetWire.Message, 1, MsgWire.BuildPlain(1, sim.S[0].Link.LocalEpoch + 1, null, new byte[] { 6 }, 0, 1));
+            Assert.Single(sim.S[1].Got[1]);
+            Assert.Equal(1, sim.S[1].Link.StaleDropped);
         }
 
         [Fact]

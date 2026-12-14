@@ -25,6 +25,9 @@ namespace ModdingToolkit
             internal bool HasCaps;
             internal uint Caps, Epoch, MaxMessage;
             internal ushort Window;
+            /// <summary>The receiver's epoch this hello answers (0: none known yet). A hello answering an epoch the receiver no
+            /// longer uses belongs to an earlier connection's handshake.</summary>
+            internal uint Echo;
         }
 
         /// <summary>FNV-1a over the UTF-8 name: stable across runs and machines.</summary>
@@ -68,9 +71,9 @@ namespace ModdingToolkit
                 w.Write(h.Mods.Count); foreach (var kv in h.Mods) { w.Write(kv.Key); w.Write(kv.Value ?? ""); }
                 w.Write(h.Sides.Count); foreach (var kv in h.Sides) { w.Write(kv.Key); w.Write(kv.Value ?? ""); }
                 w.Write(h.Channels.Count); foreach (var c in h.Channels) w.Write(c);
-                // The capability block: its length, then caps, epoch, max message, window. Readers skip what they don't know.
-                // Only once the message layer sets it: until then the hello stays byte for byte what 0.3.0 sends.
-                if (h.HasCaps) { w.Write((ushort)14); w.Write(h.Caps); w.Write(h.Epoch); w.Write(h.MaxMessage); w.Write(h.Window); }
+                // The capability block: its length, then caps, epoch, max message, window, echo. Readers skip what they don't
+                // know (0.4.4 reads up to the window). Without it the hello stays byte for byte what 0.3.0 sends.
+                if (h.HasCaps) { w.Write((ushort)18); w.Write(h.Caps); w.Write(h.Epoch); w.Write(h.MaxMessage); w.Write(h.Window); w.Write(h.Echo); }
                 w.Flush();
                 var body = ms.ToArray();
                 return Frame(type, 0, body, body.Length);
@@ -100,6 +103,7 @@ namespace ModdingToolkit
                     if (end - ms.Position >= 4) h.Epoch = r.ReadUInt32();
                     if (end - ms.Position >= 4) h.MaxMessage = r.ReadUInt32();
                     if (end - ms.Position >= 2) h.Window = r.ReadUInt16();
+                    if (end - ms.Position >= 4) h.Echo = r.ReadUInt32();
                 }
             }
             return h;

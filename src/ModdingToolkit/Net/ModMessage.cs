@@ -13,7 +13,10 @@ namespace ModdingToolkit
     {
         /// <summary>Accepted for a machine with the toolkit and the channel.</summary>
         Queued,
-        /// <summary>The message was for this machine (the authority, or a local player) and its handler ran here.</summary>
+        /// <summary>
+        /// The message was for this machine (the authority, or a local player): its handler runs here, not over the network.
+        /// At once when sent from the main thread outside a message handler; otherwise on the main thread by the next frame.
+        /// </summary>
         RanHere,
         /// <summary>Not in a multiplayer session (or the network feature is off on this game version).</summary>
         NoSession,
@@ -33,6 +36,8 @@ namespace ModdingToolkit
         QueueFull,
         /// <summary>No peer or player given, or it has left the session.</summary>
         NoPeer,
+        /// <summary>Sent from another thread while the main thread was busy for 5 seconds (a world loading): nothing was sent.</summary>
+        Busy,
     }
 
     /// <summary>
@@ -57,8 +62,10 @@ namespace ModdingToolkit
         public bool IsFromThisMachine => From == null;
         /// <summary>True when the session's host sent it (this machine, when it's the authority and the message ran here).</summary>
         public bool IsFromHost => From != null ? From.IsHost : Net.IsAuthority;
-        /// <summary>The player a <see cref="ModChannel.ToPlayer"/> message is for; null for other sends.</summary>
+        /// <summary>The player a <see cref="ModChannel.ToPlayer"/> message is for; null for other sends, or when that player has gone.</summary>
         public ModPlayer Target => target.HasValue ? Net.PlayerById(target.Value) : null;
+        /// <summary>The NetworkId a <see cref="ModChannel.ToPlayer"/> message is for, even when that player has gone; null for other sends.</summary>
+        public uint? TargetId => target;
         /// <summary>The message's bytes after the type, UTF-8 strings. Valid inside the handler only.</summary>
         public BinaryReader Reader { get; }
 
@@ -104,7 +111,8 @@ namespace ModdingToolkit
 
         /// <summary>
         /// Handles messages of one type: from other machines and ones that ran here. One handler per type; another replaces
-        /// it (with a log line), and null removes it. Handlers run on the main thread.
+        /// it (with a log line), and null removes it. Handlers run on the main thread. A message that came over the network
+        /// also reaches <see cref="Received"/>, which sees every message on the channel: use one style per channel.
         /// </summary>
         public void On(byte type, Action<ModMessage> handler)
         {
@@ -116,7 +124,10 @@ namespace ModdingToolkit
             }
         }
 
-        /// <summary>To the session's host; runs here on the authority. <paramref name="write"/> runs at once, on this thread.</summary>
+        /// <summary>
+        /// To the session's host; runs here on the authority. <paramref name="write"/> runs at once, on this thread; an
+        /// exception from it reaches you, and nothing is sent. From another thread the call waits for the main thread.
+        /// </summary>
         public ModSendResult ToHost(byte type, Action<BinaryWriter> write) => NetFeature.TypedToHost(this, Build(type, write));
 
         /// <summary>To one machine. A null or departed peer is <see cref="ModSendResult.NoPeer"/>, never this machine.</summary>
@@ -134,9 +145,12 @@ namespace ModdingToolkit
         internal ModSendResult RunHere(byte type, Action<BinaryWriter> write, uint? target)
         {
             var data = Build(type, write);
+            if (data.Length > MaxMessageSize) return ModSendResult.TooLarge;
             NetFeature.RunHere(this, data, target);
             return ModSendResult.RanHere;
         }
+
+        internal bool HasHandler(byte type) { lock (handlers) return handlers.ContainsKey(type); }
 
         /// <summary>[type][what write wrote]: Cheats Menu's format, so it ports without a protocol change.</summary>
         private static byte[] Build(byte type, Action<BinaryWriter> write)
@@ -162,7 +176,9 @@ namespace ModdingToolkit
             using (var r = new BinaryReader(ms, new UTF8Encoding(false)))
             {
                 var m = new ModMessage(this, data[0], from, target, r);
-                Callbacks.Guard(Owner, "channel " + Name + " message type " + data[0], () => h(m));
+                NetFeature.DispatchDepth++;
+                try { Callbacks.Guard(Owner, "channel " + Name + " message type " + data[0], () => h(m)); }
+                finally { NetFeature.DispatchDepth--; }
             }
         }
     }
