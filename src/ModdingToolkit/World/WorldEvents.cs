@@ -16,6 +16,8 @@ namespace ModdingToolkit
     {
         internal static bool Ready { get; private set; }
         internal static WorldKind Current { get; private set; }
+        /// <summary>Between a world's end and the next world's Loaded.</summary>
+        internal static bool Loading => loading;
         internal static bool Freemode { get; private set; }
         internal static Action<WorldKind> LoadedHandlers, UnloadingHandlers;
 
@@ -52,7 +54,7 @@ namespace ModdingToolkit
             {
                 BeginUnload();
                 ModScope.EndAllForUnload();   // also the scopes begun during a loading screen, when there was no world to end
-                MapFeature.EndAllForUnload();
+                MapFeature.EndAllForUnload(); MapEntries.EndAllForUnload();
             }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] quit handling failed: " + e); }
             finally
@@ -111,7 +113,7 @@ namespace ModdingToolkit
             {
                 Raise(UnloadingHandlers, was, "ModWorld.Unloading");
                 ModScope.EndAllForUnload();
-                MapFeature.EndAllForUnload();
+                MapFeature.EndAllForUnload(); MapEntries.EndAllForUnload();
             }
             finally
             {

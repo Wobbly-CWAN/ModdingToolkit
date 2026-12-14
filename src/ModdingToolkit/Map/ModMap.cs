@@ -49,6 +49,47 @@ namespace ModdingToolkit
         /// tent; once found it stays available, Space included).
         /// </summary>
         public static Sprite GameSprite(string name) => MapFeature.GameSprite(name);
+
+        // ---- the map's icons, the game's and every mod's (0.4.4) ----
+
+        /// <summary>True when listing and filtering the map's icons work on this game version.</summary>
+        public static bool EntriesAvailable => MapEntries.Ready;
+
+        /// <summary>
+        /// Every icon on the current world's map: the game's own (shops, jobs, missions, players and the rest) and every mod's,
+        /// yours included. A snapshot, brought up to date at most once a frame; empty where there's no map. Read it on the
+        /// main thread.
+        /// </summary>
+        public static IReadOnlyList<ModMapEntry> Entries => MapEntries.Entries();
+
+        /// <summary>An icon appeared on the map. Raised on the main thread, within half a second.</summary>
+        public static event Action<ModMapEntry> EntryAdded
+        {
+            add => MapEntries.Subscribe(true, value, false);
+            remove => MapEntries.Subscribe(false, value, false);
+        }
+
+        /// <summary>An icon left the map, or its world unloaded. Raised on the main thread.</summary>
+        public static event Action<ModMapEntry> EntryRemoved
+        {
+            add => MapEntries.Subscribe(true, value, true);
+            remove => MapEntries.Subscribe(false, value, true);
+        }
+
+        /// <summary>
+        /// Hides map icons from local players, on the minimap and the full map (where they can't be tapped either). The rule
+        /// gets each icon and each local player and returns true to hide it from them. It's asked once and the answer kept;
+        /// it's asked again when an icon appears, when its category or sprite changes, when a local player joins, and when
+        /// you call <see cref="ModMapFilter.Refresh"/>. Keep it quick and only read in it.
+        /// <para>
+        /// Hiding wins: an icon any mod's filter hides stays hidden, whatever the game or other filters do. Filters see every
+        /// icon, mods' included (skip your own with <c>entry.ModIcon?.Mod == this</c>). Remote players never see a change.
+        /// The filter lasts across worlds until you dispose it; tie it to a <see cref="ModScope"/> to end it with a world.
+        /// A rule that throws ends its filter (<see cref="ModMapFilter.Error"/>, logged once) and the icons come back.
+        /// </para>
+        /// </summary>
+        public static ModMapFilter AddFilter(BaseUnityPlugin mod, string name, Func<ModMapEntry, ModPlayer, bool> hide) =>
+            MapEntries.AddFilter(mod, name, hide);
     }
 
     /// <summary>

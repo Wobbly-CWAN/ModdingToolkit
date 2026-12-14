@@ -283,6 +283,36 @@ void PickedUp(ModPlayer player) => icon.Hide(player);   // gone for this player,
 - **Sprites:** a mod's own `Sprite`, or `ModMap.GameSprite("present" | "waypoint" | "player")` for the game's own icons.
 - **Lifetime:** icons end when the world unloads, so add them again after `ModWorld.Loaded`. An icon added during a loading screen appears once the new world's map is there. One added in a world with no map (the main menu, the arcade) never shows and ends with that world. Dispose the handle to remove it, or tie it to a `ModScope`. `Error` says why an add failed (no sprite, or an object to follow that's already destroyed).
 
+### The map's own icons
+
+`ModMap.Entries` lists every icon on the map: the game's own (shops, ATMs, jobs, missions, players…) and every mod's. `ModMap.AddFilter` hides icons from local players. It works on the minimap and the full map, where a hidden icon can't be tapped either.
+
+```csharp
+ModMapFilter filter;
+
+void Awake()
+{
+    // hide every ATM, and houses for sale from players who switched them off
+    filter = ModMap.AddFilter(this, "map clean-up", (entry, player) =>
+        entry.Kind == ModMapIconKind.Atm ||
+        (entry.Kind == ModMapIconKind.HouseForSale && !ShowHouses(player)));
+}
+
+void SettingChanged() => filter.Refresh();          // ask the rule again
+```
+
+- **What an entry tells:**
+  - `Kind`: the toolkit's reading, such as `Shop`, `Atm`, `Job`, `Mission` or `Player`;
+  - `GameId`: the game's own name, such as `Atm`, `Taxi_Job` or `HouseForSale`;
+  - `Category` and `InCategory`, `Title` (in the game's language), `Position` and `Sprite`;
+  - `ModIcon`: the handle, when a mod added the icon;
+  - `Key`: stable across sessions for the island's placed icons on the same game version, good for saving a player's choice.
+- **When the rule runs:** once per icon and local player, and again when an icon appears, changes category or sprite, a player joins, or you call `Refresh()`. Keep it quick and read-only.
+- **Hiding wins:** the game re-sets icon visibility during jobs and missions, but a filtered icon stays hidden, and so does an icon any mod's filter hides. `GameShows(player)` tells what the game alone would show, and `IsFiltered(player)` whether a filter hides it.
+- **Lifetime:** a filter lasts across worlds until you `Dispose` it. A rule that throws ends its filter (`Error`), and its icons come back.
+- `EntryAdded` and `EntryRemoved` say when icons come and go.
+- **Both maps at once:** a filter hides an icon on the minimap and the full map together; there's no minimap-only hide. The to-do list's "View on map" can still move the full map to a hidden mission's spot.
+
 ## Building this repo
 
 ```

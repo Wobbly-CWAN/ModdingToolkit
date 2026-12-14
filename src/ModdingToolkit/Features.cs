@@ -16,6 +16,7 @@ namespace ModdingToolkit
             Start("time of day", () => TimeFeature.Init(plugin));
             Start("interact", () => InteractFeature.Init(plugin));
             Start("map icons", () => MapFeature.Init(plugin));
+            Start("map icon list and filters", () => MapEntries.Init(plugin));
             Start("Mods window", () => SettingsFeature.Init(plugin));
             Start("in-game mods menu", () => MenuFeature.Init(plugin));
             Start("debug screen", () => DebugFeature.Init(plugin));

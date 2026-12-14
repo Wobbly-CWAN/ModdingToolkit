@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.4 (unreleased)
+
+The map's own icons. Nothing public from 0.4.3 changed.
+
+- **`ModMap.Entries`** lists every icon on the current map, the game's and every mod's, as `ModMapEntry`:
+  - `Kind` (`ModMapIconKind`: `Player`, `Shop`, `Atm`, `HouseForSale`, `Job`, `Mission` and more), `GameId`, `Category` and `InCategory`;
+  - `Title`, `Position`, `Sprite`, `SpriteName`;
+  - `Key`, stable across sessions for placed icons;
+  - `ModIcon`, `Active`, `GameShows(player)` and `IsFiltered(player)`.
+
+  Also `ModMap.EntriesAvailable`, `EntryAdded` and `EntryRemoved`.
+- **`ModMap.AddFilter(mod, name, rule)`** hides icons from local players on the minimap and the full map, taps included. It returns a `ModMapFilter` (`Active`, `Error`, `Refresh`, `Dispose`).
+  - Hiding wins over the game's own visibility changes and over other filters.
+  - Filters last across worlds.
+
 ## 0.4.3 (2026-12-14)
 
 Map icons. Nothing public from 0.4.2 changed.

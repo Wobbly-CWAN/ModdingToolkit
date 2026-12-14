@@ -87,6 +87,19 @@ namespace ModdingToolkit
             if (AccessTools.Method(t, name, args) == null) throw new MissingMethodException(t.Name, name);
         }
 
+        /// <summary>The game's MinimapCategory flag for a ModMapCategory index.</summary>
+        internal static int CategoryValue(int i) => CategoryValues[i];
+
+        /// <summary>The mod handle whose game icon this is, or null for the game's own.</summary>
+        internal static ModMapIcon HandleFor(Component icon)
+        {
+            foreach (var h in Live) if (ReferenceEquals(h.Icon, icon)) return h;
+            return null;
+        }
+
+        /// <summary>The renderer found quietly (see Renderer), for a scene whose renderer nobody has asked the game for yet.</summary>
+        internal static UnityEngine.Object FoundRenderer() => Ready ? Renderer() : null;
+
         // ---- adding and removing ----
 
         internal static ModMapIcon Add(BaseUnityPlugin mod, string name, Vector3 position, Sprite sprite, ModMapIconOptions options)

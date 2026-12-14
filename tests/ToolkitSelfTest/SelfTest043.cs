@@ -20,6 +20,49 @@ namespace ToolkitSelfTest
         private static bool _waitHadMap;
         private static int _rendererBefore;
 
+        private static readonly FieldInfo IconInfoData = AccessTools.Field(typeof(MinimapIcon), "infoData");
+        private static readonly FieldInfo IconArea = AccessTools.Field(typeof(MinimapIcon), "areaHashCode");
+
+        /// <summary>
+        /// Every registered icon to map-icons-(label).tsv in the shots folder: what a mod listing the game's icons would see
+        /// (category, sprite, title, info asset, owning components, path). Input for ModMap's game-icon kinds.
+        /// </summary>
+        private void DumpIcons(string label)
+        {
+            try
+            {
+                var rows = new List<string> { "path\tcategory\tsprite\ttitle\tinfoAsset\tcomponents\tposition\tvisibility\tglobal\tarea" };
+                var byCat = new Dictionary<string, int>();
+                foreach (var i in Registered())
+                {
+                    if (!i) continue;
+                    var go = i.gameObject;
+                    var path = new List<string>(); for (var t = go.transform; t; t = t.parent) path.Insert(0, t.name);
+                    var comps = new List<string>();
+                    for (var t = go.transform; t && comps.Count < 12; t = t.parent)
+                        foreach (var c in t.GetComponents<Component>())
+                        {
+                            if (!c || c is Transform || c is MinimapIcon) continue;
+                            var n = c.GetType().Name;
+                            if (!comps.Contains(n)) comps.Add(n);
+                        }
+                    string title = null; try { title = i.GetInfoData()?.GetTitle(); } catch (Exception) { }
+                    var asset = IconInfoData?.GetValue(i) as UnityEngine.Object;
+                    var cat = i.GetMinimapCategory().ToString();
+                    byCat[cat] = byCat.TryGetValue(cat, out var n0) ? n0 + 1 : 1;
+                    var pos = i.GetIconTransform() ? i.GetIconTransform().position : go.transform.position;
+                    rows.Add(string.Join("\t", go.scene.name + "/" + string.Join("/", path), cat, i.GetIconSprite() ? i.GetIconSprite().name : "-",
+                        (title ?? "-").Replace("\t", " ").Replace("\n", " "), asset ? asset.name : "-", string.Join(",", comps),
+                        $"{pos.x:0},{pos.y:0},{pos.z:0}", i.GetPlayerVisibility().ToString(), i.IsGlobalVisible().ToString(), IconArea?.GetValue(i)?.ToString() ?? "?"));
+                }
+                var dir = System.IO.Path.Combine(BepInEx.Paths.GameRootPath, GetType().Assembly.GetName().Name + "-shots");
+                System.IO.Directory.CreateDirectory(dir);
+                System.IO.File.WriteAllLines(System.IO.Path.Combine(dir, "map-icons-" + label + ".tsv"), rows);
+                Info($"map: dumped {rows.Count - 1} icons ({label}): " + string.Join(", ", byCat.OrderByDescending(kv => kv.Value).Select(kv => kv.Key + " " + kv.Value)));
+            }
+            catch (Exception e) { Info("map: icon dump failed: " + e.Message); }
+        }
+
         private static MinimapIconRenderer MapRenderer() => UnityEngine.Object.FindObjectOfType<MinimapIconRenderer>();
 
         private static List<MinimapIcon> Registered() =>
@@ -105,6 +148,7 @@ namespace ToolkitSelfTest
             _rendererBefore = renderer.GetInstanceID();
             var cam = c0.Camera;
             Info($"map: {Registered().Count} game icons registered; Rewired players {Rewired.ReInput.players.playerCount} (all {Rewired.ReInput.players.allPlayerCount})");
+            DumpIcons("island");
             var cats = new[] { MinimapCategory.Gameplay, MinimapCategory.Player, MinimapCategory.Jobs, MinimapCategory.ActiveJob, MinimapCategory.Shop, MinimapCategory.Waypoint, MinimapCategory.Mission };
             Info("map: player 1's categories off a job: " + string.Join(", ", cats.Select(c => $"{c} {(renderer.IsShowingCategory(pc, c) ? "shown" : "hidden")}")));
             Check("map: player 1's map shows Gameplay off a job, and not ActiveJob (as ModMapCategory's docs say)",

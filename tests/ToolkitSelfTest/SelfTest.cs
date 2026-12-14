@@ -193,10 +193,13 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.1 split-screen", SplitChecks042());
             yield return Guard("0.4.2 interact", InteractChecks042(), 420f);
             yield return Guard("0.4.3 map", MapChecks043());
+            yield return Guard("0.4.4 map entries and filters", MapEntryChecks044(), 180f);
             yield return Guard("0.4.3 map in split-screen", MapSplitChecks043(), 300f);
+            yield return Guard("0.4.4 map filters in split-screen", MapEntrySplitChecks044(), 300f);
             yield return Guard("0.4 patch groups", PatchGroupChecks04());   // its failing groups change this mod's page and the debug screen
             yield return Guard("0.4.1 time on a world load", TimeReloadChecks041(), 420f);   // last: it leaves the world and loads it again
             yield return Guard("0.4.3 map after a world load", MapReloadChecks043());
+            yield return Guard("0.4.4 map filters after a world load", MapEntryReloadChecks044());
         }
 
         // ================================================================== achievements switch-off
