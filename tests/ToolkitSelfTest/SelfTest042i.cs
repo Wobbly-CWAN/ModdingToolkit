@@ -143,6 +143,32 @@ namespace ToolkitSelfTest
 
         private static string OutlineShader() => (string)AccessTools.Field(typeof(ModInteract).Assembly.GetType("ModdingToolkit.InteractOutline"), "MaskShader")?.GetValue(null) ?? "?";
 
+        /// <summary>Each local player's character on screen (its renderers' combined bounds, in front of the camera), grown by pad.</summary>
+        private static List<Rect> BodyRects(Camera cam, float pad)
+        {
+            var list = new List<Rect>();
+            foreach (var pc in LocalControllers())
+            {
+                var ch = pc ? pc.GetPlayerCharacter() : null;
+                if (!ch) continue;
+                var rs = ch.GetComponentsInChildren<Renderer>().Where(r => r && r.enabled).ToList();
+                if (rs.Count == 0) continue;
+                var b = rs[0].bounds;
+                foreach (var r in rs) b.Encapsulate(r.bounds);
+                float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+                bool front = true;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, (i & 2) == 0 ? b.min.y : b.max.y, (i & 4) == 0 ? b.min.z : b.max.z);
+                    var sp = cam.WorldToScreenPoint(corner);
+                    if (sp.z <= 0f) front = false;
+                    x0 = Mathf.Min(x0, sp.x); y0 = Mathf.Min(y0, sp.y); x1 = Mathf.Max(x1, sp.x); y1 = Mathf.Max(y1, sp.y);
+                }
+                if (front) list.Add(Rect.MinMaxRect(x0 - pad, y0 - pad, x1 + pad, y1 + pad));
+            }
+            return list;
+        }
+
         /// <summary>The object's renderers' bounds on screen, in pixels (bottom-left origin, as screenshots and WorldToScreenPoint), grown by pad.</summary>
         private static Rect ScreenBox(Camera cam, GameObject go, float pad)
         {
@@ -157,13 +183,18 @@ namespace ToolkitSelfTest
             return Rect.MinMaxRect(x0 - pad, y0 - pad, x1 + pad, y1 + pad);
         }
 
-        /// <summary>Pixels of each colour in the camera's viewport: inside the box's padded screen rect, and outside it.</summary>
+        /// <summary>
+        /// Pixels of each colour in the camera's viewport: inside the box's padded screen rect, and outside it. "Outside" leaves
+        /// out the local players' own characters: a space suit's cyan stripes move with the ragdoll between two shots (1.1 Steam
+        /// counted 58 more in one run), and the outline is never drawn on a body anyway.
+        /// </summary>
         private IEnumerator Where(Camera cam, GameObject box, Color[] colors, Action<int[], int[]> got)
         {
             yield return Frames(3);
             Texture2D shot = null;
             yield return Capture(t => shot = t);
             var area = ScreenBox(cam, box, 20f * Mathf.Max(1f, cam.pixelHeight / 1080f));
+            var bodies = BodyRects(cam, 10f * Mathf.Max(1f, cam.pixelHeight / 1080f));
             var px = shot.GetPixels32();
             int w = shot.width, ht = shot.height;
             var vr = cam.rect;
@@ -178,7 +209,9 @@ namespace ToolkitSelfTest
                     for (int k = 0; k < colors.Length; k++)
                         if (IsColor(c, colors[k]))
                         {
-                            if (area.Contains(new Vector2(x, y))) inside[k]++; else outside[k]++;
+                            var at = new Vector2(x, y);
+                            if (area.Contains(at)) inside[k]++;
+                            else if (!bodies.Any(r => r.Contains(at))) outside[k]++;
                             if (k == 0) { bx0 = Math.Min(bx0, x); by0 = Math.Min(by0, y); bx1 = Math.Max(bx1, x); by1 = Math.Max(by1, y); }
                         }
                 }
