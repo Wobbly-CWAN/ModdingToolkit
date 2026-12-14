@@ -235,66 +235,86 @@ namespace ToolkitSelfTest
             yield return Frames(30);
         }
 
-        // A real death on this machine (the authority): IsDead is true while the dead character is there, stays true once the
-        // game has removed it (the toolkit follows the game's death event), and is false after the respawn. Free roam asks
-        // for the respawn in the frame the dead character goes, which leaves no gap on the host (on a client the respawn
-        // comes later), so the test holds that request for half a second and makes it itself. Last in the run.
+        // A real death on this machine (the authority), twice, with no IsDead read between the death and the check, so only
+        // the game's events can make these pass: the death event sets the toolkit's record (read once the dead character
+        // has gone), a spawn event clears it (seen in the record itself, before any read), and the new character is
+        // followed too (the second death). Free roam asks for the respawn in the frame the dead character goes, which
+        // leaves no gap on the host (on a client the respawn comes later), so a test-only prefix holds that request and the
+        // test makes it. Last in the run.
         private static bool _holdRespawn;
         private static bool HoldRespawnPrefix() => !_holdRespawn;   // FreemodeGamemode.OnServerPlayerDied: base is empty, then ClientRequestRespawn
 
+        private static bool RecordSaysDead(ModPlayer p)
+        {
+            var set = HarmonyLib.AccessTools.Field(HarmonyLib.AccessTools.TypeByName("ModdingToolkit.PlayerReads"), "SeenDead")?.GetValue(null) as HashSet<uint>;
+            return set != null && set.Contains(p.NetworkId);
+        }
+
         private IEnumerator DeathChecks045()
         {
-            var p1 = Net.LocalPlayers.FirstOrDefault();
+            var p1 = Net.LocalPlayers.FirstOrDefault();   // also lets the toolkit follow this controller's events
             if (p1 == null || !Net.IsAuthority) { Check("death: a local player on the authority", false); yield break; }
             var pc = (PlayerController)p1.GameController;
             if (p1.IsSeated == true) { LeaveSeat(pc); yield return WaitFor(() => p1.IsSeated == false, 5f); }
-            var ch = pc.GetPlayerCharacter();
-            if (!ch) { Check("death: the player has a character", false); yield break; }
+            if (!pc.GetPlayerCharacter()) { Check("death: the player has a character", false); yield break; }
             Check("death: alive before", p1.IsDead == false, $"{p1.IsDead}");
+
             var hold = new HarmonyLib.Harmony("cwan.toolkitselftest.respawn");
             var died = HarmonyLib.AccessTools.Method(typeof(FreemodeGamemode), "OnServerPlayerDied");
-            if (died != null) hold.Patch(died, prefix: new HarmonyLib.HarmonyMethod(typeof(SelfTest), nameof(HoldRespawnPrefix)));
-            _holdRespawn = died != null;
-            ch.Kill(1f);   // the game's own death, its character removed 1 s later
-            yield return Frames(3);
-            bool deadWhileThere = p1.IsDead == true && pc.GetPlayerCharacter() == ch;
-            Check("death: IsDead is true while the dead character is there", deadWhileThere, $"{p1.IsDead}");
-            // Every frame from then to the new character: the frames with no character at all are what the toolkit's memory
-            // of the death is for. Free roam on the host may respawn in the frame the old character goes.
-            int gapFrames = 0, gapTrue = 0; string gapOther = "";
-            float t0 = Time.realtimeSinceStartup, goneAt = -1f;
+            if (died == null) { Check("death: free roam's death handler to hold the respawn", false); yield break; }
+            hold.Patch(died, prefix: new HarmonyLib.HarmonyMethod(typeof(SelfTest), nameof(HoldRespawnPrefix)));
+            // Which spawn events this machine fires (the toolkit follows both): for the notes.
+            int clientSpawned = 0, serverSpawned = 0, killed = 0;
+            Action<PlayerController, PlayerCharacter> onClient = (c, x) => clientSpawned++, onServer = (c, x) => serverSpawned++;
+            Action<PlayerCharacter> onKilled = x => killed++;
+            pc.onPlayerSpawned += onClient;
+            pc.onServerPlayerSpawned += onServer;
             try
             {
-                while (Time.realtimeSinceStartup - t0 < 8f)
+                for (int round = 1; round <= 2; round++)
                 {
-                    var now = pc.GetPlayerCharacter();
-                    if (now && now != ch) break;
-                    if (!now)
+                    string r = round == 1 ? "first death" : "second death (the respawned character is followed too)";
+                    var ch = pc.GetPlayerCharacter();
+                    if (!ch) { Check($"death ({r}): a character to kill", false); yield break; }
+                    _holdRespawn = true;
+                    ch.onPlayerCharacterKilled += onKilled;
+                    ch.Kill(1f);   // the game's own death, its character removed 1 s later; nothing reads IsDead until it's gone
+                    yield return WaitFor(() => !ch, 5f);
+                    bool gone = !ch && !pc.GetPlayerCharacter();
+                    int frames = 0, readTrue = 0; string other = "";
+                    for (int f = 0; f < 20 && gone; f++)
                     {
-                        gapFrames++;
-                        var d = p1.IsDead;
-                        if (d == true) gapTrue++; else if (gapOther.Length < 40) gapOther += (d?.ToString() ?? "null") + " ";
-                        if (goneAt < 0f) goneAt = Time.realtimeSinceStartup;
-                        if (_holdRespawn && Time.realtimeSinceStartup - goneAt > 0.5f) { _holdRespawn = false; pc.ClientRequestRespawn(); }
+                        var d = p1.IsDead;   // no character: only the toolkit's record answers, which a read can't set
+                        frames++;
+                        if (d == true) readTrue++; else if (other.Length < 40) other += (d?.ToString() ?? "null") + " ";
+                        yield return null;
                     }
-                    yield return null;
+                    Check($"death ({r}): once the game has removed the dead character, IsDead reads true until the respawn",
+                        gone && frames > 0 && readTrue == frames, $"character gone {gone}; {readTrue} of {frames} frames true; others: {other}");
+
+                    _holdRespawn = false;
+                    pc.ClientRequestRespawn();
+                    yield return WaitFor(() => pc.GetPlayerCharacter(), 10f);
+                    if (!pc.GetPlayerCharacter())
+                    {
+                        Info("death: no respawn after 10 s (a respawn picker?); asking for the first spawn point");
+                        pc.ClientRequestRespawn(0);
+                        yield return WaitFor(() => pc.GetPlayerCharacter(), 15f);
+                    }
+                    bool spawned = pc.GetPlayerCharacter();
+                    bool recordAfter = RecordSaysDead(p1);   // before any read: only the spawn event can have cleared it
+                    yield return Frames(5);
+                    Check($"death ({r}): the game's spawn event clears the death, and IsDead is false after the respawn",
+                        spawned && !recordAfter && p1.IsDead == false, $"character {spawned}, record still dead {recordAfter}, IsDead {p1.IsDead}");
+                    yield return Frames(30);
                 }
             }
-            finally { _holdRespawn = false; hold.UnpatchSelf(); }
-            if (gapFrames == 0) Skip("death: IsDead stays true once the game has removed the character, until the respawn",
-                "world: the game respawned in the frame the old character went, so there was no gap to read (a two-PC check: on a client the respawn arrives later)");
-            else Check("death: IsDead stays true once the game has removed the character, until the respawn", gapTrue == gapFrames,
-                $"{gapTrue} of {gapFrames} frames with no character read true; others: {gapOther}");
-            yield return WaitFor(() => pc.GetPlayerCharacter(), 10f);
-            if (!pc.GetPlayerCharacter())
+            finally
             {
-                Info("death: no respawn after 10 s (a respawn picker?); asking for the first spawn point");
-                pc.ClientRequestRespawn(0);
-                yield return WaitFor(() => pc.GetPlayerCharacter(), 15f);
+                _holdRespawn = false; hold.UnpatchSelf();
+                pc.onPlayerSpawned -= onClient; pc.onServerPlayerSpawned -= onServer;
+                Info($"death: this machine (the host) fired the death event {killed} times, onPlayerSpawned {clientSpawned}, onServerPlayerSpawned {serverSpawned}, for two deaths");
             }
-            yield return Frames(5);
-            Check("death: after the respawn IsDead is false", pc.GetPlayerCharacter() && p1.IsDead == false, $"character {(bool)pc.GetPlayerCharacter()}, dead {p1.IsDead}");
-            yield return Frames(30);
         }
 
         // ModWorld.CanTravel / Travel, the refusals. A real trip shows the game's Yes/No and can load Space mid-run (and

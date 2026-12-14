@@ -32,13 +32,15 @@ namespace ModdingToolkit
                 ModPlayer p;
                 lock (Cache)
                 {
-                    if (Cache.TryGetValue(key, out p) && p.NetworkId == d.NetworkId && p.ConnectionId == d.ConnectionId && p.LocalPlayerId == d.LocalPlayerId
-                        && p.IsLocal == d.IsLocal && p.LocalIndex == index && p.Name == (d.Name ?? ""))
-                        return p;
-                    p = new ModPlayer(controller, d.NetworkId, index, d.IsLocal, d.ConnectionId, d.LocalPlayerId, d.Name);
-                    Cache[key] = p;
+                    bool same = Cache.TryGetValue(key, out p) && p.NetworkId == d.NetworkId && p.ConnectionId == d.ConnectionId && p.LocalPlayerId == d.LocalPlayerId
+                        && p.IsLocal == d.IsLocal && p.LocalIndex == index && p.Name == (d.Name ?? "");
+                    if (!same)
+                    {
+                        p = new ModPlayer(controller, d.NetworkId, index, d.IsLocal, d.ConnectionId, d.LocalPlayerId, d.Name);
+                        Cache[key] = p;
+                    }
                 }
-                PlayerReads.Watch(controller);   // outside the lock: it subscribes to game events
+                PlayerReads.Watch(controller);   // outside the lock: it subscribes to game events, once per controller
                 return p;
             }
             catch (Exception e)

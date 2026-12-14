@@ -186,7 +186,11 @@ namespace ModdingToolkit
             var t = Find();
             if (t == null || t.networkObject == null || !pc.GetPlayerBasedUI() || !pc.GetPlayerBasedUI().GetUIPromptCanvas()) return ModTravelResult.NotNow;
             var content = UnitySingleton<PersistentContentManager>.GetRawInstance();
-            if (!content || !content.GetErrorData()) return ModTravelResult.Failed;
+            if (!content || !content.GetErrorData())
+            {
+                ModdingToolkitPlugin.LogSource?.LogOnce("travel:errordata", "[world] a trip between worlds can't start: the game's prompt texts (PersistentContentManager error data) are missing (logged once)");
+                return ModTravelResult.Failed;
+            }
             return ModTravelResult.Started;
         }
 

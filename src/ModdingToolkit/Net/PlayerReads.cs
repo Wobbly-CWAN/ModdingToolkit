@@ -18,13 +18,15 @@ namespace ModdingToolkit
         // so after that this is the only record. Set by the game's death event (or a read that sees the dead character),
         // cleared by its spawn event, on every machine; emptied when the session changes.
         private static readonly HashSet<uint> SeenDead = new HashSet<uint>();
+        // Controllers whose events are followed, by instance id (Players.For asks on every call; this keeps it one lookup).
+        private static readonly HashSet<int> Watched = new HashSet<int>();
         private static bool hooked;
 
         private static void Hook()
         {
             if (hooked) return;
             hooked = true;
-            NetFeature.SessionChanged += () => SeenDead.Clear();
+            NetFeature.SessionChanged += () => { SeenDead.Clear(); Watched.Clear(); };
         }
 
         private static bool Usable(ModPlayer p)
@@ -35,13 +37,19 @@ namespace ModdingToolkit
         }
 
         /// <summary>
-        /// Follows one controller's deaths and respawns. <see cref="Players.For"/> calls it for every new ModPlayer, so
-        /// a death is known even if no mod reads the player while it happens. Main thread; never throws.
+        /// Follows one controller's deaths and respawns. <see cref="Players.For"/> calls it every time (a controller first
+        /// seen off the main thread is picked up on the next main-thread call), so a death is known even if no mod reads
+        /// the player while it happens. Main thread; never throws.
         /// </summary>
         internal static void Watch(object controller)
         {
-            if (eventsBroken || controller == null || !NetFeature.OnMain) return;
-            try { Hook(); GameWatch(controller); }
+            if (eventsBroken || !NetFeature.OnMain || !(controller is UnityEngine.Object uo) || !uo) return;
+            try
+            {
+                Hook();
+                if (!Watched.Add(uo.GetInstanceID())) return;
+                GameWatch(controller);
+            }
             catch (Exception e)
             {
                 eventsBroken = true;
@@ -144,8 +152,12 @@ namespace ModdingToolkit
         private static void GameWatch(object controller)
         {
             var pc = (PlayerController)controller;
+            // The client event comes from an RPC to everyone; the server one from the spawn itself, so the host has it for
+            // certain. Both clear the same entry, so either or both firing is fine.
             pc.onPlayerSpawned -= OnSpawned;
             pc.onPlayerSpawned += OnSpawned;
+            pc.onServerPlayerSpawned -= OnSpawned;
+            pc.onServerPlayerSpawned += OnSpawned;
             WatchCharacter(pc.GetPlayerCharacter());
             var ch = pc.GetPlayerCharacter();
             if (ch && ch.IsDead()) Remember(pc, true);
@@ -158,7 +170,7 @@ namespace ModdingToolkit
             ch.onPlayerCharacterKilled += OnKilled;
         }
 
-        // Both run on every machine: the game sends the death to all (RPC_CLIENT_DEAD) and each machine finds the new character.
+        // The death runs on every machine (RPC_CLIENT_DEAD to all); the spawn on every machine through one event or the other.
         private static void OnSpawned(PlayerController pc, PlayerCharacter ch)
         {
             try { if (pc) Remember(pc, false); WatchCharacter(ch); }
