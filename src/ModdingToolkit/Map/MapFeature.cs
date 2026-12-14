@@ -143,6 +143,10 @@ namespace ModdingToolkit
         internal static void EndAllForUnload()
         {
             renderer = null;
+            // Sprites each world has its own of are read again in the next world (Space may draw them differently); the
+            // present icon only exists on the island and stays, as GameSprite documents.
+            Sprites.Remove("waypoint"); Sprites.Remove("player");
+            SpriteMissUntil.Clear();
             if (Live.Count == 0) return;
             foreach (var h in Live.ToArray())
                 try { End(h); } catch (Exception e) { Warn("unload", "ending an icon: " + e.Message); }

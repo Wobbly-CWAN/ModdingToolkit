@@ -329,7 +329,7 @@ namespace ModdingToolkit
             if (id.StartsWith("Atm", StringComparison.OrdinalIgnoreCase)) return ModMapIconKind.Atm;
             if (id.StartsWith("HouseForSale", StringComparison.OrdinalIgnoreCase) || (e.SpriteRef != null && e.SpriteRef.name.IndexOf("For Sale", StringComparison.OrdinalIgnoreCase) >= 0)) return ModMapIconKind.HouseForSale;
             if (On(go, "Wardrobe") || id.StartsWith("Wardrobe", StringComparison.OrdinalIgnoreCase)) return ModMapIconKind.Wardrobe;
-            if (id.StartsWith("Museum", StringComparison.OrdinalIgnoreCase)) return ModMapIconKind.Museum;
+            if (id.StartsWith("Museum", StringComparison.OrdinalIgnoreCase) || id.StartsWith("SpaceMuseum", StringComparison.OrdinalIgnoreCase)) return ModMapIconKind.Museum;
             if (id.StartsWith("TravelTo", StringComparison.OrdinalIgnoreCase) || On(go, "WobblySceneTransition")) return ModMapIconKind.Travel;
             if (On(go, "PlayerTrain")) return ModMapIconKind.Vehicle;
             if (Has((int)ModMapCategory.Mission) || UpPrefix(go, "WorldMission")) return ModMapIconKind.Mission;
