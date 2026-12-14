@@ -37,18 +37,13 @@ namespace ModdingToolkit
         internal static bool Ready;
         internal static Action<ModCamera> AddedHandlers, ChangedHandlers, RemovedHandlers;
 
-        private sealed class RefEq : IEqualityComparer<object>
-        {
-            public new bool Equals(object a, object b) => ReferenceEquals(a, b);
-            public int GetHashCode(object o) => RuntimeHelpers.GetHashCode(o);
-        }
 
         // Every camera the game gave a local id, by its GameplayCamera. Kept after Removed, so one switched on again comes back.
-        private static readonly Dictionary<object, ModCamera> Known = new Dictionary<object, ModCamera>(new RefEq());
+        private static readonly Dictionary<object, ModCamera> Known = new Dictionary<object, ModCamera>(ReferenceComparer.Instance);
         // In the game's active list (between AssignActive and UnassignActive).
-        private static readonly HashSet<object> Assigned = new HashSet<object>(new RefEq());
+        private static readonly HashSet<object> Assigned = new HashSet<object>(ReferenceComparer.Instance);
         // PlayerControllers whose SetLocalPlayerid has run: their id is the real one.
-        private static readonly HashSet<object> IdSet = new HashSet<object>(new RefEq());
+        private static readonly HashSet<object> IdSet = new HashSet<object>(ReferenceComparer.Instance);
         private const float PendingLimit = 2f;
         private static readonly List<ModCamera> Live = new List<ModCamera>();
         private static ReadOnlyCollection<ModCamera> liveView = new ReadOnlyCollection<ModCamera>(new ModCamera[0]);

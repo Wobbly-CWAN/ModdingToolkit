@@ -120,13 +120,75 @@ namespace ToolkitSelfTest
             UnityEngine.Object.Destroy(shot);
         }
 
+        private static readonly FieldInfo ScanTimeField = AccessTools.Field(typeof(PlayerControllerInteractor), "updateActionsTime");
+        private static readonly Type FeatureType = typeof(ModInteract).Assembly.GetType("ModdingToolkit.InteractFeature");
+        private static readonly Color Green = new Color(0f, 1f, 0f);
+
+        /// <summary>The toolkit's own bookkeeping, read by reflection: live handles, the component map, priority handles.</summary>
+        private static string Internals()
+        {
+            object F(string n) => AccessTools.Field(FeatureType, n)?.GetValue(null);
+            int Count(object o) => o is System.Collections.ICollection c ? c.Count : -1;
+            return $"live {Count(F("Live"))}, components {Count(F("ByComponent"))}, priority {F("priorityCount")}";
+        }
+
+        private static string OutlineShader() => (string)AccessTools.Field(typeof(ModInteract).Assembly.GetType("ModdingToolkit.InteractOutline"), "MaskShader")?.GetValue(null) ?? "?";
+
+        /// <summary>The object's renderers' bounds on screen, in pixels (bottom-left origin, as screenshots and WorldToScreenPoint), grown by pad.</summary>
+        private static Rect ScreenBox(Camera cam, GameObject go, float pad)
+        {
+            var b = go.GetComponent<Renderer>().bounds;
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, (i & 2) == 0 ? b.min.y : b.max.y, (i & 4) == 0 ? b.min.z : b.max.z);
+                var s = cam.WorldToScreenPoint(corner);
+                x0 = Mathf.Min(x0, s.x); y0 = Mathf.Min(y0, s.y); x1 = Mathf.Max(x1, s.x); y1 = Mathf.Max(y1, s.y);
+            }
+            return Rect.MinMaxRect(x0 - pad, y0 - pad, x1 + pad, y1 + pad);
+        }
+
+        /// <summary>Pixels of each colour in the camera's viewport: inside the box's padded screen rect, and outside it.</summary>
+        private IEnumerator Where(Camera cam, GameObject box, Color[] colors, Action<int[], int[]> got)
+        {
+            yield return Frames(3);
+            Texture2D shot = null;
+            yield return Capture(t => shot = t);
+            var area = ScreenBox(cam, box, 20f * Mathf.Max(1f, cam.pixelHeight / 1080f));
+            var px = shot.GetPixels32();
+            int w = shot.width, ht = shot.height;
+            var vr = cam.rect;
+            int vx0 = Mathf.Clamp((int)(vr.x * w), 0, w), vx1 = Mathf.Clamp((int)((vr.x + vr.width) * w), 0, w);
+            int vy0 = Mathf.Clamp((int)(vr.y * ht), 0, ht), vy1 = Mathf.Clamp((int)((vr.y + vr.height) * ht), 0, ht);
+            var inside = new int[colors.Length]; var outside = new int[colors.Length];
+            for (int y = vy0; y < vy1; y++)
+                for (int x = vx0; x < vx1; x++)
+                {
+                    var c = px[y * w + x];
+                    for (int k = 0; k < colors.Length; k++)
+                        if (IsColor(c, colors[k])) { if (area.Contains(new Vector2(x, y))) inside[k]++; else outside[k]++; }
+                }
+            UnityEngine.Object.Destroy(shot);
+            got(inside, outside);
+        }
+
         private static bool IsColor(Color32 c, Color want) => Math.Abs(c.r - want.r * 255) < 40 && Math.Abs(c.g - want.g * 255) < 40 && Math.Abs(c.b - want.b * 255) < 40;
 
         private IEnumerator InteractChecks042()
         {
             Check("interact: ModInteract is available", ModInteract.Available);
             Info($"interact: the outline is {(ModInteract.HighlightAvailable ? "available" : "NOT available")}");
-            Check("interact: the outline is available (Internal-Colored and the UI material exist, ModCameras is on)", ModInteract.HighlightAvailable);
+            Check("interact: the outline is available (its shaders and the UI material exist, ModCameras is on)", ModInteract.HighlightAvailable, "mask shader " + OutlineShader());
+            string internals0 = Internals();
+            Info("interact: toolkit bookkeeping at the start: " + internals0);
+            Check("interact: the default colours are the game's selected button: pale yellow #FFF386 and dark brown #4D2600",
+                (Color32)ModInteract.DefaultHighlightColor is var dc && dc.r == 255 && dc.g == 243 && dc.b == 134 && dc.a == 255 &&
+                (Color32)ModInteract.DefaultHighlightRimColor is var dr && dr.r == 77 && dr.g == 38 && dr.b == 0 && dr.a == 255,
+                $"{(Color32)ModInteract.DefaultHighlightColor} {(Color32)ModInteract.DefaultHighlightRimColor}");
+            var defaults = new ModInteractOptions();
+            Check("interact: ModInteractOptions defaults: Highlight on, the default colours, no CanUse, Prompt or PriorityRange",
+                defaults.Highlight && defaults.HighlightColor == ModInteract.DefaultHighlightColor && defaults.HighlightRimColor == ModInteract.DefaultHighlightRimColor &&
+                defaults.CanUse == null && defaults.Prompt == null && defaults.PriorityRange == null);
             if (!ModInteract.Available) yield break;
             var c0 = ModCameras.All.FirstOrDefault();
             var pc = LocalControllers().FirstOrDefault();
@@ -141,6 +203,14 @@ namespace ToolkitSelfTest
             // Adds that can't work.
             var none = ModInteract.Add(this, "no target", null, p => { });
             Check("interact: Add with no target gives an inactive handle with an Error", !none.Active && none.Error != null, none.ToString());
+            var spare = Box("bad options", Beside(pc, cam, 3f), 0.3f);
+            var noUse = ModInteract.Add(this, "no onUse", spare, null);
+            var zero = ModInteract.Add(this, "zero range", spare, p => { }, new ModInteractOptions { PriorityRange = 0f });
+            var negative = ModInteract.Add(this, "negative range", spare, p => { }, new ModInteractOptions { PriorityRange = -1f });
+            Check("interact: no onUse, or a PriorityRange of 0 or below, gives an inactive handle with an Error (and adds nothing)",
+                !noUse.Active && noUse.Error != null && !zero.Active && zero.Error != null && !negative.Active && negative.Error != null && !spare.GetComponent<ActionInteract>(),
+                $"{noUse}; {zero}; {negative}");
+            UnityEngine.Object.Destroy(spare);
             var noCol = Box("no collider", Beside(pc, cam, 3f), 0.3f);
             UnityEngine.Object.DestroyImmediate(noCol.GetComponent<BoxCollider>());
             var hNoCol = ModInteract.Add(this, "no collider", noCol, p => { });
@@ -175,6 +245,9 @@ namespace ToolkitSelfTest
                 }, new ModInteractOptions { CanUse = p => allow, Prompt = p => prompt, HighlightColor = Magenta, HighlightRimColor = Cyan });
                 handles.Add(h);
                 Check("interact: Add on a box with a trigger collider gives an active handle, no Error", h.Active && h.Error == null, h.ToString());
+                Check("interact: the handle reports its Mod, Name, Target and PriorityRange, and ToString names it",
+                    ReferenceEquals(h.Mod, this) && h.Name == "button" && h.Target == box && h.PriorityRange == null && h.ToString().Contains("button") && h.HighlightColor == Magenta && h.HighlightRimColor == Cyan,
+                    h.ToString());
                 yield return WaitFor(() => h.IsTargetedBy(p1), 3f);
                 Check("interact: the game's scan picks the box, and IsTargetedBy(player 1) is true", h.IsTargetedBy(p1) && NearbyIs(pc, box), $"nearby {NearbyName(pc)}");
                 yield return WaitFor(() => _lastPrompt == prompt, 1f);
@@ -184,19 +257,29 @@ namespace ToolkitSelfTest
                 Check("interact: a null Prompt shows the game's own text", !string.IsNullOrEmpty(_lastPrompt) && _lastPrompt != "Press the selftest box", $"prompt \"{_lastPrompt}\"");
                 prompt = "Press the selftest box";
 
-                // the outline: magenta band, cyan rim, nothing on the box itself
-                int[] on = null, off = null;
-                yield return Counts(cam, new[] { Magenta, Cyan }, c => on = c);
+                // the outline: magenta band, cyan rim, around the box on screen, nothing on the box itself
+                int[] on = null, off = null, stray = null;
+                yield return Where(cam, box, new[] { Magenta, Cyan }, (i, o) => { on = i; stray = o; });
                 yield return Shot("42i-outline-test-colours");
+                var othersWithBuffer = Resources.FindObjectsOfTypeAll<Camera>()
+                    .Where(c => c && !ModCameras.All.Any(m => m.Camera == c) && c.GetCommandBuffers(UnityEngine.Rendering.CameraEvent.AfterImageEffects).Any(b => b.name == "ModInteract outline"))
+                    .Select(c => c.name).ToList();
+                Check("interact: no other camera (a reflection probe's, the menu's) carries the outline's command buffer", othersWithBuffer.Count == 0, string.Join(", ", othersWithBuffer));
                 Color32 centre = default;
                 yield return CentreColor(cam, box, c => centre = c);
                 h.Highlight = false;
                 yield return Counts(cam, new[] { Magenta, Cyan }, c => off = c);
                 h.Highlight = true;
-                Info($"interact: outline pixels on {on[0]} band / {on[1]} rim; off {off[0]} / {off[1]}; box centre {centre}");
-                Check("interact: the outline draws a band and a rim around the box, in player 1's view", on[0] > 150 && on[1] > 80, $"band {on[0]}, rim {on[1]}");
+                Info($"interact: outline pixels around the box {on[0]} band / {on[1]} rim, elsewhere {stray[0]} / {stray[1]}; off {off[0]} / {off[1]}; box centre {centre}");
+                Check("interact: the outline draws a band and a rim around the box, where the box is on screen", on[0] > 150 && on[1] > 80 && stray[0] < 10 && stray[1] < 10,
+                    $"around the box: band {on[0]}, rim {on[1]}; elsewhere: band {stray[0]}, rim {stray[1]}");
                 Check("interact: Highlight = false draws nothing", off[0] < 5 && off[1] < 5, $"band {off[0]}, rim {off[1]}");
                 Check("interact: the inside is cut out: the box itself shows, not the outline", !IsColor(centre, Magenta) && !IsColor(centre, Cyan), centre.ToString());
+                h.HighlightColor = Green;
+                int[] live = null, liveStray = null;
+                yield return Where(cam, box, new[] { Green, Magenta }, (i, o) => { live = i; liveStray = o; });
+                h.HighlightColor = Magenta;
+                Check("interact: HighlightColor set on the handle shows from the next frame", live[0] > 150 && live[1] < 5, $"green {live[0]}, magenta {live[1]}");
 
                 // a use: once, from player 1
                 yield return WaitFor(() => h.IsTargetedBy(p1), 2f);
@@ -206,10 +289,12 @@ namespace ToolkitSelfTest
                     $"pressed {pressed}, uses {uses}, user {user}");
                 Check("interact: after a use the key isn't held (the game's pending request is cleared)", !(bool)RequestingField.GetValue(pc.GetPlayerControllerInteractor()));
 
-                // two presses in one frame, CanUse turning false after the first: one use
-                yield return WaitFor(() => h.IsTargetedBy(p1), 2f);
-                mode = "once"; uses = 0;
+                // two presses in one frame, CanUse turning false after the first: one use. Pressed in the frame of a fresh scan,
+                // so the game's cache (0.3 s) would hold the target through the next prompt update (0.1 s) without the toolkit's reset.
                 var it = pc.GetPlayerControllerInteractor();
+                yield return WaitFor(() => h.IsTargetedBy(p1) && (float)ScanTimeField.GetValue(it) == Time.time, 2f);
+                bool freshFrame = (float)ScanTimeField.GetValue(it) == Time.time;
+                mode = "once"; uses = 0;
                 var action = Nearby(pc);
                 RequestEnterMethod.Invoke(it, new[] { action });
                 RequestEnterMethod.Invoke(it, new[] { action });
@@ -217,7 +302,8 @@ namespace ToolkitSelfTest
                 // the prompt doesn't come back on the stale scan
                 bool cameBack = false; float t0 = Time.realtimeSinceStartup;
                 while (Time.realtimeSinceStartup - t0 < 0.5f) { if (h.IsTargetedBy(p1)) cameBack = true; yield return null; }
-                Check("interact: after a use that made CanUse false, the prompt and outline don't come back (fresh scan)", !cameBack && !NearbyIs(pc, box), $"came back {cameBack}, nearby {NearbyName(pc)}");
+                Check("interact: after a use that made CanUse false, the prompt and outline don't come back (pressed on a fresh scan)", freshFrame && !cameBack && !NearbyIs(pc, box),
+                    $"pressed on a fresh scan {freshFrame}, came back {cameBack}, nearby {NearbyName(pc)}");
                 allow = true; mode = "normal";
                 yield return WaitFor(() => h.IsTargetedBy(p1), 2f);
                 Check("interact: CanUse true again offers it again", h.IsTargetedBy(p1));
@@ -270,6 +356,28 @@ namespace ToolkitSelfTest
                     $"active {h.Active}, component {(bool)box.GetComponent<ActionInteract>()}, band {gone[0]}, nearby {NearbyName(pc)}");
                 h.Dispose();
                 Check("interact: a second Dispose is harmless", !h.Active);
+                Check("interact: after Dispose the toolkit holds nothing for it", Internals() == internals0, Internals());
+
+                var hq = ModInteract.Add(this, "quiet", box, p => { }, new ModInteractOptions { Highlight = false, HighlightColor = Magenta });
+                handles.Add(hq);
+                yield return WaitFor(() => hq.IsTargetedBy(p1), 2f);
+                int[] quiet = null;
+                yield return Counts(cam, new[] { Magenta }, c => quiet = c);
+                Check("interact: Highlight = false in the options: offered, with no outline", hq.IsTargetedBy(p1) && !hq.Highlight && quiet[0] < 5, $"targeted {hq.IsTargetedBy(p1)}, band {quiet[0]}");
+                hq.Dispose();
+                yield return Frames(2);
+
+                var late = Box("late collider", Beside(pc, cam, 0.55f), 0.25f); boxes.Add(late);
+                UnityEngine.Object.DestroyImmediate(late.GetComponent<BoxCollider>());
+                var hl = ModInteract.Add(this, "late collider", late, p => { });
+                handles.Add(hl);
+                bool errorFirst = hl.Error != null;
+                late.AddComponent<BoxCollider>().isTrigger = true;
+                yield return WaitFor(() => hl.IsTargetedBy(p1) && hl.Error == null, 3f);
+                Check("interact: a collider added after Add works, and clears the Error", errorFirst && hl.IsTargetedBy(p1) && hl.Error == null, $"error at first {errorFirst}; now {hl}");
+                hl.Dispose();
+                UnityEngine.Object.Destroy(late);
+                yield return Frames(2);
 
                 // a destroyed target ends the handle
                 var doomed = Box("doomed", Beside(pc, cam, 0.55f), 0.25f);
@@ -278,7 +386,18 @@ namespace ToolkitSelfTest
                 yield return WaitFor(() => hd.IsTargetedBy(p1), 2f);
                 UnityEngine.Object.Destroy(doomed);
                 yield return Frames(3);
-                Check("interact: destroying the target ends the handle", !hd.Active && !hd.IsTargetedBy(p1));
+                Check("interact: destroying the target ends the handle, and the toolkit holds nothing for it", !hd.Active && !hd.IsTargetedBy(p1) && Internals() == internals0,
+                    $"active {hd.Active}; {Internals()}");
+                var never = Box("never active", Beside(pc, cam, 3f), 0.25f);
+                never.SetActive(false);   // OnDestroy doesn't run on an object that was never active
+                var hn = ModInteract.Add(this, "never active", never, p => { }, new ModInteractOptions { PriorityRange = 0.6f });
+                handles.Add(hn);
+                UnityEngine.Object.Destroy(never);
+                yield return Frames(2);
+                var probe = Box("probe", Beside(pc, cam, 3f), 0.25f); boxes.Add(probe);
+                var hp = ModInteract.Add(this, "probe", probe, p => { });   // the next Add prunes the dead one
+                hp.Dispose();
+                Check("interact: a target destroyed without ever being active ends at the next Add", !hn.Active && Internals() == internals0, $"active {hn.Active}; {Internals()}");
 
                 // ---- close-range priority against a game interactable whose transform is nearer ----
                 yield return PriorityChecks(pc, cam, p1, boxes, handles, seatFirst: true);
@@ -332,6 +451,26 @@ namespace ToolkitSelfTest
         /// <summary>PriorityRange is measured along the ground inside a height band, and reaches past the game's 1 m scan.</summary>
         private IEnumerator PriorityHeightChecks(PlayerController pc, Camera cam, ModPlayer p1, List<GameObject> boxes, List<ModInteractable> handles)
         {
+            // Alone, inside the game's 1 m scan but outside the range: the game would offer it, PriorityRange doesn't.
+            var lone = Box("lone button", Beside(pc, cam, 0.9f), 0.2f); boxes.Add(lone);
+            var hPlain = ModInteract.Add(this, "lone, no range", lone, p => { });
+            handles.Add(hPlain);
+            yield return WaitFor(() => hPlain.IsTargetedBy(p1), 2f);
+            bool gameSees = hPlain.IsTargetedBy(p1);
+            hPlain.Dispose();
+            yield return Frames(2);
+            var hLone = ModInteract.Add(this, "lone, out of range", lone, p => { }, new ModInteractOptions { PriorityRange = 0.6f });
+            handles.Add(hLone);
+            bool offered = false; float t1 = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - t1 < 1f) { if (hLone.IsTargetedBy(p1)) offered = true; yield return null; }
+            var hipsNow = pc.GetPlayerTransform().position;
+            var q = lone.GetComponent<Collider>().ClosestPoint(hipsNow);
+            Check("interact: a lone target the game's scan would offer is not offered beyond its PriorityRange", gameSees && !offered,
+                $"offered without a range {gameSees}; with range 0.6: {offered}; along the ground {new Vector2(q.x - hipsNow.x, q.z - hipsNow.z).magnitude:0.00} m");
+            hLone.Dispose();
+            UnityEngine.Object.Destroy(lone);
+            yield return Frames(2);
+
             var hips = pc.GetPlayerTransform().position;
             var high = Box("high button", Beside(pc, cam, 0.3f) + Vector3.up * 1.1f, 0.2f); boxes.Add(high);
             var hHigh = ModInteract.Add(this, "high button", high, p => { }, new ModInteractOptions { PriorityRange = 0.6f });
@@ -442,6 +581,11 @@ namespace ToolkitSelfTest
                 int m0 = CountColor(shot, c0.Camera.rect, colA), m1 = CountColor(shot, c1.Camera.rect, colA);
                 int y0 = CountColor(shot, c0.Camera.rect, colB), y1 = CountColor(shot, c1.Camera.rect, colB);
                 UnityEngine.Object.Destroy(shot);
+                int[] aIn = null, aOut = null, bIn = null, bOut = null;
+                yield return Where(c0.Camera, a, new[] { colA }, (i, o) => { aIn = i; aOut = o; });
+                yield return Where(c1.Camera, b, new[] { colB }, (i, o) => { bIn = i; bOut = o; });
+                Check("interact split-screen: each outline is where its box is in that player's view", aIn[0] > 100 && aOut[0] < 10 && bIn[0] > 100 && bOut[0] < 10,
+                    $"player 1: around its box {aIn[0]}, elsewhere {aOut[0]}; player 2: around its box {bIn[0]}, elsewhere {bOut[0]}");
                 yield return Shot("42i-split-screen");
                 Check("interact split-screen: each outline draws in its own player's viewport only", m0 > 100 && m1 < 5 && y1 > 100 && y0 < 5 && baseline[picked[1]] < 5,
                     $"player 1's colour {m0} / {m1}, player 2's {y0} / {y1}; {Rects()}");

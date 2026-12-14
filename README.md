@@ -244,13 +244,13 @@ void AddButton(GameObject button)
 }
 ```
 
-- **The game does the rest.** Its scan finds the object within about a metre of the player's hips, through any enabled collider at or under it (a trigger is fine), shows the prompt with that player's key, routes split-screen players, and stays quiet in menus, free cam, vehicles and while dead. The nearest interactable wins, measured to its transform.
+- **The game does the rest.** Its scan finds the object within about a metre of the player's hips, through any enabled collider at or under it (a trigger is fine), shows the prompt with that player's key, routes split-screen players, and stays quiet in menus, free cam, vehicles and while dead. The nearest interactable wins, measured to its transform. Not from a seat: while seated, the key leaves the seat.
 - **`onUse` runs on this PC**, for the local player who pressed the key. Send what the rest of the session must see yourself.
 - **`CanUse`** is asked about three times a second and again inside the use, so two quick presses never use something that said no in between. A handler that throws reads as false.
-- **`PriorityRange`** (metres, from the hips to the object's colliders): within it the object beats every game interactable; beyond it, it isn't offered at all. Leave it null for the game's own pick.
+- **`PriorityRange`** (metres along the ground, from the hips to the object's colliders, counting colliders between knee and head height): within it the object beats every game interactable; beyond it, it isn't offered at all. It also sets the reach, past the game's 1 m if larger, so keep it to "standing at it" (about 0.6). Leave it null for the game's own pick.
 - **The outline** shows exactly while the game shows the prompt for it, in that player's view only, on top of everything (the player's own body included). By default it looks like the game's selected buttons: a dark brown line, then a pale yellow band. `Highlight`, `HighlightColor` and `HighlightRimColor` (alpha 0 for no line) can be changed on the handle at any time. `ModInteract.HighlightAvailable` is false where it can't be drawn; interaction still works.
 - **`IsTargetedBy(localPlayer)`**: the game shows the prompt for this object to that player right now.
-- **`Error`** says why an object can't work, for example a target without a collider the scan sees (it skips the Audio, Ragdoll, OnlyRagdoll and Tunnel layers). The options are copied when it's added. Dispose the handle to remove it, or tie it to a `ModScope`; destroying the object ends it too.
+- **`Error`** says why an object can't work, for example a target without a collider the scan sees (it skips the Audio, Ragdoll, OnlyRagdoll and Tunnel layers). The options are copied when it's added; colliders and renderers added to the object later are picked up within a second while it matters, and a collider added late clears that `Error`. Dispose the handle to remove it, or tie it to a `ModScope`; destroying the object ends it too.
 
 ## Building this repo
 

@@ -15,6 +15,9 @@ namespace ModdingToolkit
 
         internal void Used(PlayerController playerController) => InteractFeature.Use(Handle, playerController);
 
+        // A Unity message: runs when the target (or this component) is destroyed, if it was ever active.
+        private void OnDestroy() => InteractFeature.ComponentDestroyed(Handle);
+
         public override bool IsAvaliableToEnter(PlayerController playerController) => enabled && InteractFeature.Offered(Handle, playerController);
 
         public override string GetInteractString(PlayerController playerController) =>

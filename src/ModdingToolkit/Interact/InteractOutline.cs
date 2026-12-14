@@ -13,50 +13,70 @@ namespace ModdingToolkit
     /// <item>One CommandBuffer per gameplay camera, at AfterImageEffects (after post-processing, so bloom and tonemapping
     /// don't change the colours). It's refilled each frame from a ModCameras before-render hook, with that camera's player's
     /// target, so the camera's matrices are final (shake included).</item>
-    /// <item>Into a mask the size of the screen, with the camera's viewport: the silhouette drawn shifted in a circle (the
-    /// band, then the rim inside it), then drawn unshifted to cut the inside out, so the object itself shows as it is. Then
-    /// the mask is blitted over the camera's image. CommandBuffer.DrawRenderer draws each renderer as it is when the camera
-    /// renders: live transform, skinned pose, static batch.</item>
-    /// <item>Shaders that ship with every build: Hidden/Internal-Colored for the mask, the default UI material for the blit.
-    /// A custom shader would need an AssetBundle per engine version.</item>
+    /// <item>Per colour, a coverage mask the size of the screen, in the camera's viewport: the silhouette drawn shifted in a
+    /// circle, then drawn unshifted to cut the inside out, so the object itself shows as it is. Then the mask is blitted over
+    /// the camera's image in that colour. The band goes first, the rim over its inner part. CommandBuffer.DrawRenderer draws
+    /// each renderer as it is when the camera renders: live transform, skinned pose, static batch.</item>
+    /// <item>Shaders that ship with every build. The mask uses Hidden/BlitCopy with a white or clear texture, which ignores
+    /// the mesh's vertex colours (Hidden/Internal-Colored multiplies by them, so a vertex-coloured mesh would tint or hide the
+    /// outline; it's only the fallback). The blit uses the default UI material. A custom shader would need an AssetBundle per
+    /// engine version.</item>
+    /// <item>Cameras render one after another, so they share one mask.</item>
     /// </list>
     /// </summary>
     internal static class InteractOutline
     {
         internal static bool Ready;
+        internal static string MaskShader;
         private const float BandPx = 3f, RimPx = 2f;   // at 1080 pixels of viewport height
         private const int Directions = 12;
-        private static Shader colored;
-        private static Material uiDefault;
+        private static Material maskOn, maskCut, uiDefault;
+        private static Texture2D clearTexture;
+        private static RenderTexture mask;
         private static readonly Dictionary<ModCamera, State> States = new Dictionary<ModCamera, State>();
 
         private sealed class State
         {
             public Camera Camera;
             public CommandBuffer Buffer;
-            public RenderTexture Mask;
-            public Material Band, Rim, Cut, Blit;
+            public Material Band, Rim;   // the composites, one per colour: a buffer reads a material's values when it runs
             public bool Filled;
         }
 
         internal static void Init(ModdingToolkitPlugin plugin)
         {
             if (!CamerasFeature.Ready) throw new InvalidOperationException("it needs ModCameras, which is off");
-            colored = Shader.Find("Hidden/Internal-Colored");
-            if (colored == null) throw new MissingReferenceException("the shader Hidden/Internal-Colored isn't in this build");
             uiDefault = Canvas.GetDefaultCanvasMaterial();
             if (uiDefault == null) throw new MissingReferenceException("no default UI material");
+            clearTexture = new Texture2D(1, 1, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, name = "ModInteract clear" };
+            clearTexture.SetPixel(0, 0, Color.clear);
+            clearTexture.Apply(false, true);
+            var blit = Shader.Find("Hidden/BlitCopy");
+            if (blit != null)
+            {
+                maskOn = new Material(blit) { hideFlags = HideFlags.HideAndDontSave, mainTexture = Texture2D.whiteTexture };
+                maskCut = new Material(blit) { hideFlags = HideFlags.HideAndDontSave, mainTexture = clearTexture };
+                MaskShader = blit.name;
+            }
+            else
+            {
+                var colored = Shader.Find("Hidden/Internal-Colored");
+                if (colored == null) throw new MissingReferenceException("neither Hidden/BlitCopy nor Hidden/Internal-Colored is in this build");
+                maskOn = Colored(colored, Color.white);
+                maskCut = Colored(colored, Color.clear);
+                MaskShader = colored.name + " (vertex colours tint it)";
+            }
             var hook = CamerasFeature.Hook(true, plugin, "ModInteract outline", OnCamera, int.MaxValue);
             if (!hook.Active) throw new InvalidOperationException("the camera hook didn't start: " + hook.Error);
             CamerasFeature.RemovedHandlers += Release;
             Ready = true;
         }
 
-        private static Material Colored(int src, int dst)
+        private static Material Colored(Shader shader, Color color)
         {
-            var m = new Material(colored) { hideFlags = HideFlags.HideAndDontSave };
-            m.SetInt("_SrcBlend", src);
-            m.SetInt("_DstBlend", dst);
+            var m = new Material(shader) { hideFlags = HideFlags.HideAndDontSave, color = color };
+            m.SetInt("_SrcBlend", (int)BlendMode.One);
+            m.SetInt("_DstBlend", (int)BlendMode.Zero);
             m.SetInt("_Cull", (int)CullMode.Off);
             m.SetInt("_ZWrite", 0);
             m.SetInt("_ZTest", (int)CompareFunction.Always);
@@ -95,12 +115,9 @@ namespace ModdingToolkit
             {
                 Camera = cam,
                 Buffer = new CommandBuffer { name = "ModInteract outline" },
-                Band = Colored((int)BlendMode.One, (int)BlendMode.Zero),
-                Rim = Colored((int)BlendMode.One, (int)BlendMode.Zero),
-                Cut = Colored((int)BlendMode.One, (int)BlendMode.Zero),
-                Blit = new Material(uiDefault) { hideFlags = HideFlags.HideAndDontSave, color = Color.white },
+                Band = new Material(uiDefault) { hideFlags = HideFlags.HideAndDontSave },
+                Rim = new Material(uiDefault) { hideFlags = HideFlags.HideAndDontSave },
             };
-            st.Cut.color = Color.clear;
             cam.AddCommandBuffer(CameraEvent.AfterImageEffects, st.Buffer);
             States[mc] = st;
             return st;
@@ -110,39 +127,35 @@ namespace ModdingToolkit
         {
             int w = cam.targetTexture != null ? cam.targetTexture.width : Screen.width;
             int ht = cam.targetTexture != null ? cam.targetTexture.height : Screen.height;
-            if (st.Mask == null || st.Mask.width != w || st.Mask.height != ht)
+            if (mask == null || mask.width != w || mask.height != ht)
             {
-                if (st.Mask != null) { st.Mask.Release(); UnityEngine.Object.Destroy(st.Mask); }
-                st.Mask = new RenderTexture(w, ht, 0, RenderTextureFormat.ARGB32) { name = "ModInteract outline mask", filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
-                st.Mask.Create();
+                if (mask != null) { mask.Release(); UnityEngine.Object.Destroy(mask); }
+                mask = new RenderTexture(w, ht, 0, RenderTextureFormat.ARGB32) { name = "ModInteract outline mask", filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
+                mask.Create();
             }
             var rect = cam.pixelRect;
             float scale = rect.height / 1080f;
             float rim = h.HighlightRimColor.a > 0f ? Mathf.Max(1f, Mathf.Round(RimPx * scale)) : 0f;
             float outer = rim + (h.HighlightColor.a > 0f ? Mathf.Max(1f, Mathf.Round(BandPx * scale)) : 0f);
-            st.Band.color = h.HighlightColor;
-            st.Rim.color = h.HighlightRimColor;
+            // Not GL.GetGPUProjectionMatrix: SetViewProjectionMatrices converts for the GPU and the target itself, and a second
+            // conversion remaps depth twice. The unjittered matrix, so a temporal AA jitter doesn't shimmer the outline.
+            var view = cam.worldToCameraMatrix;
+            var proj = cam.nonJitteredProjectionMatrix;
 
             var cb = st.Buffer;
             cb.Clear();
-            cb.SetRenderTarget(st.Mask);
-            cb.ClearRenderTarget(false, true, Color.clear);
-            cb.SetViewport(rect);
-            var view = cam.worldToCameraMatrix;
-            // Not GL.GetGPUProjectionMatrix: SetViewProjectionMatrices converts for the GPU and the target itself, and a second
-            // conversion remaps depth twice. The unjittered matrix, so a temporal AA jitter doesn't shimmer the outline.
-            var proj = cam.nonJitteredProjectionMatrix;
-            if (h.HighlightColor.a > 0f) Rings(cb, h, st.Band, view, proj, rect, outer);
-            if (rim > 0f) Rings(cb, h, st.Rim, view, proj, rect, rim);
-            cb.SetViewProjectionMatrices(view, proj);
-            Draw(cb, h, st.Cut);
-            cb.Blit(st.Mask, BuiltinRenderTextureType.CameraTarget, st.Blit);
+            if (h.HighlightColor.a > 0f) Pass(cb, h, view, proj, rect, outer, st.Band, h.HighlightColor);
+            if (rim > 0f) Pass(cb, h, view, proj, rect, rim, st.Rim, h.HighlightRimColor);
             st.Filled = true;
         }
 
-        /// <summary>The silhouette shifted by radius and radius / 2 in a circle: a solid band of that width around it.</summary>
-        private static void Rings(CommandBuffer cb, ModInteractable h, Material m, Matrix4x4 view, Matrix4x4 proj, Rect rect, float radius)
+        /// <summary>The silhouette grown by <paramref name="radius"/> pixels, minus the silhouette, blitted in one colour.</summary>
+        private static void Pass(CommandBuffer cb, ModInteractable h, Matrix4x4 view, Matrix4x4 proj, Rect rect, float radius, Material composite, Color color)
         {
+            composite.color = color;
+            cb.SetRenderTarget(mask);
+            cb.ClearRenderTarget(false, true, Color.clear);
+            cb.SetViewport(rect);
             float px = 2f / rect.width, py = 2f / rect.height;
             for (int ring = 0; ring < 2; ring++)
             {
@@ -153,18 +166,24 @@ namespace ModdingToolkit
                     float a = d * (2f * Mathf.PI / Directions);
                     var shift = Matrix4x4.Translate(new Vector3(Mathf.Cos(a) * r * px, Mathf.Sin(a) * r * py, 0f));
                     cb.SetViewProjectionMatrices(view, shift * proj);
-                    Draw(cb, h, m);
+                    Draw(cb, h, maskOn);
                 }
             }
+            cb.SetViewProjectionMatrices(view, proj);
+            Draw(cb, h, maskCut);
+            cb.Blit(mask, BuiltinRenderTextureType.CameraTarget, composite);
         }
 
         private static void Draw(CommandBuffer cb, ModInteractable h, Material m)
         {
-            foreach (var r in h.Renderers)
+            var renderers = h.Renderers;
+            var subMeshes = h.SubMeshes;
+            for (int i = 0; i < renderers.Length; i++)
             {
+                var r = renderers[i];
                 if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
-                int n = Mathf.Max(1, r.sharedMaterials.Length);
-                for (int i = 0; i < n; i++) cb.DrawRenderer(r, m, i, 0);
+                int n = i < subMeshes.Length ? subMeshes[i] : 1;
+                for (int s = 0; s < n; s++) cb.DrawRenderer(r, m, s, 0);
             }
         }
 
@@ -179,8 +198,7 @@ namespace ModdingToolkit
         {
             try { if (st.Camera != null) st.Camera.RemoveCommandBuffer(CameraEvent.AfterImageEffects, st.Buffer); } catch { }
             try { st.Buffer.Release(); } catch { }
-            try { if (st.Mask != null) { st.Mask.Release(); UnityEngine.Object.Destroy(st.Mask); } } catch { }
-            foreach (var m in new[] { st.Band, st.Rim, st.Cut, st.Blit }) try { if (m != null) UnityEngine.Object.Destroy(m); } catch { }
+            foreach (var m in new[] { st.Band, st.Rim }) try { if (m != null) UnityEngine.Object.Destroy(m); } catch { }
         }
     }
 }

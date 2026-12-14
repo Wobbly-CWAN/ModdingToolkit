@@ -33,6 +33,10 @@ namespace ModdingToolkit
         private static readonly Dictionary<object, ModInteractable> ByComponent = new Dictionary<object, ModInteractable>(ReferenceComparer.Instance);
         // interactor -> the handle whose prompt it shows now
         private static readonly Dictionary<object, ModInteractable> Shown = new Dictionary<object, ModInteractable>(ReferenceComparer.Instance);
+        // every local interactor seen in a patch, so a removed target can be cleared from all of them (also hidden ones)
+        private static readonly HashSet<object> Interactors = new HashSet<object>(ReferenceComparer.Instance);
+        private static readonly List<ModInteractable> ScanBuffer = new List<ModInteractable>();
+        private static bool interactorBroken, hipsBroken;
         private static FieldInfo nearbyField, scanTimeField;
         private static int scanMask;
         private static int priorityCount;
@@ -50,7 +54,7 @@ namespace ModdingToolkit
             Ready = true;
             try { InteractOutline.Init(plugin); }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("[interact] no outline: " + e.Message); }
-            ModdingToolkitPlugin.LogSource?.LogInfo("[interact] on: the interact key for mod objects" + (InteractOutline.Ready ? ", with the outline" : ""));
+            ModdingToolkitPlugin.LogSource?.LogInfo("[interact] on: the interact key for mod objects" + (InteractOutline.Ready ? ", with the outline (mask: " + InteractOutline.MaskShader + ")" : ""));
         }
 
         /// <summary>Makes one component, so a changed ActionInteract fails here and not at a mod's first Add.</summary>
@@ -105,11 +109,11 @@ namespace ModdingToolkit
             if (target == null) { h.Error = "no target given"; return h; }
             if (onUse == null) { h.Error = "no onUse given"; return h; }
             if (h.PriorityRange.HasValue && !(h.PriorityRange.Value > 0f)) { h.Error = "PriorityRange must be above 0"; return h; }
+            PruneDead();
             try
             {
                 h.Component = AddComponentGame(target, h);
-                h.Renderers = FindRenderers(target);
-                h.Colliders = target.GetComponentsInChildren<Collider>(true);
+                Gather(h);
             }
             catch (Exception e)
             {
@@ -120,15 +124,10 @@ namespace ModdingToolkit
                 return h;
             }
             h.Added = true;
-            PruneShown();
             Live.Add(h);
             ByComponent[h.Component] = h;
             if (h.PriorityRange.HasValue) priorityCount++;
-            if (!HasScannedCollider(h))
-            {
-                h.Error = $"no collider at or under {target.name} on a layer the game's interact scan sees (it skips Audio, Ragdoll, OnlyRagdoll and Tunnel), so it's never offered";
-                ModdingToolkitPlugin.LogSource?.LogWarning($"[interact] [{Callbacks.Name(mod)}] {h.Name}: {h.Error}");
-            }
+            if (h.Error != null) ModdingToolkitPlugin.LogSource?.LogWarning($"[interact] [{Callbacks.Name(mod)}] {h.Name}: {h.Error}");
             if (!h.PriorityRange.HasValue)
                 try
                 {
@@ -144,26 +143,69 @@ namespace ModdingToolkit
 
         internal static void Remove(ModInteractable h)
         {
-            Live.Remove(h);
+            if (!Live.Remove(h)) return;
             if (h.PriorityRange.HasValue) priorityCount--;
-            if (h.Component != null) ByComponent.Remove(h.Component);
+            if (!ReferenceEquals(h.Component, null)) ByComponent.Remove(h.Component);   // by reference: also a destroyed one
             List<object> showing = null;
             foreach (var kv in Shown) if (ReferenceEquals(kv.Value, h)) (showing = showing ?? new List<object>()).Add(kv.Key);
-            if (showing != null)
-                foreach (var it in showing)
-                {
-                    Shown.Remove(it);
-                    try { ForgetGame(it, h.Component); } catch { }
-                }
-            try { if (h.Component != null) UnityEngine.Object.Destroy(h.Component); } catch { }
+            if (showing != null) foreach (var it in showing) Shown.Remove(it);
+            // Every interactor, not only those showing it: one hidden by a menu still holds the target, and its cached scan
+            // would show the prompt again for up to 0.3 s.
+            foreach (var it in Interactors)
+                try { ForgetGame(it, h.Component, showing != null && showing.Contains(it)); } catch { }
+            try { if (!h.ComponentGone && h.Component != null) UnityEngine.Object.Destroy(h.Component); } catch { }
         }
 
-        /// <summary>Drops interactors that were destroyed (a player who left) while they showed a prompt.</summary>
-        private static void PruneShown()
+        /// <summary>The target's GameObject or the component went (a scene unload, a mod's Destroy): end the handle.</summary>
+        internal static void ComponentDestroyed(ModInteractable h)
         {
+            try { if (h != null && h.Added) { h.ComponentGone = true; h.Dispose(); } } catch (Exception e) { Warn("destroyed", "ending a destroyed target's handle: " + e.Message); }
+        }
+
+        /// <summary>
+        /// Ends handles whose target is gone without OnDestroy (it never runs on an object that was never active), and drops
+        /// interactors that were destroyed (a player who left).
+        /// </summary>
+        private static void PruneDead()
+        {
+            for (int i = Live.Count - 1; i >= 0; i--)
+                if (i < Live.Count && (Live[i].Target == null || Live[i].Component == null)) Live[i].Dispose();
             List<object> dead = null;
-            foreach (var key in Shown.Keys) if (key is UnityEngine.Object o && o == null) (dead = dead ?? new List<object>()).Add(key);
-            if (dead != null) foreach (var key in dead) Shown.Remove(key);
+            foreach (var key in Interactors) if (key is UnityEngine.Object o && o == null) (dead = dead ?? new List<object>()).Add(key);
+            if (dead != null) foreach (var key in dead) { Interactors.Remove(key); Shown.Remove(key); }
+        }
+
+        /// <summary>Reads the target's renderers and colliders again (a mod can add them after Add), at most once a second.</summary>
+        internal static void Fresh(ModInteractable h)
+        {
+            if (Time.unscaledTime - h.GatheredAt < 1f) return;
+            try { Gather(h); } catch (Exception e) { Warn("gather", "reading a target's parts: " + e.Message); }
+        }
+
+        private const string ColliderErrorStart = "no collider at or under ";
+
+        private static void Gather(ModInteractable h)
+        {
+            h.GatheredAt = Time.unscaledTime;
+            if (h.Target == null) return;
+            var renderers = FindRenderers(h.Target);
+            var subMeshes = new int[renderers.Length];
+            for (int i = 0; i < renderers.Length; i++) subMeshes[i] = SubMeshCount(renderers[i]);
+            h.Renderers = renderers; h.SubMeshes = subMeshes;
+            h.Colliders = h.Target.GetComponentsInChildren<Collider>(true);
+            bool seen = HasScannedCollider(h);
+            if (!seen && h.Error == null)
+                h.Error = $"{ColliderErrorStart}{h.Target.name} on a layer the game's interact scan sees (it skips Audio, Ragdoll, OnlyRagdoll and Tunnel), so it's never offered";
+            else if (seen && h.Error != null && h.Error.StartsWith(ColliderErrorStart, StringComparison.Ordinal))
+                h.Error = null;
+        }
+
+        /// <summary>How many submeshes DrawRenderer may draw: one per material, no more than the mesh has.</summary>
+        private static int SubMeshCount(Renderer r)
+        {
+            int n = Mathf.Max(1, r.sharedMaterials.Length);
+            Mesh mesh = r is SkinnedMeshRenderer smr ? smr.sharedMesh : r.GetComponent<MeshFilter>()?.sharedMesh;
+            return mesh != null ? Mathf.Clamp(mesh.subMeshCount, 1, n) : n;
         }
 
         private static Renderer[] FindRenderers(GameObject target)
@@ -198,15 +240,19 @@ namespace ModdingToolkit
         /// <summary>IsAvaliableToEnter: added, in the priority range if it has one, and CanUse.</summary>
         internal static bool Offered(ModInteractable h, object controller)
         {
-            if (h == null || !h.Active) return false;
-            var p = Players.For(controller);
-            if (p == null) return false;
-            if (h.PriorityRange.HasValue)
+            try
             {
-                var hips = HipsOf(controller);
-                if (hips == null || Distance(h, hips.Value) > h.PriorityRange.Value) return false;
+                if (h == null || !h.Active) return false;
+                var p = Players.For(controller);
+                if (p == null) return false;
+                if (h.PriorityRange.HasValue)
+                {
+                    var hips = HipsOf(controller);
+                    if (hips == null || Distance(h, hips.Value) > h.PriorityRange.Value) return false;
+                }
+                return CanUse(h, p);
             }
-            return CanUse(h, p);
+            catch (Exception e) { Warn("offered", "checking a target: " + e.Message); return false; }   // inside the game's scan
         }
 
         private static bool CanUse(ModInteractable h, ModPlayer p)
@@ -239,7 +285,7 @@ namespace ModdingToolkit
 
         internal static string PromptFor(ModInteractable h, object controller)
         {
-            if (h == null || h.PromptFn == null) return null;
+            if (h == null || h.PromptFn == null || !h.Active) return null;
             try
             {
                 var p = Players.For(controller);
@@ -257,8 +303,9 @@ namespace ModdingToolkit
             if (!ReferenceEquals(__0, __instance)) return;   // another handle's notification (a vehicle's, a mission's)
             try
             {
+                Interactors.Add(__instance);
                 var near = nearbyField.GetValue(__instance);
-                if (near != null && ByComponent.TryGetValue(near, out var h) && h.Active) Shown[__instance] = h;
+                if (near != null && ByComponent.TryGetValue(near, out var h) && h.Active) { Shown[__instance] = h; Fresh(h); }
                 else Shown.Remove(__instance);
             }
             catch (Exception e) { Warn("show", "reading the interact target: " + e.Message); }
@@ -266,7 +313,9 @@ namespace ModdingToolkit
 
         private static void HidePostfix(object __instance, object __0)
         {
-            if (ReferenceEquals(__0, __instance) && Shown.Count > 0) Shown.Remove(__instance);
+            if (!ReferenceEquals(__0, __instance)) return;
+            Interactors.Add(__instance);
+            if (Shown.Count > 0) Shown.Remove(__instance);
         }
 
         private static void ScanPostfix(object __instance, ref bool __result)
@@ -282,17 +331,21 @@ namespace ModdingToolkit
                 ModPlayer p = null;
                 ModInteractable best = null;
                 float bestDistance = float.MaxValue;
-                foreach (var h in Live)
+                ScanBuffer.Clear();
+                ScanBuffer.AddRange(Live);   // a CanUse may add or dispose handles
+                foreach (var h in ScanBuffer)
                 {
                     if (!h.PriorityRange.HasValue || !h.Active) continue;
                     float range = h.PriorityRange.Value;
                     if ((h.Target.transform.position - hips.Value).sqrMagnitude > (range + 10f) * (range + 10f)) continue;   // cheap first cut
+                    Fresh(h);
                     float d = Distance(h, hips.Value);
                     if (d > range || d >= bestDistance) continue;
                     p = p ?? Players.For(controller);
                     if (p == null || !CanUse(h, p)) continue;
                     best = h; bestDistance = d;
                 }
+                ScanBuffer.Clear();
                 if (best == null) return;
                 nearbyField.SetValue(__instance, best.Component);
                 __result = true;
@@ -314,7 +367,9 @@ namespace ModdingToolkit
         {
             if (Shown.Count == 0 || controller == null) return null;
             var it = InteractorOf(controller);
-            return it != null && Shown.TryGetValue(it, out var h) && h.Active ? h : null;
+            if (it == null || !Shown.TryGetValue(it, out var h) || !h.Active) return null;
+            Fresh(h);
+            return h;
         }
 
         /// <summary>
@@ -353,13 +408,16 @@ namespace ModdingToolkit
 
         private static Vector3? HipsOf(object controller)
         {
-            try { return HipsGame(controller); } catch (Exception e) { Warn("hips", "the player's position: " + e.Message); return null; }
+            if (hipsBroken) return null;
+            try { return HipsGame(controller); }
+            catch (Exception e) { if (GameCall.Missing(e)) hipsBroken = true; Warn("hips", "the player's position: " + e.Message); return null; }
         }
 
         private static object InteractorOf(object controller)
         {
-            if (controller == null) return null;
-            try { return InteractorGame(controller); } catch (Exception e) { Warn("interactor", "a player's interactor: " + e.Message); return null; }
+            if (controller == null || interactorBroken) return null;
+            try { return InteractorGame(controller); }
+            catch (Exception e) { if (GameCall.Missing(e)) interactorBroken = true; Warn("interactor", "a player's interactor: " + e.Message); return null; }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -381,12 +439,13 @@ namespace ModdingToolkit
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void ForgetGame(object interactor, Component ours)
+        private static void ForgetGame(object interactor, Component ours, bool showing)
         {
             var it = (PlayerControllerInteractor)interactor;
             if (!it) return;
-            if (ReferenceEquals(nearbyField.GetValue(it), ours)) { nearbyField.SetValue(it, null); scanTimeField.SetValue(it, 0f); }
-            it.HideInteractNotification(it);
+            bool held = ReferenceEquals(nearbyField.GetValue(it), ours);
+            if (held) { nearbyField.SetValue(it, null); scanTimeField.SetValue(it, 0f); }
+            if (held || showing) it.HideInteractNotification(it);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

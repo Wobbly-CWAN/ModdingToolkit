@@ -8,7 +8,8 @@ namespace ModdingToolkit
     /// Makes any GameObject usable with the game's own interact key (F on a keyboard, Y on a pad) and its own prompt, and
     /// outlines it for the local player who would use it. The game's interact scan does the rest: it picks the nearest
     /// interactable within about a metre of the player's hips, shows the prompt with that player's key, routes split-screen
-    /// players, and stays quiet in menus, the console, free cam and while dead.
+    /// players, and stays quiet in menus, the console, free cam and while dead. Not from a seat: while seated, the game's key
+    /// leaves the seat.
     /// <para>
     /// Local only: <c>onUse</c> runs on the machine of the local player who pressed the key. Anything the rest of the session
     /// must see is the mod's to send.
@@ -59,8 +60,9 @@ namespace ModdingToolkit
         /// Close-range priority, in metres along the ground from the player's hips to the target's colliders (counting
         /// colliders from 0.6 m below to 1.2 m above the hips, so a high button and a low one are close at the same step).
         /// Within it the target beats every game interactable, a car's own included, even past the game's 1 m scan; beyond
-        /// it, it isn't offered at all, so a step to the side gives the game's own pick back. Null (the default): no
-        /// priority, the game picks by distance to each interactable's transform.
+        /// it, it isn't offered at all, so a step to the side gives the game's own pick back. It sets the reach too, past the
+        /// game's 1 m if it's larger, so keep it to what "standing at it" means (about 0.6 m). Null (the default): no
+        /// priority, the game picks by distance to each interactable's transform. Must be above 0.
         /// </summary>
         public float? PriorityRange { get; set; }
 
@@ -82,6 +84,9 @@ namespace ModdingToolkit
         internal readonly Func<ModPlayer, string> PromptFn;
         internal Component Component;
         internal Renderer[] Renderers = new Renderer[0];
+        internal int[] SubMeshes = new int[0];
+        internal float GatheredAt;
+        internal bool ComponentGone;   // destroyed with its target: Remove mustn't Destroy it again
         internal Collider[] Colliders = new Collider[0];
         internal bool Added;
 
