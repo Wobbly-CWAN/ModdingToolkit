@@ -124,6 +124,12 @@ namespace ToolkitSelfTest
             Check("map: no sprite, or an already destroyed object to follow, gives an inactive handle with an Error",
                 !noSprite.Active && noSprite.Error != null && !deadFollow.Active && deadFollow.Error != null && deadFollow.Error.Contains("destroyed"), $"{noSprite}; {deadFollow}");
 
+            // No loading screen over the minimap: 0.9.6.5 shows one when split-screen ends (the interact section before this).
+            float waitedFrom = Time.realtimeSinceStartup;
+            yield return WaitFor(() => !UnitySingleton<UILoadingCanvas>.Instance.IsShowingLoading(), 90f);
+            yield return Frames(10);
+            Info($"map: loading screen gone after {Time.realtimeSinceStartup - waitedFrom:0.0} s");
+
             // The test colour: one the scene doesn't show now.
             var candidates = new[] { new Color(1f, 0f, 1f), new Color(0f, 1f, 1f), new Color(1f, 0f, 0f), new Color(0f, 0f, 1f) };
             int[] base0 = null;
