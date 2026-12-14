@@ -108,7 +108,7 @@ namespace NetLayerTests
         {
             var h = new NetWire.HelloInfo { ToolkitVersion = "0.4.4" };
             h.Mods["cwan.cheatsmenu"] = "0.3.0"; h.Sides["cwan.cheatsmenu"] = "Both"; h.Channels.Add("cwan.cheatsmenu");
-            if (caps) { h.Caps = NetWire.CapPlain | NetWire.CapOrdered; h.Epoch = 0x01020304; h.MaxMessage = 1 << 20; h.Window = 32; }
+            if (caps) { h.HasCaps = true; h.Caps = NetWire.CapPlain | NetWire.CapOrdered; h.Epoch = 0x01020304; h.MaxMessage = 1 << 20; h.Window = 32; }
             return h;
         }
 
@@ -121,6 +121,13 @@ namespace NetLayerTests
             Assert.True(back.HasCaps);
             Assert.Equal(3u, back.Caps); Assert.Equal(0x01020304u, back.Epoch); Assert.Equal(1u << 20, back.MaxMessage); Assert.Equal(32, back.Window);
             Assert.Equal("0.3.0", back.Mods["cwan.cheatsmenu"]);
+        }
+
+        [Fact]
+        public void HelloWithoutCapabilitiesIsTheOldHello()
+        {
+            var h = SampleHello(false);
+            Assert.Equal(Hex(OldToolkit030.NetWire.BuildHello(OldToolkit030.NetWire.Hello, Old(h))), Hex(NetWire.BuildHello(NetWire.Hello, h)));
         }
 
         [Fact]

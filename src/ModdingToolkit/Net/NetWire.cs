@@ -69,7 +69,8 @@ namespace ModdingToolkit
                 w.Write(h.Sides.Count); foreach (var kv in h.Sides) { w.Write(kv.Key); w.Write(kv.Value ?? ""); }
                 w.Write(h.Channels.Count); foreach (var c in h.Channels) w.Write(c);
                 // The capability block: its length, then caps, epoch, max message, window. Readers skip what they don't know.
-                w.Write((ushort)14); w.Write(h.Caps); w.Write(h.Epoch); w.Write(h.MaxMessage); w.Write(h.Window);
+                // Only once the message layer sets it: until then the hello stays byte for byte what 0.3.0 sends.
+                if (h.HasCaps) { w.Write((ushort)14); w.Write(h.Caps); w.Write(h.Epoch); w.Write(h.MaxMessage); w.Write(h.Window); }
                 w.Flush();
                 var body = ms.ToArray();
                 return Frame(type, 0, body, body.Length);
