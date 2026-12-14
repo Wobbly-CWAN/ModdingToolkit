@@ -152,6 +152,7 @@ namespace ToolkitSelfTest
             yield return new WaitForSecondsRealtime(3f);
             yield return Guard("main menu", MainMenuChecks());
             yield return Guard("0.4 main menu", MenuChecks04());
+            yield return Guard("0.4.3 map on the main menu", MenuMapChecks043());
             yield return Guard("0.4.1 world settings sync", SyncChecks041());
 
             float t0 = Time.realtimeSinceStartup;
@@ -191,8 +192,11 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.1 cameras, graphics, time", Checks042());
             yield return Guard("0.4.1 split-screen", SplitChecks042());
             yield return Guard("0.4.2 interact", InteractChecks042(), 420f);
+            yield return Guard("0.4.3 map", MapChecks043());
+            yield return Guard("0.4.3 map in split-screen", MapSplitChecks043(), 300f);
             yield return Guard("0.4 patch groups", PatchGroupChecks04());   // its failing groups change this mod's page and the debug screen
             yield return Guard("0.4.1 time on a world load", TimeReloadChecks041(), 420f);   // last: it leaves the world and loads it again
+            yield return Guard("0.4.3 map after a world load", MapReloadChecks043());
         }
 
         // ================================================================== achievements switch-off

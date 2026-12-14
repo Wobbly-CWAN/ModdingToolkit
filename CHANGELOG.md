@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.3 (unreleased)
+
+Map icons. Nothing public from 0.4.2 changed.
+
+- **`ModMap.Add(mod, name, position, sprite, options)`** puts an icon on the full map and the minimap, and returns a `ModMapIcon` (`Active`, `Error`, `Position`, `Category`, `Show`, `Hide`, `IsShownTo`, `Dispose`). `ModMapIconOptions`: `Title`, `Description`, `Category` (`ModMapCategory`, default `Gameplay`), `ShowTo`, `Follow`, `ClampToMinimapEdge`. Also `ModMap.Available`, `HasMap` and `GameSprite(name)` (`present`, `waypoint`, `player`).
+  - Per local player: every local player by default, players who join later included. `Show` and `Hide` change it per player, and return false for remote players.
+  - Icons end when their world unloads. An icon added during a loading screen appears once the new world's map is there. A following icon hides while its object is switched off and ends when it's destroyed.
+
 ## 0.4.2 (2026-12-14)
 
 Interactable objects. Nothing public from 0.4.1 changed.

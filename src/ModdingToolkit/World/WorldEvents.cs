@@ -52,6 +52,7 @@ namespace ModdingToolkit
             {
                 BeginUnload();
                 ModScope.EndAllForUnload();   // also the scopes begun during a loading screen, when there was no world to end
+                MapFeature.EndAllForUnload();
             }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] quit handling failed: " + e); }
             finally
@@ -110,6 +111,7 @@ namespace ModdingToolkit
             {
                 Raise(UnloadingHandlers, was, "ModWorld.Unloading");
                 ModScope.EndAllForUnload();
+                MapFeature.EndAllForUnload();
             }
             finally
             {

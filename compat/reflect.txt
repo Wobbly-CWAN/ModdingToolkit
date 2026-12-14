@@ -60,3 +60,8 @@ Game|PlayerControllerInteractor|field|updateActionsTime|
 Game|PlayerControllerInteractor|method|ActionInteratorUpdate|
 Game|PlayerControllerInteractor|method|ShowInteractNotification|System.Object,System.String,System.String,System.Boolean
 Game|PlayerControllerInteractor|method|HideInteractNotification|System.Object
+#
+# Map/MapFeature.cs, Probe: the game sprites for ModMap.GameSprite (types by name; optional, a miss only makes GameSprite return null)
+Game|WizardPresentShower|field|presentMinimapIcon|
+Game|PresentManager|field|presentIconSprite|
+Game|PlayerControllerWaypoint|field|localWaypointMinimapIcon|

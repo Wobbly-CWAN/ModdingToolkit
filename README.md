@@ -13,6 +13,7 @@ Package: `WobblyCWAN.ModdingToolkit` on nuget.org. Mod: `ModdingToolkit` in the 
 - `[TestedGameVersions("1.2.0.0")]`: one to four version parts per entry. A warning is logged when the running game matches none.
 - Menus, settings and multiplayer helpers (0.3.0), described below.
 - Interactable objects with the game's interact key, prompt and an outline (0.4.2), described below.
+- Icons on the map and minimap (0.4.3), described below.
 - No public or protected member exposes a game type, so you can use the toolkit without referencing the game DLLs. The two hooks that hand you a game object (`ModPlayer.GameController`, `MenuPage.GamePage`) type it as `object`.
 
 ## Depending on it
@@ -251,6 +252,36 @@ void AddButton(GameObject button)
 - **The outline** shows exactly while the game shows the prompt for it, in that player's view only, on top of everything (the player's own body included). By default it looks like the game's selected buttons: a dark brown line, then a pale yellow band. `Highlight`, `HighlightColor` and `HighlightRimColor` (alpha 0 for no line) can be changed on the handle at any time. `ModInteract.HighlightAvailable` is false where it can't be drawn; interaction still works.
 - **`IsTargetedBy(localPlayer)`**: the game shows the prompt for this object to that player right now.
 - **`Error`** says why an object can't work, for example a target without a collider the scan sees (it skips the Audio, Ragdoll, OnlyRagdoll and Tunnel layers). The options are copied when it's added; colliders and renderers added to the object later are picked up within a second while it matters, and a collider added late clears that `Error`. Dispose the handle to remove it, or tie it to a `ModScope`; destroying the object ends it too.
+
+## Map icons
+
+`ModMap` puts a mod's icon on the game's full map and the minimap, for the local players you choose.
+
+```csharp
+ModMapIcon icon;
+
+void OnWorldLoaded(WorldKind kind)                 // ModWorld.Loaded: icons end with their world
+{
+    if (!ModMap.HasMap) return;                    // the island and Space have a map
+    icon = ModMap.Add(this, "treasure", spot, ModMap.GameSprite("present"), new ModMapIconOptions
+    {
+        Title = "Treasure",                        // shown when a player taps it on the full map
+        Description = "Dig here",
+    });
+}
+
+void PickedUp(ModPlayer player) => icon.Hide(player);   // gone for this player, still there for the others
+```
+
+- **One icon, both maps.** Only x and z place it. y only greys it on the minimap when the player is 15 m or more above or below, as the game does.
+- **Who sees it:** every local player by default, split-screen players who join later included. `ShowTo` in the options starts with a list instead. `Show(player)`, `Hide(player)` and `IsShownTo(player)` change and read it per player.
+- **Local only:** a remote player sees an icon only if their own machine adds it. `Show` and `Hide` return false for a remote player, and `ShowTo` ignores remote players. That stays so: if showing icons to remote players comes, it will be a separate option.
+- **`Category`** follows the game's filters: `Gameplay` (the default) stays during jobs, while `Jobs`, `Shop` and `Mission` hide during a job as the game's own icons do. The tutorial hides every category.
+- **Inside buildings:** while a player is inside a building, the game shows only that building's own icons. Put an icon for something indoors at the building's entrance.
+- **`Follow`** keeps the icon on an object, such as a vehicle or an NPC. The icon hides while that object is switched off, and ends when it's destroyed. Setting `Position` moves the icon and stops following.
+- **`ClampToMinimapEdge`** pins the icon to the minimap's edge when it's out of range, as the game does for the waypoint. It's off by default.
+- **Sprites:** a mod's own `Sprite`, or `ModMap.GameSprite("present" | "waypoint" | "player")` for the game's own icons.
+- **Lifetime:** icons end when the world unloads, so add them again after `ModWorld.Loaded`. An icon added during a loading screen appears once the new world's map is there. One added in a world with no map (the main menu, the arcade) never shows and ends with that world. Dispose the handle to remove it, or tie it to a `ModScope`. `Error` says why an add failed (no sprite, or an object to follow that's already destroyed).
 
 ## Building this repo
 
