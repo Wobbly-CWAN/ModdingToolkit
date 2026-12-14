@@ -105,5 +105,41 @@ namespace ToolkitSelfTest
                 writeThread != 0 && writeThread != mainThread && handlerThread == mainThread, $"main {mainThread}, write {writeThread}, handler {handlerThread}");
             for (byte b = 1; b <= 10; b++) ch.On(b, null);
         }
+
+        // ModPlayer's nullable state reads, on this machine (the authority). Remote and client-side nulls are two-PC checks.
+        private IEnumerator PlayerReadChecks045()
+        {
+            var p1 = Net.LocalPlayers.FirstOrDefault();
+            if (p1 == null) { Check("reads: a local player", false); yield break; }
+            var pc = (PlayerController)p1.GameController;
+            var chr = pc.GetPlayerCharacter();
+            if (!chr) { Check("reads: the player has a character", false); yield break; }
+
+            var pos = p1.Position;
+            Check("reads: Position is the character's body position", pos.HasValue && (pos.Value - chr.GetPlayerPosition()).sqrMagnitude < 0.01f, $"{pos} vs {chr.GetPlayerPosition()}");
+            Check("reads: a standing player isn't dead, knocked out or seated", p1.IsDead == false && p1.IsKnockedOut == false && p1.InVehicle == false,
+                $"dead {p1.IsDead}, knocked out {p1.IsKnockedOut}, seated {p1.InVehicle}");
+            Check("reads: InWater is known", p1.InWater.HasValue, $"{p1.InWater}");
+            bool tracksCutscenes = typeof(PlayerCharacter).GetMethod("IsInCutscene", Type.EmptyTypes) != null;
+            Check(tracksCutscenes ? "reads: InCutscene is false outside a cutscene" : "reads: InCutscene is null on a game without it (0.9.6.5), and the other reads still work",
+                tracksCutscenes ? p1.InCutscene == false : p1.InCutscene == null && p1.Position.HasValue, $"{p1.InCutscene}");
+
+            // Off the main thread every read is null, never a throw.
+            bool? offDead = true; Vector3? offPos = Vector3.one; bool done = false; Exception err = null;
+            var t = new System.Threading.Thread(() => { try { offDead = p1.IsDead; offPos = p1.Position; } catch (Exception e) { err = e; } done = true; });
+            t.Start();
+            yield return WaitFor(() => done, 3f);
+            Check("reads: off the main thread they read null", done && err == null && offDead == null && offPos == null, $"dead {offDead}, pos {offPos}, error {err?.GetType().Name}");
+
+            // A knockout (the game's own, from the host) shows, and the wake-up clears it.
+            var rc = chr.GetRagdollController();
+            rc.Knockout();
+            yield return Frames(3);
+            bool? ko = p1.IsKnockedOut;
+            rc.Wakeup(true);
+            yield return WaitFor(() => p1.IsKnockedOut == false, 5f);
+            Check("reads: IsKnockedOut follows the game's knockout and wake-up", ko == true && p1.IsKnockedOut == false, $"knocked out {ko}, after wake-up {p1.IsKnockedOut}");
+            yield return Frames(30);
+        }
     }
 }

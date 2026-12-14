@@ -117,7 +117,7 @@ namespace ModdingToolkit
         internal static void LogError(string s) => ModdingToolkitPlugin.LogSource?.LogError("[net] " + s);
         private static void LogWarn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning("[net] " + s);
 
-        private static bool OnMain => Thread.CurrentThread.ManagedThreadId == mainThread;
+        internal static bool OnMain => Thread.CurrentThread.ManagedThreadId == mainThread;
         private static void RunOnMain(Action a) { if (OnMain) a(); else MainQueue.Enqueue(a); }
 
         // ---- facade ----

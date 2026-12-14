@@ -12,6 +12,7 @@ The message layer and typed messages. Nothing public from 0.4.4 changed.
 - **`ModMessage`:** `Type`, `From`, `IsFromHost`, `Target`, `TargetId`, `Reader`, `ReadPlayer()`, `ReadOwnPlayer()` (the authority checks the sender owns that player) and `Reply`.
 - **A message for this machine** (`ToHost` on the host, `ToPlayer` to a local player) runs its handler at once, or by the next frame when sent from inside a handler or from another thread, so two handlers that answer each other can't recurse.
 - **Raw sends copy the caller's array,** so it can be reused at once.
+- **`ModPlayer` state reads:** `Position` (the body, also when seated), `IsDead`, `IsKnockedOut`, `InVehicle`, `InWater` and `InCutscene`. Each is nullable: null means this machine can't know (no character yet, a flag only the host keeps, a game version without it, or a read off the main thread), so a host-side gamemode never mistakes "unknown" for "no".
 - **`ModChannel.MaxMessageSize`:** what a channel takes from other machines, 1000 bytes to 1 MB (64 KB by default).
 - **The message layer:** between 0.4.5 machines every channel send, raw ones included, goes through a paced outbox per machine, so a burst can't overrun the game's transport (on the Crossplay exe an overrun disconnects the player). Sends to older toolkits go out as before, unpaced.
   - Between 0.4.5 machines messages go as plain frames, up to 1000 bytes, and can carry the target player.
