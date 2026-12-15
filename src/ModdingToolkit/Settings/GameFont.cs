@@ -33,7 +33,7 @@ namespace ModdingToolkit
         }
 
         /// <summary>The text with every character the game's font lacks replaced by '?' (a surrogate pair counts as one). Logged once per text.</summary>
-        internal static string Clean(string s)
+        internal static string Clean(string s, bool log = true)
         {
             if (string.IsNullOrEmpty(s)) return s ?? "";
             int i = 0;
@@ -49,7 +49,7 @@ namespace ModdingToolkit
                 sb.Append('?');
             }
             var cleaned = sb.ToString();
-            if (logged.Count < 1000 && logged.Add(s))
+            if (log && logged.Count < 1000 && logged.Add(s))
                 ModdingToolkitPlugin.LogSource?.LogWarning($"The text \"{s}\" has characters the game's font can't draw (it has ASCII and Latin-1 only); shown as \"{cleaned}\"");
             return cleaned;
         }

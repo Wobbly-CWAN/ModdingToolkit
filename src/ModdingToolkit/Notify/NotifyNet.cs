@@ -214,15 +214,25 @@ namespace ModdingToolkit
             {
                 var job = kv.Value;
                 if (job.Ended) { Pending.Remove(kv.Key); continue; }
-                if (job.Player == null || !job.Player.IsValid) { Pending.Remove(kv.Key); NotifyPrompts.End(job, ModPromptEnd.PlayerLeft, -1); continue; }
+                if (job.Player == null || !job.Player.IsValid) { Pending.Remove(kv.Key); NotifyPrompts.End(job, WorldEvents.Loading ? ModPromptEnd.WorldUnloaded : ModPromptEnd.PlayerLeft, -1); continue; }
                 if (now > job.Deadline) { ClosePrompt(job); NotifyPrompts.End(job, ModPromptEnd.TimedOut, -1); }
             }
         }
 
+        /// <summary>The host's world unloads: its prompts on other machines end (those machines close them too).</summary>
+        internal static void EndAllRemote(ModPromptEnd how)
+        {
+            if (!Ready || Pending.Count == 0) return;
+            var all = Pending.Values.ToList();
+            foreach (var job in all) ClosePrompt(job);   // takes each out of Pending first
+            foreach (var job in all) NotifyPrompts.End(job, how, -1);
+        }
+
         private static void OnSession()
         {
-            foreach (var job in Pending.Values.ToList()) NotifyPrompts.End(job, ModPromptEnd.WorldUnloaded, -1);
-            Pending.Clear();
+            var all = Pending.Values.ToList();
+            Pending.Clear();   // first: a done that asks again starts afresh
+            foreach (var job in all) NotifyPrompts.End(job, ModPromptEnd.WorldUnloaded, -1);
             NotifyPrompts.CloseAllFromHost();
             Closed.Clear(); ClosedOrder.Clear();
             nextSeq = 0; nextId = 0;
@@ -249,7 +259,7 @@ namespace ModdingToolkit
 
         private static string Clip(string s, int max)
         {
-            s = (s ?? "").Replace("\r", "");
+            s = NotifyFeature.CleanText(s);
             return s.Length <= max ? s : s.Substring(0, max - 1) + "…";
         }
     }

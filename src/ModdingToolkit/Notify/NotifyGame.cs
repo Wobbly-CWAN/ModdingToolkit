@@ -122,7 +122,8 @@ namespace ModdingToolkit
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static bool PromptShowing(Component basic) => basic is UIPlayerBasedPromptBasicPrompt p && p && p.gameObject.activeInHierarchy && p.IsShowing();
+        // The game's own test (activeSelf): its Show adds the input handle whenever it runs, so "showing" must mean what it means.
+        internal static bool PromptShowing(Component basic) => basic is UIPlayerBasedPromptBasicPrompt p && p && p.IsShowing();
 
         /// <summary>Shows the game's prompt with these buttons; <paramref name="clicked"/> gets the index.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]

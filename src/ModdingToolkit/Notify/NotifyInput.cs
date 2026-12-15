@@ -48,7 +48,7 @@ namespace ModdingToolkit
 
         internal static ModTextInput Open(BaseUnityPlugin mod, ModPlayer player, string label, Action<ModInputAnswer> done, ModInputOptions o)
         {
-            var line = new Line { Mod = mod, Player = player, Done = done, Label = NotifyFeature.Cut(mod, "input label", label, 40) };
+            var line = new Line { Mod = mod, Player = player, Done = done, Label = "" };
             var handle = new ModTextInput(mod, player, line);
             line.Handle = handle;
             if (!NetFeature.OnMain)
@@ -58,6 +58,7 @@ namespace ModdingToolkit
             }
             try
             {
+                line.Label = NotifyFeature.Cut(mod, "input label", label, 40);
                 if (!Ready || !NotifyFeature.Ready) return NotShown(line, "the input line is off on this game version");
                 if (player == null || !player.IsLocal || !player.IsValid) return NotShown(line, "only a local player can type here");
                 if (NotifyGame.LocalId(player.GameController) != 0) return NotShown(line, "only local player 1 has the keyboard");
@@ -91,7 +92,7 @@ namespace ModdingToolkit
             if (d != null)
             {
                 var answer = new ModInputAnswer(line.Player, null, ModInputEnd.NotShown);
-                NotifyInputBehaviour.Later(() => Callbacks.Guard(line.Mod, "the input line's done", () => d(answer)));
+                NotifyFeature.Later(() => Callbacks.Guard(line.Mod, "the input line's done", () => d(answer)));
             }
             return line.Handle;
         }
@@ -112,7 +113,10 @@ namespace ModdingToolkit
         {
             if (!line.GameplayOff)
             {
-                try { NotifyGame.DisableGameplay(line.Controller, line.InputHandle); line.GameplayOff = true; }
+                // Recorded first: if the game throws after adding the handle, Release still takes it out, and the next
+                // frame doesn't add another copy.
+                line.GameplayOff = true;
+                try { NotifyGame.DisableGameplay(line.Controller, line.InputHandle); }
                 catch (Exception e) { NotifyFeature.Fail("turning the player's game input off", e); }
             }
             KeyboardHold.Take(line.InputHandle, mouse: false);
@@ -183,19 +187,11 @@ namespace ModdingToolkit
         private static bool Typeable(char c) => c != '\n' && !char.IsControl(c) && GameFont.Has(c);
     }
 
-    /// <summary>Gets IMGUI's key events for the input line, and runs deferred callbacks.</summary>
+    /// <summary>Gets IMGUI's key events for the input line.</summary>
     internal sealed class NotifyInputBehaviour : MonoBehaviour
     {
-        private static readonly System.Collections.Generic.List<Action> Pending = new System.Collections.Generic.List<Action>();
-        private static readonly object Lock = new object();
-
-        internal static void Later(Action a) { lock (Lock) Pending.Add(a); }
-
         private void Update()
         {
-            Action[] run = null;
-            lock (Lock) if (Pending.Count > 0) { run = Pending.ToArray(); Pending.Clear(); }
-            if (run != null) foreach (var a in run) { try { a(); } catch { } }
             try { NotifyInput.Tick(); } catch (Exception e) { NotifyFeature.Fail("the input line", e); }
         }
 

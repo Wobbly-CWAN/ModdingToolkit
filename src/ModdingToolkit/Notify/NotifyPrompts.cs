@@ -57,8 +57,6 @@ namespace ModdingToolkit
 
         private static readonly Dictionary<object, List<Job>> Queues = new Dictionary<object, List<Job>>(ReferenceComparer.Instance);
         private static readonly Dictionary<Component, Saved> Changed = new Dictionary<Component, Saved>();
-        private static readonly List<Action> Later = new List<Action>();
-        private static readonly object LaterLock = new object();
         private static bool ourCall;
 
         internal static void Init(ModdingToolkitPlugin plugin)
@@ -72,7 +70,7 @@ namespace ModdingToolkit
                 LayoutReady = true;
             }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("[notify] prompts take at most 3 choices: " + e.Message); }
-            WorldEvents.UnloadingHandlers += _ => EndAllLocal(ModPromptEnd.WorldUnloaded);
+            WorldEvents.UnloadingHandlers += _ => { EndAllLocal(ModPromptEnd.WorldUnloaded); NotifyNet.EndAllRemote(ModPromptEnd.WorldUnloaded); };
         }
 
         // ---- the API ----
@@ -103,7 +101,7 @@ namespace ModdingToolkit
                     if (!player.IsValid) return NotShown(job, ModSendResult.NoPeer, "the player has left");
                     if (timeout.HasValue && timeout.Value > 0f) job.Deadline = Time.unscaledTime + timeout.Value;
                     job.Controller = player.GameController;
-                    Enqueue(job);
+                    if (!Enqueue(job)) return NotShown(job, ModSendResult.Busy, $"this player already has {MaxQueued} prompts waiting");
                     handle.Result = ModSendResult.RanHere;
                     return handle;
                 }
@@ -122,7 +120,7 @@ namespace ModdingToolkit
         {
             var job = handle?.Job;
             if (job == null || job.Ended) return;
-            if (!NetFeature.OnMain) { lock (LaterLock) Later.Add(() => Close(handle)); return; }
+            if (!NetFeature.OnMain) { NotifyFeature.Later(() => Close(handle)); return; }
             try
             {
                 if (job.Remote) { NotifyNet.ClosePrompt(job); End(job, ModPromptEnd.Closed, -1); return; }
@@ -174,9 +172,6 @@ namespace ModdingToolkit
 
         internal static void Tick()
         {
-            List<Action> later = null;
-            lock (LaterLock) if (Later.Count > 0) { later = new List<Action>(Later); Later.Clear(); }
-            if (later != null) foreach (var a in later) { try { a(); } catch (Exception e) { NotifyFeature.Fail("a deferred prompt call", e); } }
             if (!Ready) return;
             try
             {
@@ -187,8 +182,8 @@ namespace ModdingToolkit
                     var q = kv.Value;
                     if (!NotifyGame.Alive(controller))
                     {
-                        foreach (var j in q.ToList()) End(j, ModPromptEnd.PlayerLeft, -1);
-                        Queues.Remove(controller);
+                        Queues.Remove(controller);   // first: a done that asks again starts a new list
+                        foreach (var j in q) End(j, ModPromptEnd.PlayerLeft, -1);
                         continue;
                     }
                     foreach (var j in q.ToList())
@@ -204,6 +199,9 @@ namespace ModdingToolkit
                     {
                         bool gone = !NotifyGame.PromptShowing(basic) || !head.FirstButton;
                         if (!gone) continue;
+                        // Without the ShowPrompt patch (a game update) nothing gave back the handle ours took when the game's
+                        // prompt replaced it (still showing, our buttons gone); with the patch, the prefix did.
+                        if (!head.Ended && !LayoutReady && NotifyGame.PromptShowing(basic)) NotifyGame.GiveBackPromptInput(basic);
                         if (!head.Ended) End(head, ModPromptEnd.ClosedByGame, -1);
                         q.RemoveAt(0);
                         if (head.Basic && !NotifyGame.PromptShowing(head.Basic)) Restore(head.Basic);
@@ -260,24 +258,34 @@ namespace ModdingToolkit
             Callbacks.Guard(job.Mod, "the prompt's done", () => job.Done(answer));
         }
 
-        /// <summary>Never shown: <c>done</c> runs on the next frame, after the caller has its handle.</summary>
+        /// <summary>Never shown: it ends now (a Close finds it ended), and <c>done</c> runs on the next frame, after the caller has its handle.</summary>
         internal static ModPrompt NotShown(Job job, ModSendResult result, string error)
         {
             job.Handle.Result = result;
             job.Handle.Error = error;
-            lock (LaterLock) Later.Add(() => End(job, ModPromptEnd.NotShown, -1));
+            job.Ended = true;
+            job.How = ModPromptEnd.NotShown;
+            var done = job.Done;
+            if (done != null)
+            {
+                var answer = new ModPromptAnswer(job.Player, -1, null, ModPromptEnd.NotShown);
+                NotifyFeature.Later(() => Callbacks.Guard(job.Mod, "the prompt's done", () => done(answer)));
+            }
             return job.Handle;
         }
 
         internal static void EndAllLocal(ModPromptEnd how)
         {
-            foreach (var kv in Queues.ToList())
-                foreach (var j in kv.Value.ToList())
+            // The lists go first: a done that asks again (Unloading handlers still see the old world) starts a new list,
+            // which the player leaving with the old world then ends.
+            var all = Queues.ToList();
+            Queues.Clear();
+            foreach (var kv in all)
+                foreach (var j in kv.Value)
                 {
-                    if (j.Showing) { try { NotifyGame.HidePrompt(kv.Key); } catch { } }
+                    if (j.Showing && !j.Ended) { try { NotifyGame.HidePrompt(kv.Key); } catch { } }
                     End(j, how, -1);
                 }
-            Queues.Clear();
             foreach (var b in Changed.Keys.ToList()) Restore(b);
         }
 

@@ -39,7 +39,10 @@ namespace ModdingToolkit
             internal NotifyView View;
             internal readonly List<Msg> Feed = new List<Msg>();
             internal Msg Center, Upper;
-            internal readonly uint?[] LastSeq = new uint?[3];   // per place: the newest host message applied
+            // The host's sequence numbers (its messages can arrive out of order): per place, the newest Show applied
+            // (Center and UpperCenter replace), and per place and mod, the newest Clear.
+            internal readonly uint?[] ShowSeq = new uint?[3];
+            internal readonly Dictionary<string, uint>[] ClearSeq = { new Dictionary<string, uint>(), new Dictionary<string, uint>(), new Dictionary<string, uint>() };
             internal bool Dirty = true;
         }
 
@@ -129,11 +132,18 @@ namespace ModdingToolkit
             float now = Time.unscaledTime;
             var m = new Msg { Text = text, Guid = guid, Color = color, Shown = now, Seconds = seconds, Seq = seq };
             int p = (int)place;
+            // Sent before a Clear from the same mod that already arrived: it was cleared.
+            if (seq.HasValue && s.ClearSeq[p].TryGetValue(guid ?? "", out var cleared) && !Newer(seq.Value, cleared)) return;
             if (place == ModNotifyPlace.Feed)
             {
-                // The same text while it shows only restarts its time.
+                // The same text while it shows only restarts its time (and takes the newer sequence number).
                 foreach (var l in s.Feed)
-                    if (l.Text == text && l.Guid == guid && l.Alpha(now) > 0f) { l.Shown = now; l.Seconds = seconds; l.Color = color; s.Dirty = true; return; }
+                    if (l.Text == text && l.Guid == guid && l.Alpha(now) > 0f)
+                    {
+                        l.Shown = now; l.Seconds = seconds; l.Color = color; s.Dirty = true;
+                        if (seq.HasValue && (!l.Seq.HasValue || Newer(seq.Value, l.Seq.Value))) l.Seq = seq;
+                        return;
+                    }
                 int at = s.Feed.Count;
                 if (seq.HasValue)   // in by sequence among the host's lines
                     while (at > 0 && s.Feed[at - 1].Seq.HasValue && Newer(s.Feed[at - 1].Seq.Value, seq.Value)) at--;
@@ -144,8 +154,8 @@ namespace ModdingToolkit
             {
                 if (seq.HasValue)
                 {
-                    if (s.LastSeq[p].HasValue && !Newer(seq.Value, s.LastSeq[p].Value)) return;
-                    s.LastSeq[p] = seq;
+                    if (s.ShowSeq[p].HasValue && !Newer(seq.Value, s.ShowSeq[p].Value)) return;   // a newer one replaced it
+                    s.ShowSeq[p] = seq;
                 }
                 if (place == ModNotifyPlace.Center) s.Center = m; else s.Upper = m;
             }
@@ -157,20 +167,17 @@ namespace ModdingToolkit
             var s = StateOf(controller);
             if (s == null) return;
             int p = (int)place;
-            if (place == ModNotifyPlace.Feed)
+            if (seq.HasValue)
             {
-                s.Feed.RemoveAll(l => l.Guid == guid && (!seq.HasValue || !l.Seq.HasValue || Newer(seq.Value, l.Seq.Value)));
+                var d = s.ClearSeq[p];
+                string g = guid ?? "";
+                if (!d.TryGetValue(g, out var c) || Newer(seq.Value, c)) d[g] = seq.Value;
             }
-            else
-            {
-                if (seq.HasValue)
-                {
-                    if (s.LastSeq[p].HasValue && !Newer(seq.Value, s.LastSeq[p].Value)) return;
-                    s.LastSeq[p] = seq;
-                }
-                if (place == ModNotifyPlace.Center && s.Center?.Guid == guid) s.Center = null;
-                if (place == ModNotifyPlace.UpperCenter && s.Upper?.Guid == guid) s.Upper = null;
-            }
+            // Only that mod's text, and from the host only what it sent before this Clear.
+            bool Older(Msg l) => !seq.HasValue || !l.Seq.HasValue || Newer(seq.Value, l.Seq.Value);
+            if (place == ModNotifyPlace.Feed) s.Feed.RemoveAll(l => l.Guid == guid && Older(l));
+            else if (place == ModNotifyPlace.Center) { if (s.Center != null && s.Center.Guid == guid && Older(s.Center)) s.Center = null; }
+            else if (s.Upper != null && s.Upper.Guid == guid && Older(s.Upper)) s.Upper = null;
             s.Dirty = true;
         }
 
@@ -179,8 +186,19 @@ namespace ModdingToolkit
 
         // ---- each frame ----
 
+        private static readonly List<Action> Deferred = new List<Action>();
+
+        /// <summary>
+        /// Runs on the next frame, on the main thread, from any thread: the callbacks of what was never shown (after the
+        /// caller has its handle), and calls made off the main thread. Drained even when ModNotify is off on this game.
+        /// </summary>
+        internal static void Later(Action a) { lock (Deferred) Deferred.Add(a); }
+
         internal static void Tick()
         {
+            Action[] later = null;
+            lock (Deferred) if (Deferred.Count > 0) { later = Deferred.ToArray(); Deferred.Clear(); }
+            if (later != null) foreach (var a in later) { try { a(); } catch (Exception e) { Fail("a deferred call", e); } }
             if (!Ready) return;
             try
             {
@@ -216,7 +234,7 @@ namespace ModdingToolkit
             foreach (var s in States.Values)
             {
                 s.Feed.Clear(); s.Center = s.Upper = null;
-                for (int i = 0; i < s.LastSeq.Length; i++) s.LastSeq[i] = null;
+                for (int i = 0; i < s.ShowSeq.Length; i++) { s.ShowSeq[i] = null; s.ClearSeq[i].Clear(); }
                 s.Dirty = true;
             }
         }
@@ -225,7 +243,7 @@ namespace ModdingToolkit
         internal static void ResetSequences()
         {
             foreach (var s in States.Values)
-                for (int i = 0; i < s.LastSeq.Length; i++) s.LastSeq[i] = null;
+                for (int i = 0; i < s.ShowSeq.Length; i++) { s.ShowSeq[i] = null; s.ClearSeq[i].Clear(); }
         }
 
         // ---- helpers ----
@@ -239,10 +257,19 @@ namespace ModdingToolkit
             try { return mod?.Info?.Metadata?.GUID ?? ""; } catch { return ""; }
         }
 
-        /// <summary>The text cut to <paramref name="max"/> characters (with "…"), line breaks kept; logged once per mod and field.</summary>
-        internal static string Cut(BaseUnityPlugin mod, string what, string s, int max)
+        /// <summary>Characters the game's font lacks show as '?' instead of blank (a chat would log every message, so once).</summary>
+        internal static string CleanText(string s)
         {
             s = (s ?? "").Replace("\r", "");
+            var c = GameFont.Clean(s, log: false);
+            if (!ReferenceEquals(c, s) && c != s) Once("font", "[notify] some text had characters the game's font can't draw (it has ASCII and Latin-1 only); they show as '?'");
+            return c;
+        }
+
+        /// <summary>The text cleaned for the game's font and cut to <paramref name="max"/> characters (with "…"), line breaks kept; logged once per mod and field.</summary>
+        internal static string Cut(BaseUnityPlugin mod, string what, string s, int max)
+        {
+            s = CleanText(s);
             if (s.Length <= max) return s;
             Once("cut " + Guid(mod) + what, $"[{Callbacks.Name(mod)}] ModNotify: a {what} over {max} characters was cut");
             return s.Substring(0, max - 1) + "…";
@@ -260,7 +287,8 @@ namespace ModdingToolkit
 
         internal static void Once(string key, string message)
         {
-            if (Logged.Count < 500 && Logged.Add(key)) ModdingToolkitPlugin.LogSource?.LogWarning(message);
+            lock (Logged) { if (Logged.Count >= 500 || !Logged.Add(key)) return; }
+            ModdingToolkitPlugin.LogSource?.LogWarning(message);
         }
 
         internal static void Fail(string what, Exception e)

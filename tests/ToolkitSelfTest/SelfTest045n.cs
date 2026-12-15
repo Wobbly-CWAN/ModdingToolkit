@@ -170,7 +170,28 @@ namespace ToolkitSelfTest
             clear.Invoke(null, new object[] { pc, ModNotifyPlace.Feed, g, (uint?)9u });
             yield return Frames(2);
             Check("notify: a newer Clear takes them off", Shown(pc, "Center") == null && FeedShown(pc).Count == 0, $"{Shown(pc, "Center")}; {string.Join(" | ", FeedShown(pc))}");
+            // Out of order: a feed line sent before a Clear that came first stays cleared.
+            clear.Invoke(null, new object[] { pc, ModNotifyPlace.Feed, g, (uint?)12u });
+            apply.Invoke(null, new object[] { pc, ModNotifyPlace.Feed, "seq 11, sent before the clear", 0f, Color.white, g, (uint?)11u });
+            // A repeat takes the newer number: a Clear sent between the two doesn't take it off.
+            apply.Invoke(null, new object[] { pc, ModNotifyPlace.Feed, "repeat", 0f, Color.white, g, (uint?)30u });
+            apply.Invoke(null, new object[] { pc, ModNotifyPlace.Feed, "repeat", 0f, Color.white, g, (uint?)32u });
+            clear.Invoke(null, new object[] { pc, ModNotifyPlace.Feed, g, (uint?)31u });
+            // Another mod's Clear that overtook this mod's Show doesn't hide it.
+            clear.Invoke(null, new object[] { pc, ModNotifyPlace.Center, "cwan.selftest.other", (uint?)42u });
+            apply.Invoke(null, new object[] { pc, ModNotifyPlace.Center, "mod B's", 0f, Color.white, g, (uint?)41u });
+            yield return Frames(2);
+            Check("notify: out of order, a feed line older than its mod's Clear stays off; a repeat keeps the newer number",
+                FeedShown(pc).SequenceEqual(new[] { "repeat" }), string.Join(" | ", FeedShown(pc)));
+            Check("notify: out of order, another mod's Clear doesn't hide this mod's Center text", Shown(pc, "Center") == "mod B's", Shown(pc, "Center"));
+            clear.Invoke(null, new object[] { pc, ModNotifyPlace.Feed, g, (uint?)50u });
+            clear.Invoke(null, new object[] { pc, ModNotifyPlace.Center, g, (uint?)50u });
             AccessTools.Method(NFeature, "ResetSequences").Invoke(null, null);
+
+            ModNotify.Show(this, p1, ModNotifyPlace.Feed, "Ma\u0219ina \u2713 caf\u00e9");   // ș and ✓ aren't in the game's font, é is
+            yield return Frames(2);
+            Check("notify: characters the game's font lacks show as '?', Latin-1 stays", FeedShown(pc).FirstOrDefault() == "Ma?ina ? caf\u00e9", FeedShown(pc).FirstOrDefault());
+            ModNotify.Clear(this, p1, ModNotifyPlace.Feed);
 
             yield return PromptChecks045(p1, pc);
             yield return InputChecks045(p1, pc);
@@ -259,10 +280,25 @@ namespace ToolkitSelfTest
 
             // too many choices: NotShown, answered on the next frame
             got = null;
-            var bad = ModNotify.Prompt(this, p1, "Too many", "", Enumerable.Range(1, 9).Select(i => "C" + i).ToList(), a => got = a);
+            int calls = 0;
+            var bad = ModNotify.Prompt(this, p1, "Too many", "", Enumerable.Range(1, 9).Select(i => "C" + i).ToList(), a => { got = a; calls++; });
             bool sync = got != null;
+            bad.Close();   // a Close in the same frame finds it already ended
             yield return Frames(2);
-            Check("prompt: 9 choices isn't shown; done runs once, on a later frame", !sync && got?.How == ModPromptEnd.NotShown && bad.Error != null && !basic.IsShowing(), $"{got}; {bad.Error}");
+            Check("prompt: 9 choices isn't shown; done runs once, on a later frame, as NotShown even after a Close",
+                !sync && calls == 1 && got?.How == ModPromptEnd.NotShown && bad.How == ModPromptEnd.NotShown && !bad.Active && bad.Error != null && !basic.IsShowing(), $"{got}; calls {calls}; {bad.Error}");
+
+            // 16 waiting at most: the 17th is Busy and answered NotShown
+            var many = new List<ModPrompt>();
+            var manyAnswers = new List<ModPromptAnswer>();
+            for (int i = 0; i < 17; i++) many.Add(ModNotify.Prompt(this, p1, "Queued " + i, "", new[] { "OK" }, a => manyAnswers.Add(a)));
+            yield return Frames(2);
+            Check("prompt: a 17th waiting prompt for one player is Busy and answered NotShown",
+                many[16].Result == ModSendResult.Busy && !many[16].Active && manyAnswers.Count == 1 && manyAnswers[0].How == ModPromptEnd.NotShown && many[15].Active,
+                $"{many[16].Result}; answers {manyAnswers.Count}; 16th active {many[15].Active}");
+            foreach (var m in many) m.Close();
+            yield return WaitFor(() => !basic.IsShowing(), 3f);
+            Check("prompt: closing them all answers each once", manyAnswers.Count == 17, $"{manyAnswers.Count}");
 
             // the game's own prompt over ours: ours ends, and the game gets its row
             got = null;

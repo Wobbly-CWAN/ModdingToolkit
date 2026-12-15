@@ -49,7 +49,11 @@ namespace ModdingToolkit
             Apply();
             bool wantKeyboard = Owners.Count > 0, wantMouse = Owners.Values.Any(m => m);
             bool kb = keyboardOff && !wantKeyboard, ms = mouseOff && !wantMouse;
-            if ((kb || ms) && !ClosingKeysHeld()) Release(kb, ms);
+            if (!kb && !ms) return;
+            // The keyboard comes back once the closing keys are up; the mouse also waits for its buttons. A keyboard-only
+            // hold (the input line) doesn't wait on a held mouse button (a player grabbing).
+            if (ClosingKeysHeld()) return;
+            Release(kb, ms && !MouseButtonsHeld());
         }
 
         private static void Apply()
@@ -74,8 +78,10 @@ namespace ModdingToolkit
         {
             var key = ConsoleFeature.Key?.Value.MainKey ?? KeyCode.None;
             return Input.GetKey(KeyCode.Escape) || Input.GetKey(KeyCode.Return) || Input.GetKey(KeyCode.KeypadEnter)
-                || (key != KeyCode.None && Input.GetKey(key)) || Input.GetMouseButton(0) || Input.GetMouseButton(1) || Input.GetMouseButton(2);
+                || (key != KeyCode.None && Input.GetKey(key));
         }
+
+        private static bool MouseButtonsHeld() => Input.GetMouseButton(0) || Input.GetMouseButton(1) || Input.GetMouseButton(2);
 
         private static void Fail(string what, Exception e)
         {
