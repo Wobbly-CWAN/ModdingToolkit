@@ -1,6 +1,6 @@
-// TwoPcTest's cases. The host drives: for each case it sends "go" on the control channel, does its part, and waits for
-// the client's "done" (which carries whether the client's own checks passed). Both machines log their own PASS/FAIL
-// lines; the host also logs the client's verdict per case, so the host's RESULT covers both sides.
+// TwoPcTest's cases. The host drives (HostCases): for each case it does its part and calls the kit's Step, which has the
+// client run ClientCase and waits for its verdict. Both machines log their own PASS/FAIL lines; the host also logs the
+// client's verdict per case ("client side of '<case>'"), so the host's RESULT covers both sides.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -16,8 +16,8 @@ namespace TwoPcTest
 {
     public partial class TwoPc
     {
-        // control channel types
-        private const byte TGo = 1, TDone = 2, THello = 3, TPing = 10, TPong = 11, TOwn = 12, TToPlayer = 13, TPos = 14, TBurst = 20, TBig = 40, TCapBig = 50, TCapSmall = 51;
+        // control channel types (the steps themselves go over the kit's channel)
+        private const byte THello = 3, TPing = 10, TPong = 11, TOwn = 12, TToPlayer = 13, TPos = 14, TBurst = 20, TBig = 40, TCapBig = 50, TCapSmall = 51;
 
         private ModChannel _ctl, _order, _big, _cap;
         private WorldConfigFile _wc;
@@ -25,8 +25,7 @@ namespace TwoPcTest
         private int _wsChanged, _camAdded, _peerLeft;
 
         // host side
-        private bool _clientReady;
-        private readonly Dictionary<string, (bool ok, string detail)> _done = new Dictionary<string, (bool, string)>();
+        private bool _clientReady;   // the old client's raw hello on the control channel
         private readonly Dictionary<int, float> _pingSent = new Dictionary<int, float>();
         private readonly Dictionary<int, float> _rtt = new Dictionary<int, float>();
         private Vector3? _clientPos;
@@ -38,25 +37,19 @@ namespace TwoPcTest
         private bool _capBig, _capSmall;
         private string _toPlayerText; private ModPlayer _toPlayerTarget; private uint? _toPlayerTargetId;
 
-        // client side
-        private readonly Queue<(string name, string arg)> _goes = new Queue<(string, string)>();
-        private bool _left;
-
         private void SetUp()
         {
             _ctl = Net.Channel(this, "twopc");
             _order = Net.Channel(this, "order");
             _big = Net.Channel(this, "big"); _big.MaxMessageSize = 1 << 20;
             _cap = Net.Channel(this, "cap");
-            if (IsHost) _cap.MaxMessageSize = 256 * 1024;   // the client keeps the default 64 KB
+            if (IsNetHost) _cap.MaxMessageSize = 256 * 1024;   // the client keeps the default 64 KB
             _wc = WorldConfig.For(this);
             _ws = _wc.Bind("TwoPc", "Value", 0, "A per-world value the host changes.", new BepInEx.Configuration.AcceptableValueRange<int>(0, 100));
             _ws.Changed += v => _wsChanged++;
             ModCameras.Added += c => _camAdded++;
             Net.PeerLeft += p => _peerLeft++;
 
-            _ctl.On(TGo, m => { if (m.IsFromHost) _goes.Enqueue((m.Reader.ReadString(), m.Reader.ReadString())); });
-            _ctl.On(TDone, m => { var n = m.Reader.ReadString(); var ok = m.Reader.ReadBoolean(); _done[n] = (ok, m.Reader.ReadString()); });
             _ctl.On(THello, m => _clientReady = true);
             _ctl.On(TPing, m => { int n = m.Reader.ReadInt32(); m.Reply(TPong, w => w.Write(n)); });
             _ctl.On(TPong, m => { int n = m.Reader.ReadInt32(); if (_pingSent.TryGetValue(n, out var t)) _rtt[n] = Time.realtimeSinceStartup - t; });
@@ -89,16 +82,9 @@ namespace TwoPcTest
 
         // ================================================================== host
 
+        /// <summary>The cases, once the kit has the client in (and has waited 3 s).</summary>
         private IEnumerator HostRun()
         {
-            yield return EnterOnline(true);
-            if (!IslandLoaded) yield break;
-            Info($"TWOPC READY: hosting on UDP {_port.Value}; waiting up to {_waitClient.Value} s for the client");
-            var o = new Outcome();
-            yield return Until(() => _clientReady && Remote != null && Remote.Peer != null, _waitClient.Value, o);
-            Check("host: the client joins and its toolkit says hello", o.Ok, $"{o.Seconds:F0} s; players {Net.Players.Count}, peers {Net.Peers.Count}, hello {_clientReady}");
-            if (!o.Ok) yield break;
-            yield return Wait(3f);
             if (Want("peers")) yield return Guard("peers", HostPeers(), SectionLimit);
             if (Want("reads")) yield return Guard("reads", HostReads(), SectionLimit);
             if (Want("typed")) yield return Guard("typed", HostTyped(), SectionLimit);
@@ -110,18 +96,6 @@ namespace TwoPcTest
             if (Want("cap")) yield return Guard("cap", HostCap(), SectionLimit);
             if (Want("drops")) yield return Guard("drops", HostDrops(), SectionLimit);
             yield return Guard("leave", HostLeave(), SectionLimit);
-        }
-
-        /// <summary>Sends "go" for a case and waits for the client's "done"; logs the client's verdict as a check.</summary>
-        private IEnumerator Step(string name, string arg = "", float timeout = 60f, Action whileWaiting = null)
-        {
-            _done.Remove(name);
-            var r = _ctl.ToClients(TGo, w => { w.Write(name); w.Write(arg ?? ""); });
-            if (r != 1) { Check($"client step '{name}': the go message is queued to one machine", false, $"{r}"); yield break; }
-            float t0 = Time.realtimeSinceStartup;
-            while (!_done.ContainsKey(name) && Time.realtimeSinceStartup - t0 < timeout) { whileWaiting?.Invoke(); yield return null; }
-            if (!_done.TryGetValue(name, out var d)) { Check($"client step '{name}' answers", false, $"nothing in {timeout:F0} s"); yield break; }
-            Check($"client side of '{name}'", d.ok, d.detail);
         }
 
         private IEnumerator HostPeers()
@@ -331,37 +305,7 @@ namespace TwoPcTest
 
         // ================================================================== client
 
-        private IEnumerator ClientRun()
-        {
-            yield return EnterOnline(false);
-            if (!IslandLoaded || !Net.IsOnlineClient) yield break;
-            float lastGo = Time.realtimeSinceStartup, lastHello = -10f;
-            bool anyGo = false;
-            while (!_left)
-            {
-                if (!anyGo && Time.realtimeSinceStartup - lastHello > 3f)
-                {
-                    lastHello = Time.realtimeSinceStartup;
-                    var h = _ctl.ToHost(THello, w => w.Write(1));
-                    if (h != ModSendResult.Queued) Info($"hello to the host: {h}");
-                }
-                if (_goes.Count > 0)
-                {
-                    anyGo = true;
-                    var (name, arg) = _goes.Dequeue();
-                    int failsBefore = Failed;
-                    string detail = "";
-                    yield return Guard("client " + name, ClientCase(name, arg, s => detail = s), SectionLimit);
-                    bool ok = Failed == failsBefore;
-                    _ctl.ToHost(TDone, w => { w.Write(name); w.Write(ok); w.Write(detail ?? ""); });
-                    if (name == "leave") { yield return ClientLeave(); yield break; }
-                    lastGo = Time.realtimeSinceStartup;
-                }
-                if (Time.realtimeSinceStartup - lastGo > 900f) { Check("client: the host keeps sending cases", false, "nothing for 900 s"); yield break; }
-                if (!Net.IsOnlineClient) { Check("client: still connected to the host", false); yield break; }
-                yield return null;
-            }
-        }
+        // The kit runs the client's loop: each step the host sends comes here, inside a section named "client <case>".
 
         private IEnumerator ClientCase(string name, string arg, Action<string> detail)
         {
@@ -507,19 +451,6 @@ namespace TwoPcTest
                     Check($"client: knows the case '{name}'", false);
                     break;
             }
-        }
-
-        private IEnumerator ClientLeave()
-        {
-            yield return Wait(1f);
-            _left = true;
-            Info("leaving the host");
-            WobblyNetworkManager.Instance?.Disconnect();
-            UnitySingleton<GameInstance>.Instance.Load(LoadScene.MainMenu);
-            var o = new Outcome();
-            yield return Until(() => OnMainMenu, 120f, o);
-            Check("client leave: back on the main menu", o.Ok, $"{o.Seconds:F0} s");
-            Check("client leave: no session, no peers", !Net.InSession && Net.Peers.Count == 0, $"session {Net.InSession}, peers {Net.Peers.Count}");
         }
 
         // ================================================================== the game's UI, read for the checks

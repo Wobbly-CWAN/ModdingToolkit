@@ -78,7 +78,85 @@ The header of `run.sh` lists every setting.
 
 `matrix.sh` runs the same test on several copies and exes (or `MATRIX` from `local.env`) and prints a summary table.
 
-`test-runner.sh` tests `run.sh` offline, with a fake copy, prefix and game, through 15 scenarios: pass, fail, a hang, a crash, a changed real save, the refusals, and more. Run it after any change to `run.sh`. Its fake processes are named "Wobbly Fake", so it's safe while another session plays.
+`test-runner.sh` tests `run.sh` offline, with a fake copy, prefix and game, through 18 scenarios: pass, fail, a hang, a crash, a changed real save, a run without the toolkit, the refusals, and more. Run it after any change to `run.sh`. Its fake processes are named "Wobbly Fake", so it's safe while another session plays.
+
+### Network self-tests (two machines)
+
+    tools/selftest/twopc.sh <tag>
+
+A `SelfTestPlugin` also runs between two machines. With `[SelfTest] NetRole = host` (or `client`) and `Auto = true`, the kit switches the game to its hidden direct-IP transport (`LiteNetworkManager`, UDP) in the plugin's constructor, so no Steam lobby is involved and one Steam account can drive both PCs. The host hosts `SaveSlot` online on `NetPort` (27015), logs `TWOPC READY` and waits up to `NetWaitSeconds` for a client; the client joins `NetHostIp:NetPort`. `MenuChecks` and `WorldChecks` don't run in this mode. A mod adds network cases by overriding these:
+
+```csharp
+// Host: runs once a client is in. Step(name, arg) has the client run ClientStep and logs "client side of '<name>'".
+protected override IEnumerator HostCases()
+{
+    var r = RemotePlayer;
+    Check("host: the client's player is in the list", r != null);
+    MyMod.SetLamp(true);
+    yield return Step("lamp", "on");
+}
+
+// Client: its own checks for one step; the host gets PASS when none of them failed.
+protected override IEnumerator ClientStep(string name, string arg, Action<string> detail)
+{
+    switch (name)
+    {
+        case "lamp":
+            yield return WaitFor(() => MyMod.LampOn, 5f);
+            Check("client lamp: the host's lamp shows here", MyMod.LampOn);
+            break;
+        default: yield return base.ClientStep(name, arg, detail); break;   // "leave" and unknown names
+    }
+}
+```
+
+`BeforeWorld` runs on both machines before the session: open the mod's channels there. When the client's checks are done the kit sends the `leave` step and checks both sides leave cleanly (override `ClientLeave` to change the client's part). A failed client step shows up in the host's log as `client side of '<name>'` FAIL with the client's failed checks, so the host's RESULT covers both machines; the client's own log has the full lines.
+
+More for cases:
+- `HostBeforeJoin()`: the host's setup before the client is let in, for late-join cases.
+- `StepFor(player, name, arg)` and `ClientStep(name, arg, player, detail)`: a step for one of the client's local players (split-screen). `ClientPlayers` (after `RefreshClientPlayers()`, done once at join) maps the client's local index to the host's `ModPlayer`.
+- `MoveRemotePlayer(player, position, rotation, outcome)`: the host moves a client's character (a client can't move its own) and waits until the client sees itself there.
+- `ClientRejoin(outcome, awaySeconds, whileAway)`: the client leaves to the menu and joins again in the same process while the host keeps hosting; `whileAway` changes host state for a late-join check.
+- `ClickPrompt(pc, button, outcome)` and `ClickWhenReady(find, outcome)`: click a prompt button 0.4 s after it shows (the game ignores clicks for 0.3 s).
+- `LogCapture`: collects every BepInEx log line while open, for "this line appeared on this machine" checks.
+
+Several mods' tests can share one session. Install their test plugins together; the one the runner configures (`Auto` and `NetRole`) drives, and the others become its guests. The driver enters the session and quits. Each test's `HostBeforeJoin`, `HostCases` and `ClientCases` run in their own section with their own limit (`NetCaseLimit`), so one test's hang doesn't stop the next. Steps go to the same test on the other machine, and `HasPartner` is per test. `[SelfTest] NetOrder` on the driver lists the guests' GUIDs in run order. With several tests, leave the client in the session at the end of `HostCases`; use `ClientRejoin` for leave-and-rejoin cases.
+
+An old-release client (a test built against toolkit 0.4.4, like `tests/TwoPcOldClient`) can use the kit's network mode as it is: the kit's network calls use only API that 0.4.4 has.
+
+The other machine doesn't have to run the test. `HasPartner` is true only when it runs the same test plugin. Without one, `Step` logs a SKIP ("the client doesn't run this test") and the test side drives alone: a host test runs `HostCases` and then leaves the session; a client test runs `ClientCases` (override it with the client's own checks) and then leaves. For a machine with the mod but no test, or with no mod or no toolkit at all, run `tests/NetPartner` there (GUID `cwan.netpartner`; it references neither the toolkit nor the kit). It switches to direct IP, hosts or joins with the same `[SelfTest] Net*` keys, waits for the session to end, logs `RESULT PASS` and quits. Without the toolkit it gives the copy its own save folder itself and logs the same "saves go to" line the runners wait for; with no `CWAN/instance.json` it refuses to start. It sends nothing of its own on the network. Two optional parts give evidence from a vanilla machine:
+- `[Stage] Spots = x,y,z[,yaw]; ...` (host only): moves each remote player to the first spot once it has a character, or through the spots every `HoldSeconds`. Players are 1.5 m apart.
+- `[Observe] Enabled = true`: logs `[selftest] observe: <fact> <value>` whenever the local player's money, houses, the weather, the time of day, the island border, a TouchButtonSet's state or the player's position (5 m steps) changes, and every `ButtonPressed` call. A case greps that machine's log.
+
+`twopc.sh` runs one pairing: the host on this machine through `run.sh`, the client on the laptop through the runner in `TWOPC_WIN_RUNNER`. It waits for the host's `TWOPC READY` line, then starts the client, then waits for the host. It exits 0 only when both end on `RESULT PASS`. Each side gets its own plugin set:
+
+| Host | Client | What |
+|------|--------|------|
+| `HOST_DLL`, `HOST_GUID` | `CLIENT_DLL`, `CLIENT_GUID` | the test plugin, or `NetPartner.dll` (its GUID is filled in) |
+| `HOST_TK`, `HOST_KIT` | `CLIENT_TK`, `CLIENT_KIT` | toolkit and kit; `none` on the host runs without them; the laptop runner always installs a toolkit, so `CLIENT_TK` is required |
+| `HOST_PLUGINS` | `CLIENT_PLUGINS` | mod DLLs, `'<folder>=<dll>;...'` |
+| `HOST_CFG` | `CLIENT_CFG` | more cfg lines after the `Net*` ones, e.g. `'[TwoPc]\nOrdered = on\n'` |
+| `HOST_EXE` | `CLIENT_EXE` | default `Wobbly Life.exe` |
+
+Also `PORT`, `WAIT` (how long the host waits for the client, 600 s) and `TIMEOUT` (each run, 2400 s). The machine settings (`TWOPC_HOST_IP`, `TWOPC_WIN_HOST`, `TWOPC_WIN_RUNNER`) live in `local.env`. Examples:
+
+    # the mod's test on both machines
+    HOST_DLL=MyModSelfTest.dll HOST_GUID=cwan.mymodselftest HOST_PLUGINS="MyMod=MyMod.dll" \
+    CLIENT_DLL=MyModSelfTest.dll CLIENT_GUID=cwan.mymodselftest CLIENT_PLUGINS="MyMod=MyMod.dll" CLIENT_TK=ModdingToolkit.dll \
+      tools/selftest/twopc.sh mymod-both
+    # the mod's test on the host, a client with the toolkit only
+    HOST_DLL=MyModSelfTest.dll HOST_GUID=cwan.mymodselftest HOST_PLUGINS="MyMod=MyMod.dll" \
+    CLIENT_DLL=tests/NetPartner/bin/Release/net472/NetPartner.dll CLIENT_TK=ModdingToolkit.dll tools/selftest/twopc.sh mymod-vanilla-client
+    # the mod's test on the client, a host with no toolkit at all
+    HOST_DLL=tests/NetPartner/bin/Release/net472/NetPartner.dll HOST_TK=none HOST_KIT=none \
+    CLIENT_DLL=MyModSelfTest.dll CLIENT_GUID=cwan.mymodselftest CLIENT_PLUGINS="MyMod=MyMod.dll" CLIENT_TK=ModdingToolkit.dll \
+      tools/selftest/twopc.sh mymod-vanilla-host
+    # two mods' tests in one session: A's test drives, B's test is a guest (same on the client)
+    HOST_DLL=ASelfTest.dll HOST_GUID=cwan.aselftest HOST_PLUGINS="A=A.dll;B=B.dll;BSelfTest=BSelfTest.dll" \
+    CLIENT_DLL=ASelfTest.dll CLIENT_GUID=cwan.aselftest CLIENT_PLUGINS="A=A.dll;B=B.dll;BSelfTest=BSelfTest.dll" CLIENT_TK=ModdingToolkit.dll \
+      tools/selftest/twopc.sh a-and-b
+
+`tests/TwoPcTest` is the toolkit's own network test on this mode.
 
 ## launch-proton.sh
 

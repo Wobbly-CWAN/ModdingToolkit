@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- NetPartner: the other machine of a network self-test when that machine doesn't run the test. It references neither
+       ModdingToolkit nor the testing kit, so it runs with no toolkit at all (it then redirects the copy's saves itself).
+       Test only, never released.
+       Build: dotnet build tests/NetPartner -c Release -p:WobblyLifeDir=<a game 1.2 copy with Wobbly Life_EOS_Data> -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>NetPartner</AssemblyName>
+    <RootNamespace>NetPartner</RootNamespace>
+    <Product>NetPartner</Product>
+    <Version>0.0.1</Version>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);BepInEx001</NoWarn>
+    <GameManaged>$(WobblyLifeDir)/Wobbly Life_EOS_Data/Managed</GameManaged>
+  </PropertyGroup>
+
+  <Target Name="NeedGameDir" BeforeTargets="ResolveAssemblyReferences" Condition="'$(WobblyLifeDir)' == ''">
+    <Error Text="Pass -p:WobblyLifeDir=&lt;game copy&gt; (a game 1.2 copy with Wobbly Life_EOS_Data)." />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" />
+    <PackageReference Include="UnityEngine.Modules" Version="2022.3.62" IncludeAssets="compile" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" ExcludeAssets="runtime" />
+    <Reference Include="Game" HintPath="$(GameManaged)/Game.dll" Private="false" Publicize="true" />
+    <Reference Include="Utils" HintPath="$(GameManaged)/Utils.dll" Private="false" Publicize="true" />
+    <Reference Include="HawkNetworking" HintPath="$(GameManaged)/HawkNetworking.dll" Private="false" Publicize="true" />
+  </ItemGroup>
+</Project>

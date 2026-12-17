@@ -13,6 +13,9 @@
 // (in Awake, or a scene handler that threw), so a failure there can't end in RESULT PASS.
 //
 // Split-screen: JoinLocalPlayer adds a local player without a pad (up to four), DropLocalPlayer takes one out again.
+//
+// Network mode ([SelfTest] NetRole = host or client): two machines over the game's hidden direct-IP transport, one
+// self-test on each, or this one beside a partner that doesn't run it. See SelfTestPlugin.Net.cs.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -29,7 +32,7 @@ using UnityEngine.SceneManagement;
 namespace ModdingToolkit.Testing
 {
     /// <summary>Base class of an in-game self-test plugin. See the file header for the flow and the log format.</summary>
-    public abstract class SelfTestPlugin : ToolkitMod
+    public abstract partial class SelfTestPlugin : ToolkitMod
     {
         /// <summary>The log line prefix the runners read.</summary>
         public const string Prefix = "[selftest] ";
@@ -77,15 +80,27 @@ namespace ModdingToolkit.Testing
             Auto = BindConfig("SelfTest", "Auto", false, "Run every check by itself from the main menu, then quit. Loads a save slot and changes it: use a copy.");
             QuitWhenDone = BindConfig("SelfTest", "QuitWhenDone", true, "Quit the game after the automatic run.");
             SaveSlot = BindConfig("SelfTest", "SaveSlot", 5, "Save slot the automatic run loads (1-5).", new AcceptableValueRange<int>(1, 5));
+            BindNet();
+            bool drives = Auto.Value && NetMode;
             if (_current != null)
             {
-                _refused = true;
-                Log.LogError($"{Prefix}two self-tests are installed ({_current.GetType().Name} and {GetType().Name}); only the first one runs");
-                return;
+                // Network mode runs several self-tests in one session: the one with Auto and NetRole drives, the others (Auto
+                // off) are guests whose network cases it runs. Anything else stays one self-test per game.
+                bool currentDrives = _current.Auto.Value && _current.NetMode;
+                if (currentDrives && !Auto.Value) { BecomeGuest(this); return; }
+                if (drives && !_current.Auto.Value) BecomeGuest(_current);
+                else
+                {
+                    _refused = true;
+                    Log.LogError($"{Prefix}two self-tests are installed ({_current.GetType().Name} and {GetType().Name}); only the first one runs");
+                    return;
+                }
             }
             _current = this;
             L = Log;
             _shotDir = Path.Combine(Paths.GameRootPath, GetType().Assembly.GetName().Name + "-shots");
+            // As early as possible: the game's network singletons read their transport type the first time they're touched.
+            if (drives) SwitchToDirectIp();
         }
 
         // ================================================================== hooks
@@ -114,6 +129,7 @@ namespace ModdingToolkit.Testing
         /// </summary>
         protected virtual IEnumerator Run()
         {
+            if (NetMode) { yield return NetRun(); yield break; }
             yield return Wait(3f);
             yield return CloseEarlyAccessNotice();
             yield return Section("main menu", MenuChecks(), WorldLimit, false);
@@ -131,14 +147,20 @@ namespace ModdingToolkit.Testing
         {
             if (_refused) return;
             bool chunk = scene.name.Contains("_") && scene.name.Contains(",");   // map chunk scenes
-            if (!chunk) L.LogInfo($"{Prefix}scene '{scene.name}' mode {mode} t={Time.realtimeSinceStartup:F1}");
+            if (!chunk && !_guest) L.LogInfo($"{Prefix}scene '{scene.name}' mode {mode} t={Time.realtimeSinceStartup:F1}");
             if (scene.name == "MainMenu") { OnMainMenu = true; IslandLoaded = DocksLoaded = false; }
             else if (mode == LoadSceneMode.Single) OnMainMenu = false;
             if (scene.name == "WobblyIsland") IslandLoaded = true;
             if (scene.name == "WobblyIsland_Docks") DocksLoaded = true;
             try { SceneLoaded(scene, mode); }
             catch (Exception e) { Check($"scene handler for '{scene.name}' runs without exceptions", false, e.ToString()); }
-            if (!_keyWatch) { _keyWatch = true; StartCoroutine(WatchKey()); }
+            if (_guest) return;   // the driver runs the guest's network cases
+            if (!_keyWatch)
+            {
+                _keyWatch = true;
+                StartCoroutine(WatchKey());
+                if (NetMode && Auto.Value) StartCoroutine(KeepRichPresenceOff());
+            }
             if (scene.name == "MainMenu" && !_started && Auto.Value)
             {
                 _started = true;
@@ -181,6 +203,11 @@ namespace ModdingToolkit.Testing
             _finished = true;
             try { Restore(); }
             catch (Exception e) { L.LogWarning($"{Prefix}restore failed: {e}"); }
+            foreach (var g in _guests)
+            {
+                try { g.Restore(); }
+                catch (Exception e) { L.LogWarning($"{Prefix}restore of {g.GetType().Name} failed: {e}"); }
+            }
             L.LogInfo($"{Prefix}RESULT {(_fail == 0 ? "PASS" : "FAIL")}: {_pass} passed, {_fail} failed, {_skip} skipped");
             if (QuitWhenDone.Value && Auto.Value) StartCoroutine(QuitSoon());
         }
@@ -193,6 +220,7 @@ namespace ModdingToolkit.Testing
         protected static void Check(string what, bool ok, string detail = "")
         {
             if (ok) _pass++; else _fail++;
+            if (!ok) _failCapture?.Add(string.IsNullOrEmpty(detail) ? what : what + ": " + detail);
             L.Log(ok ? LogLevel.Info : LogLevel.Error, $"{Prefix}{(ok ? "PASS" : "FAIL")} {what}{(string.IsNullOrEmpty(detail) ? "" : ": " + detail)}");
         }
 

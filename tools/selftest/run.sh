@@ -8,8 +8,10 @@
 #   exe      "Wobbly Life_EOS.exe" (default) or "Wobbly Life.exe"
 # Env:
 #   COPY     the game copy (a CWAN instance with CWAN/instance.json); default from local.env
-#   TK       a ModdingToolkit.dll to install for this run; without it the copy's own toolkit is used
-#   KIT      ModdingToolkit.Testing.dll; default this repo's build, deployed when it exists
+#   TK       a ModdingToolkit.dll to install for this run; without it the copy's own toolkit is used; "none": no toolkit
+#            at all (its folder is parked with the rest; the test plugin must then redirect the saves itself, as
+#            tests/NetPartner does, or the run stops at the missing "saves go to" line)
+#   KIT      ModdingToolkit.Testing.dll; default this repo's build, deployed when it exists ("none": not deployed)
 #   PLUGINS  more plugins for this run, ';'-separated <folder>=<dll> (the mod under test, a released mod beside it)
 #   CFG      more lines for the test's cfg, printf %b escapes allowed (e.g. 'Mode = a')
 #   SLOT     the save slot the test plays (5)
@@ -22,7 +24,7 @@
 # Before changing anything it refuses when a game is running (the Proton prefix is shared), when an input is missing,
 # when a toolkit DLL carries IgnoresAccessChecksTo (a WobblyLifeDir build, which hides private-access crashes), or
 # when an earlier run left parked plugins behind. It then snapshots the real Steam saves (tar + hashes), this copy's
-# save folder and its BepInEx/config, parks every plugin folder except ModdingToolkit, and deploys only what this run
+# save folder and its BepInEx/config, parks every plugin folder except ModdingToolkit (TK=none parks that too), and deploys only what this run
 # needs. While the game runs it ends it when the save redirect is missing ("saves go to") or a plugin fails to load,
 # because the game would then write the real Steam saves. On every exit (also Ctrl+C) the trap ends this copy's game,
 # waits for it to close, and puts back plugins, toolkit, config and saves exactly as they were.
@@ -69,7 +71,8 @@ saves_dir="$ll/Wobbly Life/CWAN/$copy_id"
 [ -f "$test_dll" ] || die "no test DLL: $test_dll"
 [ -f "$copy/$exe" ] || die "no $exe in $copy"
 ls -d "$copy/BepInEx"/parked-* >/dev/null 2>&1 && die "an earlier run left parked plugins in $(ls -d "$copy/BepInEx"/parked-* | head -1); move them back into plugins/ first"
-if [ -n "${TK:-}" ]; then [ -f "$TK" ] || die "TK not found: $TK"; flagged "$TK" && die "$TK carries IgnoresAccessChecksTo (a WobblyLifeDir build)"; fi
+no_tk=0; [ "${TK:-}" = none ] && no_tk=1
+if [ -n "${TK:-}" ] && [ $no_tk = 0 ]; then [ -f "$TK" ] || die "TK not found: $TK"; flagged "$TK" && die "$TK carries IgnoresAccessChecksTo (a WobblyLifeDir build)"; fi
 own_tk="$plugins/ModdingToolkit/ModdingToolkit.dll"
 [ -n "${TK:-}" ] || [ -f "$own_tk" ] || die "the copy has no ModdingToolkit and TK isn't set"
 [ -n "${TK:-}" ] || ! flagged "$own_tk" || die "the copy's own ModdingToolkit.dll carries IgnoresAccessChecksTo"
@@ -143,11 +146,11 @@ mkdir -p "$park" || exit 1
 parked=1
 for x in "$plugins"/* "$plugins"/.[!.]*; do
   [ -e "$x" ] || continue
-  [ "$(basename "$x")" = ModdingToolkit ] && continue
+  [ "$(basename "$x")" = ModdingToolkit ] && [ $no_tk = 0 ] && continue
   mv "$x" "$park/" || exit 1
 done
 echo "parked: $(ls "$park" | tr '\n' ' ')"
-if [ -n "${TK:-}" ]; then
+if [ -n "${TK:-}" ] && [ $no_tk = 0 ]; then
   tk_snap="$bk/ModdingToolkit-$copy_name.bak-$ts.tar.gz"
   if [ -d "$plugins/ModdingToolkit" ]; then tar -czf "$tk_snap" -C "$plugins" ModdingToolkit || exit 1
   else mkdir -p "$plugins/ModdingToolkit" && tar -czf "$tk_snap" -C "$plugins" ModdingToolkit || exit 1; fi
@@ -164,7 +167,8 @@ deploy "$test_name" "$test_dll" || exit 1
 for i in "${!plug_dirs[@]}"; do deploy "${plug_dirs[$i]}" "${plug_dlls[$i]}" || exit 1; done
 printf '[SelfTest]\nAuto = true\nQuitWhenDone = true\nSaveSlot = %s\n%b\n' "$slot" "${CFG:-}" > "$config/$guid.cfg" || exit 1
 for s in "$copy"/*-shots; do [ -d "$s" ] && mv "$s" "$bk/$(basename "$s").old-$ts"; done
-echo "toolkit: $(sha256sum "$plugins/ModdingToolkit/ModdingToolkit.dll" | cut -c1-16)$([ -n "${TK:-}" ] && echo " (TK)" || echo " (the copy's own)")"
+if [ $no_tk = 1 ]; then echo "toolkit: none (parked for this run)"
+else echo "toolkit: $(sha256sum "$plugins/ModdingToolkit/ModdingToolkit.dll" | cut -c1-16)$([ -n "${TK:-}" ] && echo " (TK)" || echo " (the copy's own)")"; fi
 for d in "${deployed[@]}"; do echo "deployed $d: $(sha256sum "$plugins/$d"/*.dll | cut -c1-16)"; done
 
 # ---- 3. run ----

@@ -1,7 +1,8 @@
 // TwoPcTest against an old peer: the client runs the released toolkit 0.4.4 and uses only the raw channel (bytes in
 // Cheats Menu's [type][BinaryWriter payload] layout), the way a 0.4.4 mod talks. The host (current toolkit) uses the
 // typed API and ModNotify, and must fall back: version 1 frames up to 1000 bytes, PeerTooOld for what can't travel.
-// The old-client methods touch nothing newer than 0.4.4, so they JIT on it; the rest of the class never runs there.
+// The kit's network mode drives the steps over its own raw channel, which 0.4.4 has, so the old client answers them with
+// the kit too. The old-client methods touch nothing newer than 0.4.4, so they JIT on it; the rest never runs there.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -17,10 +18,9 @@ namespace TwoPcTest
     public partial class TwoPc
     {
 #if OLDCLIENT
-        private const byte TGo = 1, TDone = 2, THello = 3, TPing = 10, TPong = 11, TToPlayer = 13;
+        private const byte THello = 3, TPing = 10, TPong = 11, TToPlayer = 13;
 #endif
         private ModChannel _raw;
-        private readonly Queue<byte[]> _rawIn = new Queue<byte[]>();
         private WorldConfigFile _oldWc;
         private WorldSetting<int> _oldWs;
 
@@ -28,10 +28,22 @@ namespace TwoPcTest
         private void OldClientSetUp()
         {
             _raw = Net.Channel(this, "twopc");
-            _raw.Received += (peer, bytes) => _rawIn.Enqueue(bytes);
+            _raw.Received += (peer, bytes) => OldClientRaw(bytes);
             Net.Channel(this, "order"); Net.Channel(this, "big"); Net.Channel(this, "cap");   // the same channel list as the host
             _oldWc = WorldConfig.For(this);
             _oldWs = _oldWc.Bind("TwoPc", "Value", 0, "A per-world value the host changes.", new BepInEx.Configuration.AcceptableValueRange<int>(0, 100));
+        }
+
+        /// <summary>The host's typed messages, read as raw bytes: answer the pings, note the rest.</summary>
+        private void OldClientRaw(byte[] b)
+        {
+            if (b == null || b.Length == 0) return;
+            var r = new BinaryReader(new MemoryStream(b, 1, b.Length - 1), Encoding.UTF8);
+            switch (b[0])
+            {
+                case TPing: { int n = r.ReadInt32(); RawToHost(TPong, w => w.Write(n)); break; }
+                case TToPlayer: Info($"old client: got a ToPlayer message as plain bytes ({b.Length} bytes)"); break;
+            }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -45,48 +57,20 @@ namespace TwoPcTest
             }
         }
 
-        private IEnumerator OldClientRun()
+        /// <summary>The old client's part of a step. Steps it doesn't know pass: the host sends only these.</summary>
+        private IEnumerator OldClientStep(string name, string arg)
         {
-            yield return EnterOnline(false);
-            if (!IslandLoaded || !Net.IsOnlineClient) yield break;
-            float lastHello = -10f, lastIn = Time.realtimeSinceStartup;
-            bool anyGo = false, left = false;
-            while (!left)
+            if (name == "peers")
             {
-                if (!anyGo && Time.realtimeSinceStartup - lastHello > 3f) { lastHello = Time.realtimeSinceStartup; RawToHost(THello, w => w.Write(1)); }
-                while (_rawIn.Count > 0 && !left)
-                {
-                    var b = _rawIn.Dequeue(); lastIn = Time.realtimeSinceStartup;
-                    if (b.Length == 0) continue;
-                    var r = new BinaryReader(new MemoryStream(b, 1, b.Length - 1), Encoding.UTF8);
-                    switch (b[0])
-                    {
-                        case TPing: { int n = r.ReadInt32(); RawToHost(TPong, w => w.Write(n)); break; }
-                        case TToPlayer: Info($"old client: got a ToPlayer message as plain bytes ({b.Length} bytes)"); break;
-                        case TGo:
-                        {
-                            anyGo = true;
-                            string name = r.ReadString(), arg = r.ReadString();
-                            int fails = Failed; string detail = "";
-                            if (name == "world")
-                            {
-                                int v = int.Parse(arg); float t0 = Time.realtimeSinceStartup;
-                                while (_oldWs.Value != v && Time.realtimeSinceStartup - t0 < 10f) yield return null;
-                                Check("old client world: the host's per-world value arrives", _oldWs.Value == v, $"{_oldWs.Value}");
-                            }
-                            else if (name == "peers")
-                                Check("old client peers: the host's toolkit is present", Net.HostToolkit == PeerState.Present && Net.HostHasMod(Guid), $"{Net.HostToolkit}");
-                            bool ok = Failed == fails;
-                            RawToHost(TDone, w => { w.Write(name); w.Write(ok); w.Write(detail); });
-                            if (name == "leave") left = true;
-                            break;
-                        }
-                    }
-                }
-                if (Time.realtimeSinceStartup - lastIn > 900f) { Check("old client: the host keeps sending", false, "nothing for 900 s"); yield break; }
-                yield return null;
+                RawToHost(THello, w => w.Write(1));   // the host checks that its typed handler gets this raw message
+                Check("old client peers: the host's toolkit is present", Net.HostToolkit == PeerState.Present && Net.HostHasMod(Guid), $"{Net.HostToolkit}");
             }
-            yield return ClientLeaveOld();
+            else if (name == "world")
+            {
+                int v = int.Parse(arg); float t0 = Time.realtimeSinceStartup;
+                while (_oldWs.Value != v && Time.realtimeSinceStartup - t0 < 10f) yield return null;
+                Check("old client world: the host's per-world value arrives", _oldWs.Value == v, $"{_oldWs.Value}");
+            }
         }
 
         private IEnumerator ClientLeaveOld()
@@ -104,16 +88,11 @@ namespace TwoPcTest
 
         private IEnumerator HostRunOld()
         {
-            yield return EnterOnline(true);
-            if (!IslandLoaded) yield break;
-            Info($"TWOPC READY: hosting on UDP {_port.Value}; waiting up to {_waitClient.Value} s for the old client");
-            var o = new Outcome();
-            yield return Until(() => _clientReady && Remote != null && Remote.Peer != null, _waitClient.Value, o);
-            Check("old peer: the 0.4.4 client joins and its raw hello reaches the host's typed handler", o.Ok, $"{o.Seconds:F0} s; players {Net.Players.Count}, peers {Net.Peers.Count}");
-            if (!o.Ok) yield break;
             var r = Remote; var peer = r.Peer;
             Info($"old peer: {peer}, mods {string.Join(", ", peer.ModVersions.Select(kv => kv.Key + " " + kv.Value))}");
             yield return Step("peers");
+            yield return WaitFor(() => _clientReady, 10f);
+            if (!_clientReady) Check("old peer: the client's raw hello reaches the host's typed handler", false, "nothing in 10 s after 'peers'");
 
             _pingSent.Clear(); _rtt.Clear();
             var res = new List<ModSendResult>();

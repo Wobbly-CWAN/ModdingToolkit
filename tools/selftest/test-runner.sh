@@ -28,6 +28,7 @@ COPY="$C"
 EOF
 # The fake launcher. MODE: pass | fail | noredirect | loadfail | hang | dirty | crash | notloaded
 # KIT_CHECK=1: the fake game fails unless the Testing kit went in as ModdingToolkit.Testing.dll.
+# NO_TK_CHECK=1: the fake game fails unless no toolkit and no kit are installed (TK=none KIT=none).
 cat > "$T/launch" <<'EOF'
 #!/bin/bash
 copy=$1; log="$copy/BepInEx/LogOutput.log"
@@ -41,6 +42,7 @@ case "$MODE" in loadfail) echo "[Error: BepInEx] Could not load [My Mod 1.0] bec
 [ "$MODE" != notloaded ] && echo "[Info   :   BepInEx] Loading [My Test 1.0]" >> "$log"
 [ "$MODE" != noredirect ] && echo "[Message:   BepInEx] Chainloader startup complete" >> "$log"
 [ "${KIT_CHECK:-}" = 1 ] && [ ! -f "$copy/BepInEx/plugins/ModdingToolkit.Testing/ModdingToolkit.Testing.dll" ] && MODE=fail
+[ "${NO_TK_CHECK:-}" = 1 ] && { [ -e "$copy/BepInEx/plugins/ModdingToolkit" ] || [ -e "$copy/BepInEx/plugins/ModdingToolkit.Testing" ]; } && MODE=fail
 echo "x" > "$FAKE_LL/CWAN/fakeid/Save/x/GameSaves/SaveSlot_5/b.sav"; echo new > "$FAKE_LL/CWAN/fakeid/Save/x/GameSaves/SaveSlot_5/new.sav"
 echo "changed = 1" >> "$copy/BepInEx/config/some.cfg"; mkdir -p "$copy/MyTest-shots"; echo png > "$copy/MyTest-shots/01.png"
 [ "$MODE" = dirty ] && echo hacked > "$FAKE_LL/Save/SaveSlot_1/a.sav"
@@ -82,6 +84,7 @@ run crash 1 MODE=crash
 run notloaded 1 MODE=notloaded
 echo kit > "$T/ModdingToolkit.Testing-abc1234.dll"
 run kit-name 0 MODE=pass KIT="$T/ModdingToolkit.Testing-abc1234.dll" KIT_CHECK=1
+run no-toolkit 0 MODE=pass TK=none KIT=none NO_TK_CHECK=1
 run dirty 1 MODE=dirty
 run bad-tk 2 MODE=pass TK="$T/bad-tk.dll"
 run bad-plugin-item 2 MODE=pass PLUGINS="NoEquals"
