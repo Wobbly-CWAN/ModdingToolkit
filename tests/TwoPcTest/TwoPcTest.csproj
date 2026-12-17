@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The toolkit's two-PC network test: one machine hosts, the other joins by IP over the game's hidden direct-IP
+       transport (LiteNetworkManager), so one Steam account can drive both. Test only, never released.
+       Build: dotnet build tests/TwoPcTest -c Release -p:WobblyLifeDir=<a game 1.2 copy with Wobbly Life_EOS_Data> -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>TwoPcTest</AssemblyName>
+    <RootNamespace>TwoPcTest</RootNamespace>
+    <Product>TwoPcTest</Product>
+    <Version>0.0.1</Version>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);BepInEx001</NoWarn>
+    <GameManaged>$(WobblyLifeDir)/Wobbly Life_EOS_Data/Managed</GameManaged>
+    <ToolkitDll Condition="'$(ToolkitDll)' == ''">$(MSBuildThisFileDirectory)../../src/ModdingToolkit/bin/Release/net472/ModdingToolkit.dll</ToolkitDll>
+    <KitDll Condition="'$(KitDll)' == ''">$(MSBuildThisFileDirectory)../../src/ModdingToolkit.Testing/bin/Release/net472/ModdingToolkit.Testing.dll</KitDll>
+  </PropertyGroup>
+
+  <Target Name="NeedGameDir" BeforeTargets="ResolveAssemblyReferences" Condition="'$(WobblyLifeDir)' == ''">
+    <Error Text="Pass -p:WobblyLifeDir=&lt;game copy&gt; (a game 1.2 copy with Wobbly Life_EOS_Data)." />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" />
+    <PackageReference Include="UnityEngine.Modules" Version="2022.3.62" IncludeAssets="compile" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" ExcludeAssets="runtime" />
+    <Reference Include="ModdingToolkit" HintPath="$(ToolkitDll)" Private="false" />
+    <Reference Include="ModdingToolkit.Testing" HintPath="$(KitDll)" Private="false" />
+    <Reference Include="Game" HintPath="$(GameManaged)/Game.dll" Private="false" Publicize="true" />
+    <Reference Include="Utils" HintPath="$(GameManaged)/Utils.dll" Private="false" Publicize="true" />
+    <Reference Include="HawkNetworking" HintPath="$(GameManaged)/HawkNetworking.dll" Private="false" Publicize="true" />
+    <Reference Include="UnityEngine.UI" HintPath="$(GameManaged)/UnityEngine.UI.dll" Private="false" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(GameManaged)/Unity.TextMeshPro.dll" Private="false" />
+  </ItemGroup>
+</Project>
