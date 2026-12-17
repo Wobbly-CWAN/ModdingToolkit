@@ -20,7 +20,7 @@ namespace ToolkitSelfTest
 
         private IEnumerator NotifyProbe()
         {
-            var pc = LocalControllers().FirstOrDefault();
+            var pc = LocalPcs().FirstOrDefault();
             if (pc == null) { Info("probe: no local player"); yield break; }
             var pbui = pc.GetPlayerBasedUI();
             var promptCanvas = pbui.GetUIPromptCanvas();
@@ -52,20 +52,20 @@ namespace ToolkitSelfTest
             for (int n = 0; n < 3; n++)
             {
                 var joined = new Outcome();
-                yield return JoinSecondPlayer(joined);
-                Info($"probe: join {n + 2}: {(joined.Ok ? "ok" : "failed")}; {Rects()}");
+                yield return JoinLocalPlayer(joined);
+                Info($"probe: join {n + 2}: {(joined.Ok ? "ok" : "failed")}; {ViewportRects()}");
                 if (!joined.Ok) break;
                 yield return new WaitForSecondsRealtime(3f);
-                int players = LocalControllers().Count;
+                int players = LocalPcs().Count;
                 if (players == 2 || players == 4)
                 {
-                    foreach (var p in LocalControllers())
+                    foreach (var p in LocalPcs())
                         p.GetPlayerBasedUI().GetUIPromptCanvas().ShowPrompt("Vote: the next race", desc, eight.Select(t => new PromptButtonAction(t, null)).ToArray());
                     yield return new WaitForSecondsRealtime(1.5f);
-                    var b0 = AccessTools.Field(typeof(UIPlayerBasedPromptCanvas), "basicPrompt").GetValue(LocalControllers()[0].GetPlayerBasedUI().GetUIPromptCanvas()) as Component;
+                    var b0 = AccessTools.Field(typeof(UIPlayerBasedPromptCanvas), "basicPrompt").GetValue(LocalPcs()[0].GetPlayerBasedUI().GetUIPromptCanvas()) as Component;
                     Info($"probe: --- prompt with 8 choices, {players} players, player 1 ---\n" + Dump(b0.transform, 0, 4));
                     yield return Shot($"probe-prompt-8-split{players}");
-                    foreach (var p in LocalControllers()) p.GetPlayerBasedUI().GetUIPromptCanvas().HidePrompt();
+                    foreach (var p in LocalPcs()) p.GetPlayerBasedUI().GetUIPromptCanvas().HidePrompt();
                     yield return new WaitForSecondsRealtime(1f);
                     yield return Shot($"probe-hud-split{players}");
                 }

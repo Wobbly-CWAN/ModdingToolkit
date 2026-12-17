@@ -193,7 +193,7 @@ namespace ToolkitSelfTest
         private static List<Rect> BodyRects(Camera cam, float pad)
         {
             var list = new List<Rect>();
-            foreach (var pc in LocalControllers())
+            foreach (var pc in LocalPcs())
             {
                 var ch = pc ? pc.GetPlayerCharacter() : null;
                 if (!ch) continue;
@@ -316,7 +316,7 @@ namespace ToolkitSelfTest
                 defaults.CanUse == null && defaults.Prompt == null && defaults.PriorityRange == null);
             if (!ModInteract.Available) yield break;
             var c0 = ModCameras.All.FirstOrDefault();
-            var pc = LocalControllers().FirstOrDefault();
+            var pc = LocalPcs().FirstOrDefault();
             var p1 = Net.LocalPlayers.FirstOrDefault();
             if (c0 == null || pc == null || p1 == null || NearbyField == null || RequestEnterMethod == null || RequestingField == null)
             {
@@ -733,17 +733,17 @@ namespace ToolkitSelfTest
         private IEnumerator SplitInteract(List<GameObject> boxes, List<ModInteractable> handles)
         {
             var joined = new Outcome();
-            yield return JoinSecondPlayer(joined);
-            if (!joined.Ok) { Check("interact split-screen: a second local player joins", false, Rects()); yield break; }
+            yield return JoinLocalPlayer(joined);
+            if (!joined.Ok) { Check("interact split-screen: a second local player joins", false, ViewportRects()); yield break; }
             yield return SplitInteractBody(boxes, handles);
             var dropped = new Outcome();
-            if (_joined != null) yield return DropSecondPlayer(dropped);
+            if (LastJoined != null) yield return DropLocalPlayer(dropped);
         }
 
         private IEnumerator SplitInteractBody(List<GameObject> boxes, List<ModInteractable> handles)
         {
             {
-                var pcs = LocalControllers().OrderBy(p => p.GetLocalPlayerid()).ToList();
+                var pcs = LocalPcs().OrderBy(p => p.GetLocalPlayerid()).ToList();
                 var c0 = ModCameras.All.FirstOrDefault(c => c.LocalPlayerId == 0);
                 var c1 = ModCameras.All.FirstOrDefault(c => c.LocalPlayerId == 1);
                 var p1 = Net.LocalPlayers.FirstOrDefault(p => p.LocalIndex == 0);
@@ -793,7 +793,7 @@ namespace ToolkitSelfTest
                     $"player 1: around its box {aIn[0]}, elsewhere {aOut[0]} ({whereA}); player 2: around its box {bIn[0]}, elsewhere {bOut[0]} ({whereB})");
                 yield return Shot("42i-split-screen");
                 CheckSplit(pcs, "interact split-screen: each outline draws in its own player's viewport only", m0 > 100 && m1 < 20 && y1 > 100 && y0 < 20 && baseline[picked[1]] < 20,
-                    $"player 1's colour {m0} / {m1}, player 2's {y0} / {y1}; {Rects()}");
+                    $"player 1's colour {m0} / {m1}, player 2's {y0} / {y1}; {ViewportRects()}");
                 ha.Dispose(); hb.Dispose();
             }
         }

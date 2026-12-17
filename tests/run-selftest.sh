@@ -5,8 +5,9 @@
 # back, and Playable Area Expansion isn't deployed (NO_PAE=1 skips it on realcopy-1 too).
 # 1. builds the toolkit with the DEFAULT build (GameLibs, no -p:WobblyLifeDir: the WobblyLifeDir build adds
 #    IgnoresAccessChecksTo and would hide private-access crashes) and refuses a DLL that carries the attribute;
-# 2. builds the self-test; backs up the prefix saves and the copy's ModdingToolkit.dll;
-# 3. deploys toolkit + self-test + Playable Area Expansion 1.0.0 (if the copy lacks it), parks CheatsProbe;
+# 2. builds the self-test kit (ModdingToolkit.Testing, default flavour too) and the self-test; backs up the prefix saves and the
+#    copy's ModdingToolkit.dll;
+# 3. deploys toolkit + kit + self-test + Playable Area Expansion 1.0.0 (if the copy lacks it), parks CheatsProbe;
 # 4. starts the game (route A), waits for the RESULT line, closes only the game it started;
 # 5. copies log and screenshots to runs/<time>/, then (trap EXIT, also on abort) puts the copy back as it was.
 set -u
@@ -25,6 +26,8 @@ steam_saves="$ll/Wobbly Life/Save"
 tk_dll="$repo/src/ModdingToolkit/bin/Release/net472/ModdingToolkit.dll"
 tk_xml="${tk_dll%.dll}.xml"
 st_dll="$here/ToolkitSelfTest/bin/Release/net472/ToolkitSelfTest.dll"
+kit_dll="$repo/src/ModdingToolkit.Testing/bin/Release/net472/ModdingToolkit.Testing.dll"
+kit_dir="$plugins/ModdingToolkit.Testing"; kit_bak="$WORK/backups/ModdingToolkit.Testing-plugin.bak-$ts"
 pae_dll="${PAE_DLL:-$WORK/downloads/pae-v1.0.0/unzipped/PlayableAreaExpansion/PlayableAreaExpansion.dll}"   # the released v1.0.0 DLL
 ts=$(date +%Y%m%d-%H%M%S)
 out="$WORK/toolkit-selftest/runs/$ts"; mkdir -p "$out" "$WORK/backups"
@@ -49,7 +52,7 @@ saves_snap="$WORK/backups/saves-$copy_name.bak-$ts.tar.gz"
 cfg_snap="$WORK/backups/config-$copy_name.bak-$ts.tar.gz"
 
 # ---- restore: runs on every exit, so an aborted run leaves the copy as it was ----
-did_tk=0; had_tk=0; parked=0; did_pae=0; did_st=0; had_cfg=0; pae_cfg_new=0
+did_tk=0; had_tk=0; parked=0; did_pae=0; did_st=0; had_cfg=0; pae_cfg_new=0; did_kit=0
 restore() {
   trap - EXIT
   if [ -n "$launcher" ] && kill -0 "$launcher" 2>/dev/null; then
@@ -62,6 +65,10 @@ restore() {
     if [ -f "$tk_xml_bak" ]; then cp "$tk_xml_bak" "$plugins/ModdingToolkit/ModdingToolkit.xml"; else rm -f "$plugins/ModdingToolkit/ModdingToolkit.xml"; fi
   fi
   if [ $did_st = 1 ]; then cp -r "$plugins/ToolkitSelfTest" "$WORK/backups/ToolkitSelfTest-plugin.bak-$ts" 2>/dev/null; rm -rf "$plugins/ToolkitSelfTest"; fi
+  if [ $did_kit = 1 ]; then
+    rm -rf "$kit_dir"
+    [ -d "$kit_bak" ] && cp -r "$kit_bak" "$kit_dir" && echo "put the copy's own ModdingToolkit.Testing folder back"
+  fi
   if [ $did_pae = 1 ]; then
     cp -r "$plugins/PlayableAreaExpansion" "$WORK/backups/PlayableAreaExpansion-plugin.bak-$ts" 2>/dev/null; rm -rf "$plugins/PlayableAreaExpansion"
     if [ $pae_cfg_new = 1 ] && [ -f "$copy/BepInEx/config/cwan.playableareaexpansion.cfg" ]; then
@@ -126,7 +133,10 @@ n=$(DOTNET_ROLL_FORWARD=Major ~/.dotnet/tools/ilspycmd "$tk_dll" 2>/dev/null | g
 if [ "${n:-1}" != "0" ]; then echo "ModdingToolkit.dll carries IgnoresAccessChecksTo ($n hits): not the default GameLibs build. Refusing." >&2; exit 1; fi
 echo "toolkit built (default flavour, no IgnoresAccessChecksTo): $(sha256sum "$tk_dll" | cut -c1-16)"
 
-# ---- 2. build the self-test against it ----
+# ---- 2. build the self-test kit (default flavour, as the toolkit) and the self-test against both ----
+(cd "$repo" && dotnet build src/ModdingToolkit.Testing -c Release) > "$out/build-kit.log" 2>&1 || { echo "Kit build failed, see $out/build-kit.log" >&2; exit 1; }
+[ -f "$kit_dll" ] || { echo "Kit DLL missing: $kit_dll" >&2; exit 1; }
+if grep -a -q IgnoresAccessChecksTo "$kit_dll"; then echo "ModdingToolkit.Testing.dll carries IgnoresAccessChecksTo: not the default build. Refusing." >&2; exit 1; fi
 (cd "$here" && dotnet build ToolkitSelfTest -c Release -p:WobblyLifeDir="$GAME_REF_COPY") > "$out/build-selftest.log" 2>&1 || { echo "Self-test build failed, see $out/build-selftest.log" >&2; exit 1; }
 [ -f "$st_dll" ] || { echo "Self-test DLL missing: $st_dll" >&2; exit 1; }
 [ -f "$pae_dll" ] || { echo "Playable Area Expansion DLL not found: $pae_dll" >&2; exit 1; }
@@ -156,6 +166,11 @@ else mkdir -p "$(dirname "$cfg")"; printf '[SelfTest]\nAuto = true\n' > "$cfg"; 
 did_st=1
 mkdir -p "$plugins/ToolkitSelfTest"
 cp "$st_dll" "$plugins/ToolkitSelfTest/"
+# The kit goes in under its assembly name, or BepInEx can't resolve the self-test's base class and skips it silently.
+if [ -d "$kit_dir" ]; then cp -r "$kit_dir" "$kit_bak" || { echo "Kit folder backup failed" >&2; exit 1; }; fi
+did_kit=1
+rm -rf "$kit_dir"; mkdir -p "$kit_dir"
+cp "$kit_dll" "$kit_dir/ModdingToolkit.Testing.dll"
 
 pae_present=0
 [ -e "$plugins/PlayableAreaExpansion/PlayableAreaExpansion.dll" ] && pae_present=1
@@ -165,7 +180,7 @@ if [ $pae_present = 0 ] && [ $no_pae = 0 ]; then
   cp "$pae_dll" "$plugins/PlayableAreaExpansion/"
 fi
 if [ -d "$copy/ToolkitSelfTest-shots" ]; then mv "$copy/ToolkitSelfTest-shots" "$WORK/backups/ToolkitSelfTest-shots.old-$ts"; fi
-echo "deployed: toolkit $(sha256sum "$tk_dll" | cut -c1-16), self-test $(sha256sum "$st_dll" | cut -c1-16), PAE $(sha256sum "$pae_dll" | cut -c1-16) (already in the copy: $pae_present)"
+echo "deployed: toolkit $(sha256sum "$tk_dll" | cut -c1-16), kit $(sha256sum "$kit_dll" | cut -c1-16), self-test $(sha256sum "$st_dll" | cut -c1-16), PAE $(sha256sum "$pae_dll" | cut -c1-16) (already in the copy: $pae_present)"
 
 # ---- 4. run ----
 "$repo/tools/launch-proton.sh" "$copy" "$exe" > "$out/launch.log" 2>&1 &

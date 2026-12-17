@@ -1,7 +1,8 @@
 // ToolkitSelfTest: throwaway in-game self-test for ModdingToolkit (0.3.0 checks here, 0.4.0 checks in SelfTest04.cs).
 // Assertions go through the toolkit's public API; the game's types are used only to drive it (open menus, press rows, read labels).
-// Auto mode: main-menu checks, loads a save slot (solo, offline), world checks, logs PASS/FAIL/SKIP lines, RESULT, quits.
-// Hands-on (Auto = false): F10 runs the world checks where you stand. Never released.
+// The run itself is the shared kit's (ModdingToolkit.Testing, SelfTestPlugin): main-menu checks (MenuChecks), the save slot
+// (BeforeWorld prepares its files), world checks (WorldChecks), PASS/FAIL/SKIP lines, RESULT, quit. Hands-on (Auto = false):
+// F10 runs the world checks where you stand. [SelfTest] Only picks sections by name (SkipSection). Never released.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -14,6 +15,7 @@ using BepInEx.Configuration;
 using BepInEx.Logging;
 using IngameDebugConsole;
 using ModdingToolkit;
+using ModdingToolkit.Testing;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -25,14 +27,13 @@ namespace ToolkitSelfTest
     [BepInPlugin(Guid, "Toolkit SelfTest", "0.0.1")]
     [BepInDependency("cwan.moddingtoolkit")]
     [ModNetwork(NetworkSide.Host)]
-    public partial class SelfTest : ToolkitMod
+    public partial class SelfTest : SelfTestPlugin
     {
         internal const string Guid = "cwan.toolkitselftest";
-        internal static ManualLogSource L;
 
-        // ---- config ----
-        private ConfigEntry<bool> _auto, _quit, _cfgToggle;
-        private ConfigEntry<int> _slot, _cfgLevel;
+        // ---- config ([SelfTest] Auto, QuitWhenDone and SaveSlot are the kit's) ----
+        private ConfigEntry<bool> _cfgToggle;
+        private ConfigEntry<int> _cfgLevel;
         private ConfigEntry<string> _only;
         private ConfigEntry<string> _cfgChoice;
         private ConfigEntry<float> _cfgSlider;
@@ -49,26 +50,16 @@ namespace ToolkitSelfTest
         private ModChannel _chan;
         private readonly List<string> _regErrors = new List<string>();
 
-        private static int _pass, _fail, _skip, _shot;
-        private static string _shotDir;
-        private bool _started, _island;
-
         protected override bool AutoPatch => false;
 
         private void Awake()
         {
-            L = Log;
-            _auto = BindConfig("SelfTest", "Auto", false, "Run every check by itself from the main menu, then quit. Loads a save slot and changes its per-world settings: use a copy.");
-            _quit = BindConfig("SelfTest", "QuitWhenDone", true, "Quit the game after the automatic run.");
             _only = BindConfig("SelfTest", "Only", "", "Run only the sections whose names contain one of these comma-separated words (empty: all). For quick iteration only: a release needs the full run.");
-            _slot = BindConfig("SelfTest", "SaveSlot", 5, "Save slot the automatic run loads (1-5).", new AcceptableValueRange<int>(1, 5));
             _cfgToggle = BindConfig("Page", "Toggle", false, "A toggle.");
             _cfgChoice = BindConfig("Page", "Choice", "Alpha", "A choice.", new AcceptableValueList<string>(Choices));
             _cfgSlider = BindConfig("Page", "Slider", 5f, "A slider.", new AcceptableValueRange<float>(0f, 10f));
             _cfgLevel = BindConfig("Defaults", "NewWorldLevel", 3, "Default of the per-world Level for new worlds.", new AcceptableValueRange<int>(0, 10));
             _cfgEnum = BindConfig("Page", "Key", KeyCode.F4, "An enum entry, for the automatic page.");
-            _shotDir = System.IO.Path.Combine(Paths.GameRootPath, "ToolkitSelfTest-shots");
-            Directory.CreateDirectory(_shotDir);
 
             Net.SessionChanged += () => _sessionChanged++;
 
@@ -112,7 +103,7 @@ namespace ToolkitSelfTest
             Check("registration: Net.Channel returned a channel named after the GUID", _chan != null && _chan.Name == Guid, _chan?.Name);
             Check("registration: WorldConfig.Bind returned settings", _wsFlag != null && _wsLevel != null);
             Check("registration: UseActivation returned the switch, and Activation is the same", _wsActive != null && ReferenceEquals(_wc?.Activation, _wsActive));
-            L.LogInfo($"[selftest] ready. Game {GameInfo.Version} ({GameInfo.Flavour}). Auto={_auto.Value} slot={_slot.Value}. Hands-on: F10 runs the world checks. Shots: {_shotDir}");
+            L.LogInfo($"[selftest] ready. Game {GameInfo.Version} ({GameInfo.Flavour}). Auto={Auto.Value} slot={SaveSlot.Value}. Hands-on: F10 runs the world checks. Shots: {System.IO.Path.Combine(Paths.GameRootPath, "ToolkitSelfTest-shots")}");
         }
 
         private void Reg(string what, Action a)
@@ -132,56 +123,24 @@ namespace ToolkitSelfTest
             m.Button("ST Button", () => _mClicks++);
         }
 
-        // ================================================================== flow
+        // ================================================================== flow (the kit's Run calls these in this order)
 
-        protected override void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        protected override IEnumerator MenuChecks()
         {
-            if (scene.name.Contains("_") && scene.name.Contains(",")) return;   // map chunk scenes
-            L.LogInfo($"[selftest] scene '{scene.name}' mode {mode} t={Time.realtimeSinceStartup:F1}");
-            if (scene.name == "WobblyIsland") _island = true;
-            if (scene.name == "MainMenu" && !_started && _auto.Value) { _started = true; StartCoroutine(AutoRun()); }
-        }
-
-        private void Update()
-        {
-            if (!_auto.Value && Input.GetKeyDown(KeyCode.F10)) StartCoroutine(Guard("world checks", WorldChecks()));
-        }
-
-        private IEnumerator AutoRun()
-        {
-            yield return new WaitForSecondsRealtime(3f);
             yield return Guard("main menu", MainMenuChecks());
             yield return Guard("0.4 main menu", MenuChecks04());
             yield return Guard("0.4.3 map on the main menu", MenuMapChecks043());
             yield return Guard("0.4.5 cloned buttons", CloneButtonChecks045());
             yield return Guard("0.4.1 world settings sync", SyncChecks041());
-
-            float t0 = Time.realtimeSinceStartup;
-            while (SaveGameManager.Instance == null || SaveGameManager.Instance.GetSaveInfoData() == null)
-            {
-                if (Time.realtimeSinceStartup - t0 > 60f) { Check("save info loads", false); Finish(); yield break; }
-                yield return null;
-            }
-            PrepareWorldFile04();
-            L.LogInfo($"[selftest] loading save slot {_slot.Value}");
-            SaveGameManager.Instance.SetActiveSlot(slot => UnitySingleton<GameInstance>.Instance.Play(false, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), _slot.Value);
-            t0 = Time.realtimeSinceStartup;
-            while (!_island || LocalPc() == null || LocalPc().GetPlayerCharacter() == null)
-            {
-                if (Time.realtimeSinceStartup - t0 > 180f) { Check("island and player load", false); Finish(); yield break; }
-                yield return null;
-            }
-            L.LogInfo("[selftest] island and player loaded, waiting for chunks");
-            yield return new WaitForSecondsRealtime(15f);
-            yield return Guard("world", WorldChecks());
-            Finish();
         }
 
-        private IEnumerator WorldChecks()
+        protected override void BeforeWorld() => PrepareWorldFile04();
+
+        protected override IEnumerator WorldChecks()
         {
             yield return Guard("net", NetChecks());
             yield return Guard("world config", WorldConfigChecks());
-            yield return Guard("mods menu", MenuChecks());
+            yield return Guard("mods menu", ModsMenuChecks());
             yield return Guard("pause menu", PauseChecks());
             yield return Guard("activation confirm", ConfirmChecks());
             yield return Guard("console", ConsoleChecks());
@@ -382,20 +341,13 @@ namespace ToolkitSelfTest
             Skip("own-world mark and saves on an online client: the client branch, the client's own slot, the host's mark kept for the session, the mark read when the client next loads that world; SaveNow and BackupMyWorld writing the client's slot", "needs two PCs");
         }
 
-        private void Finish()
+        /// <summary>Before the RESULT line: the window size, then the mod's own config, so a rerun starts the same.</summary>
+        protected override void Restore()
         {
             RestoreWindow();
-            try
-            {   // put the mod's own config back, so a rerun starts the same
-                _cfgToggle.Value = false; _cfgChoice.Value = "Alpha"; _cfgSlider.Value = 5f;
-                if (_wsFlag != null && _wc != null && _wc.IsLoaded) { _wsFlag.Value = false; _wsLevel.Value = _cfgLevel.Value; if (_wsActive != null) _wsActive.Value = false; }
-            }
-            catch (Exception e) { L.LogWarning("[selftest] restore failed: " + e.Message); }
-            L.LogInfo($"[selftest] RESULT {(_fail == 0 ? "PASS" : "FAIL")}: {_pass} passed, {_fail} failed, {_skip} skipped (hands-on)");
-            if (_quit.Value && _auto.Value) StartCoroutine(QuitSoon());
+            _cfgToggle.Value = false; _cfgChoice.Value = "Alpha"; _cfgSlider.Value = 5f;
+            if (_wsFlag != null && _wc != null && _wc.IsLoaded) { _wsFlag.Value = false; _wsLevel.Value = _cfgLevel.Value; if (_wsActive != null) _wsActive.Value = false; }
         }
-
-        private IEnumerator QuitSoon() { yield return new WaitForSecondsRealtime(3f); Application.Quit(); }
 
         // ================================================================== main menu
 
@@ -405,17 +357,7 @@ namespace ToolkitSelfTest
                 $"InSession {Net.InSession}, IsAuthority {Net.IsAuthority}, local players {Net.LocalPlayers.Count}");
             Check("world config (main menu): not active, slot 0", _wc != null && !_wc.IsLoaded && _wc.Slot == 0, $"active {_wc?.IsLoaded}, slot {_wc?.Slot}");
             Check("world config (main menu): Value falls back to the default", _wsLevel != null && _wsLevel.Value == _cfgLevel.Value && _wsFlag.Value == false, $"{_wsLevel?.Value} vs {_cfgLevel.Value}");
-
-            // Game 0.9 opens an Early Access notice over the main menu, which hides the menu until it's closed: close it as a player would.
-            var prompts = UnitySingleton<UIPromptsCanvas>.GetRawInstance();
-            var eaShowing = typeof(UIPromptsCanvas).GetMethod("IsShowingEarlyAccessPrompt", Type.EmptyTypes);
-            var eaHide = typeof(UIPromptsCanvas).GetMethod("HideEarlyAccessPrompt", new[] { typeof(bool) });
-            if (prompts && eaShowing != null && eaHide != null && (bool)eaShowing.Invoke(prompts, null))
-            {
-                Info("the game's Early Access notice is over the main menu (0.9); closing it");
-                eaHide.Invoke(prompts, new object[] { true });
-                yield return null; yield return null;
-            }
+            // Game 0.9's Early Access notice over the main menu: the kit's run closed it before these checks.
             // 0.9 keeps its loading screen up over the menu for a while: the checks and screenshots below need the menu itself.
             yield return WaitFor(() => !LoadingUp(), 60f);
             Check("main menu: the loading screen is gone", !LoadingUp());
@@ -620,7 +562,7 @@ namespace ToolkitSelfTest
         private IEnumerator WorldConfigChecks()
         {
             Check("world config: IsLoaded in a world", _wc.IsLoaded);
-            Check("world config: Slot matches the loaded slot", _wc.Slot == _slot.Value, $"{_wc.Slot} vs {_slot.Value}");
+            Check("world config: Slot matches the loaded slot", _wc.Slot == SaveSlot.Value, $"{_wc.Slot} vs {SaveSlot.Value}");
             var sgm = SaveGameManager.Instance;
             string root = sgm.GetFullSavePath();
             string file = System.IO.Path.GetFullPath(root + "/GameSaves/SaveSlot_" + _wc.Slot + "/Mods/" + Guid + ".cfg");
@@ -645,8 +587,6 @@ namespace ToolkitSelfTest
             Check("world config: no temp file left behind", Directory.Exists(System.IO.Path.GetDirectoryName(file)) && Directory.GetFiles(System.IO.Path.GetDirectoryName(file), Guid + "*").Length == 1,
                 string.Join(", ", Directory.GetFiles(System.IO.Path.GetDirectoryName(file), Guid + "*").Select(System.IO.Path.GetFileName)));
         }
-
-        private PlayerController LocalPc() => LocalPlayerController(0);
 
         // ================================================================== layout of the cloned Mods button
 
@@ -732,13 +672,6 @@ namespace ToolkitSelfTest
             return string.Join("; ", problems);
         }
 
-        private static PlayerController LocalPlayerController(int i)
-        {
-            if (!UnitySingleton<GameInstance>.InstanceExists) return null;
-            var l = UnitySingleton<GameInstance>.Instance.GetLocalPlayerControllers();
-            return l != null && l.Count > i ? l[i] : null;
-        }
-
         private static UIPlayerBasedSandBoxMenuCanvas CanvasFor(PlayerController pc)
             => FindObjectsOfType<UIPlayerBasedSandBoxMenuCanvas>(true).FirstOrDefault(c => c && c.GetPlayerController() == pc && c.bOpen && c.gameObject.activeInHierarchy);
 
@@ -756,7 +689,7 @@ namespace ToolkitSelfTest
             yield return Frames(2);
         }
 
-        private IEnumerator MenuChecks()
+        private IEnumerator ModsMenuChecks()
         {
             var gi = UnitySingleton<GameInstance>.Instance;
             var player = Net.LocalPlayers.FirstOrDefault();
@@ -1337,79 +1270,13 @@ namespace ToolkitSelfTest
             Skip("channel: hello and traffic between a modded host and client; vanilla peer sees nothing", "hands-on, needs two machines");
         }
 
-        // ================================================================== harness
+        // ================================================================== [SelfTest] Only
 
-        private bool SkippedByOnly(string what)
+        protected override string SkipSection(string what)
         {
             var only = _only?.Value?.Trim();
-            if (string.IsNullOrEmpty(only) || what == "world" || what == "world checks") return false;
-            return !only.Split(',').Select(w => w.Trim()).Any(w => w.Length > 0 && what.Contains(w));
+            if (string.IsNullOrEmpty(only)) return null;
+            return only.Split(',').Select(w => w.Trim()).Any(w => w.Length > 0 && what.Contains(w)) ? null : "Only = " + _only.Value;
         }
-
-        internal IEnumerator Guard(string what, IEnumerator e, float limit = 300f)
-        {
-            if (SkippedByOnly(what)) { L.LogInfo($"[selftest] --- {what} --- (not run: Only = {_only.Value})"); yield break; }
-            L.LogInfo($"[selftest] --- {what} ---");
-            float t0 = Time.realtimeSinceStartup;
-            var stack = new Stack<IEnumerator>();
-            stack.Push(e);
-            try
-            {
-                while (stack.Count > 0)
-                {
-                    var top = stack.Peek();
-                    bool more;
-                    try { more = top.MoveNext(); }
-                    catch (Exception ex) { Check($"{what}: runs without exceptions", false, ex.ToString()); yield break; }
-                    if (!more) { stack.Pop(); continue; }
-                    if (Time.realtimeSinceStartup - t0 > limit) { Check($"{what}: finishes within {limit:0} s", false); yield break; }
-                    if (top.Current is IEnumerator nested) { stack.Push(nested); continue; }
-                    yield return top.Current;
-                }
-            }
-            finally
-            {
-                // A section stopped early (timeout, exception, or this Guard itself abandoned by an outer one): dispose what's
-                // left, innermost first, so the tests' finally blocks run their cleanup (a spawned object, the time of day).
-                while (stack.Count > 0)
-                {
-                    var left = stack.Pop();
-                    try { (left as IDisposable)?.Dispose(); }
-                    catch (Exception ex) { Check($"{what}: cleanup after stopping runs without exceptions", false, ex.ToString()); }
-                }
-            }
-        }
-
-        private static void Check(string what, bool ok, string detail = "")
-        {
-            if (ok) _pass++; else _fail++;
-            L.Log(ok ? LogLevel.Info : LogLevel.Error, $"[selftest] {(ok ? "PASS" : "FAIL")} {what}{(string.IsNullOrEmpty(detail) ? "" : ": " + detail)}");
-        }
-
-        private static void Skip(string what, string why = "hands-on") { _skip++; L.LogWarning($"[selftest] SKIP ({why}) {what}"); }
-        private static new void Info(string msg) => L.LogInfo("[selftest] " + msg);
-
-        private static IEnumerator Shot(string name)
-        {
-            yield return new WaitForEndOfFrame();
-            var file = System.IO.Path.Combine(_shotDir, $"{++_shot:00}-{name}.png");
-            ScreenCapture.CaptureScreenshot(file);
-            yield return null; yield return null;
-            Info("screenshot " + file);
-        }
-
-        private static IEnumerator WaitFor(Func<bool> cond, float timeout)
-        {
-            float t0 = Time.realtimeSinceStartup;
-            while (Time.realtimeSinceStartup - t0 < timeout)
-            {
-                bool done;
-                try { done = cond(); } catch { done = false; }
-                if (done) yield break;
-                yield return null;
-            }
-        }
-
-        private static IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
     }
 }

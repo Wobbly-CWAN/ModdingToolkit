@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- In-game self-test for ModdingToolkit. Uses only the toolkit's public API for its assertions. Never released.
+       Derives from the self-test kit (src/ModdingToolkit.Testing): build that first, without WobblyLifeDir
+       (dotnet build src/ModdingToolkit.Testing -c Release), and install it beside the test (tools/selftest/run.sh does).
        Build: dotnet build tests/ToolkitSelfTest -c Release -p:WobblyLifeDir=<a game 1.2 copy with Wobbly Life_EOS_Data> (run-selftest.sh passes GAME_REF_COPY). -->
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>
@@ -14,6 +16,7 @@
     <!-- Game files to compile against (read only): pass -p:WobblyLifeDir=<copy>. -->
     <GameManaged>$(WobblyLifeDir)/Wobbly Life_EOS_Data/Managed</GameManaged>
     <ToolkitDll Condition="'$(ToolkitDll)' == ''">$(MSBuildThisFileDirectory)../../src/ModdingToolkit/bin/Release/net472/ModdingToolkit.dll</ToolkitDll>
+    <KitDll Condition="'$(KitDll)' == ''">$(MSBuildThisFileDirectory)../../src/ModdingToolkit.Testing/bin/Release/net472/ModdingToolkit.Testing.dll</KitDll>
   </PropertyGroup>
 
   <Target Name="NeedGameDir" BeforeTargets="ResolveAssemblyReferences" Condition="'$(WobblyLifeDir)' == ''">
@@ -26,6 +29,7 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" ExcludeAssets="runtime" />
     <Reference Include="ModdingToolkit" HintPath="$(ToolkitDll)" Private="false" />
+    <Reference Include="ModdingToolkit.Testing" HintPath="$(KitDll)" Private="false" />
     <Reference Include="Game" HintPath="$(GameManaged)/Game.dll" Private="false" Publicize="true" />
     <Reference Include="Sandbox" HintPath="$(GameManaged)/Sandbox.dll" Private="false" Publicize="true" />
     <Reference Include="Space" HintPath="$(GameManaged)/Space.dll" Private="false" Publicize="true" />

@@ -1,7 +1,6 @@
 // ToolkitSelfTest: checks for ModdingToolkit 0.4.1's graphics part: ModCameras, ModGraphics, ModPostFx, ModTime and ModPlayer.ShakeCamera
-// (graphics.md section 4). The split-screen checks add a second local player the way LocalPlayerManager does when a pad presses
-// join: the next free local id, the Rewired player of that id, a player profile, then ClientRequestLocalPlayerJoin (private on
-// 0.9.6.5, so all of it goes through reflection). Then it drops that player out again.
+// (graphics.md section 4). The split-screen checks add a second local player with the kit's JoinLocalPlayer (the way
+// LocalPlayerManager does when a pad presses join), then drop that player out again with DropLocalPlayer.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -15,70 +14,7 @@ namespace ToolkitSelfTest
 {
     public partial class SelfTest
     {
-        // ---- split-screen helpers ----
-
-        private static List<PlayerController> LocalControllers() =>
-            UnitySingleton<GameInstance>.Instance.GetPlayerControllers().Where(p => p && p.IsLocal()).ToList();
-
-        private static List<GameplayCamera> GameplayCameras()
-        {
-            var m = UnitySingleton<GameplayCameraManager>.Instance;
-            return m ? m.GetCameras().Where(c => c).ToList() : new List<GameplayCamera>();
-        }
-
-        private static string Rects() => string.Join(" ", GameplayCameras().Select(c => { var r = c.GetCamera().rect; return $"[{r.x:0.##},{r.y:0.##} {r.width:0.##}x{r.height:0.##}]"; }));
-
-        private sealed class Outcome { public bool Ok; }
-
-        private static PlayerController _joined;
-
-        /// <summary>Adds a second local player; true when its controller and camera exist and the viewports split.</summary>
-        private IEnumerator JoinSecondPlayer(Outcome result)
-        {
-            result.Ok = false;
-            var lpmType = typeof(LocalPlayerManager);
-            var lpm = UnitySingleton<LocalPlayerManager>.Instance;
-            var getId = AccessTools.Method(lpmType, "GetAvaliableLocalId");
-            var join = AccessTools.Method(lpmType, "ClientRequestLocalPlayerJoin");
-            var select = AccessTools.Field(lpmType, "LocalPlayerPlayerSelect");
-            if (!lpm || getId == null || join == null || select == null)
-            {
-                Check("split-screen: the game's join members exist", false, $"lpm {(bool)lpm}, id {getId != null}, join {join != null}, select {select != null}");
-                yield break;
-            }
-            var pcs0 = LocalControllers();
-            int cams0 = GameplayCameras().Count;
-            int id = (int)getId.Invoke(lpm, null);
-            var rp = Rewired.ReInput.players.GetPlayer(id);
-            if (id <= 0 || rp == null) { Check("split-screen: a free local id and its Rewired player", false, $"id {id}"); yield break; }
-            PlatformInstance.Instance.SetRewiredPlayerByLocalID(id, rp);
-            int last = SaveGameManager.Instance.GetLastSelectedPlayerSlot();
-            ((Dictionary<int, int>)select.GetValue(null))[id] = last == 0 ? 1 : 0;   // another profile than player 1's
-            join.Invoke(lpm, new object[] { rp });
-            yield return WaitFor(() => LocalControllers().Count > pcs0.Count && GameplayCameras().Count > cams0, 60f);
-            _joined = LocalControllers().FirstOrDefault(p => !pcs0.Contains(p));
-            if (_joined == null) { Check("split-screen: a second local player joins without a pad", false, $"{LocalControllers().Count} players, {GameplayCameras().Count} cameras"); yield break; }
-            // The viewports split once the settings apply (0.9.6.5 waits on a loading screen first).
-            yield return WaitFor(() => GameplayCameras().Select(c => c.GetCamera().rect).Distinct().Count() == GameplayCameras().Count, 30f);
-            result.Ok = GameplayCameras().Select(c => c.GetCamera().rect).Distinct().Count() == GameplayCameras().Count;
-            // A new camera shows a loading screen until it has focus, which switches every camera off: wait it out.
-            float t0 = Time.realtimeSinceStartup;
-            yield return WaitFor(() => !UnitySingleton<UILoadingCanvas>.Instance.IsShowingLoading() && GameplayCameras().All(c => c.GetCamera().enabled), 60f);
-            Info($"split-screen: local id {_joined.GetLocalPlayerid()} joined; {Rects()}; cameras rendering after {Time.realtimeSinceStartup - t0:0.0} s");
-        }
-
-        private IEnumerator DropSecondPlayer(Outcome result)
-        {
-            result.Ok = false;
-            var lpm = UnitySingleton<LocalPlayerManager>.Instance;
-            var dropout = AccessTools.Method(typeof(LocalPlayerManager), "ClientRequestLocalPlayerDropout");
-            if (_joined == null || dropout == null) yield break;
-            int pcs = LocalControllers().Count, cams = GameplayCameras().Count;
-            dropout.Invoke(lpm, new object[] { _joined });
-            yield return WaitFor(() => LocalControllers().Count == pcs - 1 && GameplayCameras().Count == cams - 1, 60f);
-            result.Ok = LocalControllers().Count == pcs - 1 && GameplayCameras().Count == cams - 1;
-            _joined = null;
-        }
+        // The split-screen join and drop (JoinLocalPlayer, DropLocalPlayer, LocalPcs, LocalCameras, ViewportRects) are the kit's.
 
         // ---- order stamps: the game's pre-cull writer, the toolkit's hook, the reflection probes ----
 
@@ -312,8 +248,8 @@ namespace ToolkitSelfTest
             try
             {
                 var joined = new Outcome();
-                yield return JoinSecondPlayer(joined);
-                Check("split-screen: a second local player joins without a pad, with its own viewport", joined.Ok, Rects());
+                yield return JoinLocalPlayer(joined);
+                Check("split-screen: a second local player joins without a pad, with its own viewport", joined.Ok, ViewportRects());
                 if (!joined.Ok) yield break;
                 Info("split-screen: events on the join: " + string.Join(" ", ev));
                 int ia = ev.FindIndex(s => s.StartsWith("added:"));
@@ -357,7 +293,7 @@ namespace ToolkitSelfTest
                 // The leave.
                 ev.Clear();
                 var dropped = new Outcome();
-                yield return DropSecondPlayer(dropped);
+                yield return DropLocalPlayer(dropped);
                 yield return Frames(2);   // the camera object goes at the end of the frame
                 Info("split-screen: events on the leave: " + string.Join(" ", ev));
                 int ir = ev.FindIndex(s => s.StartsWith("removed:"));
@@ -374,7 +310,7 @@ namespace ToolkitSelfTest
             }
             yield return Frames(2);
             Check("postfx: Dispose leaves no volume objects", !UnityEngine.Object.FindObjectsOfType<PostProcessVolume>().Any(v => v.gameObject.name == "ModPostFx selftest tint") && !vol.Active);
-            if (_joined != null) { var again = new Outcome(); yield return DropSecondPlayer(again); }
+            if (LastJoined != null) { var again = new Outcome(); yield return DropLocalPlayer(again); }
         }
     
         // ================================================================== time on a world load
@@ -408,7 +344,7 @@ namespace ToolkitSelfTest
                 if (ModWorld.Kind != WorldKind.MainMenu) { Check("time on a reload: the main menu loads", false, "120 s"); yield break; }
                 Info($"time on a reload: main menu, cycle {ModTime.HasCycle}, time {ModTime.TimeOfDay:0.0}, day {ModTime.IsDay}");
                 yield return new WaitForSecondsRealtime(3f);
-                SaveGameManager.Instance.SetActiveSlot(slot => UnitySingleton<GameInstance>.Instance.Play(false, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), _slot.Value);
+                SaveGameManager.Instance.SetActiveSlot(slot => UnitySingleton<GameInstance>.Instance.Play(false, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), SaveSlot.Value);
                 t0 = Time.realtimeSinceStartup;
                 while (dayAtLoaded == null && Time.realtimeSinceStartup - t0 < 180f) yield return null;
                 if (dayAtLoaded == null) { Check("time on a reload: the island loads again", false, "no ModWorld.Loaded(Island) in 180 s"); yield break; }

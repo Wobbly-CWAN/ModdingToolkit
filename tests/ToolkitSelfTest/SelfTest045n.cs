@@ -443,27 +443,27 @@ namespace ToolkitSelfTest
         private IEnumerator NotifySplitChecks045()
         {
             var joined = new Outcome();
-            yield return JoinSecondPlayer(joined);
+            yield return JoinLocalPlayer(joined);
             if (!joined.Ok) { Skip("notify split: a second local player", "the join didn't work here"); yield break; }
             yield return new WaitForSecondsRealtime(2f);
-            var p2 = Net.PlayerFor(_joined);
+            var p2 = Net.PlayerFor(LastJoined);
             var p1 = Net.LocalPlayers.FirstOrDefault(p => p.LocalPlayerId == 0);
-            if (p2 == null || p1 == null) { Check("notify split: both players", false); yield return DropSecondPlayer(new Outcome()); yield break; }
+            if (p2 == null || p1 == null) { Check("notify split: both players", false); yield return DropLocalPlayer(new Outcome()); yield break; }
             for (int i = 1; i <= 8; i++) ModNotify.Show(this, p2, ModNotifyPlace.Feed, $"Player 2, line {i}");
             ModNotify.Show(this, p2, ModNotifyPlace.UpperCenter, "Lap 1/3");
             ModNotify.Show(this, p1, ModNotifyPlace.Center, "Go!");
             ModPromptAnswer got = null;
             string desc = string.Join("\n", Enumerable.Range(1, 8).Select(i => $"Line {i}: vote for where the next race goes."));
             var h = ModNotify.Prompt(this, p2, "Vote: the next race", desc, new[] { "Harbour sprint", "Mountain climb", "Desert loop", "Space station dash", "City streets", "Island tour, the long way", "Docks figure of eight", "Skip this vote" }, a => got = a);
-            var basic2 = Basic(_joined);
+            var basic2 = Basic(LastJoined);
             yield return WaitFor(() => basic2.IsShowing(), 4f);
             yield return Frames(3);
-            Check("notify split: each player's text is in their own view", FeedShown(_joined).Count == 8 && Shown(_joined, "Upper center") == "Lap 1/3" && Shown((PlayerController)p1.GameController, "Center") == "Go!" && Shown(_joined, "Center") == null,
-                $"p2 feed {FeedShown(_joined).Count}, p2 upper {Shown(_joined, "Upper center")}, p1 center {Shown((PlayerController)p1.GameController, "Center")}");
+            Check("notify split: each player's text is in their own view", FeedShown(LastJoined).Count == 8 && Shown(LastJoined, "Upper center") == "Lap 1/3" && Shown((PlayerController)p1.GameController, "Center") == "Go!" && Shown(LastJoined, "Center") == null,
+                $"p2 feed {FeedShown(LastJoined).Count}, p2 upper {Shown(LastJoined, "Upper center")}, p1 center {Shown((PlayerController)p1.GameController, "Center")}");
             var back = PromptBack(basic2);
             var canvasRt = basic2.GetComponentInParent<Canvas>()?.transform as RectTransform;
             Info($"notify split: player 2's canvas {canvasRt?.rect.size}, prompt frame {back?.sizeDelta}, screen {Screen.width}x{Screen.height}");
-            CheckAboveMinimap("notify split: player 2", _joined);
+            CheckAboveMinimap("notify split: player 2", LastJoined);
             yield return Shot("notify-split-prompt-8");
             var bad = ModNotify.Input(this, p2, "> ", null);
             Check("notify split: player 2 can't type (the keyboard is player 1's)", !bad.Active && bad.Error != null, bad.Error);
@@ -475,13 +475,13 @@ namespace ToolkitSelfTest
             Check("notify split: Close on player 2's prompt answers Closed", got?.How == ModPromptEnd.Closed, got?.ToString());
 
             // Four-way: the smallest views get the 8-choice prompt, the feed and the headline (D67).
-            var joinedAll = new List<PlayerController> { _joined };
+            var joinedAll = new List<PlayerController> { LastJoined };
             for (int n = 0; n < 2; n++)
             {
                 var more = new Outcome();
-                yield return JoinSecondPlayer(more);
+                yield return JoinLocalPlayer(more);
                 if (!more.Ok) break;
-                joinedAll.Add(_joined);
+                joinedAll.Add(LastJoined);
                 yield return new WaitForSecondsRealtime(2f);
             }
             if (joinedAll.Count < 3) Skip("notify split: four players", "the third or fourth join didn't work here");
@@ -489,7 +489,7 @@ namespace ToolkitSelfTest
             {
                 var labels8 = new[] { "Harbour sprint", "Mountain climb", "Desert loop", "Space station dash", "City streets", "Island tour, the long way", "Docks figure of eight", "Skip this vote" };
                 var handles = new List<ModPrompt>();
-                var all = LocalControllers();
+                var all = LocalPcs();
                 foreach (var pc in all)
                 {
                     var mp = Net.PlayerFor(pc);
@@ -523,8 +523,7 @@ namespace ToolkitSelfTest
             }
             for (int i = joinedAll.Count - 1; i >= 0; i--)
             {
-                _joined = joinedAll[i];
-                yield return DropSecondPlayer(new Outcome());
+                yield return DropLocalPlayer(new Outcome(), joinedAll[i]);
                 yield return Frames(5);
             }
         }

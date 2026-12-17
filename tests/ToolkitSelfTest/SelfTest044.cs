@@ -65,7 +65,7 @@ namespace ToolkitSelfTest
             if (!ModMap.Available) yield break;
             Check("map entries: available", ModMap.EntriesAvailable);
             if (!ModMap.EntriesAvailable) yield break;
-            var pc = LocalControllers().FirstOrDefault();
+            var pc = LocalPcs().FirstOrDefault();
             var p1 = Net.LocalPlayers.FirstOrDefault();
             var c0 = ModCameras.All.FirstOrDefault();
             if (pc == null || p1 == null || c0 == null) { Check("map entries: player 1 and its camera", false); yield break; }
@@ -214,7 +214,7 @@ namespace ToolkitSelfTest
         {
             if (!ModMap.EntriesAvailable) yield break;
             var p1 = Net.LocalPlayers.FirstOrDefault();
-            var pc1 = LocalControllers().FirstOrDefault();
+            var pc1 = LocalPcs().FirstOrDefault();
             var c0 = ModCameras.All.FirstOrDefault();
             if (p1 == null || pc1 == null || c0 == null) { Check("map entries split: player 1 and its camera", false); yield break; }
             var colour = new Color(1f, 0f, 1f);
@@ -222,9 +222,9 @@ namespace ToolkitSelfTest
             var sprite = TestSprite(colour);
             var h = ModMap.Add(this, "split filter test", pc1.GetPlayerTransform().position + fwd * 25f, sprite);
             var joined = new Outcome();
-            yield return JoinSecondPlayer(joined);
-            if (!joined.Ok || _joined == null) { Check("map entries split: a second local player joins", false); h.Dispose(); yield break; }
-            var pc2 = _joined;
+            yield return JoinLocalPlayer(joined);
+            if (!joined.Ok || LastJoined == null) { Check("map entries split: a second local player joins", false); h.Dispose(); yield break; }
+            var pc2 = LastJoined;
             var p2 = Net.LocalPlayers.FirstOrDefault(p => !p.Equals(p1));
             var cams = ModCameras.All.ToList();
             var cam1 = cams.FirstOrDefault(c => c.Player != null && c.Player.Equals(p1))?.Camera;
@@ -254,7 +254,7 @@ namespace ToolkitSelfTest
                 f.Dispose();
             }
             var dropped = new Outcome();
-            yield return DropSecondPlayer(dropped);
+            yield return DropLocalPlayer(dropped);
             Check("map entries split: the second player drops out", dropped.Ok);
             h.Dispose();
         }
@@ -267,7 +267,7 @@ namespace ToolkitSelfTest
             Info($"map entries: since the world unloaded, {_addedAfterUnload.Count} added ({gone} of them gone again), {_removedAfterUnload} removed");
             Check("map entries: across a world load, the old world's icons don't come back as entries (EntryAdded only for the new world)",
                 _unloaded && _addedAfterUnload.Count > 50 && gone <= 5, $"{_addedAfterUnload.Count} added, {gone} gone, {_removedAfterUnload} removed");
-            var pc = LocalControllers().FirstOrDefault();
+            var pc = LocalPcs().FirstOrDefault();
             var p1 = Net.LocalPlayers.FirstOrDefault();
             var atms = ModMap.Entries.Where(e => e.Kind == ModMapIconKind.Atm).ToList();
             var field = AccessTools.Field(typeof(ModMapEntry), "Icon");

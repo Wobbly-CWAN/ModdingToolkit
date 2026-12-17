@@ -9,7 +9,10 @@
 // Log lines, all with the "[selftest] " prefix the runners read:
 //   PASS <what>[: detail]    FAIL <what>[: detail]    SKIP (<why>) <what>    --- <section> ---
 //   RESULT PASS|FAIL: N passed, M failed, K skipped        (auto runs only; hands-on runs log "hands-on result: ...")
-// PASS means no check failed. Skips never fail a run.
+// PASS means no check failed. Skips never fail a run. The automatic run's counts include checks made before it starts
+// (in Awake, or a scene handler that threw), so a failure there can't end in RESULT PASS.
+//
+// Split-screen: JoinLocalPlayer adds a local player without a pad (up to four), DropLocalPlayer takes one out again.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -113,11 +116,11 @@ namespace ModdingToolkit.Testing
         {
             yield return Wait(3f);
             yield return CloseEarlyAccessNotice();
-            yield return Guard("main menu", MenuChecks(), WorldLimit);
+            yield return Section("main menu", MenuChecks(), WorldLimit, false);
             var world = new Outcome();
             yield return EnterWorld(SaveSlot.Value, world, BeforeWorld);
             if (!world.Ok) { Finish(); yield break; }
-            yield return Guard("world", WorldChecks(), WorldLimit);
+            yield return Section("world", WorldChecks(), WorldLimit, false);
             Finish();
         }
 
@@ -146,9 +149,9 @@ namespace ModdingToolkit.Testing
 
         private IEnumerator Top(IEnumerator run)
         {
+            // No ResetCounts here: checks made before the run (registration in Awake, a scene handler) count in its RESULT.
             Running = true;
-            ResetCounts();
-            yield return Guard("run", run, float.MaxValue);
+            yield return Section("run", run, float.MaxValue, false);
             if (!_finished) Finish();   // the run threw, or ended without calling Finish
             Running = false;
         }
@@ -161,7 +164,7 @@ namespace ModdingToolkit.Testing
                 {
                     Running = true;
                     ResetCounts();
-                    yield return Guard("hands-on", HandsOn(), WorldLimit);
+                    yield return Section("hands-on", HandsOn(), WorldLimit, false);
                     L.LogInfo($"{Prefix}hands-on result: {_pass} passed, {_fail} failed, {_skip} skipped");
                     Running = false;
                 }
@@ -210,11 +213,27 @@ namespace ModdingToolkit.Testing
         /// Runs a section: unrolls nested IEnumerators, turns an exception into one FAIL line, and stops the section after
         /// <paramref name="limit"/> seconds (default <see cref="SectionLimit"/>). Either way the caller carries on. A Guard
         /// inside another stops when the outer one does, so the outer limit caps the inner one: the automatic run's outer
-        /// sections use <see cref="WorldLimit"/>.
+        /// sections use <see cref="WorldLimit"/>. A section <see cref="SkipSection"/> leaves out logs its line and doesn't run.
         /// </summary>
-        protected IEnumerator Guard(string what, IEnumerator e, float limit = -1f)
+        protected IEnumerator Guard(string what, IEnumerator e, float limit = -1f) => Section(what, e, limit, true);
+
+        /// <summary>
+        /// Whether <see cref="Guard"/> runs a section: null runs it, a reason leaves it out ("--- name --- (not run: reason)").
+        /// For a quick run of a few sections (an "Only" setting of the test's own); the kit's outer sections (the run, main
+        /// menu, world, hands-on) always run. Default: every section runs.
+        /// </summary>
+        protected virtual string SkipSection(string what) => null;
+
+        private IEnumerator Section(string what, IEnumerator e, float limit, bool filtered)
         {
             if (limit < 0f) limit = SectionLimit;
+            string skip = null;
+            if (filtered)
+            {
+                try { skip = SkipSection(what); }
+                catch (Exception ex) { L.LogWarning($"{Prefix}SkipSection(\"{what}\") threw, so the section runs: {ex.Message}"); }
+            }
+            if (skip != null) { L.LogInfo($"{Prefix}--- {what} --- (not run: {skip})"); (e as IDisposable)?.Dispose(); yield break; }
             if (limit < float.MaxValue) L.LogInfo($"{Prefix}--- {what} ---");
             float t0 = Time.realtimeSinceStartup;
             var stack = new Stack<IEnumerator>();
@@ -368,6 +387,182 @@ namespace ModdingToolkit.Testing
 
         /// <summary>The i-th local player's controller (a PlayerController), or null.</summary>
         protected static PlayerController LocalPc(int i = 0) => GameReady.LocalPc(i);
+
+        // ================================================================== split-screen
+
+        /// <summary>The most local players the game takes on one machine.</summary>
+        protected const int MaxLocalPlayers = 4;
+
+        private static readonly List<PlayerController> _joined = new List<PlayerController>();
+
+        /// <summary>This machine's player controllers, in the game's order. Empty when there's no game instance.</summary>
+        protected static List<PlayerController> LocalPcs() => SplitScreen.LocalPcs();
+
+        /// <summary>The game's gameplay cameras, one per local player (the order isn't the players' order).</summary>
+        protected static List<GameplayCamera> LocalCameras() => SplitScreen.Cameras();
+
+        /// <summary>Every gameplay camera's viewport, as "[x,y wxh] ...", for a check's detail.</summary>
+        protected static string ViewportRects() => SplitScreen.Rects();
+
+        /// <summary>The local players <see cref="JoinLocalPlayer"/> added and nobody dropped yet, oldest first.</summary>
+        protected static IReadOnlyList<PlayerController> JoinedPlayers
+        {
+            get { _joined.RemoveAll(p => !p); return _joined.AsReadOnly(); }
+        }
+
+        /// <summary>The local player <see cref="JoinLocalPlayer"/> added last and still in, or null.</summary>
+        protected static PlayerController LastJoined => JoinedPlayers.Count > 0 ? _joined[_joined.Count - 1] : null;
+
+        /// <summary>
+        /// Adds a local player the way the game does when a pad presses join, without a pad: the next free local id, its
+        /// Rewired player, a player profile other than player 1's, then the join request. Up to <see cref="MaxLocalPlayers"/>
+        /// in all. Waits for the new controller and camera (60 s), for the viewports to split (30 s; 0.9.6.5 shows a loading
+        /// screen first), for every camera to render again (60 s) and, where ModCameras works, for it to list every camera
+        /// (10 s). <paramref name="result"/> is true once the new player is in with its own viewport; <see cref="LastJoined"/>
+        /// is that player. A missing game member, no free id or no new player logs a FAIL.
+        /// </summary>
+        protected static IEnumerator JoinLocalPlayer(Outcome result)
+        {
+            result.Ok = false;
+            float t0 = Time.realtimeSinceStartup;
+            var before = LocalPcs();
+            if (before.Count >= MaxLocalPlayers)
+            {
+                Check("split-screen: a free local id and its Rewired player", false, $"already {before.Count} local players");
+                yield break;
+            }
+            int cams0 = LocalCameras().Count;
+            string failed, detail;
+            try { SplitScreen.RequestJoin(out failed, out detail); }
+            catch (Exception e) { failed = "split-screen: the join request runs without exceptions"; detail = e.ToString(); }
+            if (failed != null) { Check(failed, false, detail); yield break; }
+            yield return WaitFor(() => LocalPcs().Count > before.Count && LocalCameras().Count > cams0, 60f);
+            var pc = LocalPcs().FirstOrDefault(p => !before.Contains(p));
+            if (pc == null)
+            {
+                Check("split-screen: a local player joins without a pad", false, $"{LocalPcs().Count} players, {LocalCameras().Count} cameras");
+                yield break;
+            }
+            _joined.Add(pc);
+            // The viewports split once the settings apply (0.9.6.5 waits on a loading screen first).
+            yield return WaitFor(SplitScreen.ViewportsSplit, 30f);
+            result.Ok = SplitScreen.ViewportsSplit();
+            // A new camera shows a loading screen until it has focus, which switches every camera off: wait it out.
+            float t1 = Time.realtimeSinceStartup;
+            yield return WaitFor(SplitScreen.AllRendering, 60f);
+            Info($"split-screen: local id {SplitScreen.LocalId(pc)} joined; {ViewportRects()}; cameras rendering after {Time.realtimeSinceStartup - t1:0.0} s");
+            if (ModCameras.Available) yield return WaitFor(() => ModCameras.All.Count == LocalCameras().Count, 10f);
+            result.Seconds = Time.realtimeSinceStartup - t0;
+        }
+
+        /// <summary>
+        /// Takes a local player out again, as the game's drop-out does: <paramref name="pc"/>, or <see cref="LastJoined"/>
+        /// when null. Never local player 1. Waits for one controller and one camera fewer (60 s); <paramref name="result"/>
+        /// says whether they went. Nothing to drop, or the game's drop-out member missing, ends with false and no line.
+        /// </summary>
+        protected static IEnumerator DropLocalPlayer(Outcome result, PlayerController pc = null)
+        {
+            result.Ok = false;
+            float t0 = Time.realtimeSinceStartup;
+            if (pc == null) pc = LastJoined;
+            if (!pc || pc == LocalPc(0)) yield break;
+            int pcs = LocalPcs().Count, cams = LocalCameras().Count;
+            bool asked;
+            try { asked = SplitScreen.RequestDropout(pc); }
+            catch (Exception e) { Check("split-screen: the drop-out request runs without exceptions", false, e.ToString()); asked = false; }
+            _joined.Remove(pc);
+            if (!asked) yield break;
+            yield return WaitFor(() => LocalPcs().Count == pcs - 1 && LocalCameras().Count == cams - 1, 60f);
+            result.Ok = LocalPcs().Count == pcs - 1 && LocalCameras().Count == cams - 1;
+            result.Seconds = Time.realtimeSinceStartup - t0;
+        }
+
+        /// <summary>Drops every player <see cref="JoinLocalPlayer"/> added, newest first. For cleanup after a split-screen section.</summary>
+        protected static IEnumerator DropJoinedPlayers()
+        {
+            while (LastJoined != null)
+            {
+                var pc = LastJoined;
+                yield return DropLocalPlayer(new Outcome(), pc);
+                _joined.Remove(pc);
+                yield return Frames(2);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The split-screen helpers' game calls. LocalPlayerManager's members are private on some builds (the join request on
+    /// 0.9.6.5), so they go through reflection; the rest is public on every build.
+    /// </summary>
+    internal static class SplitScreen
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static List<PlayerController> LocalPcs()
+        {
+            if (!UnitySingleton<GameInstance>.InstanceExists) return new List<PlayerController>();
+            var all = UnitySingleton<GameInstance>.Instance.GetPlayerControllers();
+            return all == null ? new List<PlayerController>() : all.Where(p => p && p.IsLocal()).ToList();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static List<GameplayCamera> Cameras()
+        {
+            var m = UnitySingleton<GameplayCameraManager>.Instance;
+            return m ? m.GetCameras().Where(c => c).ToList() : new List<GameplayCamera>();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static string Rects() =>
+            string.Join(" ", Cameras().Select(c => { var r = c.GetCamera().rect; return $"[{r.x:0.##},{r.y:0.##} {r.width:0.##}x{r.height:0.##}]"; }));
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool ViewportsSplit()
+        {
+            var cams = Cameras();
+            return cams.Select(c => c.GetCamera().rect).Distinct().Count() == cams.Count;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool AllRendering() =>
+            !UnitySingleton<UILoadingCanvas>.Instance.IsShowingLoading() && Cameras().All(c => c.GetCamera().enabled);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static int LocalId(PlayerController pc) => pc ? pc.GetLocalPlayerid() : -1;
+
+        /// <summary>Starts a join. When it can't, <paramref name="failed"/> is the FAIL line's check and <paramref name="detail"/> its detail.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void RequestJoin(out string failed, out string detail)
+        {
+            failed = detail = null;
+            var lpmType = typeof(LocalPlayerManager);
+            var lpm = UnitySingleton<LocalPlayerManager>.Instance;
+            var getId = AccessTools.Method(lpmType, "GetAvaliableLocalId");
+            var join = AccessTools.Method(lpmType, "ClientRequestLocalPlayerJoin");
+            var select = AccessTools.Field(lpmType, "LocalPlayerPlayerSelect");
+            if (!lpm || getId == null || join == null || select == null)
+            {
+                failed = "split-screen: the game's join members exist";
+                detail = $"lpm {(bool)lpm}, id {getId != null}, join {join != null}, select {select != null}";
+                return;
+            }
+            int id = (int)getId.Invoke(lpm, null);
+            var rp = id > 0 ? Rewired.ReInput.players.GetPlayer(id) : null;
+            if (id <= 0 || rp == null) { failed = "split-screen: a free local id and its Rewired player"; detail = $"id {id}"; return; }
+            PlatformInstance.Instance.SetRewiredPlayerByLocalID(id, rp);
+            int last = SaveGameManager.Instance.GetLastSelectedPlayerSlot();
+            ((Dictionary<int, int>)select.GetValue(null))[id] = last == 0 ? 1 : 0;   // another profile than player 1's
+            join.Invoke(lpm, new object[] { rp });
+        }
+
+        /// <summary>Asks the game to drop a local player out; false when its drop-out member is missing.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool RequestDropout(PlayerController pc)
+        {
+            var dropout = AccessTools.Method(typeof(LocalPlayerManager), "ClientRequestLocalPlayerDropout");
+            if (dropout == null) return false;
+            dropout.Invoke(UnitySingleton<LocalPlayerManager>.Instance, new object[] { pc });
+            return true;
+        }
     }
 
     /// <summary>The kit's game calls, each in its own method so a member missing on one build fails only that call.</summary>

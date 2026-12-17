@@ -81,7 +81,7 @@ namespace ToolkitSelfTest
             try
             {
                 string root = SaveGameManager.Instance.GetFullSavePath();
-                string dir = System.IO.Path.GetFullPath(root + "/GameSaves/SaveSlot_" + _slot.Value + "/Mods");
+                string dir = System.IO.Path.GetFullPath(root + "/GameSaves/SaveSlot_" + SaveSlot.Value + "/Mods");
                 string file = System.IO.Path.Combine(dir, Guid + ".cfg");
                 string text = File.Exists(file) ? File.ReadAllText(file) : "";
                 if (text.Contains("[Bad]")) { Info("0.4: the world file already has a [Bad] section"); return; }
@@ -130,7 +130,7 @@ namespace ToolkitSelfTest
             Check("ModWorld: free roam on the island", ModWorld.IsFreeRoam);
             yield return WaitFor(() => ModWorld.IsFreemode, 3f);
             Check("ModWorld: freemode on the island", ModWorld.IsFreemode);
-            Check("ModWorld: SaveSlot is the loaded slot", ModWorld.SaveSlot == _slot.Value, $"{ModWorld.SaveSlot} vs {_slot.Value}");
+            Check("ModWorld: SaveSlot is the loaded slot", ModWorld.SaveSlot == SaveSlot.Value, $"{ModWorld.SaveSlot} vs {SaveSlot.Value}");
             int um = _worldEvents.IndexOf("Unloading MainMenu"), li = _worldEvents.IndexOf("Loaded Island");
             Check("ModWorld: inside Unloading, Kind still reads the world that's ending", _kindInUnloading.Contains("MainMenu saw MainMenu") && _kindInUnloading.All(x => x.Split(' ')[0] == x.Split(' ')[2]), string.Join(", ", _kindInUnloading));
             Check("ModWorld: a scope's undo at unload still sees the world that's ending", _kindInMenuUndo == "MainMenu", _kindInMenuUndo);
@@ -181,7 +181,7 @@ namespace ToolkitSelfTest
             yield return Frames(2);
 
             // Values the settings don't accept, loaded from the file
-            string file = System.IO.Path.GetFullPath(SaveGameManager.Instance.GetFullSavePath() + "/GameSaves/SaveSlot_" + _slot.Value + "/Mods/" + Guid + ".cfg");
+            string file = System.IO.Path.GetFullPath(SaveGameManager.Instance.GetFullSavePath() + "/GameSaves/SaveSlot_" + SaveSlot.Value + "/Mods/" + Guid + ".cfg");
             Check("world values: a good value in the same section loads from the file (so the checks below read it)", _wsInRange.Value == 7, _wsInRange.Value.ToString());
             Check("world values: an out-of-range value in the file loads as the default, not clamped", _wsOutOfRange.Value == 5, _wsOutOfRange.Value.ToString());
             Check("world values: an unreadable value loads as the default", _wsGarbage.Value == 3, _wsGarbage.Value.ToString());

@@ -50,5 +50,7 @@
     <Reference Include="Game" HintPath="$(GameManagedDir)/Game.dll" Private="false" Publicize="$(PublicizeGame)" />
     <Reference Include="HawkNetworking" HintPath="$(GameManagedDir)/HawkNetworking.dll" Private="false" Publicize="$(PublicizeGame)" />
     <Reference Include="Utils" HintPath="$(GameManagedDir)/Utils.dll" Private="false" Publicize="$(PublicizeGame)" />
+    <!-- Rewired: the split-screen helpers hand the game a Rewired player for the new local id. Not publicized: public use only. -->
+    <Reference Include="Rewired_Core" HintPath="$(GameManagedDir)/Rewired_Core.dll" Private="false" />
   </ItemGroup>
 </Project>

@@ -137,7 +137,7 @@ namespace ToolkitSelfTest
             if (_menuIcon != null) Check("map: the main menu's icon ended when the island loaded", !_menuIcon.Active, _menuIcon.ToString());
             Check("map: the island has a map (HasMap)", ModMap.HasMap);
             var renderer = MapRenderer();
-            var pc = LocalControllers().FirstOrDefault();
+            var pc = LocalPcs().FirstOrDefault();
             var p1 = Net.LocalPlayers.FirstOrDefault();
             var c0 = ModCameras.All.FirstOrDefault();
             if (!renderer || pc == null || p1 == null || c0 == null || RendererIcons == null)
@@ -302,7 +302,7 @@ namespace ToolkitSelfTest
         {
             if (!ModMap.Available) yield break;
             var p1 = Net.LocalPlayers.FirstOrDefault();
-            var pc1 = LocalControllers().FirstOrDefault();
+            var pc1 = LocalPcs().FirstOrDefault();
             var c0 = ModCameras.All.FirstOrDefault();
             if (p1 == null || pc1 == null || c0 == null) { Check("map split: player 1 and its camera", false); yield break; }
             var candidates = new[] { new Color(1f, 0f, 1f), new Color(0f, 1f, 1f), new Color(1f, 0f, 0f), new Color(0f, 0f, 1f) };
@@ -312,9 +312,9 @@ namespace ToolkitSelfTest
             Sprite sprite = null;
             ModMapIcon h = null;
             var joined = new Outcome();
-            yield return JoinSecondPlayer(joined);
-            if (!joined.Ok || _joined == null) { Check("map split: a second local player joins", false); yield break; }
-            var pc2 = _joined;
+            yield return JoinLocalPlayer(joined);
+            if (!joined.Ok || LastJoined == null) { Check("map split: a second local player joins", false); yield break; }
+            var pc2 = LastJoined;
             var cams = ModCameras.All.ToList();
             var cam1 = cams.FirstOrDefault(c => c.Player != null && c.Player.Equals(p1))?.Camera;
             var p2 = Net.LocalPlayers.FirstOrDefault(p => !p.Equals(p1));
@@ -355,7 +355,7 @@ namespace ToolkitSelfTest
             }
             int mask2 = (int)PlayerVisibilityRenderer.GetPlayerMask(pc2);
             var dropped = new Outcome();
-            yield return DropSecondPlayer(dropped);
+            yield return DropLocalPlayer(dropped);
             Check("map split: the second player drops out", dropped.Ok);
             yield return new WaitForSecondsRealtime(1.2f);
             if (h != null)
@@ -370,14 +370,14 @@ namespace ToolkitSelfTest
             // An icon added with one player, then a player joins: they get it too.
             var late = ModMap.Add(this, "late", at, TestSprite(Color.white));
             var again = new Outcome();
-            yield return JoinSecondPlayer(again);
-            if (again.Ok && _joined != null)
+            yield return JoinLocalPlayer(again);
+            if (again.Ok && LastJoined != null)
             {
                 yield return new WaitForSecondsRealtime(1.2f);
                 var li = GameIcon(late.Sprite());
-                Check("map split: a local player who joins later sees the every-player icons", li && li.IsVisible(_joined), li ? li.GetPlayerVisibility().ToString() : "not registered");
+                Check("map split: a local player who joins later sees the every-player icons", li && li.IsVisible(LastJoined), li ? li.GetPlayerVisibility().ToString() : "not registered");
                 var d = new Outcome();
-                yield return DropSecondPlayer(d);
+                yield return DropLocalPlayer(d);
             }
             else Check("map split: a second local player joins again", false);
             late.Dispose();
@@ -394,14 +394,14 @@ namespace ToolkitSelfTest
             {
                 Info($"map: during the loading screen into the island HasMap read {_waitHadMap}");
                 var wi = GameIcon(_waitIcon.Sprite());
-                var pc0 = LocalControllers().FirstOrDefault();
+                var pc0 = LocalPcs().FirstOrDefault();
                 Check("map: an icon added during a loading screen shows once the new world's map is there", _waitIcon.Active && wi && pc0 && wi.IsVisible(pc0),
                     $"{_waitIcon}; registered {(bool)wi}");
                 _waitIcon.Dispose();
             }
             var renderer = MapRenderer();
             Info($"map: the map renderer {(renderer && renderer.GetInstanceID() != _rendererBefore ? "is a new one" : "is the same one")} after the world load");
-            var pc = LocalControllers().FirstOrDefault();
+            var pc = LocalPcs().FirstOrDefault();
             var sprite = TestSprite(Color.cyan);
             var h = ModMap.Add(this, "after reload", pc ? pc.GetPlayerTransform().position : Vector3.zero, sprite);
             yield return Frames(4);
