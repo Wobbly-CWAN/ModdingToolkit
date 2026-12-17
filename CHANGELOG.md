@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.5 (unreleased)
+## 0.4.5 (2026-12-17)
 
 The message layer and typed messages. Nothing public from 0.4.4 changed.
 
@@ -18,7 +18,7 @@ The message layer and typed messages. Nothing public from 0.4.4 changed.
 - **`ModChannel.MaxMessageSize`:** what a channel takes from other machines, 1000 bytes to 1 MB (64 KB by default).
 - **The message layer:** between 0.4.5 machines every channel send, raw ones included, goes through a paced outbox per machine, so a burst can't overrun the game's transport (on the Crossplay exe an overrun disconnects the player). Sends to older toolkits go out as before, unpaced.
   - Between 0.4.5 machines messages go as plain frames, up to 1000 bytes, and can carry the target player.
-  - Ordered, recovered delivery of messages up to 1 MB is built in, but stays off until the two-PC test: hidden option `Network/OrderedDelivery`.
+  - Ordered, recovered delivery of messages up to 1 MB is built in and passed a two-PC test over the game's direct-IP connection, but stays off by default until it's tested on the Steam and Crossplay connections: hidden option `Network/OrderedDelivery`.
   - Older toolkits get the same frames as before.
 - **`ModNotify`: text on a player's screen, prompts and an input line,** in that player's own view (split-screen too), in the game's font:
   - `Show(mod, player, place, text, options)`: the **feed** (8 lines at the left above the minimap, newest at the bottom, each fading after its own time), **Center** (one message, like a countdown) or **UpperCenter** (one headline). A new message in Center or UpperCenter replaces the old. `Seconds` (0: until cleared) and `Color` options; `Clear(mod, player, place)` takes off only that mod's text.
