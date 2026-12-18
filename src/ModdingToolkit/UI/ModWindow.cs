@@ -73,10 +73,10 @@ namespace ModdingToolkit
             Active = false;
             How = how;
             if (error != null) Error = error;
+            KitWindows.Forget(this);   // first: the view's Destroy looks at the windows still open
             try { View?.Destroy(); }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("Closing a kit window failed: " + e); }
             View = null;
-            KitWindows.Forget(this);
             if (Done != null) Callbacks.Guard(Mod, $"window '{title}' done", () => Done(this));
         }
     }

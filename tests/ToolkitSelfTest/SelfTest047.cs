@@ -20,8 +20,26 @@ namespace ToolkitSelfTest
         private float _hMax = 4f;
         private int _hSetMax, _bhCalls, _bhSlot = -99, _hSectionBuilds;
         private Action<ModHostContext> _bhHandler;
+        private bool _bhSawCurrent;
 
         private bool _wCheck; private float _wSlide = 1f; private int _wSlideSets; private string _wText = "", _wNum = "5";
+        private string _wSubText = "";
+        private bool _wInputBefore, _wCursorBefore;
+
+        /// <summary>The open Tab menu's canvas group takes input and shows (or there's no group: nothing muted it).</summary>
+        private static bool MenuGroupLive047()
+        {
+            var c = FindObjectsOfType<UIPlayerBasedSandBoxMenuCanvas>().FirstOrDefault(x => x && x.gameObject.activeInHierarchy);
+            var g = c ? c.GetComponent<CanvasGroup>() : null;
+            return c && (!g || (g.interactable && g.blocksRaycasts && g.alpha > 0.99f));
+        }
+
+        private static string MenuGroupText047()
+        {
+            var c = FindObjectsOfType<UIPlayerBasedSandBoxMenuCanvas>().FirstOrDefault(x => x && x.gameObject.activeInHierarchy);
+            var g = c ? c.GetComponent<CanvasGroup>() : null;
+            return !c ? "no menu canvas" : !g ? "no group" : $"interactable {g.interactable}, raycasts {g.blocksRaycasts}, alpha {g.alpha}";
+        }
         private int _wBuilds, _wListBuilds, _wPicks, _wDone, _w2Builds; private ModWindowEnd _wHow; private MenuListItem _wPicked;
         private ModWindow _wSeenWindow; private ModPlayer _wSeenPlayer;
         private readonly List<MenuListItem> _wItems = new List<MenuListItem>();
@@ -29,7 +47,7 @@ namespace ToolkitSelfTest
         private void Awake047()
         {
             Reg("ModHostSetup.AddSection", () => ModHostSetup.AddSection(this, HostTitle, BuildHostSection, () => _hReason));
-            _bhHandler = ctx => { _bhCalls++; _bhSlot = ctx.Slot; if (_bhCancel) ctx.Cancel("ST cancelled"); };
+            _bhHandler = ctx => { _bhCalls++; _bhSlot = ctx.Slot; _bhSawCurrent = ModHostSetup.Current == ctx; if (_bhCancel) ctx.Cancel("ST cancelled"); };
             Reg("ModHostSetup.BeforeHost", () => ModHostSetup.BeforeHost += _bhHandler);
             for (int i = 1; i <= 6; i++)
             {
@@ -54,6 +72,31 @@ namespace ToolkitSelfTest
 
         // ================================================================== main menu: the custom game window
 
+        /// <summary>The World page's tree, two levels below each layout parent: names, active, positions, sizes, layout groups.</summary>
+        private static string DumpColumn047(Transform t, int depth = 0)
+        {
+            if (!t || depth > 6) return "";
+            var rt = t as RectTransform;
+            var sb = new System.Text.StringBuilder();
+            sb.Append("\n" + new string(' ', depth * 2) + t.name + (t.gameObject.activeSelf ? "" : " (off)"));
+            if (rt) sb.Append($" pos {rt.anchoredPosition} size {rt.rect.width:0}x{rt.rect.height:0} anchors {rt.anchorMin}-{rt.anchorMax} pivot {rt.pivot}");
+            var lg = t.GetComponent<UnityEngine.UI.HorizontalOrVerticalLayoutGroup>();
+            if (lg) sb.Append($" [{lg.GetType().Name} spacing {lg.spacing} pad {lg.padding.top}/{lg.padding.bottom} align {lg.childAlignment} ctrlH {lg.childControlHeight} expandH {lg.childForceExpandHeight} reverse {lg.reverseArrangement}]");
+            var csf = t.GetComponent<UnityEngine.UI.ContentSizeFitter>();
+            if (csf) sb.Append($" [fitter {csf.horizontalFit}/{csf.verticalFit}]");
+            var le = t.GetComponent<UnityEngine.UI.LayoutElement>();
+            if (le) sb.Append($" [element ignore {le.ignoreLayout} minH {le.minHeight} prefH {le.preferredHeight}]");
+            var img = t.GetComponent<UnityEngine.UI.Image>();
+            if (img) sb.Append($" [image {(img.sprite ? img.sprite.name : "none")} on {img.enabled}]");
+            var b = t.GetComponent<UnityEngine.UI.Button>();
+            if (b) sb.Append(" [button " + string.Join(",", Enumerable.Range(0, b.onClick.GetPersistentEventCount()).Select(i => b.onClick.GetPersistentMethodName(i))) + "]");
+            if (t.name.Contains("(ModdingToolkit)") || (t.parent && t.parent.name.Contains("(ModdingToolkit)")) || t.name == "Tutorial" || (t.parent && t.parent.name == "Tutorial")) sb.Append(" {" + string.Join(",", t.GetComponents<Component>().Where(c => c).Select(c => c.GetType().Name)) + "}");
+            var tx = t.GetComponent<TMPro.TMP_Text>();
+            if (tx) sb.Append($" [text '{tx.text}']");
+            foreach (Transform c in t) sb.Append(DumpColumn047(c, depth + 1));
+            return sb.ToString();
+        }
+
         private IEnumerator HostSetupChecks047()
         {
             Check("custom game: ModHostSetup.Available on this game", ModHostSetup.Available);
@@ -63,9 +106,57 @@ namespace ToolkitSelfTest
             if (!wc || !ModHostSetup.Available) yield break;
             var mm = FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
             bool mmShown = mm && mm.gameObject.activeInHierarchy;
-            wc.Show();
-            yield return Frames(3);
+            // Go to the World page as the player does (the main page's Play World: the camera moves, the pages swap).
+            bool navigated = false;
+            if (mm && mmShown)
+            {
+                mm.OnPlayButtonClicked();
+                float t0 = Time.unscaledTime;
+                while (Time.unscaledTime - t0 < 8f && !wc.IsShowing()) yield return null;
+                navigated = wc.IsShowing();
+                yield return Wait(2f);   // the camera move and the fades
+            }
+            if (!navigated) { Info("custom game: Play World didn't bring the World page; showing it directly"); wc.Show(); yield return Frames(3); }
             Check("custom game: the World page shows a \"Custom Game\" button once a section is registered", KitProbe.HostSetupButtonShown);
+            var clone = wc.GetComponentsInChildren<UnityEngine.UI.Button>(true).FirstOrDefault(b => b.name.EndsWith("(ModdingToolkit)"));
+            Transform cloneUnit = clone ? clone.transform : null;
+            while (cloneUnit && cloneUnit.parent && !cloneUnit.name.EndsWith("(ModdingToolkit)")) cloneUnit = cloneUnit.parent;
+            if (!cloneUnit && clone) cloneUnit = clone.transform;
+            Info("custom game: World page layout with the button: " + DumpColumn047(wc.transform));
+            yield return Frames(2);
+            string cloneLabel = clone ? clone.GetComponentInChildren<TMPro.TMP_Text>(true)?.text : null;
+            Check("custom game: the button reads \"Custom Game\"", cloneLabel == "Custom Game", cloneLabel);
+            var cloneRt = cloneUnit as RectTransform;
+            var screen = cloneUnit && cloneUnit.parent ? cloneUnit.parent.GetComponent<UnityEngine.UI.VerticalLayoutGroup>() : null;
+            Check("custom game: the button is a row of the World page's column (not inside another button's row)", screen, cloneUnit ? cloneUnit.parent?.name : "no button");
+            if (cloneRt && screen)
+            {
+                // Every row of the column stays inside the page, and none overlaps the next.
+                var corners = new Vector3[4];
+                var rects = new List<Rect>();
+                foreach (Transform c in screen.transform)
+                {
+                    if (!c.gameObject.activeInHierarchy) continue;
+                    ((RectTransform)c).GetWorldCorners(corners);
+                    rects.Add(new Rect(corners[0].x, corners[0].y, corners[2].x - corners[0].x, corners[2].y - corners[0].y));
+                }
+                ((RectTransform)wc.transform).GetWorldCorners(corners);
+                float pageBottom = corners[0].y, pageTop = corners[2].y;
+                bool inside = rects.All(r => r.yMin >= pageBottom - 0.5f && r.yMax <= pageTop + 0.5f);
+                bool apart = true;
+                for (int i = 1; i < rects.Count; i++) if (rects[i].yMax > rects[i - 1].yMin + 0.5f) apart = false;
+                Check("custom game: the World page's column stays inside the page with the button, its rows apart", inside && apart,
+                    string.Join(" ", rects.Select(r => $"[{r.yMin:0}..{r.yMax:0}]")) + $" page {pageBottom:0}..{pageTop:0}");
+            }
+            if (cloneUnit)
+            {
+                cloneUnit.gameObject.SetActive(false);
+                yield return Frames(3);
+                Info("custom game: World page layout without it: " + DumpColumn047(wc.transform));
+                yield return Shot("047-world-page-vanilla");
+                cloneUnit.gameObject.SetActive(true);
+                yield return Frames(3);
+            }
             var host = wc.GetComponentsInChildren<UnityEngine.UI.Button>(true).FirstOrDefault(b => !b.name.EndsWith("(ModdingToolkit)") && Enumerable.Range(0, b.onClick.GetPersistentEventCount()).Any(i => b.onClick.GetPersistentMethodName(i) == "OnHostButtonClicked"));
             Check("custom game: the game's Host button is still there, active, with its own handler", host && host.gameObject.activeInHierarchy);
             yield return Shot("047-world-page");
@@ -153,9 +244,16 @@ namespace ToolkitSelfTest
             Check("custom game: Cancel on a context sets Cancelled and its reason once", Probe(() => { probeCtx.Cancel("ST late"); probeCtx.Cancel("ST later"); return probeCtx.Cancelled && probeCtx.CancelReason == "ST late"; }));
             ModHostSetup.BeforeHost -= _bhHandler;
             ModHostSetup.BeforeHost += _bhHandler;
+            Check("custom game: Current is already the context while BeforeHost runs", _bhSawCurrent);
+
+            // A hosting that never happened (the game's Play returned early): the World page shows again on the main menu.
+            wc.Show(); yield return Frames(2);
+            Check("custom game: the World page showing again before the main menu was left clears Current", ModHostSetup.Current == null && !ModHostSetup.IsCustomSession);
+            KitProbe.HostSetupSlotChosenNoPlay();   // set again, for the world check that the kit's own Play clears it
 
             wc.Hide();
             if (mmShown && mm && !mm.gameObject.activeInHierarchy) mm.Show();
+            else if (navigated && mm) mm.Show();   // back to the main page (camera too)
             yield return Frames(3);
             Info("custom game: the kit's own offline Play next must clear Current (checked in the world)");
         }
@@ -179,7 +277,7 @@ namespace ToolkitSelfTest
             p.AddInput("ST Window text", () => _wText, t => _wText = t, new MenuInputOptions { Placeholder = "ST type here", Validate = t => t == "bad" ? "ST not that" : null });
             p.AddInput("ST Window number", () => _wNum, t => _wNum = t, new MenuInputOptions { NumbersOnly = true, MaxLength = 3 });
             p.AddToggle("ST Window toggle", () => _wCheck, v => _wCheck = v);
-            p.AddSubMenu("ST Window sub", s => s.AddButton("ST Window sub button", () => _wPicks += 10));
+            p.AddSubMenu("ST Window sub", s => { s.AddButton("ST Window sub button", () => _wPicks += 10); s.AddInput("ST Window sub text", () => _wSubText, t => _wSubText = t); });
             p.AddGamePage("ST Window game page", pl => null);
         }
 
@@ -208,6 +306,8 @@ namespace ToolkitSelfTest
             var tabs = new List<ModWindowTab> { new ModWindowTab("ST Rows", WindowRowsTab), new ModWindowTab("ST List", WindowListTab, _iconPng), new ModWindowTab("ST Empty", p => p.AddList(new List<MenuListItem>(), null, new MenuListOptions { Empty = "ST nobody" })) };
             Check("windows: ModWindowTab keeps its title, build and icon", tabs[1].Title == "ST List" && tabs[1].Build != null && tabs[1].Icon == _iconPng);
             _wDone = 0;
+            var imBefore = (p1.GameController as PlayerController)?.GetPlayerControllerInputManager();
+            _wInputBefore = imBefore != null && imBefore.IsGameplayInputEnabled(); _wCursorBefore = imBefore != null && imBefore.IsCursorVisible();
             var w = ModUI.OpenWindow(this, p1, "ST Window", tabs, x => { _wDone++; _wHow = x.How; }, new ModWindowOptions { Size = ModWindowSize.Large });
             yield return Frames(3);
             Check("windows: OpenWindow with tabs opens an active window for the player", w.Active && w.How == ModWindowEnd.Failed && w.Error == null && w.Mod == this && w.Player == p1 && KitProbe.Window(p1) == w,
@@ -250,6 +350,34 @@ namespace ToolkitSelfTest
             Check("windows: NumbersOnly drops letters and MaxLength cuts", err == null && _wNum == "123", $"{err} '{_wNum}'");
             Check("windows: ModNotify.IsTyping is false once typing ended", !ModNotify.IsTyping);
 
+            // The real key path (KitField.Tick, then KitKeys in the same frame): a press opens the field, keys type, Enter keeps
+            // the text once and doesn't press the row again; Esc drops it and doesn't also go back; a pad's B ends it.
+            KitProbe.Press(p1, "ST Window text"); yield return Frames(1);
+            Check("windows: a press opens the input row's field on the keys", KitProbe.FieldOpen("ST Window text"));
+            KitProbe.FeedKeys("\b\b\b\b\bkeys"); yield return null;
+            KitProbe.FeedKeys("", KeyCode.Return); yield return Frames(3);
+            Check("windows: typed keys and Enter set the text once, and Enter doesn't reopen the field or act again", _wText == "keys" && !KitProbe.FieldOpen("ST Window text") && w.Active && KitProbe.Depth(p1) == 1,
+                $"'{_wText}', open {KitProbe.FieldOpen("ST Window text")}, active {w.Active}, depth {KitProbe.Depth(p1)}");
+            KitProbe.Press(p1, "ST Window sub"); yield return Frames(2);
+            KitProbe.Press(p1, "ST Window sub text"); yield return Frames(1);
+            KitProbe.FeedKeys("zz", KeyCode.Escape); yield return Frames(3);
+            Check("windows: Esc drops the field's text and only closes the field (the page stays)", !KitProbe.FieldOpen("ST Window sub text") && w.Active && KitProbe.Depth(p1) == 2 && _wSubText == "",
+                $"open {KitProbe.FieldOpen("ST Window sub text")}, depth {KitProbe.Depth(p1)}, text '{_wSubText}'");
+            KitProbe.Press(p1, "ST Window sub text"); yield return Frames(1);
+            KitProbe.FeedPad(p1, "B"); yield return Frames(3);
+            Check("windows: a pad's B ends a field typed on the keys (and only that)", !KitProbe.FieldOpen("ST Window sub text") && w.Active && KitProbe.Depth(p1) == 2, $"depth {KitProbe.Depth(p1)}");
+            KitProbe.FeedPad(p1, "B"); yield return Frames(3);
+            Check("windows: a pad's B (the real read) goes back a page", w.Active && KitProbe.Depth(p1) == 1, $"depth {KitProbe.Depth(p1)}");
+            KitProbe.Press(p1, "ST Window number"); yield return Frames(1);
+            KitProbe.FeedKeys("\b\b\b-1-.2", KeyCode.Return); yield return Frames(2);
+            Check("windows: NumbersOnly on the keys takes one leading '-' and one '.'", _wNum == "-1.", $"'{_wNum}'");
+            err = KitProbe.PadType(p1, "ST Window number", "9.8.7");
+            Check("windows: NumbersOnly applies to the on-screen keyboard's text too", err == null && _wNum == "9.8", $"{err} '{_wNum}'");
+            err = KitProbe.PadType(p1, "ST Window number", "a1b,2");
+            Check("windows: NumbersOnly drops letters and ',' from the on-screen keyboard's text", err == null && _wNum == "12", $"{err} '{_wNum}'");
+            err = KitProbe.PadType(p1, "ST Window text", "bad");
+            Check("windows: Validate refuses the on-screen keyboard's text: the reason comes back, the field closes, the value stays", err == "ST not that" && _wText == "keys" && !KitProbe.FieldOpen("ST Window text"), $"{err} '{_wText}'");
+
             // Sub-pages and Back.
             KitProbe.Press(p1, "ST Window sub"); yield return Frames(2);
             Check("windows: a submenu opens as a page in the window (depth 2, its title)", KitProbe.Depth(p1) == 2 && KitProbe.Title(p1) == "ST Window sub" && KitProbe.Rows(p1).Any(r => r.Label == "ST Window sub button"),
@@ -285,8 +413,11 @@ namespace ToolkitSelfTest
             Check("windows: a click on a tab switches to it", KitProbe.Tab(p1) == 0);
             w.Tab = 2; yield return Frames(2);
             Check("windows: setting Tab switches (queued) and an empty list shows its Empty line", KitProbe.Tab(p1) == 2 && KitProbe.Rows(p1).Any(r => r.Label == "ST nobody"));
-            KitProbe.SwitchTab(p1, 1); yield return Frames(2);
-            Check("windows: RB wraps from the last tab to the first", KitProbe.Tab(p1) == 0);
+            KitProbe.FeedPad(p1, "LB"); yield return Frames(2);
+            Check("windows: LB (the real read) works on a tab with no row to select", KitProbe.Tab(p1) == 1, $"tab {KitProbe.Tab(p1)}");
+            w.Tab = 2; yield return Frames(2);
+            KitProbe.FeedPad(p1, "RB"); yield return Frames(2);
+            Check("windows: RB wraps from the last tab to the first", KitProbe.Tab(p1) == 0, $"tab {KitProbe.Tab(p1)}");
 
             // Refresh, Title.
             int b0 = _wBuilds;
@@ -311,11 +442,16 @@ namespace ToolkitSelfTest
             // B at the top page closes.
             KitProbe.Back(p1); yield return Frames(2);
             Check("windows: Back on a tab's top page closes the window (ClosedByPlayer), done once", !w.Active && _wHow == ModWindowEnd.ClosedByPlayer && _wDone == 1 && KitProbe.Window(p1) == null, $"{_wHow}, done {_wDone}");
+            var imw = (p1.GameController as PlayerController)?.GetPlayerControllerInputManager();
+            Check("windows: once it closes, the player's gameplay input and cursor are as before it opened", imw == null || (imw.IsGameplayInputEnabled() == _wInputBefore && imw.IsCursorVisible() == _wCursorBefore),
+                imw == null ? "" : $"input {imw.IsGameplayInputEnabled()} (was {_wInputBefore}), cursor {imw.IsCursorVisible()} (was {_wCursorBefore})");
             w.Close(); yield return Frames(1);
             Check("windows: Close after it closed does nothing (done still once)", _wDone == 1);
 
             // Over the Tab menu.
             yield return OpenMenu(p1);
+            var im1 = (p1.GameController as PlayerController)?.GetPlayerControllerInputManager();
+            bool inputMenu = im1 != null && im1.IsGameplayInputEnabled(), cursorMenu = im1 != null && im1.IsCursorVisible();
             var w3 = ModUI.OpenWindow(this, p1, "ST Over menu", p => p.AddButton("ST Over", () => { }));
             yield return Frames(3);
             Check("windows: a window opens over the open Tab menu and takes its input", w3.Active && KitProbe.Rows(p1).Any(r => r.Label == "ST Over"));
@@ -323,6 +459,22 @@ namespace ToolkitSelfTest
             w3.Close(); yield return Frames(3);
             Check("windows: the Tab menu is back once the window closes (its rows read again)", ModMenu.IsOpen(p1) && KitProbe.Window(p1) == null && KitProbe.Rows(p1).Count > 0,
                 string.Join(" | ", KitProbe.Rows(p1).Select(r => r.ToString())));
+            Check("windows: after it, the Tab menu's group takes input again (interactable, raycasts, shown)", MenuGroupLive047(), MenuGroupText047());
+            Check("windows: after it, the Tab menu has the cursor again", KitProbe.Rows(p1).Any(r => r.Focused), string.Join(" | ", KitProbe.Rows(p1).Select(r => r.ToString())));
+            Check("windows: after it, the player's input is as it was with the menu open", im1 == null || (im1.IsGameplayInputEnabled() == inputMenu && im1.IsCursorVisible() == cursorMenu),
+                im1 == null ? "" : $"input {im1.IsGameplayInputEnabled()} (was {inputMenu}), cursor {im1.IsCursorVisible()} (was {cursorMenu})");
+
+            // Two windows over the menu, closed out of order: the menu stays muted until the last one closes.
+            var wa = ModUI.OpenWindow(this, p1, "ST Over A", p => p.AddButton("ST A", () => { }));
+            yield return Frames(2);
+            var wb = ModUI.OpenWindow(this, p1, "ST Over B", p => p.AddButton("ST B", () => { }), null, new ModWindowOptions { Placement = ModWindowPlacement.DockedRight });
+            yield return Frames(2);
+            wa.Close(); yield return Frames(2);
+            Check("windows: closing the lower of two windows over the menu keeps the menu muted and B on top with the cursor", wb.Active && !MenuGroupLive047() && KitProbe.Window(p1) == wb && KitProbe.Rows(p1).Any(r => r.Label == "ST B" && r.Focused),
+                MenuGroupText047() + " | " + string.Join(" | ", KitProbe.Rows(p1).Select(r => r.ToString())));
+            wb.Close(); yield return Frames(3);
+            Check("windows: closing the last one gives the menu back (group, cursor, input)", MenuGroupLive047() && KitProbe.Rows(p1).Any(r => r.Focused) && (im1 == null || im1.IsGameplayInputEnabled() == inputMenu),
+                MenuGroupText047());
             yield return CloseMenu(p1);
         }
 

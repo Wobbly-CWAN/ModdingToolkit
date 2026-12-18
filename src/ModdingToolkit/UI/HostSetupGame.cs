@@ -21,6 +21,7 @@ namespace ModdingToolkit
         private static ClonedButton button;
         private static ModWindow window;
         private static bool playing;            // our own Play call: the Play prefix keeps Current
+        private static bool starting;           // Start is closing the window (its done mustn't reopen the World page)
         private static bool leftMainMenu;       // the session has left the main menu since Current was set
         private static string lastReason, cancelReason;
         private static float nextCheck;
@@ -49,12 +50,24 @@ namespace ModdingToolkit
             try
             {
                 world = __instance;
+                // The World page again before the game left the main menu: the custom hosting didn't happen (the game's Play
+                // returned early), so there's no custom session.
+                if (HostSetupFeature.Current != null && !playing && KitWindows.OnMainMenu()) HostSetupFeature.Current = null;
                 RefreshButton();
             }
             catch (Exception e) { HostSetupFeature.Log("show", "Custom game: adding the button to the World page failed: " + e); }
         }
 
-        /// <summary>The button shows once a section is registered (and the World page has a Host button to copy).</summary>
+        /// <summary>The column's spacer above Back, folded away while the button shows so the column keeps its height.</summary>
+        private static GameObject spacer;
+        private static bool spacerWasActive;
+
+        /// <summary>
+        /// The button shows once a section is registered. It's a small button like Tutorial and "Friends Only?", the Host row's
+        /// own options: on 1.2 the World page is a VerticalLayoutGroup of rows (a big button with its art, then its small
+        /// options), so the button goes in as a row of its own after Host's options, and the spacer above Back folds away so the
+        /// column keeps its bounds. A page without that column gets the copy placed below the lowest button instead.
+        /// </summary>
         internal static void RefreshButton()
         {
             if (!world) return;
@@ -64,9 +77,53 @@ namespace ModdingToolkit
                 if (!want) return;
                 var host = ButtonCloner.FindByPersistent(world.transform, "OnHostButtonClicked");
                 if (!host) { HostSetupFeature.Log("no host", "Custom game: the World page has no Host button on this game version; the custom game button isn't shown"); return; }
-                button = ButtonCloner.Clone(host, HostSetupFeature.ButtonLabel, OnButton);
+                button = MakeButton(host);
+                if (button == null) return;
             }
             button.SetVisible(want);
+            if (spacer) spacer.SetActive(spacerWasActive && !want);
+        }
+
+        private static ClonedButton MakeButton(Button host)
+        {
+            spacer = null; spacerWasActive = false;
+            // The look: a small button of the same page (Tutorial; Back on a page without one).
+            var small = ButtonCloner.FindByPersistent(world.transform, "OnTutorialButtonClicked") ?? ButtonCloner.FindByPersistent(world.transform, "OnBackButtonClicked") ?? host;
+            // The column: the layout group that holds Host's row.
+            Transform row = host.transform;
+            while (row.parent && row.parent != world.transform && !row.parent.GetComponent<VerticalLayoutGroup>()) row = row.parent;
+            var column = row.parent ? row.parent.GetComponent<VerticalLayoutGroup>() : null;
+            if (!column || small.transform.parent != column.transform)
+            {
+                HostSetupFeature.Log("no column", "Custom game: the World page has no button column like 1.2's; the button goes below the lowest button");
+                return ButtonCloner.Clone(small, HostSetupFeature.ButtonLabel, OnButton);
+            }
+            // After Host's own options: the rows right below it whose buttons have no click set in the scene ("Friends Only?" gets
+            // its click in code; the next big button has its own).
+            int at = row.GetSiblingIndex();
+            Selectable before = host;
+            for (int i = at + 1; i < column.transform.childCount; i++)
+            {
+                var c = column.transform.GetChild(i);
+                if (!c.gameObject.activeSelf) continue;
+                var b = c.GetComponentInChildren<Button>(true);
+                if (!b || b.onClick.GetPersistentEventCount() > 0) break;
+                at = i; before = b;
+            }
+            var bc = ButtonCloner.Clone(small, HostSetupFeature.ButtonLabel, OnButton, place: false);
+            bc.Unit.transform.SetSiblingIndex(at + 1);
+            // The arrows: after the row it follows, as the cloner links them.
+            bc.Source = before as Button ?? host;
+            bc.Horizontal = false;
+            bc.NavFixed = bc.Source.navigation.mode == Navigation.Mode.Explicit;
+            // Fold the spacer below it (the gap above Back), so the column stays as tall as the game's.
+            for (int i = bc.Unit.transform.GetSiblingIndex() + 1; i < column.transform.childCount; i++)
+            {
+                var c = column.transform.GetChild(i);
+                if (c.gameObject.activeSelf && !c.GetComponentInChildren<Selectable>(true) && c.name.StartsWith("Spacer", StringComparison.OrdinalIgnoreCase))
+                { spacer = c.gameObject; spacerWasActive = true; break; }
+            }
+            return bc;
         }
 
         internal static Button ButtonObject => button != null && button.Clone && button.Unit && button.Unit.activeInHierarchy ? button.Clone : null;
@@ -87,7 +144,7 @@ namespace ModdingToolkit
             if (HostSetupFeature.Sections.Count == 0) return null;
             lastReason = HostSetupFeature.Reason();
             var w = KitWindows.OpenWindow(plugin, null, HostSetupFeature.WindowTitle, new[] { new ModWindowTab(HostSetupFeature.WindowTitle, Build) }, OnWindowDone,
-                                          new ModWindowOptions { Size = ModWindowSize.Medium }, true);
+                                          new ModWindowOptions { Size = ModWindowSize.Large }, true);   // Large: the sections, the reason and Start fit without scrolling
             if (!w.Active) return w;
             window = w;
             if (world) world.Hide();
@@ -99,7 +156,8 @@ namespace ModdingToolkit
         private static void OnWindowDone(ModWindow w)
         {
             if (window == w) window = null;
-            if (w.How == ModWindowEnd.Closed) return;   // Start (it shows the World page itself), or a scene change
+            if (starting) return;   // Start: it shows the World page itself
+            cancelReason = null;    // a reason shows once, on the window that reopened with it
             if (w.How == ModWindowEnd.ClosedByGame && !KitWindows.OnMainMenu()) return;
             ShowWorld();
         }
@@ -122,7 +180,7 @@ namespace ModdingToolkit
             foreach (var s in HostSetupFeature.Sections.ToArray())
             {
                 p.AddHeader(s.Title);
-                var sp = new MenuPage(s.Mod, null, s.Title, p.Window);
+                var sp = new MenuPage(s.Mod, null, s.Title, null);   // as documented: Window is null on the custom game window
                 var sec = s;
                 Callbacks.Guard(sec.Mod, $"host section '{sec.Title}'", () => sec.Build(sp));
                 foreach (var r in sp.Rows)
@@ -147,7 +205,9 @@ namespace ModdingToolkit
             cancelReason = null;
             var w = window;
             window = null;
-            w?.End(ModWindowEnd.Closed, null);
+            starting = true;
+            try { w?.End(ModWindowEnd.Closed, null); }
+            finally { starting = false; }
             ShowWorld();
             var picker = UnitySingleton<UISaveSystemCanvas>.Instance;
             if (!picker) { HostSetupFeature.Log("picker", "Custom game: the game's save slot picker isn't there"); return; }
@@ -168,15 +228,16 @@ namespace ModdingToolkit
                 }
                 catch { }
                 var ctx = new ModHostContext(slot, playerSlot);
+                HostSetupFeature.Current = ctx;   // set from BeforeHost on, as documented
+                leftMainMenu = false;
                 if (!HostSetupFeature.RunBeforeHost(ctx))
                 {
+                    HostSetupFeature.Current = null;
                     cancelReason = ctx.CancelReason;
                     ModdingToolkitPlugin.LogSource?.LogInfo("Custom game: not hosted: " + ctx.CancelReason);
                     if (!TestNoPlay) OpenWindow();
                     return;
                 }
-                HostSetupFeature.Current = ctx;
-                leftMainMenu = false;
                 if (TestNoPlay) return;
                 var gi = UnitySingleton<GameInstance>.Instance;
                 if (!gi) { HostSetupFeature.Current = null; return; }
@@ -206,13 +267,32 @@ namespace ModdingToolkit
             if (!playing && HostSetupFeature.Current != null) HostSetupFeature.Current = null;
         }
 
-        /// <summary>Every frame (from the kit's upkeep): the window's reason, and the session's end on the main menu.</summary>
+        private static bool relabelLogged;
+
+        /// <summary>Every frame (from the kit's upkeep): the button's label, the window's reason, and the session's end.</summary>
         internal static void Tick()
         {
+            // The label: something in the game can write the source's text back into the copy after it's made (seen on 1.2 after
+            // the camera move to the World page), so it's put back while it shows.
+            if (button != null && button.Unit && button.Unit.activeInHierarchy)
+            {
+                var t = button.Unit.GetComponentInChildren<TMPro.TMP_Text>(true);
+                if (t && t.text != HostSetupFeature.ButtonLabel)
+                {
+                    if (!relabelLogged) { relabelLogged = true; ModdingToolkitPlugin.LogSource?.LogInfo($"Custom game: the button's label read '{t.text}'; set back to '{HostSetupFeature.ButtonLabel}'"); }
+                    ButtonCloner.SetLabel(button.Unit, HostSetupFeature.ButtonLabel, button.Upper);
+                }
+            }
             if (HostSetupFeature.Current != null)
             {
                 bool menu = KitWindows.OnMainMenu();
-                if (!menu) leftMainMenu = true;
+                if (!menu)
+                {
+                    leftMainMenu = true;
+                    // The session is custom only while this machine hosts it: connected as a client (a failed hosting, then a
+                    // join) it isn't.
+                    if (IsClient()) { HostSetupFeature.Current = null; leftMainMenu = false; }
+                }
                 else if (leftMainMenu) { HostSetupFeature.Current = null; leftMainMenu = false; }
             }
             if (window != null && window.Active && Time.unscaledTime >= nextCheck)
@@ -221,6 +301,19 @@ namespace ModdingToolkit
                 string r = HostSetupFeature.Reason();
                 if (r != lastReason) { lastReason = r; window.Refresh(); }
             }
+        }
+
+        private static bool IsClient()
+        {
+            try { return IsClientCore(); } catch { return false; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool IsClientCore()
+        {
+            if (!HawkNetworking.HawkNetworkManager.InstanceExists) return false;
+            var m = HawkNetworking.HawkNetworkManager.DefaultInstance;
+            return m != null && m.IsConnected() && !m.IsServer();
         }
 
         internal static ModWindow Window => window != null && window.Active ? window : null;

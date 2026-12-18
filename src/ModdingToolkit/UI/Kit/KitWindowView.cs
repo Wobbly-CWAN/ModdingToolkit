@@ -45,11 +45,15 @@ namespace ModdingToolkit
         private float nextAutoRefresh;
         private readonly object inputHandle = new object();
         private PlayerControllerInputManager im;
-        private Action lbCb, rbCb;
-        private int cancelActionId = -2;
+        private int cancelActionId = -2, lbActionId = -2, rbActionId = -2;
         private int openedFrame;
-        private CanvasGroup muted;                 // the Tab menu's group under this window
-        private float mutedAlpha; private bool mutedInteractable, mutedBlocks;
+        private CanvasGroup muted;                 // the Tab menu's group under this window (shared by the player's windows over it)
+        private GameObject selectedBefore;         // the cursor when the window opened (the Tab menu's row), put back when it closes
+        private GameObject ownSelected;            // this window's cursor, put back when a window over it closes
+
+        /// <summary>A Tab menu's group as it was before the first window over it muted it.</summary>
+        private sealed class Mute { internal float Alpha; internal bool Interactable, Blocks; }
+        private static readonly Dictionary<CanvasGroup, Mute> mutes = new Dictionary<CanvasGroup, Mute>();
 
         internal int TabIndex { get; private set; }
         internal LoadScene OpenedScene;
@@ -312,20 +316,13 @@ namespace ModdingToolkit
                 catch (Exception e) { Once("input", "Kit window: taking the player's input failed: " + e.Message); }
                 if (under && under.gameObject.activeInHierarchy)
                 {
-                    muted = under.GetComponent<CanvasGroup>() ?? under.gameObject.AddComponent<CanvasGroup>();
-                    mutedAlpha = muted.alpha; mutedInteractable = muted.interactable; mutedBlocks = muted.blocksRaycasts;
-                    muted.interactable = false; muted.blocksRaycasts = false;
-                    if (Window.Options.Placement == ModWindowPlacement.DockedRight) muted.alpha = 0f;
+                    muted = under.GetComponent<CanvasGroup>();
+                    if (!muted) muted = under.gameObject.AddComponent<CanvasGroup>();
+                    if (!mutes.ContainsKey(muted)) mutes[muted] = new Mute { Alpha = muted.alpha, Interactable = muted.interactable, Blocks = muted.blocksRaycasts };
                 }
             }
-            try
-            {
-                lbCb = () => { if (KitWindows.IsTop(this)) SwitchTab(-1); };
-                rbCb = () => { if (KitWindows.IsTop(this)) SwitchTab(1); };
-                es.AddLBPressedCallback(lbCb);
-                es.AddRBPressedCallback(rbCb);
-            }
-            catch { lbCb = rbCb = null; }
+            try { selectedBefore = es ? es.GetSelected() : null; } catch { selectedBefore = null; }
+            if (muted) ApplyMute(muted, null);
             int start = Window.WantTab >= 0 ? Window.WantTab : Window.Options.Tab;
             Window.WantTab = -1;
             Layout(true);
@@ -334,15 +331,61 @@ namespace ModdingToolkit
             Dirty = true;   // once more next frame: the text was measured before the new objects' first canvas update
         }
 
+        /// <summary>
+        /// Called once this window has left the open list: lets go of the player's input, puts the Tab menu back once the
+        /// player's last window over it has closed, and gives the cursor back (the window now on top, else where it was).
+        /// </summary>
         internal void Destroy()
         {
             if (KitField.EditingHost == this) KitField.End(false);
             Expire();
-            try { if (lbCb != null) es?.RemoveLBPressedCallback(lbCb); if (rbCb != null) es?.RemoveRBPressedCallback(rbCb); } catch { }
             try { if (im) { im.EnableGameplayInput(inputHandle); im.HideCursor(inputHandle); } } catch { }
-            if (muted) { muted.alpha = mutedAlpha; muted.interactable = mutedInteractable; muted.blocksRaycasts = mutedBlocks; }
+            var group = muted;
             muted = null;
+            if (group) ApplyMute(group, this);
+            bool hadCursor = false;
+            try { var sel = es ? es.GetSelected() : null; hadCursor = sel && rootGo && sel.transform.IsChildOf(rootGo.transform); } catch { }
             Teardown();
+            if (!hadCursor && !(es && !es.GetSelected())) return;   // the cursor is elsewhere already
+            try
+            {
+                var next = KitWindows.Top(Pc);
+                if (MainMenu && next == null) next = KitWindows.Top(null);
+                if (next != null && next != this) { next.TakeCursorBack(); return; }
+                if (selectedBefore && selectedBefore.activeInHierarchy) { es.SetSelected(selectedBefore); return; }
+                var kit = Pc ? MenuCanvases.OpenKitOf(Pc) : null;
+                var first = kit?.FirstSelectable();
+                if (first) es.SetSelected(first);
+            }
+            catch (Exception e) { Once("cursor back", "Kit window: giving the cursor back failed: " + e.Message); }
+        }
+
+        /// <summary>Mutes <paramref name="g"/> while any of its player's windows are over it (docked ones hide it); puts it back after the last.</summary>
+        private static void ApplyMute(CanvasGroup g, KitWindowView leaving)
+        {
+            if (!g || !mutes.TryGetValue(g, out var m)) return;
+            bool any = false, docked = false;
+            foreach (var v in KitWindows.Views())
+            {
+                if (v == leaving || v.muted != g) continue;
+                any = true;
+                if (v.Window.Options.Placement == ModWindowPlacement.DockedRight) docked = true;
+            }
+            if (!any)
+            {
+                g.alpha = m.Alpha; g.interactable = m.Interactable; g.blocksRaycasts = m.Blocks;
+                mutes.Remove(g);
+                return;
+            }
+            g.interactable = false; g.blocksRaycasts = false;
+            g.alpha = docked ? 0f : m.Alpha;
+        }
+
+        /// <summary>A window over this one closed: the cursor comes back to the row it was on.</summary>
+        internal void TakeCursorBack()
+        {
+            if (ownSelected && ownSelected.activeInHierarchy) Select(ownSelected);
+            else { var f = FirstSelectable(); if (f) Select(f); }
         }
 
         private void Teardown()
@@ -382,7 +425,7 @@ namespace ModdingToolkit
 
         private void ClickTab(int k)
         {
-            if (!KitWindows.IsTop(this) || k == TabIndex) return;
+            if (!KitWindows.IsTop(this) || !KitStack.OnTop(this) || k == TabIndex) return;   // not under a prompt
             ShowTab(k);
         }
 
@@ -485,7 +528,19 @@ namespace ModdingToolkit
         {
             Layout(false);
             if (shown != null && DrawnNarrow != Narrow) Dirty = true;   // sized after the first draw (split-screen, docked)
-            if (Window.WantTab >= 0) { int t = Window.WantTab; Window.WantTab = -1; ShowTab(t); }
+            if (onTop && Window.WantTab >= 0) { int t = Window.WantTab; Window.WantTab = -1; ShowTab(t); }   // not under a prompt
+            if (onTop)
+            {
+                var sel = Selected;
+                if (sel && rootGo && sel.transform.IsChildOf(rootGo.transform)) ownSelected = sel;
+                // LB/RB from the pad directly: the game's event system fires its LB/RB only while something is selected,
+                // and a tab may have no row to select.
+                if (Time.frameCount > openedFrame && !KitField.Editing && Time.frameCount - KitField.PadClosedFrame > 1)
+                {
+                    if (PadPressed("UILB", ref lbActionId, "LB")) SwitchTab(-1);
+                    else if (PadPressed("UIRB", ref rbActionId, "RB")) SwitchTab(1);
+                }
+            }
             if (Window.Options.RefreshSeconds > 0f && Time.unscaledTime >= nextAutoRefresh)
             {
                 nextAutoRefresh = Time.unscaledTime + Window.Options.RefreshSeconds;
@@ -496,10 +551,32 @@ namespace ModdingToolkit
             if (onTop && Time.frameCount > openedFrame + 1 && CancelPressed()) Escape();
         }
 
+        /// <summary>A pad button (a Rewired action) pressed this frame by this window's player's pad (anyone's on the main menu).</summary>
+        private bool PadPressed(string action, ref int id, string fed)
+        {
+            if (KitInput.PadFed(Pc, fed)) return true;
+            try
+            {
+                if (!ReInput.isReady) return false;
+                if (id == -2) id = ReInput.mapping.GetActionId(action);
+                if (id < 0) return false;
+                if (Pc)
+                {
+                    var rp = Pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
+                    return rp != null && rp.GetButtonDown(id) && rp.controllers.GetLastActiveController()?.type == ControllerType.Joystick;
+                }
+                foreach (var p in ReInput.players.Players)
+                    if (p != null && p.GetButtonDown(id) && p.controllers.GetLastActiveController()?.type == ControllerType.Joystick) return true;
+            }
+            catch { }
+            return false;
+        }
+
         /// <summary>B on this window's player's pad (anyone's on the main menu). Esc is the keyboard's (KitKeys).</summary>
         private bool CancelPressed()
         {
-            if (KitField.Editing || Time.frameCount - KitField.PadClosedFrame <= 1) return false;
+            if (KitField.Editing || Time.frameCount - KitField.PadClosedFrame <= 1 || KitField.KeyEndedFrame == Time.frameCount) return false;
+            if (KitInput.PadFed(Pc, "B")) return true;
             try
             {
                 if (!ReInput.isReady) return false;

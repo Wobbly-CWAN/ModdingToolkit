@@ -7,7 +7,7 @@ namespace ModdingToolkit
 {
     /// <summary>
     /// The "Custom Multiplayer Game" window on the main menu's World page (0.4.7): mods add sections of host settings, and a
-    /// "Custom Game" button shows next to Host once one has. Start runs the game's own save-slot picker, then
+    /// small "Custom Game" button shows under Host Online's options once one has. Start runs the game's own save-slot picker, then
     /// <see cref="BeforeHost"/>, then hosts as Host does. Backing out of the window or the picker applies nothing. The
     /// vanilla Host button is untouched, so a plain Host stays vanilla: check <see cref="IsCustomSession"/> before applying
     /// custom rules. Keep the settings themselves in BepInEx <c>ConfigEntry</c>s (bind the rows to them), so the console's
@@ -38,7 +38,11 @@ namespace ModdingToolkit
             remove => HostSetupFeature.Handlers.Remove(value);
         }
 
-        /// <summary>The custom session's context: set from <see cref="BeforeHost"/> until that session ends (back on the main menu, or any other hosting or play). Null otherwise.</summary>
+        /// <summary>
+        /// The custom session's context: set from <see cref="BeforeHost"/> (already while it runs) until that session ends: back
+        /// on the main menu, any other hosting or play, the World page showing again before the main menu was left (the game
+        /// didn't host), or this machine connected as a client. Null otherwise.
+        /// </summary>
         public static ModHostContext Current => HostSetupFeature.Current;
 
         /// <summary>True while the session was started from the custom window (<see cref="Current"/> is set).</summary>

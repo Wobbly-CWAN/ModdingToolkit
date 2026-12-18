@@ -265,9 +265,18 @@ namespace ModdingToolkit
             }
             // Held: stepped or dragged by the kit this frame or the last, the mouse button down (a drag needn't move the cursor),
             // or, with the cursor on it, an arrow key or the stick.
-            bool held = keyHeldFrame >= Time.frameCount - 1 || (onTop && Input.GetMouseButton(0)) || (selected && onTop && (ArrowKeyHeld() || StickHeld()));
+            // The mouse and arrow keys count only for the keyboard's owner (another player's mouse mustn't hold this one's slider).
+            bool keys = !Host.Pc || Host.Pc == KitWindows.KeyboardPc();
+            bool held = keyHeldFrame >= Time.frameCount - 1 || (onTop && keys && Input.GetMouseButton(0)) || (selected && onTop && ((keys && ArrowKeyHeld()) || StickHeld()));
             if (held) return;
             Commit(snapped, true);
+        }
+
+        /// <summary>Commits a value not let go yet (the rows are going).</summary>
+        internal void CommitPending()
+        {
+            if (!pending.HasValue || Spec == null || Spec.Expired) { pending = null; return; }
+            Commit(Snap(pending.Value), true);
         }
 
         private void Commit(float v, bool release)

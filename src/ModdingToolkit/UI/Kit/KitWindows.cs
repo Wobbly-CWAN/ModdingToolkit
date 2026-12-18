@@ -82,6 +82,17 @@ namespace ModdingToolkit
 
         internal static bool OnMainMenu() => CurrentScene() == LoadScene.MainMenu;
 
+        /// <summary>The world is being left (the game is loading another scene): its windows end as WorldUnloaded.</summary>
+        private static bool WorldGoing()
+        {
+            try
+            {
+                var active = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+                return active.IsValid() && (active.name == "LoadingScene" || active.name == "MainMenu");
+            }
+            catch { return false; }
+        }
+
         /// <summary>The game's loaded scene (a window ends when it changes: the world unloaded, or the main menu left).</summary>
         internal static LoadScene CurrentScene()
         {
@@ -91,6 +102,12 @@ namespace ModdingToolkit
         }
 
         internal static void Forget(ModWindow w) => open.Remove(w);
+
+        /// <summary>The open windows' views.</summary>
+        internal static IEnumerable<KitWindowView> Views()
+        {
+            foreach (var w in open) if (w.View != null) yield return w.View;
+        }
 
         internal static bool HasWindow(PlayerController pc)
         {
@@ -137,13 +154,19 @@ namespace ModdingToolkit
                 {
                     var v = w.View;
                     if (v == null || !w.Active) continue;
+                    // The scene first: a world unloading takes the player's UI (and the window) with it.
+                    var scene = CurrentScene();
+                    if (scene != v.OpenedScene || (!v.MainMenu && WorldGoing()))
+                    {
+                        w.End(v.MainMenu ? ModWindowEnd.ClosedByGame : ModWindowEnd.WorldUnloaded, null);
+                        continue;
+                    }
                     if (v.Destroyed || !v.Alive)
                     {
                         w.End(v.Pc || v.MainMenu ? ModWindowEnd.ClosedByGame : ModWindowEnd.PlayerLeft, null);
                         continue;
                     }
                     if (!v.MainMenu && !v.Pc) { w.End(ModWindowEnd.PlayerLeft, null); continue; }
-                    if (CurrentScene() != v.OpenedScene) { w.End(v.MainMenu ? ModWindowEnd.ClosedByGame : ModWindowEnd.WorldUnloaded, null); continue; }
                     try { v.Tick(KitStack.OnTop(v)); }
                     catch (Exception e) { Once("tick " + Callbacks.Name(w.Mod), "Kit window upkeep failed: " + e); }
                 }
@@ -167,7 +190,7 @@ namespace ModdingToolkit
         }
 
         /// <summary>The local player whose Rewired player has the keyboard, else local player 1.</summary>
-        private static PlayerController KeyboardPc()
+        internal static PlayerController KeyboardPc()
         {
             var gi = UnitySingleton<GameInstance>.GetRawInstance();
             var list = gi ? gi.GetLocalPlayerControllers() : null;

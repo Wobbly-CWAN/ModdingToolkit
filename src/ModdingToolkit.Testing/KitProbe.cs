@@ -123,6 +123,24 @@ namespace ModdingToolkit.Testing
         /// </summary>
         public static string Type(ModPlayer player, string label, string text) => KitWindowProbe.Type(player, label, text);
 
+        /// <summary>
+        /// Answers the top window's input row labelled <paramref name="label"/> as the game's on-screen keyboard would, with
+        /// <paramref name="text"/> (the row's MaxLength and NumbersOnly apply to it too). Null when kept; else the Validate reason.
+        /// </summary>
+        public static string PadType(ModPlayer player, string label, string text) => KitWindowProbe.PadType(player, label, text);
+
+        /// <summary>
+        /// Feeds keys to the kit for this frame, read where the real keys are (an open input field, the menu's and windows' keys):
+        /// <paramref name="typed"/> as typed text and <paramref name="keys"/> as pressed. Call it from a coroutine, before LateUpdate.
+        /// </summary>
+        public static void FeedKeys(string typed, params KeyCode[] keys) => KitWindowProbe.FeedKeys(typed, keys);
+
+        /// <summary>Feeds a pad button for this frame ("B", "LB" or "RB") on <paramref name="player"/>'s pad (null: the main menu's), read where the real pad is.</summary>
+        public static void FeedPad(ModPlayer player, string button) => KitWindowProbe.FeedPad(player, button);
+
+        /// <summary>True while the input row labelled <paramref name="label"/> is open for typing.</summary>
+        public static bool FieldOpen(string label) => KitWindowProbe.FieldOpen(label);
+
         /// <summary>Drags the top window's slider labelled <paramref name="label"/> to <paramref name="value"/>; it commits the snapped value once let go, a few frames later.</summary>
         public static bool Slide(ModPlayer player, string label, float value) => KitWindowProbe.Slide(player, label, value);
 

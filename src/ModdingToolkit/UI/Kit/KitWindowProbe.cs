@@ -98,6 +98,24 @@ namespace ModdingToolkit
             return KitField.TypeForTest(w, iv, text);
         }
 
+        /// <summary>The on-screen keyboard's answer for the input row labelled <paramref name="label"/>, as the game gives it.</summary>
+        internal static string PadType(ModPlayer p, string label, string text)
+        {
+            var w = Top(p);
+            if (w == null) return "no window";
+            if (!(Named(w, label) is InputRowView iv)) return "no input row '" + label + "'";
+            return KitField.PadTextForTest(w, iv, text);
+        }
+
+        /// <summary>Keys for this frame: <paramref name="typed"/> as typed text, <paramref name="keys"/> as pressed.</summary>
+        internal static void FeedKeys(string typed, KeyCode[] keys) => KitInput.Feed(typed, keys);
+
+        /// <summary>A pad button for this frame ("B", "LB", "RB"), on <paramref name="p"/>'s pad (null: the main menu's).</summary>
+        internal static void FeedPad(ModPlayer p, string button) => KitInput.FeedPad(p?.GameController as PlayerController, button);
+
+        /// <summary>The input row's field is open for typing.</summary>
+        internal static bool FieldOpen(string label) => KitField.EditingSpec != null && KitField.EditingSpec.Label == label;
+
         /// <summary>Drags the slider labelled <paramref name="label"/> to <paramref name="value"/>, as a mouse would; it commits once let go (two frames later).</summary>
         internal static bool Slide(ModPlayer p, string label, float value)
         {

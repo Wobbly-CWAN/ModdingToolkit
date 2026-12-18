@@ -182,7 +182,7 @@ void WorldTab(MenuPage p)
 
 ### The custom multiplayer game (0.4.7)
 
-`ModHostSetup.AddSection` puts your host settings in a "Custom Multiplayer Game" window on the main menu's World page, opened by a "Custom Game" button next to Host. The game's own Host button stays vanilla.
+`ModHostSetup.AddSection` puts your host settings in a "Custom Multiplayer Game" window on the main menu's World page, opened by a small "Custom Game" button under Host Online's options. The game's own Host button stays vanilla.
 
 ```csharp
 ModHostSetup.AddSection(this, "Server rules", p =>

@@ -166,6 +166,13 @@ namespace ModdingToolkit
         // The test seam (ModdingToolkit.Testing's KitProbe, through MenuFeature)
         // =====================================================================================================
 
+        /// <summary>The Tab menu's kit page open for <paramref name="pc"/>, or null.</summary>
+        internal static KitPageView OpenKitOf(PlayerController pc)
+        {
+            var inst = pc ? Find(pc) : null;
+            return inst != null && IsOpen(inst) && inst.Kit != null && inst.Kit.Shown != null ? inst.Kit : null;
+        }
+
         private static KitPageView OpenKit(ModPlayer p)
         {
             var inst = Find(p.GameController as PlayerController);

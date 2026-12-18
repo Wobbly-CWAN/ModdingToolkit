@@ -123,6 +123,8 @@ namespace ModdingToolkit
 
         protected void Expire()
         {
+            // A slider moved but not let go yet: its value lands before the rows go (a rebuild, the window closing).
+            foreach (var v in views) if (v is SliderRowView sv) sv.CommitPending();
             foreach (var s in specs) { s.Expired = true; s.View = null; if (KitField.EditingSpec == s) KitField.End(false); }
             specs = new List<RowSpec>();
         }
@@ -169,10 +171,11 @@ namespace ModdingToolkit
             }
         }
 
-        /// <summary>Matches the specs to the views on screen (same drawer and label, the nth of that label; else any of that drawer), makes the rest, drops the leftovers, binds and orders them.</summary>
-        /// <param name="samePage">A rebuild of the page showing: a row with its Confirm question up hands it to its new self.</param>
         /// <summary>Whether the rows were last drawn narrow (columns on the help line); a host redraws when its width crosses the line.</summary>
         protected bool DrawnNarrow;
+
+        /// <summary>Matches the specs to the views on screen (same drawer and label, the nth of that label; else any of that drawer), makes the rest, drops the leftovers, binds and orders them.</summary>
+        /// <param name="samePage">A rebuild of the page showing: a row with its Confirm question up hands it to its new self.</param>
 
         private void Draw(bool samePage)
         {
@@ -360,7 +363,8 @@ namespace ModdingToolkit
         {
             var owner = s.Owner ?? Plugin;
             var player = Player;
-            if (player == null || owner == null)
+            if (Pc && (player == null || owner == null)) return;   // as 0.4.6: no prompt, no action
+            if (!Pc)
             {
                 // The main menu has no player for ModNotify's prompt: act without asking (logged once per row).
                 if (logged.Add("noconfirm " + s.Label))

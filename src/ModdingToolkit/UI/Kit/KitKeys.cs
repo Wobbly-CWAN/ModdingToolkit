@@ -48,7 +48,8 @@ namespace ModdingToolkit
             }
             KeyboardHold.Take(Hold, mouse: false);
             Holding = true;
-            if (KitField.Typing) { held = KeyCode.None; return; }   // a kit field takes the keys (KitField reads them)
+            // A kit field takes the keys (KitField reads them), and the Esc or Enter that ended it this frame is spent.
+            if (KitField.Typing || KitField.KeyEndedFrame == Time.frameCount) { held = KeyCode.None; return; }
             try { Keys(kit, close); errors = 0; }
             catch (Exception e) { if (errors++ < 3) ModdingToolkitPlugin.LogSource?.LogWarning("Mods menu keys failed: " + e); }
         }
@@ -72,14 +73,14 @@ namespace ModdingToolkit
             }
             lastMouse = mouse;
 
-            if (close != null && Input.GetKeyDown(MenuCanvases.SandboxKey())) { close(); return; }
-            if (Input.GetKeyDown(KeyCode.Escape)) { kit.Escape(); return; }
-            if (kit.HasTabs && Input.GetKeyDown(KeyCode.Q)) { kit.SwitchTab(-1); return; }
-            if (kit.HasTabs && Input.GetKeyDown(KeyCode.E)) { kit.SwitchTab(1); return; }
+            if (close != null && KitInput.Down(MenuCanvases.SandboxKey())) { close(); return; }
+            if (KitInput.Down(KeyCode.Escape)) { kit.Escape(); return; }
+            if (kit.HasTabs && KitInput.Down(KeyCode.Q)) { kit.SwitchTab(-1); return; }
+            if (kit.HasTabs && KitInput.Down(KeyCode.E)) { kit.SwitchTab(1); return; }
             if (Input.GetKey(KeyCode.PageUp)) kit.ScrollText(1f);
             if (Input.GetKey(KeyCode.PageDown)) kit.ScrollText(-1f);
 
-            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
+            if (KitInput.Down(KeyCode.Return) || KitInput.Down(KeyCode.KeypadEnter))
             {
                 var go = Current(kit);
                 if (!kit.KeyboardNav) { kit.KeyboardNav = true; kit.HighlightCursor(); }
@@ -88,7 +89,7 @@ namespace ModdingToolkit
             }
 
             KeyCode key = KeyCode.None;
-            foreach (var k in Arrows) if (Input.GetKeyDown(k)) { key = k; held = k; nextRepeat = Time.unscaledTime + RepeatDelay; break; }
+            foreach (var k in Arrows) if (KitInput.Down(k)) { key = k; held = k; nextRepeat = Time.unscaledTime + RepeatDelay; break; }
             if (key == KeyCode.None && held != KeyCode.None)
             {
                 if (!Input.GetKey(held)) held = KeyCode.None;
