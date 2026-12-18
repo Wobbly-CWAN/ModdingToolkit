@@ -29,6 +29,7 @@ EOF
 # The fake launcher. MODE: pass | fail | noredirect | loadfail | hang | dirty | crash | notloaded
 # KIT_CHECK=1: the fake game fails unless the Testing kit went in as ModdingToolkit.Testing.dll.
 # NO_TK_CHECK=1: the fake game fails unless no toolkit and no kit are installed (TK=none KIT=none).
+# GUEST_CHECK=1: the fake game fails unless GUEST_CFG wrote cwan.guest.cfg with "Mode = b" on its own line.
 cat > "$T/launch" <<'EOF'
 #!/bin/bash
 copy=$1; log="$copy/BepInEx/LogOutput.log"
@@ -42,6 +43,7 @@ case "$MODE" in loadfail) echo "[Error: BepInEx] Could not load [My Mod 1.0] bec
 [ "$MODE" != notloaded ] && echo "[Info   :   BepInEx] Loading [My Test 1.0]" >> "$log"
 [ "$MODE" != noredirect ] && echo "[Message:   BepInEx] Chainloader startup complete" >> "$log"
 [ "${KIT_CHECK:-}" = 1 ] && [ ! -f "$copy/BepInEx/plugins/ModdingToolkit.Testing/ModdingToolkit.Testing.dll" ] && MODE=fail
+[ "${GUEST_CHECK:-}" = 1 ] && ! grep -qx 'Mode = b' "$copy/BepInEx/config/cwan.guest.cfg" 2>/dev/null && MODE=fail
 [ "${NO_TK_CHECK:-}" = 1 ] && { [ -e "$copy/BepInEx/plugins/ModdingToolkit" ] || [ -e "$copy/BepInEx/plugins/ModdingToolkit.Testing" ]; } && MODE=fail
 echo "x" > "$FAKE_LL/CWAN/fakeid/Save/x/GameSaves/SaveSlot_5/b.sav"; echo new > "$FAKE_LL/CWAN/fakeid/Save/x/GameSaves/SaveSlot_5/new.sav"
 echo "changed = 1" >> "$copy/BepInEx/config/some.cfg"; mkdir -p "$copy/MyTest-shots"; echo png > "$copy/MyTest-shots/01.png"
@@ -85,6 +87,8 @@ run notloaded 1 MODE=notloaded
 echo kit > "$T/ModdingToolkit.Testing-abc1234.dll"
 run kit-name 0 MODE=pass KIT="$T/ModdingToolkit.Testing-abc1234.dll" KIT_CHECK=1
 run no-toolkit 0 MODE=pass TK=none KIT=none NO_TK_CHECK=1
+run guest-cfg 0 MODE=pass GUEST_CHECK=1 GUEST_CFG='cwan.other|[X]\nA = 1;;cwan.guest|[SelfTest]\nMode = b'
+run bad-guest-cfg 2 MODE=pass GUEST_CFG='no separator here'
 run dirty 1 MODE=dirty
 run bad-tk 2 MODE=pass TK="$T/bad-tk.dll"
 run bad-plugin-item 2 MODE=pass PLUGINS="NoEquals"

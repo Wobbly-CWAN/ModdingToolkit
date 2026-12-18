@@ -81,10 +81,23 @@ namespace NetPartner
         private void Awake()
         {
             if (!_on) { Logger.LogInfo(P + "net partner: off (needs [SelfTest] Auto = true and NetRole host or client)"); return; }
+            gameObject.hideFlags |= HideFlags.HideAndDontSave;
             bool toolkit = Chainloader.PluginInfos.ContainsKey(ToolkitGuid);
             if (!toolkit && !RedirectSaves()) { Logger.LogError(P + "net partner: the saves aren't redirected, so it won't touch the network or the saves"); return; }
             Logger.LogInfo(P + $"net partner: role {_role.Value}, port {_port.Value}{(IsHost ? "" : ", host " + _ip.Value)}, slot {_slot.Value}, toolkit {(toolkit ? "present" : "absent")}");
             SceneManager.sceneLoaded += OnScene;
+            // Without the toolkit, this plugin can load after the main menu scene is already in, so sceneLoaded never
+            // reports it: look at the active scene too.
+            StartCoroutine(StartWhenMenu());
+        }
+
+        private IEnumerator StartWhenMenu()
+        {
+            while (!_started)
+            {
+                if (SceneManager.GetActiveScene().name == "MainMenu") { _started = true; StartCoroutine(Run()); yield break; }
+                yield return null;
+            }
         }
 
         private void OnScene(Scene scene, LoadSceneMode mode)

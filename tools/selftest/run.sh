@@ -14,6 +14,9 @@
 #   KIT      ModdingToolkit.Testing.dll; default this repo's build, deployed when it exists ("none": not deployed)
 #   PLUGINS  more plugins for this run, ';'-separated <folder>=<dll> (the mod under test, a released mod beside it)
 #   CFG      more lines for the test's cfg, printf %b escapes allowed (e.g. 'Mode = a')
+#   GUEST_CFG cfg files for other plugins of this run (a network run's guest self-tests): entries '<guid>|<lines>',
+#            separated by newlines or ';;'; each is written as BepInEx/config/<guid>.cfg (printf %b) and goes with the
+#            config snapshot at the end
 #   SLOT     the save slot the test plays (5)
 #   EXPECT   ';'-separated regexes that must be in the log;  REJECT: ';'-separated regexes that must not be
 #   TIMEOUT  seconds to wait for the RESULT line (1200);  REDIRECT_WAIT: seconds for "saves go to" (90)
@@ -84,6 +87,13 @@ for it in "${items[@]}"; do
   [ "$d" != "$it" ] && [ -n "$d" ] && [ -f "$f" ] || die "PLUGINS item '$it' isn't <folder>=<existing dll>"
   plug_dirs+=("$d"); plug_dlls+=("$f")
 done
+# GUEST_CFG: '<guid>|<lines>' entries, separated by newlines or ';;'
+guest_entries=$(printf '%s' "${GUEST_CFG:-}" | sed 's/;;/\n/g')
+while IFS= read -r entry; do
+  [ -n "$entry" ] || continue
+  g=${entry%%|*}
+  [ "$g" != "$entry" ] && [[ "$g" =~ ^[A-Za-z0-9_.-]+$ ]] && [ "$g" != "$guid" ] || die "GUEST_CFG entry '${entry:0:60}' isn't <guid>|<lines> (another plugin's GUID)"
+done <<< "$guest_entries"
 launch=${LAUNCH:-$tk_repo/tools/launch-proton.sh}
 [ -x "$launch" ] || die "launcher not executable: $launch"
 mkdir -p "$out" "$bk" || die "can't create $out"
@@ -166,6 +176,12 @@ deploy() { deployed+=("$1"); mkdir -p "$plugins/$1" && cp "$2" "$plugins/$1/${3:
 deploy "$test_name" "$test_dll" || exit 1
 for i in "${!plug_dirs[@]}"; do deploy "${plug_dirs[$i]}" "${plug_dlls[$i]}" || exit 1; done
 printf '[SelfTest]\nAuto = true\nQuitWhenDone = true\nSaveSlot = %s\n%b\n' "$slot" "${CFG:-}" > "$config/$guid.cfg" || exit 1
+while IFS= read -r entry; do
+  [ -n "$entry" ] || continue
+  g=${entry%%|*}; lines=${entry#*|}
+  printf '%b\n' "$lines" > "$config/$g.cfg" || exit 1
+  echo "guest config: $g.cfg"
+done <<< "$guest_entries"
 for s in "$copy"/*-shots; do [ -d "$s" ] && mv "$s" "$bk/$(basename "$s").old-$ts"; done
 if [ $no_tk = 1 ]; then echo "toolkit: none (parked for this run)"
 else echo "toolkit: $(sha256sum "$plugins/ModdingToolkit/ModdingToolkit.dll" | cut -c1-16)$([ -n "${TK:-}" ] && echo " (TK)" || echo " (the copy's own)")"; fi

@@ -54,5 +54,7 @@
     <Reference Include="Rewired_Core" HintPath="$(GameManagedDir)/Rewired_Core.dll" Private="false" />
     <!-- UnityEngine.UI: the prompt-click helpers of the network mode (Button, public use only). -->
     <Reference Include="UnityEngine.UI" HintPath="$(GameManagedDir)/UnityEngine.UI.dll" Private="false" />
+    <!-- TextMeshPro: reading ModNotify feed lines (TMP_Text, public use only). -->
+    <Reference Include="Unity.TextMeshPro" HintPath="$(GameManagedDir)/Unity.TextMeshPro.dll" Private="false" />
   </ItemGroup>
 </Project>

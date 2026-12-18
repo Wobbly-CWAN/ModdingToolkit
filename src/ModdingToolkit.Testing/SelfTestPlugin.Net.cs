@@ -29,6 +29,12 @@
 // toolkit only, no toolkit at all, or tests/NetPartner (a plugin that only hosts or joins and waits). Then Step skips with
 // a reason and the side with the test drives alone.
 //
+// Helpers for cases (host unless noted): Step(name, StepCall) for data back from the client (StepData there) and a
+// client-side limit; StepFor for split-screen players; MoveRemotePlayer (the host moves the character; a client with
+// the kit confirms it sees itself there); ClientRejoin (with whileAway and whenIn hooks, and a quick form); TravelAll
+// (a trip between worlds, both machines voting Yes); AnswerPrompts and ClientAnswerPrompts; Once (a shared preamble);
+// NotifyFeed and NotifyText (a player's ModNotify lines); ClickPrompt; LogCapture.
+//
 // The steps travel on one raw channel ("cwan.selftest/net", [type][BinaryWriter fields], under 1000 bytes), which every
 // toolkit since 0.4 carries, so a client on toolkit 0.4.4 can still answer. The toolkit calls here use only 0.4.4's API.
 using System;
@@ -93,7 +99,7 @@ namespace ModdingToolkit.Testing
 
         /// <summary>
         /// On the host: the client's local players by their local index on the client (0 is its first player), as of the
-        /// last <see cref="RefreshClientPlayers"/>. Use them for <see cref="StepFor"/> and <see cref="MoveRemotePlayer"/>.
+        /// last <see cref="RefreshClientPlayers"/>. Use them for <see cref="StepFor"/> and <see cref="MoveRemotePlayer(ModPlayer, Vector3, Quaternion, Outcome, float, float)"/>.
         /// </summary>
         protected static IReadOnlyList<ModPlayer> ClientPlayers => _clientPlayers;
 
@@ -121,9 +127,9 @@ namespace ModdingToolkit.Testing
         protected virtual IEnumerator HostBeforeJoin() { yield break; }
 
         /// <summary>
-        /// The host's cases, run once a client is in. Use <see cref="Step"/> or <see cref="StepFor"/> for the client's part;
+        /// The host's cases, run once a client is in. Use <see cref="Step(string, string, float, Action)"/> or <see cref="StepFor"/> for the client's part;
         /// check <see cref="HasPartner"/> for host checks that only make sense with the test on both machines. In a run with
-        /// several tests, leave the client in the session (use <see cref="ClientRejoin"/> for leave-and-rejoin cases); the kit
+        /// several tests, leave the client in the session (use <see cref="ClientRejoin(Outcome, float, Func{IEnumerator}, float)"/> for leave-and-rejoin cases); the kit
         /// sends <see cref="LeaveStep"/> after the last test.
         /// </summary>
         protected virtual IEnumerator HostCases() { yield break; }
@@ -142,7 +148,7 @@ namespace ModdingToolkit.Testing
 
         /// <summary>
         /// The same, for a step sent with <see cref="StepFor"/>: <paramref name="player"/> is the local index on this client
-        /// (0 for <see cref="Step"/>; <see cref="LocalPc"/>(player) is its controller). The default calls the overload
+        /// (0 for <see cref="Step(string, string, float, Action)"/>; <see cref="LocalPc"/>(player) is its controller). The default calls the overload
         /// without the player, so override whichever you need.
         /// </summary>
         protected virtual IEnumerator ClientStep(string name, string arg, int player, Action<string> detail) => ClientStep(name, arg, detail);
@@ -174,17 +180,100 @@ namespace ModdingToolkit.Testing
             => StepFor(0, name, arg, timeout, whileWaiting);
 
         /// <summary>
-        /// <see cref="Step"/> for one of the client's local players (its local index on the client): the client runs
+        /// <see cref="Step(string, string, float, Action)"/> for one of the client's local players (its local index on the client): the client runs
         /// <see cref="ClientStep(string, string, int, Action{string})"/> with it. For split-screen clients.
         /// </summary>
         protected IEnumerator StepFor(int player, string name, string arg = "", float timeout = 60f, Action whileWaiting = null)
+            => Step(name, new StepCall { Player = player, Arg = arg, Timeout = timeout, WhileWaiting = whileWaiting });
+
+        /// <summary>
+        /// A step's settings and, after <see cref="Step(string, StepCall)"/>, what came back. Set the fields you need:
+        /// <c>var c = new StepCall { Arg = "x", ClientLimit = 20f }; yield return Step("read", c); Check("...", c.Data == "7");</c>
+        /// </summary>
+        protected sealed class StepCall
         {
-            if (!IsNetHost) { Check($"step '{name}': steps are sent by the host", false, $"NetRole '{RoleSource.NetRole?.Value}'"); yield break; }
-            if (!HasPartner) { Skip($"client side of '{name}'", "the client doesn't run this test"); yield break; }
+            /// <summary>The client's local player the step is for (0 = its first).</summary>
+            public int Player;
+            /// <summary>The argument the client's ClientStep gets. Name and arg together must stay under about 900 bytes.</summary>
+            public string Arg = "";
+            /// <summary>How long the host waits for the answer.</summary>
+            public float Timeout = 60f;
+            /// <summary>
+            /// The time limit of the client's section for this step; below 0 the client uses its test's SectionLimit. Keep it
+            /// under <see cref="Timeout"/>, so the client stops and answers before the host gives up.
+            /// </summary>
+            public float ClientLimit = -1f;
+            /// <summary>Called every frame while the host waits.</summary>
+            public Action WhileWaiting;
+            /// <summary>Log the usual "client side of '&lt;name&gt;'" check (true), or only fill the results (false).</summary>
+            public bool Check = true;
+
+            /// <summary>Result: the client answered in time (false also without a partner; see <see cref="Error"/>).</summary>
+            public bool Answered;
+            /// <summary>Result: none of the client's checks failed.</summary>
+            public bool Ok;
+            /// <summary>Result: the client's detail (its failed checks when not <see cref="Ok"/>).</summary>
+            public string Detail;
+            /// <summary>Result: what the client's step passed to <see cref="StepData"/>, or null.</summary>
+            public string Data;
+            /// <summary>Result: why there is no answer (no partner, the client is gone, timed out), or null.</summary>
+            public string Error;
+            /// <summary>Result: seconds from sending to the answer.</summary>
+            public float Seconds;
+        }
+
+        /// <summary>
+        /// The full form of <see cref="Step(string, string, float, Action)"/>: a player, a client-side time limit, data back from
+        /// the client (<see cref="StepData"/>), and the choice to leave the check to the caller (<see cref="StepCall.Check"/>).
+        /// </summary>
+        protected IEnumerator Step(string name, StepCall call)
+        {
+            call = call ?? new StepCall();
+            float t0 = Time.realtimeSinceStartup;
+            if (!IsNetHost)
+            {
+                call.Error = "steps are sent by the host";
+                if (call.Check) Check($"step '{name}': steps are sent by the host", false, $"NetRole '{RoleSource.NetRole?.Value}'");
+                yield break;
+            }
+            if (!HasPartner)
+            {
+                call.Error = "the client doesn't run this test";
+                if (call.Check) Skip($"client side of '{name}'", call.Error);
+                yield break;
+            }
+            if (_partnerLostReason != null)
+            {
+                call.Error = _partnerLostReason;
+                if (call.Check) Skip($"client side of '{name}'", _partnerLostReason);
+                yield break;
+            }
             var answer = new Answer();
-            yield return Ask(TestGuid, name, arg, player, timeout, whileWaiting, answer);
+            yield return Ask(TestGuid, name, call.Arg, call.Player, call.Timeout, call.WhileWaiting, answer, call.ClientLimit);
+            call.Seconds = Time.realtimeSinceStartup - t0;
+            call.Answered = answer.Error == null;
+            call.Ok = answer.Error == null && answer.Ok;
+            call.Detail = answer.Detail; call.Data = answer.Data; call.Error = answer.Error;
+            if (!call.Check) yield break;
             if (answer.Error != null) { Check($"client step '{name}' answers", false, answer.Error); yield break; }
             Check($"client side of '{name}'", answer.Ok, answer.Detail);
+        }
+
+        /// <summary>
+        /// On a client, inside <see cref="ClientStep(string, string, int, Action{string})"/>: data for the host (a value the
+        /// client read), returned in <see cref="StepCall.Data"/>. Up to about 600 bytes; the last call wins.
+        /// </summary>
+        protected static void StepData(string data) => _stepData = data;
+
+        /// <summary>
+        /// Runs <paramref name="body"/> once per game session for <paramref name="key"/>, whichever test asks first: a preamble
+        /// that several tests share in one run. Later calls with the same key log that it already ran and return.
+        /// </summary>
+        protected IEnumerator Once(string key, Func<IEnumerator> body)
+        {
+            if (_once.TryGetValue(key, out var by)) { Info($"once '{key}': already run by {by}"); yield break; }
+            _once[key] = NetName;
+            yield return Section($"once: {key}", body(), NetCaseLimit, false);
         }
 
         /// <summary>
@@ -199,7 +288,7 @@ namespace ModdingToolkit.Testing
             else answer.Error = "the client doesn't run a self-test";
             var list = new List<ModPlayer>();
             if (answer.Error == null && answer.Ok)
-                foreach (var id in (answer.Detail ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                foreach (var id in (answer.Data ?? answer.Detail ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
                     list.Add(uint.TryParse(id, out var n) ? Net.PlayerById(n) : null);
             _clientPlayers = list;
             if (result != null) { result.Ok = answer.Error == null && list.Count > 0 && list.All(p => p != null); result.Seconds = Time.realtimeSinceStartup - t0; }
@@ -207,9 +296,12 @@ namespace ModdingToolkit.Testing
         }
 
         /// <summary>
-        /// On the host: moves a remote player's character (the host simulates every character; a client can't move its own)
-        /// and waits until it is within <paramref name="tolerance"/> metres of <paramref name="position"/>: on the client
-        /// itself when it runs a self-test, else as the host sees it. Logs nothing; <paramref name="result"/> says how it went.
+        /// On the host: moves a player's character (the host simulates every character, so the game's move works on a remote
+        /// one too, as its race jobs do) and waits until it is within <paramref name="tolerance"/> metres of
+        /// <paramref name="position"/> (across; up and down may differ by up to 5 m, for the ground). When the client runs a
+        /// self-test, it first skips the game's loading pause for the far chunks, and afterwards confirms that it sees itself
+        /// there; otherwise the host's view decides. Moves over 200 m get at least 45 s. Logs nothing;
+        /// <paramref name="result"/> has Ok and a Detail that says what each side saw.
         /// </summary>
         protected IEnumerator MoveRemotePlayer(ModPlayer remote, Vector3 position, Quaternion rotation, Outcome result = null, float tolerance = 2f, float timeout = 15f)
         {
@@ -219,27 +311,66 @@ namespace ModdingToolkit.Testing
             var pc = remote?.GameController as PlayerController;
             var ch = pc ? pc.GetPlayerCharacter() : null;
             if (!ch) why = $"no character for {remote}";
+            else if (remote.IsLocal)
+            {
+                var o = new Outcome();
+                yield return MoveOwn(pc, position, rotation, tolerance, timeout, o);
+                ok = o.Ok; why = o.Detail;
+            }
             else
             {
+                if (Vector3.Distance(ch.GetPlayerPosition(), position) > 200f) timeout = Math.Max(timeout, 45f);
+                bool ask = _driverPartner && IsNetHost;
+                if (ask)
+                {
+                    var prep = new Answer();
+                    yield return Ask("", KitNoDelay, "", 0, 10f, null, prep);
+                }
+                GameMove.NoLoadingDelay();
+                string seat = GameMove.Seated(pc) ? " (it was seated)" : "";
                 ch.SetPlayerPositionAndRotation(position, rotation, true);
-                if (_driverPartner && !remote.IsLocal)
+                var here = new Outcome();
+                yield return Until(() => pc && Near(CharacterPosition(pc), position, tolerance), timeout, here);
+                why = $"the host sees it at {CharacterPosition(pc)}{seat}";
+                ok = here.Ok;
+                if (ask)
                 {
                     var answer = new Answer();
-                    string arg = string.Join("|", remote.NetworkId, F(position.x), F(position.y), F(position.z), F(tolerance), F(timeout));
+                    string arg = string.Join("|", remote.NetworkId, F(position.x), F(position.y), F(position.z), F(tolerance), F(Math.Max(3f, timeout - here.Seconds)));
                     yield return Ask("", KitAt, arg, 0, timeout + 10f, null, answer);
-                    ok = answer.Error == null && answer.Ok;
-                    why = answer.Error ?? answer.Detail;
-                }
-                else
-                {
-                    var o = new Outcome();
-                    yield return Until(() => ch && Vector3.Distance(CharacterPosition(pc), position) <= tolerance, timeout, o);
-                    ok = o.Ok;
-                    why = $"as the host sees it: {CharacterPosition(pc)}";
+                    ok = ok && answer.Error == null && answer.Ok;
+                    why += $"; the client sees itself at {answer.Error ?? answer.Detail}";
                 }
             }
             Info($"move {remote} to {position}: {(ok ? "there" : "not there")} ({why})");
-            if (result != null) { result.Ok = ok; result.Seconds = Time.realtimeSinceStartup - t0; }
+            if (result != null) { result.Ok = ok; result.Seconds = Time.realtimeSinceStartup - t0; result.Detail = why; }
+        }
+
+        private static bool Near(Vector3 a, Vector3 b, float tolerance)
+            => new Vector2(a.x - b.x, a.z - b.z).magnitude <= tolerance && Math.Abs(a.y - b.y) <= Math.Max(tolerance, 5f);
+
+        /// <summary>Moves one of this machine's characters: out of a seat, no loading delay, then the game's move.</summary>
+        private static IEnumerator MoveOwn(PlayerController pc, Vector3 position, Quaternion rotation, float tolerance, float timeout, Outcome result)
+        {
+            float t0 = Time.realtimeSinceStartup;
+            var ch = pc ? pc.GetPlayerCharacter() : null;
+            if (!ch) { result.Detail = "no character"; yield break; }
+            if (ch.IsDead()) { result.Detail = "the character is dead"; yield break; }
+            if (GameMove.Seated(pc))
+            {
+                GameMove.LeaveSeat(pc);
+                for (int f = 0; f < 30 && GameMove.Seated(pc); f++) yield return null;
+                if (GameMove.Seated(pc)) { result.Detail = "it can't leave its seat"; yield break; }
+                ch = pc.GetPlayerCharacter();
+                if (!ch) { result.Detail = "no character after leaving the seat"; yield break; }
+            }
+            GameMove.NoLoadingDelay();
+            ch.SetPlayerPositionAndRotation(position, rotation, true);
+            var o = new Outcome();
+            yield return Until(() => pc && Near(CharacterPosition(pc), position, tolerance), timeout, o);
+            result.Ok = o.Ok;
+            result.Seconds = Time.realtimeSinceStartup - t0;
+            result.Detail = $"at {CharacterPosition(pc)} after {o.Seconds:F1} s";
         }
 
         /// <summary>
@@ -249,33 +380,199 @@ namespace ModdingToolkit.Testing
         /// when the client is back and its self-test said hello again. Every test's <see cref="HasPartner"/> is read again.
         /// </summary>
         protected IEnumerator ClientRejoin(Outcome result = null, float awaySeconds = 10f, Func<IEnumerator> whileAway = null, float timeout = 420f)
+            => ClientRejoin(result, awaySeconds, whileAway, null, false, timeout);
+
+        /// <summary>
+        /// <see cref="ClientRejoin(Outcome, float, Func{IEnumerator}, float)"/> with two more choices.
+        /// <paramref name="whenIn"/> runs on the host as soon as the client's player is in the session again, before its
+        /// self-test settles and says hello (check what a late joiner gets first). <paramref name="quick"/> skips the client's
+        /// settling after the join (the docks wait and 5 s), so with <paramref name="awaySeconds"/> 0 the round trip is about
+        /// the game's own leave and join time.
+        /// </summary>
+        protected IEnumerator ClientRejoin(Outcome result, float awaySeconds, Func<IEnumerator> whileAway, Func<IEnumerator> whenIn, bool quick = false, float timeout = 420f)
         {
             float t0 = Time.realtimeSinceStartup;
             bool ok = false;
-            if (!IsNetHost || !_driverPartner) Info("rejoin: needs the host role and a client that runs a self-test");
+            string why = "";
+            if (!IsNetHost || !_driverPartner) why = "rejoin needs the host role and a client that runs a self-test";
             else
             {
                 _partnerHello = false;
                 var answer = new Answer();
-                yield return Ask("", KitRejoin, F(awaySeconds), 0, 20f, null, answer);
-                if (answer.Error != null) Info($"rejoin: {answer.Error}");
+                yield return Ask("", KitRejoin, F(awaySeconds) + (quick ? "|quick" : ""), 0, 20f, null, answer);
+                if (answer.Error != null) why = "the client didn't take the rejoin step: " + answer.Error;
                 else
                 {
                     var gone = new Outcome();
                     yield return Until(() => RemotePlayer == null, 60f, gone);
                     Info($"rejoin: the client {(gone.Ok ? "left" : "did not leave")} ({gone.Seconds:F0} s)");
+                    if (gone.Ok) { _partnerHello = false; _netPeer = null; }
                     if (gone.Ok && whileAway != null) yield return whileAway();
+                    var inAgain = new Outcome();
+                    yield return Until(() => RemotePlayer != null, timeout, inAgain);
+                    if (inAgain.Ok && whenIn != null) yield return whenIn();
                     var back = new Outcome();
-                    yield return Until(() => _partnerHello && RemotePlayer?.Peer != null, timeout, back);
+                    yield return Until(() => _partnerHello && RemotePlayer?.Peer != null, Math.Max(10f, timeout - (Time.realtimeSinceStartup - t0)), back);
                     ok = gone.Ok && back.Ok;
-                    if (back.Ok) { SetPartners(RemotePlayer.Peer); yield return RefreshClientPlayers(); }
+                    if (back.Ok) { _consecutiveUnanswered = 0; _partnerLostReason = null; SetPartners(RemotePlayer.Peer); yield return RefreshClientPlayers(); }
+                    why = $"left {(gone.Ok ? "yes" : "no")}, in again {(inAgain.Ok ? $"after {Time.realtimeSinceStartup - t0 - back.Seconds:F0} s" : "no")}, hello {(back.Ok ? "yes" : "no")}";
                     Info($"rejoin: the client {(back.Ok ? "is back" : "didn't come back")} after {Time.realtimeSinceStartup - t0:F0} s");
                 }
             }
-            if (result != null) { result.Ok = ok; result.Seconds = Time.realtimeSinceStartup - t0; }
+            if (!ok && why.Length > 0) Info("rejoin: " + why);
+            if (result != null) { result.Ok = ok; result.Seconds = Time.realtimeSinceStartup - t0; result.Detail = why; }
         }
 
         // ================================================================== helpers for cases
+
+        /// <summary>
+        /// The toolkit's ModNotify view of one of this machine's players (under the game's external canvas), or null: the
+        /// objects ModNotify draws its feed lines and its "Center" text on. Reads the toolkit 0.4.5 object names.
+        /// </summary>
+        protected static Transform NotifyView(PlayerController pc)
+        {
+            var ext = pc ? pc.GetPlayerBasedUI()?.GetUIGameplayCanvas()?.GetExternalCanvas() : null;
+            if (!ext) return null;
+            string prefix = $"ModNotify P{pc.GetLocalPlayerid() + 1}";
+            foreach (Transform t in ext.transform) if (t.name.StartsWith(prefix + " ", StringComparison.Ordinal) || t.name == prefix) return t;
+            return null;
+        }
+
+        /// <summary>The ModNotify feed lines a player sees now, oldest first (visible ones only).</summary>
+        protected static List<string> NotifyFeed(PlayerController pc)
+        {
+            var list = new List<(int i, string text)>();
+            var v = NotifyView(pc);
+            if (!v) return new List<string>();
+            foreach (Transform t in v)
+            {
+                if (!t.name.StartsWith("Feed ", StringComparison.Ordinal) || !int.TryParse(t.name.Substring(5), out int i)) continue;
+                var text = Visible(t);
+                if (text != null) list.Add((i, text));
+            }
+            return list.OrderBy(x => x.i).Select(x => x.text).ToList();
+        }
+
+        /// <summary>A visible ModNotify text of a player by its object name ("Center"), or null when it isn't showing.</summary>
+        protected static string NotifyText(PlayerController pc, string name)
+        {
+            var t = NotifyView(pc)?.Find(name);
+            return t ? Visible(t) : null;
+        }
+
+        private static string Visible(Transform t)
+        {
+            if (!t || !t.gameObject.activeInHierarchy) return null;
+            var tx = t.GetComponent<TMPro.TMP_Text>();
+            return tx && tx.color.a > 0.01f ? tx.text : null;
+        }
+
+        /// <summary>A running <see cref="AnswerPrompts"/>: how many prompts it answered; Stop ends it.</summary>
+        protected sealed class PromptAnswerer
+        {
+            internal bool Stopping;
+            /// <summary>How many prompts it clicked.</summary>
+            public int Clicks { get; internal set; }
+            /// <summary>False once it ended (stopped or out of time).</summary>
+            public bool Running { get; internal set; } = true;
+            /// <summary>Ends it at the next frame.</summary>
+            public void Stop() => Stopping = true;
+        }
+
+        /// <summary>
+        /// Answers every basic prompt that opens for this machine's players while it runs: <paramref name="settle"/> seconds
+        /// after a prompt shows (the game ignores clicks for 0.3 s), it clicks button <paramref name="button"/> (0 is the first:
+        /// Yes in the game's travel vote). Runs for <paramref name="seconds"/> (0: until stopped), in the background.
+        /// <paramref name="who"/> limits it to some players. Logs each click.
+        /// </summary>
+        protected PromptAnswerer AnswerPrompts(int button, float seconds = 0f, float settle = 0.4f, Func<PlayerController, bool> who = null)
+        {
+            var a = new PromptAnswerer();
+            var host = _current ?? this;
+            host.StartCoroutine(AnswerLoop(a, button, seconds, settle, who));
+            return a;
+        }
+
+        private static IEnumerator AnswerLoop(PromptAnswerer a, int button, float seconds, float settle, Func<PlayerController, bool> who)
+        {
+            float t0 = Time.realtimeSinceStartup;
+            var since = new Dictionary<int, float>();
+            var clicked = new Dictionary<int, Button>();
+            while (!a.Stopping && (seconds <= 0f || Time.realtimeSinceStartup - t0 < seconds))
+            {
+                List<PlayerController> pcs;
+                try { pcs = LocalPcs(); } catch { pcs = new List<PlayerController>(); }
+                foreach (var pc in pcs)
+                {
+                    try
+                    {
+                        if (!pc || who != null && !who(pc)) continue;
+                        int k = pc.GetLocalPlayerid();
+                        var p = BasicPrompt(pc);
+                        if (!p || !p.IsShowing()) { since.Remove(k); clicked.Remove(k); continue; }
+                        var bs = p.GetComponentsInChildren<Button>(false);
+                        if (button >= bs.Length) continue;
+                        if (clicked.TryGetValue(k, out var last) && last == bs[button]) continue;   // answered; wait for the next prompt
+                        if (!since.TryGetValue(k, out var t)) { since[k] = Time.realtimeSinceStartup; continue; }
+                        if (Time.realtimeSinceStartup - t < settle) continue;
+                        bs[button].onClick.Invoke();
+                        clicked[k] = bs[button];
+                        since.Remove(k);
+                        a.Clicks++;
+                        Info($"prompt answerer: clicked button {button} on player {k + 1}'s prompt");
+                    }
+                    catch (Exception e) { L.LogWarning($"{Prefix}prompt answerer: {e.Message}"); }
+                }
+                yield return null;
+            }
+            a.Running = false;
+        }
+
+        /// <summary>
+        /// On the host: starts a prompt answerer on the client (it runs there for <paramref name="seconds"/>, clicking button
+        /// <paramref name="button"/> on every prompt of each of its players). <paramref name="result"/> is ok when it started.
+        /// </summary>
+        protected IEnumerator ClientAnswerPrompts(int button, float seconds, Outcome result = null)
+        {
+            var answer = new Answer();
+            if (_driverPartner) yield return Ask("", KitAnswer, $"{button}|{F(seconds)}", 0, 15f, null, answer);
+            else answer.Error = "the client runs no self-test";
+            if (result != null) { result.Ok = answer.Error == null && answer.Ok; result.Detail = answer.Error ?? answer.Detail; }
+        }
+
+        /// <summary>
+        /// On the host: a trip between worlds for everyone, as a player would start it: the host's first player starts the
+        /// game's trip (ModWorld.Travel; it refuses remote players by design), and the host and the client answer Yes on every
+        /// vote prompt until it is done. Ok when this machine is in <paramref name="to"/> with a character and the client (if
+        /// there is one) has a character again. A client without a self-test must vote itself (the game cancels after 20 s
+        /// without an answer). Needs toolkit 0.4.5 on the host. <paramref name="result"/>'s Detail says what happened.
+        /// </summary>
+        protected IEnumerator TravelAll(WorldKind to, Outcome result = null, float timeout = 180f, int yesButton = 0)
+        {
+            float t0 = Time.realtimeSinceStartup;
+            bool ok = false;
+            string why;
+            bool remote = RemotePlayer != null;
+            var mine = AnswerPrompts(yesButton, timeout);
+            var theirs = new Outcome();
+            if (remote) yield return ClientAnswerPrompts(yesButton, timeout, theirs);
+            string started;
+            try { started = NetTravel.Start(to); }
+            catch (Exception e) { started = $"NotAvailable ({e.GetType().Name}: this toolkit has no ModWorld.Travel?)"; }
+            if (started != "Started") { mine.Stop(); why = $"the trip didn't start: {started}"; }
+            else
+            {
+                var o = new Outcome();
+                yield return Until(() => ModWorld.Kind == to && GameReady.LocalCharacter(0) != null
+                    && (!remote || RemotePlayer?.GameController is PlayerController r && r && r.GetPlayerCharacter()), timeout, o);
+                mine.Stop();
+                ok = o.Ok;
+                why = $"{(o.Ok ? "arrived" : "not arrived")} after {o.Seconds:F0} s; host clicks {mine.Clicks}; "
+                    + (remote ? (theirs.Ok ? "the client answers its prompts" : $"the client's answerer didn't start ({theirs.Detail})") : "no client");
+            }
+            Info($"travel to {to}: {why}");
+            if (result != null) { result.Ok = ok; result.Seconds = Time.realtimeSinceStartup - t0; result.Detail = why; }
+        }
 
         /// <summary>A local player's character position (its body), or Vector3.zero without one.</summary>
         protected static Vector3 CharacterPosition(PlayerController pc)
@@ -335,7 +632,7 @@ namespace ModdingToolkit.Testing
         // ================================================================== the run
 
         private const byte KHello = 1, KGo = 2, KDone = 3;
-        private const string KitPlayers = "kit:players", KitAt = "kit:at", KitRejoin = "kit:rejoin";
+        private const string KitPlayers = "kit:players", KitAt = "kit:at", KitRejoin = "kit:rejoin", KitNoDelay = "kit:nodelay", KitAnswer = "kit:answer";
 
         // Network state lives with the driver (statics: there is one network run per game).
         private static readonly List<SelfTestPlugin> _guests = new List<SelfTestPlugin>();
@@ -343,18 +640,21 @@ namespace ModdingToolkit.Testing
         private static bool _partnerHello, _driverPartner;
         private static ModPeer _netPeer;
         private static List<ModPlayer> _clientPlayers = new List<ModPlayer>();
-        private static readonly Dictionary<string, (bool ok, string detail)> _done = new Dictionary<string, (bool, string)>();
+        private static readonly Dictionary<string, (bool ok, string detail, string data)> _done = new Dictionary<string, (bool, string, string)>();
         private static readonly Queue<Go> _goes = new Queue<Go>();
         private static List<string> _failCapture;
-        private static int _seq;
+        private static string _stepData;
+        private static readonly Dictionary<string, string> _once = new Dictionary<string, string>();
+        private static int _seq, _consecutiveUnanswered;
+        private static string _partnerLostReason;
 
         private bool _guest;
         private string _directIpWhy = "";
         private bool _directIpOk;
 
-        private struct Go { public string Guid, Name, Arg; public int Player, Seq; }
+        private struct Go { public string Guid, Name, Arg; public int Player, Seq; public float Limit; }
 
-        private sealed class Answer { public bool Ok; public string Detail = "", Error; }
+        private sealed class Answer { public bool Ok; public string Detail = "", Data, Error; }
 
         private SelfTestPlugin RoleSource => _guest && _current != null ? _current : this;
         private string TestGuid => BepInEx.MetadataHelper.GetMetadata(this).GUID;
@@ -562,30 +862,42 @@ namespace ModdingToolkit.Testing
                     if (go.Name == KitRejoin)
                     {
                         Reply(go, true, "");
+                        yield return Wait(1f);   // let KDone flush to the host before LeaveToMenu tears down the connection
                         var back = new Outcome();
                         yield return Rejoin(go.Arg, back);
                         if (!back.Ok) yield break;
                         anyGo = false; lastHello = -10f; lastGo = Time.realtimeSinceStartup;
                         continue;
                     }
-                    if (go.Name == KitPlayers) { Reply(go, true, string.Join(",", NetLocalPlayerIds())); lastGo = Time.realtimeSinceStartup; continue; }
+                    if (go.Name == KitPlayers) { string ids = string.Join(",", NetLocalPlayerIds()); Reply(go, true, ids, ids); lastGo = Time.realtimeSinceStartup; continue; }
                     if (go.Name == KitAt) { yield return AnswerAt(go); lastGo = Time.realtimeSinceStartup; continue; }
+                    if (go.Name == KitNoDelay) { GameMove.NoLoadingDelay(); Reply(go, true, "no loading pause for 3 s"); lastGo = Time.realtimeSinceStartup; continue; }
+                    if (go.Name == KitAnswer)
+                    {
+                        var a = go.Arg.Split('|');
+                        AnswerPrompts(int.Parse(a[0]), PF(a[1]));
+                        Reply(go, true, $"answering prompts with button {a[0]} for {a[1]} s");
+                        lastGo = Time.realtimeSinceStartup; continue;
+                    }
                     var t = TestFor(go.Guid);
                     int passBefore = _pass, failBefore = _fail;
                     var fails = new List<string>();
                     string detail = "";
+                    _stepData = null;
                     if (t == null) Check($"client: runs the self-test '{go.Guid}' the host asks for", false);
                     else
                     {
                         var outer = _failCapture;
                         _failCapture = fails;
-                        try { yield return t.Section("client " + go.Name, t.ClientStep(go.Name, go.Arg, go.Player, s => detail = s), t.SectionLimit, false); }
+                        float limit = go.Limit > 0f ? go.Limit : t.SectionLimit;
+                        try { yield return t.Section("client " + go.Name, t.ClientStep(go.Name, go.Arg, go.Player, s => detail = s), limit, false); }
                         finally { _failCapture = outer; }
                     }
                     bool ok = _fail == failBefore;
                     int checks = _pass - passBefore + _fail - failBefore;
                     if (!ok) detail = $"{_fail - failBefore} of {checks} failed there: {string.Join("; ", fails)}" + (string.IsNullOrEmpty(detail) ? "" : " | " + detail);
-                    Reply(go, ok, detail);
+                    Reply(go, ok, detail, _stepData);
+                    _stepData = null;
                     if (go.Name == LeaveStep && t == this) { yield return ClientLeave(); yield break; }
                     lastGo = Time.realtimeSinceStartup;
                 }
@@ -595,11 +907,21 @@ namespace ModdingToolkit.Testing
             }
         }
 
-        private void Reply(Go go, bool ok, string detail)
+        private void Reply(Go go, bool ok, string detail, string data = null)
         {
             detail = detail ?? "";
-            if (Encoding.UTF8.GetByteCount(detail) > 700) detail = detail.Substring(0, Math.Min(detail.Length, 600)) + "...";
-            NetSendToHost(Frame(KDone, w => { w.Write(go.Seq); w.Write(ok); w.Write(detail); }));
+            int dataBytes = data == null ? 0 : Encoding.UTF8.GetByteCount(data);
+            if (dataBytes > 620) { data = Cut(data, 600); dataBytes = Encoding.UTF8.GetByteCount(data); detail = "(data cut to 600 bytes) " + detail; }
+            int room = Math.Max(80, 880 - dataBytes);
+            if (Encoding.UTF8.GetByteCount(detail) > room) detail = Cut(detail, room - 3) + "...";
+            NetSendToHost(Frame(KDone, w => { w.Write(go.Seq); w.Write(ok); w.Write(detail); w.Write(data != null); if (data != null) w.Write(data); }));
+        }
+
+        private static string Cut(string s, int bytes)
+        {
+            int n = Math.Min(s.Length, bytes);
+            while (n > 0 && Encoding.UTF8.GetByteCount(s.Substring(0, n)) > bytes) n--;
+            return s.Substring(0, n);
         }
 
         /// <summary>Client: the kit's "kit:at" step: wait until the local player with that network id stands there.</summary>
@@ -611,14 +933,16 @@ namespace ModdingToolkit.Testing
             float tol = PF(a[4]), timeout = PF(a[5]);
             PlayerController pc = null;
             var o = new Outcome();
-            yield return Until(() => (pc = NetLocalController(id)) && Vector3.Distance(CharacterPosition(pc), target) <= tol, timeout, o);
+            yield return Until(() => (pc = NetLocalController(id)) && Near(CharacterPosition(pc), target, tol), timeout, o);
             Reply(go, o.Ok, $"{(pc ? CharacterPosition(pc).ToString() : "no local player " + id)} after {o.Seconds:F1} s");
         }
 
         /// <summary>Client: the kit's "kit:rejoin" step: leave to the menu, wait, join the same host again.</summary>
         private IEnumerator Rejoin(string arg, Outcome result)
         {
-            float away = PF(arg);
+            var parts = arg.Split('|');
+            float away = PF(parts[0]);
+            bool quick = parts.Length > 1 && parts[1] == "quick";
             Info($"rejoin: leaving, back in {away:F0} s");
             GameReady.LeaveToMenu();
             var menu = new Outcome();
@@ -631,8 +955,11 @@ namespace ModdingToolkit.Testing
             var o = new Outcome();
             yield return Until(() => IslandLoaded && GameReady.LocalCharacter(0) != null && NetIsOnlineClient(), 300f, o);
             if (!o.Ok) { Check("client rejoin: joins the host again", false, $"{o.Seconds:F0} s"); yield break; }
-            yield return Until(() => DocksLoaded, 30f);
-            yield return Wait(5f);
+            if (!quick)
+            {
+                yield return Until(() => DocksLoaded, 30f);
+                yield return Wait(5f);
+            }
             yield return SkipDialogs();
             yield return Until(() => NetHostToolkitKnown(), 60f);
             foreach (var t in NetTests()) t.HasPartner = NetHostHasKitChannel() && NetHostHasMod(t.TestGuid);
@@ -641,20 +968,34 @@ namespace ModdingToolkit.Testing
         }
 
         /// <summary>Host: sends a step (guid "" = the kit's own) and waits for the answer.</summary>
-        private IEnumerator Ask(string guid, string name, string arg, int player, float timeout, Action whileWaiting, Answer answer)
+        private IEnumerator Ask(string guid, string name, string arg, int player, float timeout, Action whileWaiting, Answer answer, float clientLimit = -1f)
         {
-            var peer = _netPeer;
-            if (peer == null || RemotePlayer == null) { answer.Error = "the client is gone"; yield break; }
+            if (_partnerLostReason != null) { answer.Error = _partnerLostReason; yield break; }
+            var peer = RemotePlayer?.Peer ?? _netPeer;
+            if (peer != null) _netPeer = peer;
+            if (peer == null || RemotePlayer == null) { answer.Error = "the client is gone"; NoteUnanswered(name, answer.Error); yield break; }
             int seq = ++_seq;
-            byte[] go = Frame(KGo, w => { w.Write(seq); w.Write(guid ?? ""); w.Write(name ?? ""); w.Write(arg ?? ""); w.Write(player); });
+            byte[] go = Frame(KGo, w => { w.Write(seq); w.Write(guid ?? ""); w.Write(name ?? ""); w.Write(arg ?? ""); w.Write(player); w.Write(clientLimit); });
             if (go.Length > ModChannel.MaxPayload) { answer.Error = $"the step doesn't fit one message ({go.Length} bytes)"; yield break; }
             NetSendTo(peer, go);
             float t0 = Time.realtimeSinceStartup;
             string key = seq.ToString();
             while (!_done.ContainsKey(key) && Time.realtimeSinceStartup - t0 < timeout) { whileWaiting?.Invoke(); yield return null; }
-            if (!_done.TryGetValue(key, out var d)) { answer.Error = $"nothing in {timeout:F0} s"; yield break; }
+            if (!_done.TryGetValue(key, out var d)) { answer.Error = $"nothing in {timeout:F0} s"; NoteUnanswered(name, answer.Error); yield break; }
             _done.Remove(key);
-            answer.Ok = d.ok; answer.Detail = d.detail;
+            _consecutiveUnanswered = 0;
+            answer.Ok = d.ok; answer.Detail = d.detail; answer.Data = d.data;
+        }
+
+        private static void NoteUnanswered(string name, string err)
+        {
+            if (name == KitRejoin) return;
+            _consecutiveUnanswered++;
+            if (_consecutiveUnanswered >= 2 && _partnerLostReason == null)
+            {
+                _partnerLostReason = $"the client stopped answering ({_consecutiveUnanswered} unanswered steps; last '{name}': {err})";
+                Check("host: the client keeps answering steps", false, _partnerLostReason);
+            }
         }
 
         private void OnKitMessage(ModPeer from, byte[] b)
@@ -667,10 +1008,20 @@ namespace ModdingToolkit.Testing
                 {
                     case KHello: if (IsNetHost) _partnerHello = true; break;
                     case KGo:
-                        if (IsNetClient) _goes.Enqueue(new Go { Seq = r.ReadInt32(), Guid = r.ReadString(), Name = r.ReadString(), Arg = r.ReadString(), Player = r.ReadInt32() });
+                        if (IsNetClient)
+                        {
+                            var go = new Go { Seq = r.ReadInt32(), Guid = r.ReadString(), Name = r.ReadString(), Arg = r.ReadString(), Player = r.ReadInt32(), Limit = -1f };
+                            if (r.BaseStream.Position < r.BaseStream.Length) go.Limit = r.ReadSingle();
+                            _goes.Enqueue(go);
+                        }
                         break;
                     case KDone:
-                        if (IsNetHost) { int seq = r.ReadInt32(); bool ok = r.ReadBoolean(); _done[seq.ToString()] = (ok, r.ReadString()); }
+                        if (IsNetHost)
+                        {
+                            int seq = r.ReadInt32(); bool ok = r.ReadBoolean(); string detail = r.ReadString();
+                            string data = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean() ? r.ReadString() : null;
+                            _done[seq.ToString()] = (ok, detail, data);
+                        }
                         break;
                 }
             }
@@ -751,12 +1102,18 @@ namespace ModdingToolkit.Testing
         private readonly List<string> _lines = new List<string>();
         private bool _open;
 
+        private readonly bool _ignoreSelfTest;
+
         /// <summary>Starts collecting.</summary>
         public LogCapture() { BepInEx.Logging.Logger.Listeners.Add(this); _open = true; }
+
+        /// <summary>Starts collecting; with <paramref name="ignoreSelfTest"/>, leaves out the self-tests' own "[selftest] " lines.</summary>
+        public LogCapture(bool ignoreSelfTest) : this() { _ignoreSelfTest = ignoreSelfTest; }
 
         /// <summary>Called by BepInEx for each line.</summary>
         public void LogEvent(object sender, LogEventArgs e)
         {
+            if (_ignoreSelfTest && e.Data is string d && d.StartsWith(SelfTestPlugin.Prefix, StringComparison.Ordinal)) return;
             string src = (sender as ILogSource)?.SourceName ?? "";
             lock (_lines) _lines.Add($"[{e.Level}:{src}] {e.Data}");
         }
@@ -779,6 +1136,51 @@ namespace ModdingToolkit.Testing
             if (!_open) return;
             _open = false;
             BepInEx.Logging.Logger.Listeners.Remove(this);
+        }
+    }
+
+    /// <summary>Moving one of this machine's characters: the game's public calls, each in its own method.</summary>
+    internal static class GameMove
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool Seated(PlayerController pc)
+        {
+            var inter = pc ? pc.GetPlayerControllerInteractor() : null;
+            return inter && inter.GetEnteredAction() != null;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void LeaveSeat(PlayerController pc) => pc.GetPlayerControllerInteractor()?.ForceRequestExit();
+
+        private static MethodInfo noDelay;
+        private static bool noDelayLooked;
+
+        /// <summary>The game's skip of the loading pause after a far move (1.0 and later; a public method looked up by name, so 0.9 runs too).</summary>
+        internal static void NoLoadingDelay()
+        {
+            try
+            {
+                if (!noDelayLooked) { noDelayLooked = true; noDelay = typeof(GameInstance).GetMethod("ForceNoLoadingDelay", BindingFlags.Instance | BindingFlags.Public, null, Type.EmptyTypes, null); }
+                var gi = UnitySingleton<GameInstance>.GetRawInstance();
+                if (noDelay != null && gi) noDelay.Invoke(gi, null);
+            }
+            catch (Exception) { }
+        }
+    }
+
+    /// <summary>ModWorld.Travel (toolkit 0.4.5) in its own method, so the kit still loads on toolkit 0.4.4.</summary>
+    internal static class NetTravel
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static string Start(WorldKind to)
+        {
+#if TOOLKIT_044_CHECK
+            return "NotAvailable (built for toolkit 0.4.4)";
+#else
+            var me = Net.Players.FirstOrDefault(p => p.IsLocal && p.LocalIndex == 0);
+            if (me == null) return "no local player";
+            return ModWorld.Travel(me, to).ToString();
+#endif
         }
     }
 

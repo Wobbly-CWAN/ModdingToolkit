@@ -302,6 +302,10 @@ namespace ModdingToolkit.Testing
             public bool Ok;
             /// <summary>Seconds waited.</summary>
             public float Seconds;
+            /// <summary>What happened, for the check's detail (set by the network helpers; null from a plain wait).</summary>
+            public string Detail;
+            /// <summary>Data a client step sent back with <see cref="StepData"/> (null if none).</summary>
+            public string Data;
         }
 
         /// <summary>Waits until <paramref name="cond"/> holds (a throwing condition counts as false) or the timeout passes.</summary>

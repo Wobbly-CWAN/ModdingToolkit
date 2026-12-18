@@ -13,8 +13,10 @@
 #   HOST_PLUGINS             mod DLLs, as run.sh's PLUGINS ('<folder>=<dll>;...')
 #   HOST_CFG                 more cfg lines after the network ones (printf %b), e.g. '[TwoPc]\nOrdered = on\n'
 #   HOST_EXE                 default "Wobbly Life.exe"; HOST_COPY overrides COPY from local.env
-#   CLIENT_DLL, CLIENT_GUID, CLIENT_TK, CLIENT_KIT, CLIENT_PLUGINS, CLIENT_CFG, CLIENT_EXE: the same for the laptop
-#                            (CLIENT_TK is required there: the laptop runner always installs a toolkit; CLIENT_KIT
+#   HOST_GUEST_CFG           cfg files for the host's other plugins (guest self-tests), as run.sh's GUEST_CFG:
+#                            '<guid>|<lines>' entries separated by newlines or ';;'
+#   CLIENT_DLL, CLIENT_GUID, CLIENT_TK, CLIENT_KIT, CLIENT_PLUGINS, CLIENT_CFG, CLIENT_EXE, CLIENT_GUEST_CFG: the same for
+#                            the laptop (CLIENT_TK is required: a DLL, or none for a run without the toolkit; CLIENT_KIT
 #                            defaults to this repo's kit build, or none when the client is NetPartner)
 #   PORT (27015), WAIT (seconds the host waits for the client, 600), TIMEOUT (each run's limit, 2400),
 #   READY_WAIT (seconds to wait for the host's ready line, 900)
@@ -42,7 +44,7 @@ host_guid=$(guid_for "$host_dll" "${HOST_GUID:-}"); client_guid=$(guid_for "$cli
 # The laptop runner needs the kit named; default: this repo's build, none for NetPartner.
 kit_build="$repo/src/ModdingToolkit.Testing/bin/Release/net472/ModdingToolkit.Testing.dll"
 if [ "$client_guid" = cwan.netpartner ]; then client_kit=${CLIENT_KIT:-none}; else client_kit=${CLIENT_KIT:-$kit_build}; fi
-[ -n "${CLIENT_TK:-}" ] || die "set CLIENT_TK (the laptop runner always installs a toolkit)"
+[ -n "${CLIENT_TK:-}" ] || die "set CLIENT_TK (a ModdingToolkit.dll, or none)"
 port=${PORT:-27015}; wait_client=${WAIT:-600}; timeout=${TIMEOUT:-2400}; ready_wait=${READY_WAIT:-900}
 copy=${HOST_COPY:-${COPY:?set COPY in local.env}}; copy=${copy%/}
 log="$copy/BepInEx/LogOutput.log"
@@ -57,6 +59,7 @@ host_env=(COPY="$copy" TIMEOUT="$timeout"
 [ -n "${HOST_TK:-}" ] && host_env+=(TK="$HOST_TK")
 [ -n "${HOST_KIT:-}" ] && host_env+=(KIT="$HOST_KIT")
 [ -n "${HOST_PLUGINS:-}" ] && host_env+=(PLUGINS="$HOST_PLUGINS")
+[ -n "${HOST_GUEST_CFG:-}" ] && host_env+=(GUEST_CFG="$HOST_GUEST_CFG")
 env "${host_env[@]}" "$here/run.sh" "$host_guid" "$host_dll" "${HOST_EXE:-Wobbly Life.exe}" > "$host_out" 2>&1 &
 hp=$!
 
@@ -74,6 +77,7 @@ if [ $got = 1 ]; then
   client_env=(WINHOST="$TWOPC_WIN_HOST" TK="${CLIENT_TK:-}" KIT="$client_kit" EXE="${CLIENT_EXE:-Wobbly Life.exe}"
     CFG="NetRole = client\nNetHostIp = $TWOPC_HOST_IP\nNetPort = $port\n${CLIENT_CFG:-}")
   [ -n "${CLIENT_PLUGINS:-}" ] && client_env+=(PLUGINS="$CLIENT_PLUGINS")
+  [ -n "${CLIENT_GUEST_CFG:-}" ] && client_env+=(GUEST_CFG="$CLIENT_GUEST_CFG")
   env "${client_env[@]}" "$TWOPC_WIN_RUNNER" "twopc-$tag" "$client_dll" "$client_guid" "$timeout"
   crc=$?
   echo "client exit $crc"

@@ -115,12 +115,17 @@ protected override IEnumerator ClientStep(string name, string arg, Action<string
 More for cases:
 - `HostBeforeJoin()`: the host's setup before the client is let in, for late-join cases.
 - `StepFor(player, name, arg)` and `ClientStep(name, arg, player, detail)`: a step for one of the client's local players (split-screen). `ClientPlayers` (after `RefreshClientPlayers()`, done once at join) maps the client's local index to the host's `ModPlayer`.
-- `MoveRemotePlayer(player, position, rotation, outcome)`: the host moves a client's character (a client can't move its own) and waits until the client sees itself there.
-- `ClientRejoin(outcome, awaySeconds, whileAway)`: the client leaves to the menu and joins again in the same process while the host keeps hosting; `whileAway` changes host state for a late-join check.
+- `Step(name, new StepCall { ... })`: the full form of a step. It takes a player, an arg, the host's timeout and a time limit for the client's section (`ClientLimit`; keep it under the timeout). It also returns what the client sent with `StepData(string)` (`Data`), its `Detail`, and `Ok`/`Answered`/`Error`. With `Check = false` the caller makes the check.
+- `MoveRemotePlayer(player, position, rotation, outcome)`: the host moves a character (the host simulates every character) and waits until it is there. A client with the kit first skips the game's loading pause, then confirms it sees itself there. Moves over 200 m get at least 45 s. `outcome.Detail` says what each side saw.
+- `ClientRejoin(outcome, awaySeconds, whileAway)`: the client leaves to the menu and joins again in the same process while the host keeps hosting; `whileAway` changes host state for a late-join check. The longer form adds `whenIn` (runs on the host as soon as the client's player is back, before it settles) and `quick` (no settling on the client; with `awaySeconds` 0 the round trip is the game's own leave and join).
+- `TravelAll(to, outcome)`: a trip between worlds for everyone. The host's first player starts it (`ModWorld.Travel` refuses remote players by design), and both machines answer Yes on every vote prompt. A client without a self-test must vote itself.
+- `AnswerPrompts(button, seconds)` (this machine, in the background; returns a handle with `Clicks` and `Stop()`) and `ClientAnswerPrompts(button, seconds)` (the client, from the host): click a button on every basic prompt of each local player 0.4 s after it opens.
+- `Once(key, body)`: runs `body` once per session whichever test asks first, for a preamble that several tests share.
+- `NotifyFeed(pc)`, `NotifyText(pc, "Center")`, `NotifyView(pc)`: the ModNotify lines a local player sees.
 - `ClickPrompt(pc, button, outcome)` and `ClickWhenReady(find, outcome)`: click a prompt button 0.4 s after it shows (the game ignores clicks for 0.3 s).
-- `LogCapture`: collects every BepInEx log line while open, for "this line appeared on this machine" checks.
+- `LogCapture`: collects every BepInEx log line while open, for "this line appeared on this machine" checks; `new LogCapture(true)` leaves out the `[selftest]` lines.
 
-Several mods' tests can share one session. Install their test plugins together; the one the runner configures (`Auto` and `NetRole`) drives, and the others become its guests. The driver enters the session and quits. Each test's `HostBeforeJoin`, `HostCases` and `ClientCases` run in their own section with their own limit (`NetCaseLimit`), so one test's hang doesn't stop the next. Steps go to the same test on the other machine, and `HasPartner` is per test. `[SelfTest] NetOrder` on the driver lists the guests' GUIDs in run order. With several tests, leave the client in the session at the end of `HostCases`; use `ClientRejoin` for leave-and-rejoin cases.
+Several mods' tests can share one session. Install their test plugins together; the one the runner configures (`Auto` and `NetRole`) drives, and the others become its guests. The driver enters the session and quits. Each test's `HostBeforeJoin`, `HostCases` and `ClientCases` run in their own section with their own limit (`NetCaseLimit`), so one test's hang doesn't stop the next. Steps go to the same test on the other machine, and `HasPartner` is per test. `[SelfTest] NetOrder` on the driver lists the guests' GUIDs in run order. Guests' own config goes in through `HOST_GUEST_CFG`/`CLIENT_GUEST_CFG` (run.sh's `GUEST_CFG`: `'<guid>|<lines>'` entries separated by newlines or `;;`), written as `BepInEx/config/<guid>.cfg` and put back after the run. With several tests, leave the client in the session at the end of `HostCases`; use `ClientRejoin` for leave-and-rejoin cases.
 
 An old-release client (a test built against toolkit 0.4.4, like `tests/TwoPcOldClient`) can use the kit's network mode as it is: the kit's network calls use only API that 0.4.4 has.
 
@@ -133,7 +138,7 @@ The other machine doesn't have to run the test. `HasPartner` is true only when i
 | Host | Client | What |
 |------|--------|------|
 | `HOST_DLL`, `HOST_GUID` | `CLIENT_DLL`, `CLIENT_GUID` | the test plugin, or `NetPartner.dll` (its GUID is filled in) |
-| `HOST_TK`, `HOST_KIT` | `CLIENT_TK`, `CLIENT_KIT` | toolkit and kit; `none` on the host runs without them; the laptop runner always installs a toolkit, so `CLIENT_TK` is required |
+| `HOST_TK`, `HOST_KIT` | `CLIENT_TK`, `CLIENT_KIT` | toolkit and kit; `none` runs without them; `CLIENT_TK` is required (a DLL or `none`) |
 | `HOST_PLUGINS` | `CLIENT_PLUGINS` | mod DLLs, `'<folder>=<dll>;...'` |
 | `HOST_CFG` | `CLIENT_CFG` | more cfg lines after the `Net*` ones, e.g. `'[TwoPc]\nOrdered = on\n'` |
 | `HOST_EXE` | `CLIENT_EXE` | default `Wobbly Life.exe` |
