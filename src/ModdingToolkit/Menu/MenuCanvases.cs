@@ -311,6 +311,29 @@ namespace ModdingToolkit
             {
                 case "help": return kit.HelpText;
                 case "hints": return kit.HintsText;
+                case "hintsfit": return kit.HintsFit ? "true" : "false";
+                case "infogap":
+                {
+                    // The gap between the text area's bottom and the first row's top as drawn (a header's: its letters' top).
+                    var ir = kit.InfoRoot;
+                    if (!ir) return "-1";
+                    KitRowView first = null;
+                    foreach (var v in kit.Views) if (v.Root && v.Root.gameObject.activeSelf) { first = v; break; }
+                    if (first == null) return "-1";
+                    var c = new Vector3[4];
+                    ir.GetWorldCorners(c);
+                    float scale = ir.lossyScale.y > 0f ? ir.lossyScale.y : 1f;
+                    float infoBottom = c[0].y;
+                    float top;
+                    if (first is HeaderView && first.LabelText)
+                    {
+                        first.LabelText.ForceMeshUpdate();
+                        var b = first.LabelText.textBounds;
+                        top = first.LabelText.rectTransform.TransformPoint(new Vector3(0f, b.max.y, 0f)).y;
+                    }
+                    else { first.Root.GetWorldCorners(c); top = c[1].y; }
+                    return ((infoBottom - top) / scale).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + (first is HeaderView ? " header" : " " + first.Drawer);
+                }
                 case "title": return kit.Shown?.title;
                 case "ontop": return KitStack.OnTop(kit.Canvas, kit.Pc) ? "true" : "false";
                 default: return null;

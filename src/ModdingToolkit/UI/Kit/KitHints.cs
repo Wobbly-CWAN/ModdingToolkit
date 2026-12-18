@@ -9,14 +9,19 @@ namespace ModdingToolkit
     /// </summary>
     internal static class KitHints
     {
-        private const string PadText = "<action=UISubmit> Select   <action=UICancel> Back   <action=SandboxMenu> Close";
-        private const string PadPlain = "A Select   B Back   R3 Close";
+        // One gap between groups, pad and keyboard alike; a key name sits on a small dark cap, its action plain after it.
+        private const string Gap = "\u00A0\u00A0";
+        private const string PadText = "<action=UISubmit> Select" + Gap + "<action=UICancel> Back" + Gap + "<action=SandboxMenu> Close";
+
+        private static string Key(string name) => "<mark=" + KitLayout.KeyCapFill + "><b><color=#FFFFFF>\u00A0" + name + "\u00A0</color></b></mark>";
+        private static string PadPlain => Key("A") + " Select" + Gap + Key("B") + " Back" + Gap + Key("R3") + " Close";
 
         internal static string Line(PlayerController pc, bool pad, bool arrows, out TMP_SpriteAsset asset)
         {
             asset = null;
             if (!pad)
-                return (arrows ? "\u2039 \u203a Change   " : "") + "Enter Select   Esc Back   " + MenuCanvases.CloseKeyName() + " Close";
+                return (arrows ? Key("\u2039\u203a") + " Change" + Gap : "") + Key("Enter") + " Select" + Gap + Key("Esc") + " Back" + Gap
+                    + Key(MenuCanvases.CloseKeyName()) + " Close";
             try
             {
                 var rp = pc ? pc.GetPlayerControllerInputManager()?.GetRewiredPlayer() : null;

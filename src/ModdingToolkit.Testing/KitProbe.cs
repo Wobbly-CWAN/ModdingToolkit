@@ -64,6 +64,15 @@ namespace ModdingToolkit.Testing
         /// <summary>The hints line at the bottom, or null.</summary>
         public static string Hints(ModPlayer player) => MenuFeature.ProbeText(player, "hints");
 
+        /// <summary>True when the hints line shows whole in its band (no ellipsis).</summary>
+        public static bool HintsFit(ModPlayer player) => MenuFeature.ProbeText(player, "hintsfit") == "true";
+
+        /// <summary>
+        /// The gap between the text area and the first row as drawn, in the menu's units, and that row's kind ("header" measures
+        /// to its letters' top): e.g. "33 button". "-1" when the page has no text area.
+        /// </summary>
+        public static string InfoGap(ModPlayer player) => MenuFeature.ProbeText(player, "infogap");
+
         /// <summary>True when nothing (a prompt, the pause menu, the Mods window, typing) is over the player's open menu.</summary>
         public static bool OnTop(ModPlayer player) => MenuFeature.ProbeText(player, "ontop") == "true";
 

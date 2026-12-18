@@ -30,10 +30,10 @@ namespace ModdingToolkit
         internal const float ArrowValueSize = 28f;
         internal const float HeaderSize = 40f;
         internal const float NoteSize = 28f;
-        internal const float InfoSize = 30f;
+        internal const float InfoSize = 26f;         // one size under notes: page info, not a row
         internal const float TextViewSize = 28f;
         internal const float HelpSize = 26f;
-        internal const float HintsSize = 22f;
+        internal const float HintsSize = 18f;
         internal const float BadgeSize = 22f;
 
         // ---- the bottom band (help line and hints line) ----
@@ -42,7 +42,9 @@ namespace ModdingToolkit
         internal const float BandHeight = HelpHeight + HintsHeight + 6f;
 
         internal const float LineFactor = 1.25f;     // a TMP line in the game font is about 1.25 times its size
-        internal const float InfoGap = 6f;           // between the text area and the rows
+        internal const float InfoGap = 6f;           // between the rows and the help band
+        internal const float InfoRowsGap = RowHeight / 2f;   // between the text area and the first row
+        internal const float HeaderTopSpace = 4f;    // the empty space a header's row has above its letters (bottom-aligned; measured in game)
 
         internal static float LabelLeft(bool icon) => icon ? LeftInset + IconSize + IconGap : LeftInset;
         internal static float ValueRight => RightMargin + ValueInside;
@@ -51,6 +53,8 @@ namespace ModdingToolkit
         internal static readonly Color Ink = new Color32(0x16, 0x16, 0x16, 0xFF);           // the Options rows' dark text
         internal static readonly Color Paper = Color.white;                                  // text on the panel's dark areas and buttons
         internal static readonly Color AreaBack = new Color(0f, 0f, 0f, 0.18f);              // text area and text view
+        internal static readonly Color InfoInk = new Color32(0x16, 0x16, 0x16, 0xC0);        // the text area: the notes' ink, softer
+        internal const string KeyCapFill = "#0000005C";                                      // a key name's cap in the hints line (TMP draws a mark over its text: keep it light)
         internal static readonly Color BadgeBack = new Color(0.12f, 0.12f, 0.14f, 0.92f);
         internal const float GreyAlpha = 0.45f;                                              // a read-only row
     }

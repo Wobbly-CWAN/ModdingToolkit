@@ -124,6 +124,14 @@ namespace ToolkitSelfTest
 
         private static bool Near(float a, float b, float tol = 3f) => Mathf.Abs(a - b) <= tol;
 
+        /// <summary>KitProbe.InfoGap's "33 button" is of kind <paramref name="kind"/> and within [min, max].</summary>
+        private static bool GapIn(string gap, string kind, float min, float max)
+        {
+            var parts = (gap ?? "").Split(' ');
+            return parts.Length == 2 && parts[1] == kind && float.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float g)
+                && g >= min && g <= max;
+        }
+
         private IEnumerator TabMenuChecks046()
         {
             var player = Net.LocalPlayers.FirstOrDefault();
@@ -199,6 +207,9 @@ namespace ToolkitSelfTest
                 _iconResource?.Sprite && _iconFile?.Sprite && Row(player, "ST File icon")?.HasIcon == true,
                 $"resource '{_iconResource?.Error}', file '{_iconFile?.Error}'");
             try { if (_iconFilePath != null && File.Exists(_iconFilePath)) File.Delete(_iconFilePath); } catch (Exception e) { Info("tab menu: couldn't delete the icon file: " + e.Message); }
+            string gapHeader = KitProbe.InfoGap(player);
+            Check("tab menu: about half a row between the text area and a first-row header's letters (the gaps don't stack)",
+                GapIn(gapHeader, "header", 24f, 42f), gapHeader);
             yield return Shot("046-kit-page");
 
             // ---- icons and the shared left inset
@@ -271,7 +282,8 @@ namespace ToolkitSelfTest
             KitProbe.Focus(player, "ST Kit choice"); yield return Frames(2);
             Check("tab menu: the help line shows the selected row's help", KitProbe.Help(player) == "ST choice help", $"'{KitProbe.Help(player)}'");
             string hints = KitProbe.Hints(player) ?? "";
-            Check("tab menu: the hints line shows the controls (keyboard: key names)", hints.Contains("Enter") && hints.Contains("Esc"), hints);
+            Check("tab menu: the hints line shows the controls (keyboard: key names on key-caps)", hints.Contains("Enter") && hints.Contains("Esc") && hints.Contains("<mark="), hints);
+            Check("tab menu: the hints line (with the arrows' hint) fits its band", KitProbe.HintsFit(player), hints);
 
             // ---- row reuse keeps the cursor
             var choiceObj = Row(player, "ST Kit choice")?.Object;
@@ -355,6 +367,9 @@ namespace ToolkitSelfTest
             KitProbe.Press(player, "ST Kit sub"); yield return Frames(3);
             Check("tab menu: AddSubMenu opens its page", HasRow(player, "ST sub button") && KitProbe.Title(player) == "ST Kit sub", RowsText(player));
             Check("tab menu: a sub page's Info shows in its text area", Row(player, "ST sub info")?.Kind == "info");
+            string gapButton = KitProbe.InfoGap(player);
+            Check("tab menu: about half a row between the text area and a first-row button", GapIn(gapButton, "button", 28f, 38f), gapButton);
+            yield return Shot("046-sub-page");
             KitProbe.Back(player); yield return Frames(3);
             Check("tab menu: Back returns to the page with the cursor on the row that opened the sub page", Row(player, "ST Kit sub")?.Focused == true, RowsText(player));
             KitProbe.Press(player, "ST Kit game page"); yield return Frames(3);
@@ -415,6 +430,10 @@ namespace ToolkitSelfTest
                 foreach (var p in players) yield return OpenMenu(p);
                 foreach (var p in players) KitProbe.OpenEntry(p, KitEntry);
                 yield return Frames(3);
+                foreach (var p in players) KitProbe.Focus(p, "ST Kit choice");   // the longest hints line (with the arrows')
+                yield return Frames(3);
+                Check($"tab menu split: every player's hints line fits its band ({n} players)", players.All(p => KitProbe.HintsFit(p)),
+                    string.Join(" | ", players.Select(p => KitProbe.Hints(p))));
                 var counts = players.Select(p => KitProbe.Rows(p).Count(r => r.Kind != "back")).ToList();
                 Check($"tab menu split: {n} players each have their own menu showing the kit page", players.Count == n && counts.All(c => c > 10), string.Join(",", counts));
                 yield return Shot($"046-split-{n}");

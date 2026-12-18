@@ -66,6 +66,9 @@ namespace ModdingToolkit
 
             var host = menuArea ? (Transform)menuArea : scrollView;
             info = KitText.Block.Make("Kit text area (ModdingToolkit)", host, KitLayout.InfoSize, Style, KitLayout.LeftInset - 8f, 10f);
+            // Page info, not a row: smaller than notes, the notes' ink softened, italic, on its darker panel.
+            info.Text.color = KitLayout.InfoInk;
+            info.Text.fontStyle = FontStyles.Italic;
             info.Root.anchorMin = new Vector2(scrollView.anchorMin.x, scrollView.anchorMax.y);
             info.Root.anchorMax = scrollView.anchorMax;
             info.Root.pivot = new Vector2(0.5f, 1f);
@@ -111,6 +114,8 @@ namespace ModdingToolkit
         internal IReadOnlyList<string> InfoLines => infoLines;
         internal string HelpText => help && band.gameObject.activeSelf ? help.text : "";
         internal string HintsText => hints && band.gameObject.activeSelf ? hints.text : "";
+        /// <summary>The hints line shows whole (no ellipsis) in its band.</summary>
+        internal bool HintsFit => !hints || string.IsNullOrEmpty(hints.text) || hints.GetPreferredValues(hints.text).x <= hints.rectTransform.rect.width + 0.5f;
 
         // =====================================================================================================
         // showing a page
@@ -331,7 +336,9 @@ namespace ModdingToolkit
                 float width = info.Root.rect.width - (KitLayout.LeftInset - 8f) - 10f;
                 float needed = info.NeededHeight(width);
                 float minH = 2f * KitLayout.InfoSize * KitLayout.LineFactor + 12f;
-                float avail = total - KitLayout.BandHeight - KitLayout.InfoGap * 2f - rows;
+                // Half a row between the text area and the first row; a header's own space above its letters counts toward it.
+                float gap = KitLayout.InfoRowsGap - (FirstRowIsHeader() ? KitLayout.HeaderTopSpace : 0f);
+                float avail = total - KitLayout.BandHeight - KitLayout.InfoGap - gap - rows;
                 // Room the rows leave, else up to about a third of the page (at least 2 lines), in whole lines so no line shows cut.
                 float h = Mathf.Min(needed, Mathf.Max(avail, Mathf.Max(minH, total * 0.33f)));
                 if (h < needed)
@@ -341,13 +348,24 @@ namespace ModdingToolkit
                 }
                 info.Root.offsetMin = new Vector2(svMin0.x, top - h);
                 info.Scroll.verticalNormalizedPosition = 1f;
-                rowsTop = top - h - KitLayout.InfoGap;
+                rowsTop = top - h - gap;
+                InfoGapShown = gap;
             }
             else info.Root.gameObject.SetActive(false);
             scrollView.offsetMin = new Vector2(svMin0.x, rowsBottom);
             scrollView.offsetMax = new Vector2(svMax0.x, rowsTop);
             laidOut = true;
             hintsKey = null;
+        }
+
+        /// <summary>The gap between the text area and the rows' top as last laid out (for the test seam).</summary>
+        internal float InfoGapShown;
+        internal RectTransform InfoRoot => info.Root && info.Root.gameObject.activeSelf ? info.Root : null;
+
+        private bool FirstRowIsHeader()
+        {
+            foreach (var v in views) if (v.Root && v.Root.gameObject.activeSelf) return v is HeaderView;
+            return false;
         }
 
         private void LinkNavigation()
