@@ -40,6 +40,16 @@ Sandbox|UIPlayerBasedSandBoxMenuCanvas|method|DisplayMainMenu|
 Sandbox|UIPlayerBasedSandBoxMenuCanvas|method|DisplayMenu_Internal|SandboxMenuBase,System.Boolean
 Sandbox|UIPlayerBasedSandBoxMenuCanvas|method|OnOpenFinished|
 Sandbox|UIPlayerBasedSandBoxMenuCanvas|method|OnCloseFinished|
+# Menu/MenuCanvases.cs, Install: the kit's optional patches (Update reads Back and Close from Rewired; the pad's pause)
+Sandbox|UIPlayerBasedSandBoxMenuCanvas|method|Update|
+Game|UIPauseMenuCanvas|method|TogglePauseMenu|PlayerController
+# UI/Kit/KitPrefabs.cs, Resolve: Field<T, F>(name). The Options arrow row is optional (rows fall back to buttons).
+Sandbox|UIPlayerBasedSandBoxTextMenu|field|textButtonPrefab|
+Sandbox|UIPlayerBasedSandBoxTextMenu|field|content|
+Sandbox|UIPlayerBasedSandBoxMenuCanvas|field|backButton|
+Game|UIOptionsMenuSettingSelection|field|settingText|
+Game|UIOptionsMenuSettingSelection|field|leftArrowButton|
+Game|UIOptionsMenuSettingSelection|field|rightArrowButton|
 #
 # Net/GameNet.cs, Send: Type.GetMethod picks the one-connection overload (1.0 and later). Game 0.9.6.5 only has the
 # HawkConnection[] overload instead, which is what the fallback uses; uncomment it to check a 0.9.x build.

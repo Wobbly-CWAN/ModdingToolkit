@@ -77,8 +77,12 @@ namespace ModdingToolkit
         private static bool ClosingKeysHeld()
         {
             var key = ConsoleFeature.Key?.Value.MainKey ?? KeyCode.None;
+            // The mods menu holds the keyboard too: its key (F2) and the Sandbox key (Tab, or what the player bound) close it.
+            var menuKey = MenuFeature.OpenKey?.Value.MainKey ?? KeyCode.None;
+            var closeKey = MenuFeature.CloseKey();
             return Input.GetKey(KeyCode.Escape) || Input.GetKey(KeyCode.Return) || Input.GetKey(KeyCode.KeypadEnter)
-                || (key != KeyCode.None && Input.GetKey(key));
+                || (key != KeyCode.None && Input.GetKey(key)) || (menuKey != KeyCode.None && Input.GetKey(menuKey))
+                || (closeKey != KeyCode.None && Input.GetKey(closeKey));
         }
 
         private static bool MouseButtonsHeld() => Input.GetMouseButton(0) || Input.GetMouseButton(1) || Input.GetMouseButton(2);

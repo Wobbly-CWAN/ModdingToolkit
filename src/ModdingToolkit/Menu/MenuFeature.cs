@@ -18,7 +18,9 @@ namespace ModdingToolkit
         {
             internal BaseUnityPlugin Owner;
             internal string Title;
-            internal Action<MenuPage> Build;
+            internal Action<MenuPage> Build;            // a page of rows, or
+            internal Func<ModPlayer, object> Make;      // one of the game's own menus
+            internal ModIcon Icon;
         }
 
         internal const string ConfigSection = "Mods menu";
@@ -54,14 +56,27 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Install(ModdingToolkitPlugin plugin) => MenuCanvases.Install(plugin);
 
-        internal static void Add(BaseUnityPlugin mod, string title, Action<MenuPage> build)
+        /// <summary>A root entry, keyed by mod and title: a second call with the same key replaces the first.</summary>
+        internal static void Add(BaseUnityPlugin mod, string title, ModIcon icon, Action<MenuPage> build, Func<ModPlayer, object> make)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
-            if (build == null) throw new ArgumentNullException(nameof(build));
+            if (build == null && make == null) throw new ArgumentNullException(nameof(build));
             if (string.IsNullOrEmpty(title)) title = Callbacks.Name(mod);
-            foreach (var r in registrations)
-                if (r.Owner == mod && r.Title == title) { r.Build = build; return; }
-            registrations.Add(new Registration { Owner = mod, Title = title, Build = build });
+            for (int i = 0; i < registrations.Count; i++)
+            {
+                {
+                    // A new object in the same place: a root drawn for the old one sees it changed (icon, page, game page) and redraws.
+                    var r = registrations[i];
+                    if (r.Owner == mod && r.Title == title)
+                    {
+                        registrations[i] = new Registration { Owner = mod, Title = title, Build = build, Make = make, Icon = icon };
+                        rootsDirty = true;
+                        return;
+                    }
+                }
+            }
+            registrations.Add(new Registration { Owner = mod, Title = title, Build = build, Make = make, Icon = icon });
+            rootsDirty = true;
         }
 
         /// <summary>A mod is listed when it's on in this world: it has no per-world file, doesn't use activation, or its switch is on.</summary>
@@ -142,6 +157,7 @@ namespace ModdingToolkit
             catch (Exception e) { Once("Close", e); }
         }
 
+        /// <summary>Queued: the open page is rebuilt at the end of the frame (once, however often it's asked).</summary>
         internal static void Refresh(ModPlayer p)
         {
             if (!Enabled) return;
@@ -149,6 +165,59 @@ namespace ModdingToolkit
             catch (Exception e) { Once("Refresh", e); }
         }
 
+        /// <summary>A row handle's Focus: the cursor goes there at the end of the frame.</summary>
+        internal static void Focus(RowSpec s)
+        {
+            if (!Enabled) return;
+            try { FocusGame(s); }
+            catch (Exception e) { Once("Focus", e); }
+        }
+
+        /// <summary>A row handle changed a drawn row.</summary>
+        internal static void Redraw(RowSpec s)
+        {
+            if (!Enabled) return;
+            try { RedrawGame(s); }
+            catch (Exception e) { Once("Redraw", e); }
+        }
+
+        // ---- the test seam (ModdingToolkit.Testing's KitProbe) ----
+
+        internal static List<KitProbeInfo> ProbeRows(ModPlayer p)
+        {
+            if (!Enabled || p == null) return new List<KitProbeInfo>();
+            try { return ProbeRowsGame(p); }
+            catch (Exception e) { Once("ProbeRows", e); return new List<KitProbeInfo>(); }
+        }
+
+        internal static bool Probe(ModPlayer p, string action, string label, int dir)
+        {
+            if (!Enabled || p == null) return false;
+            try { return ProbeGame(p, action, label, dir); }
+            catch (Exception e) { Once("Probe " + action, e); return false; }
+        }
+
+        internal static string ProbeText(ModPlayer p, string what)
+        {
+            if (!Enabled || (p == null && what != "held" && what != "on" && what != "off")) return null;
+            try { return ProbeTextGame(p, what); }
+            catch (Exception e) { Once("ProbeText " + what, e); return null; }
+        }
+
+        /// <summary>The keyboard key that closes the mods menu (the Sandbox action's key, Tab by default), for the keyboard hold's release.</summary>
+        internal static KeyCode CloseKey()
+        {
+            if (!Enabled) return KeyCode.None;
+            try { return CloseKeyGame(); }
+            catch { return KeyCode.Tab; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)] private static KeyCode CloseKeyGame() => MenuCanvases.SandboxKey();
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void FocusGame(RowSpec s) => MenuCanvases.Focus(s);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void RedrawGame(RowSpec s) => MenuCanvases.Redraw(s);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static List<KitProbeInfo> ProbeRowsGame(ModPlayer p) => MenuCanvases.ProbeRows(p);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static bool ProbeGame(ModPlayer p, string action, string label, int dir) => MenuCanvases.Probe(p, action, label, dir);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static string ProbeTextGame(ModPlayer p, string what) => MenuCanvases.ProbeText(p, what);
         [MethodImpl(MethodImplOptions.NoInlining)] private static bool IsOpenGame(ModPlayer p) => MenuCanvases.IsOpen(p);
         [MethodImpl(MethodImplOptions.NoInlining)] private static void OpenGame(ModPlayer p) => MenuCanvases.Open(p);
         [MethodImpl(MethodImplOptions.NoInlining)] private static void CloseGame(ModPlayer p) => MenuCanvases.Close(p);
@@ -159,5 +228,19 @@ namespace ModdingToolkit
         {
             if (logged.Add(what)) ModdingToolkitPlugin.LogSource?.LogWarning($"ModMenu.{what} failed: {e}");
         }
+    }
+
+    /// <summary>One row as the test seam sees it (ModdingToolkit.Testing's KitProbe maps it to its KitProbeRow). No game types.</summary>
+    internal sealed class KitProbeInfo
+    {
+        internal int Index;
+        internal string Kind, Label, Value, Help, Badge;
+        internal bool Enabled, Focused, Greyed, HasIcon;
+        internal bool LabelFits = true;                   // the whole label shows (no ellipsis)
+        internal float LabelWidth = -1f, LabelRoom = -1f;  // the label's text width and the room it has
+        internal bool? Checked;
+        internal Color? BadgeColor;
+        internal float LabelLeft = -1f, IconLeft = -1f;   // from the row's left edge, in the row's units
+        internal object Object;                           // the row's GameObject
     }
 }

@@ -97,6 +97,7 @@ namespace ToolkitSelfTest
             Reg("DebugScreen.AddPlayerSection", () => DebugScreen.AddPlayerSection(this, "Self-test player", p => { _psCalls++; _psPlayer = p; return new[] { "selftest player line " + p.Id }; }));
             Reg("Net.Channel", () => { _chan = Net.Channel(this); _chan.Received += (peer, data) => _recv++; });
             Awake04();
+            Awake046();
             foreach (var e in _regErrors) Check("registration: " + e, false);
             Check("registration: every Awake call returned without throwing", _regErrors.Count == 0, _regErrors.Count == 0 ? "" : _regErrors.Count + " threw");
             Check("registration: ModConsole.Add returned true for a new name", _echoAdded);
@@ -141,6 +142,8 @@ namespace ToolkitSelfTest
             yield return Guard("net", NetChecks());
             yield return Guard("world config", WorldConfigChecks());
             yield return Guard("mods menu", ModsMenuChecks());
+            yield return Guard("0.4.6 tab menu", TabMenuChecks046(), 240f);
+            yield return Guard("0.4.6 tab menu, split-screen", TabMenuSplitChecks046(), 300f);
             yield return Guard("pause menu", PauseChecks());
             yield return Guard("activation confirm", ConfirmChecks());
             yield return Guard("console", ConsoleChecks());
@@ -675,19 +678,11 @@ namespace ToolkitSelfTest
         private static UIPlayerBasedSandBoxMenuCanvas CanvasFor(PlayerController pc)
             => FindObjectsOfType<UIPlayerBasedSandBoxMenuCanvas>(true).FirstOrDefault(c => c && c.GetPlayerController() == pc && c.bOpen && c.gameObject.activeInHierarchy);
 
-        private static List<string> Rows(UIPlayerBasedSandBoxMenuCanvas c)
-            => c && c.textMenu ? c.textMenu.menuButtons.Select(b => b && b.titleText ? b.titleText.text : "").ToList() : new List<string>();
-
-        private static int RowIdx(UIPlayerBasedSandBoxMenuCanvas c, string label) => Rows(c).FindIndex(t => t.Contains(label));
-        private static string RowTxt(UIPlayerBasedSandBoxMenuCanvas c, int i) => Rows(c).ElementAtOrDefault(i);
-
-        private IEnumerator Press(UIPlayerBasedSandBoxMenuCanvas c, int row)
-        {
-            c.SetSelected(c.textMenu.menuButtons[row].gameObject);
-            yield return Frames(2);
-            c.textMenu.menuButtons[row].GetComponent<Button>().onClick.Invoke();
-            yield return Frames(2);
-        }
+        // The mods menu's rows as drawn (kit pages make no game buttons): ModdingToolkit.Testing's KitProbe.
+        private static List<KitProbeRow> Rows(ModPlayer p) => KitProbe.Rows(p).ToList();
+        private static string RowsText(ModPlayer p) => string.Join(" | ", Rows(p).Select(r => r.ToString()));
+        private static KitProbeRow Row(ModPlayer p, string label) => Rows(p).FirstOrDefault(r => r.Label == label);
+        private static bool HasRow(ModPlayer p, string label) => Row(p, label) != null;
 
         private IEnumerator ModsMenuChecks()
         {
@@ -707,73 +702,76 @@ namespace ToolkitSelfTest
             Check("menu: opening turns the player's gameplay input off", !gi.IsPlayerControllerInputEnabled(pc));
             if (c == null) { ModMenu.Close(player); yield break; }
 
-            var off = Rows(c);
-            Check("menu: a mod whose activation is off isn't listed", RowIdx(c, "Self-test menu") < 0 && RowIdx(c, "ST Toggle") < 0, string.Join(" | ", off));
-            if (off.Count == 1) Check("menu: an empty root says so", off[0].Contains("No mods are on in this world"), off[0]);
-            else Info("menu: other mods are on, root rows: " + string.Join(" | ", off));
+            var off = Rows(player).Where(r => r.Kind != "back").ToList();
+            Check("menu: a mod whose activation is off isn't listed", !HasRow(player, "Self-test menu") && !HasRow(player, "ST Toggle"), RowsText(player));
+            if (off.Count == 1) Check("menu: an empty root says so", off[0].Kind == "info" && off[0].Label.Contains("No mods are on in this world"), off[0].ToString());
+            else Info("menu: other mods are on, root rows: " + RowsText(player));
             yield return Shot("menu-activation-off");
             _wsActive.Value = true;
-            yield return WaitFor(() => RowIdx(c, "ST Toggle") >= 0 || RowIdx(c, "Self-test menu") >= 0, 4f);
-            Check("menu: turning the activation on refreshes the open root to list our mod", RowIdx(c, "ST Toggle") >= 0 || RowIdx(c, "Self-test menu") >= 0, string.Join(" | ", Rows(c)));
+            yield return WaitFor(() => HasRow(player, "Self-test menu"), 4f);
+            Check("menu: turning the activation on refreshes the open root to list our mod", HasRow(player, "Self-test menu"), RowsText(player));
 
-            if (RowIdx(c, "ST Toggle") < 0)
-            {
-                int root = RowIdx(c, "Self-test menu");
-                Info("menu: root rows: " + string.Join(" | ", Rows(c)));
-                if (root >= 0) yield return Press(c, root);
-            }
-            Info("menu: our page rows: " + string.Join(" | ", Rows(c)));
+            Info("menu: root rows: " + RowsText(player));
+            Check("menu: the root lists our page as an entry", Row(player, "Self-test menu")?.Kind == "root", RowsText(player));
+            KitProbe.OpenEntry(player, "Self-test menu");
+            yield return Frames(3);
+            Info("menu: our page rows: " + RowsText(player));
             Check("menu: our page shows every row kind (toggle, choice, stepper, text, sub menu, button)",
-                new[] { "ST Toggle", "ST Choice", "ST Stepper", "ST Text", "ST Sub", "ST Button" }.All(l => RowIdx(c, l) >= 0), string.Join(" | ", Rows(c)));
+                new[] { "ST Toggle", "ST Choice", "ST Stepper", "ST Text", "ST Sub", "ST Button" }.All(l => HasRow(player, l)), RowsText(player));
             Check("menu: the build callback ran for the local player", _menuBuilds > 0 && _menuBuildSawPlayer, _menuBuilds + " builds");
             yield return Shot("menu-open");
 
-            var tm = c.textMenu;
-            int rt = RowIdx(c, "ST Toggle");
-            var rowObj = tm.menuButtons[rt]; int count0 = tm.menuButtons.Count;
-            string l0 = RowTxt(c, rt);
-            yield return Press(c, rt);
-            string l1 = RowTxt(c, RowIdx(c, "ST Toggle"));
-            Check("menu: a Toggle press sets the value and relabels the same row in place", _mToggle && l1 != l0 && l1.ToUpperInvariant().Contains("ON") && tm.menuButtons.Count == count0 && tm.menuButtons[rt] == rowObj,
-                $"'{l0}' -> '{l1}', value {_mToggle}");
-            yield return Press(c, RowIdx(c, "ST Toggle"));
-            Check("menu: a second press turns it off again", !_mToggle, RowTxt(c, RowIdx(c, "ST Toggle")));
+            var t0 = Row(player, "ST Toggle");
+            int count0 = Rows(player).Count;
+            KitProbe.Press(player, "ST Toggle");
+            yield return Frames(2);
+            var t1 = Row(player, "ST Toggle");
+            Check("menu: a Toggle press sets the value and relabels the same row in place", _mToggle && t1 != null && t0 != null && t1.Value != t0.Value
+                && t1.Value == KitProbe.On && Rows(player).Count == count0 && t1.Object == t0.Object,
+                $"'{t0?.Value}' -> '{t1?.Value}', value {_mToggle}");
+            KitProbe.Press(player, "ST Toggle");
+            yield return Frames(2);
+            Check("menu: a second press turns it off again", !_mToggle, Row(player, "ST Toggle")?.ToString());
 
-            int rc = RowIdx(c, "ST Choice"); string c0 = RowTxt(c, rc);
-            yield return Press(c, rc);
-            Check("menu: a Choice press cycles to the next option", _mChoice == 1 && RowTxt(c, RowIdx(c, "ST Choice")).Contains("Two"), $"'{c0}' -> '{RowTxt(c, RowIdx(c, "ST Choice"))}', index {_mChoice}");
+            string c0 = Row(player, "ST Choice")?.Value;
+            KitProbe.Press(player, "ST Choice");
+            yield return Frames(2);
+            Check("menu: a Choice press cycles to the next option", _mChoice == 1 && (Row(player, "ST Choice")?.Value ?? "").Contains("Two"), $"'{c0}' -> '{Row(player, "ST Choice")?.Value}', index {_mChoice}");
 
-            int rs = RowIdx(c, "ST Stepper");
-            var mover = rs >= 0 ? tm.menuButtons[rs].GetComponent<IUIMove>() : null;
-            Check("menu: the Stepper row handles left/right (IUIMove present)", mover != null);
-            if (mover != null)
+            var st = Row(player, "ST Stepper");
+            Check("menu: the Stepper row is an arrow row (left/right)", st?.Kind == "stepper", st?.ToString());
+            if (st != null)
             {
-                c.SetSelected(tm.menuButtons[rs].gameObject);
+                KitProbe.Focus(player, "ST Stepper");
                 yield return Frames(2);
-                string s0 = RowTxt(c, rs);
-                mover.OnUIMove(new AxisEventData(EventSystem.current) { moveDir = MoveDirection.Right });
+                string s0 = st.Value;
+                KitProbe.Move(player, "ST Stepper", 1);
                 yield return Frames(2);
-                string s1 = RowTxt(c, RowIdx(c, "ST Stepper"));
+                string s1 = Row(player, "ST Stepper")?.Value ?? "";
                 Check("menu: Stepper + goes through the setter (1.0 -> 1.5) and relabels", Mathf.Abs(_mStep - 1.5f) < 0.001f && s1.Contains("1.5") && s1.Contains("x"), $"'{s0}' -> '{s1}', value {_mStep}");
-                mover.OnUIMove(new AxisEventData(EventSystem.current) { moveDir = MoveDirection.Left });
+                KitProbe.Move(player, "ST Stepper", -1);
                 yield return Frames(2);
                 Check("menu: Stepper - goes back (1.0)", Mathf.Abs(_mStep - 1f) < 0.001f, $"value {_mStep}");
             }
 
-            yield return Press(c, RowIdx(c, "ST Button"));
+            KitProbe.Press(player, "ST Button");
+            yield return Frames(2);
             Check("menu: a Button press runs its action", _mClicks == 1, _mClicks.ToString());
 
-            yield return Press(c, RowIdx(c, "ST Sub"));
-            bool inSub = RowIdx(c, "ST Sub row") >= 0;
-            c.Back(null);
+            KitProbe.Press(player, "ST Sub");
             yield return Frames(3);
-            Check("menu: SubMenu opens a page and Back returns to the parent", inSub && RowIdx(c, "ST Toggle") >= 0, string.Join(" | ", Rows(c)));
+            bool inSub = HasRow(player, "ST Sub row");
+            KitProbe.Back(player);
+            yield return Frames(3);
+            Check("menu: SubMenu opens a page and Back returns to the parent", inSub && HasRow(player, "ST Toggle"), RowsText(player));
 
             _mToggle = true;   // changed from elsewhere
             ModMenu.Refresh(player);
             yield return Frames(3);
-            Check("menu: Refresh(player) relabels from the getters", (RowTxt(c, RowIdx(c, "ST Toggle")) ?? "").ToUpperInvariant().Contains("ON"), RowTxt(c, RowIdx(c, "ST Toggle")));
+            Check("menu: Refresh(player) relabels from the getters", Row(player, "ST Toggle")?.Value == KitProbe.On, Row(player, "ST Toggle")?.ToString());
             _mToggle = false;
+            ModMenu.Refresh(player);
+            yield return Frames(2);
             yield return Shot("menu-after-presses");
 
             ModMenu.Close(player);
@@ -785,7 +783,6 @@ namespace ToolkitSelfTest
             Check("menu: the closed screen is not open or reopenable (inactive)", CanvasFor(pc) == null);
             Skip("menu: the SandboxMenu action (R3/Tab) opens the menu", "hands-on, the action can't be simulated reliably");
             Skip("menu: F2 opens the menu", "hands-on");
-            Skip("menu: split-screen, one menu per player", "hands-on");
         }
 
         private IEnumerator PauseChecks()

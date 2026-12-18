@@ -6,6 +6,7 @@ using HarmonyLib;
 using Rewired;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace ModdingToolkit
 {
@@ -27,6 +28,7 @@ namespace ModdingToolkit
             internal bool Ready;          // Start() has run its ForceClose and the canvas is hidden again
             internal bool OpenWhenReady;
             internal float ClosedSince = -1f;
+            internal KitPageView Kit;     // made the first time a kit page shows
         }
 
         private sealed class Retry { internal int Attempts; internal float At; }
@@ -39,6 +41,8 @@ namespace ModdingToolkit
         private static int sandboxActionId = -1;
         private static bool sandboxActionLooked;
         private static float nextHook;
+        private static float pauseClosedAt = -10f;
+        private const float PauseGuard = 0.25f;
 
         // ---- private game members, resolved once in Install ----
         private static AccessTools.FieldRef<ModdablePlayerController, UIPlayerBasedCanvas> sandboxPrefab;
@@ -69,6 +73,10 @@ namespace ModdingToolkit
             var displayMenuInternal = Method(c, "DisplayMenu_Internal", typeof(SandboxMenuBase), typeof(bool));
             var onOpenFinished = Method(c, "OnOpenFinished");
             var onCloseFinished = Method(c, "OnCloseFinished");
+            KitPrefabs.Resolve();
+            // Optional: without them the menu still works, only a press could reach both the menu and what's over it.
+            var update = AccessTools.DeclaredMethod(c, "Update", Type.EmptyTypes);
+            var togglePause = AccessTools.Method(typeof(UIPauseMenuCanvas), "TogglePauseMenu", new[] { typeof(PlayerController) });
 
             var harmony = new Harmony(ModdingToolkitPlugin.PluginGuid + ".menu");
             try
@@ -77,6 +85,10 @@ namespace ModdingToolkit
                 harmony.Patch(displayMenuInternal, postfix: Hook(nameof(DisplayMenuPostfix)));
                 harmony.Patch(onOpenFinished, prefix: Hook(nameof(OpenFinishedPrefix)));
                 harmony.Patch(onCloseFinished, prefix: Hook(nameof(CloseFinishedPrefix)), postfix: Hook(nameof(CloseFinishedPostfix)));
+                if (update != null) harmony.Patch(update, prefix: Hook(nameof(UpdatePrefix)));
+                else Once("no update", "Mods menu: the Sandbox screen has no Update; Back on a prompt over the menu may also go back a page");
+                if (togglePause != null) harmony.Patch(togglePause, prefix: Hook(nameof(TogglePausePrefix)));
+                else Once("no pause", "Mods menu: the pause menu has no TogglePauseMenu; a pad's Start opens the pause menu over the mods menu");
                 GameInstance.onUnassignedPlayerController += OnUnassigned;
                 owner.gameObject.AddComponent<MenuRunner>();
             }
@@ -106,13 +118,25 @@ namespace ModdingToolkit
             if (inst != null) CloseNow(inst);
         }
 
+        /// <summary>Queued: the kit rebuilds the page on screen at the end of the frame. Ignored while that page is building.</summary>
         internal static void Refresh(ModPlayer p)
         {
             foreach (var inst in instances)
             {
                 if (p != null && !ReferenceEquals(inst.Pc, p.GameController)) continue;
-                if (IsOpen(inst) && canvasCurrentMenu(inst.Canvas) is ToolkitMenuPage page) page.Rebuild();
+                if (inst.Kit != null && IsOpen(inst) && inst.Kit.Shown is ToolkitMenuPage page && !page.Building) inst.Kit.Dirty = true;
             }
+        }
+
+        internal static void Focus(RowSpec s)
+        {
+            if (s.View is KitRowView v && v.Host != null) v.Host.Focus(s);
+            else if (!s.Expired && KitPageView.BuildingView != null) KitPageView.BuildingView.FocusNext = s;   // asked while building: the cursor starts there
+        }
+
+        internal static void Redraw(RowSpec s)
+        {
+            if (s.View is KitRowView v && v.Host != null) v.Host.Redraw(s);
         }
 
         private static void Open(PlayerController pc)
@@ -128,21 +152,169 @@ namespace ModdingToolkit
             OpenNow(inst);
         }
 
-        // ---- helpers for ToolkitMenuPage ----
+        // =====================================================================================================
+        // The test seam (ModdingToolkit.Testing's KitProbe, through MenuFeature)
+        // =====================================================================================================
 
-        internal static bool IsShowing(UIPlayerBasedSandBoxMenuCanvas canvas, SandboxMenuBase page) =>
-            canvas && canvasOpen(canvas) && canvas.gameObject.activeInHierarchy && canvasCurrentMenu(canvas) == page;
-
-        internal static List<UIPlayerBasedSandBoxTextMenuButton> ButtonsOf(UIPlayerBasedSandBoxMenuCanvas canvas)
+        private static KitPageView OpenKit(ModPlayer p)
         {
-            var tm = canvas ? canvasTextMenu(canvas) : null;
-            return tm ? textMenuButtons(tm) : null;
+            var inst = Find(p.GameController as PlayerController);
+            return inst != null && IsOpen(inst) && inst.Kit != null && inst.Kit.Shown != null ? inst.Kit : null;
         }
 
-        internal static void SetButtonText(UIPlayerBasedSandBoxTextMenuButton button, string text)
+        internal static List<KitProbeInfo> ProbeRows(ModPlayer p)
         {
-            var t = button ? buttonTitle(button) : null;
-            if (t) t.text = text;
+            var list = new List<KitProbeInfo>();
+            var kit = OpenKit(p);
+            if (kit == null) return list;
+            foreach (var line in kit.InfoLines)
+                list.Add(new KitProbeInfo { Index = list.Count, Kind = "info", Label = GameFont.Clean(line), Value = "", Enabled = true });
+            var selected = kit.Canvas.GetSelected();
+            foreach (var v in kit.Views)
+            {
+                if (v.Spec == null || !v.Root || !v.Root.gameObject.activeSelf) continue;
+                var s = v.Spec;
+                var info = new KitProbeInfo
+                {
+                    Index = list.Count, Kind = KindName(s.Kind), Label = GameFont.Clean(s.Label ?? ""), Value = v.ShownValue,
+                    Help = s.Help, Badge = s.Badge, BadgeColor = s.BadgeColor, Enabled = s.Enabled, Greyed = v.Greyed, Focused = v.Root.gameObject == selected,
+                    HasIcon = v.IconImage && v.IconImage.gameObject.activeSelf, Object = v.Root.gameObject,
+                };
+                if (s.Kind == RowKind.Toggle) info.Checked = KitValues.GetBool(s);
+                if (v.LabelText)
+                {
+                    var corners = new Vector3[4];
+                    v.Root.GetWorldCorners(corners);
+                    var left = corners[0];
+                    var lc = new Vector3[4];
+                    v.LabelText.rectTransform.GetWorldCorners(lc);
+                    float scale = v.Root.lossyScale.x > 0f ? v.Root.lossyScale.x : 1f;
+                    var lt = v.LabelText;
+                    float room = lt.rectTransform.rect.width - lt.margin.x - lt.margin.z;
+                    info.LabelWidth = string.IsNullOrEmpty(lt.text) ? 0f : lt.GetPreferredValues(lt.text).x;
+                    info.LabelRoom = room;
+                    info.LabelFits = info.LabelWidth <= room + 0.5f;
+                    info.LabelLeft = (lc[0].x - left.x) / scale + v.LabelText.margin.x;
+                    if (info.HasIcon)
+                    {
+                        v.IconImage.rectTransform.GetWorldCorners(lc);
+                        info.IconLeft = (lc[0].x - left.x) / scale;
+                    }
+                }
+                list.Add(info);
+            }
+            var back = KitPrefabs.CanvasBack(kit.Canvas);
+            if (back && back.gameObject.activeInHierarchy)
+                list.Add(new KitProbeInfo { Index = list.Count, Kind = "back", Label = "Back", Value = "", Enabled = true, Focused = back.gameObject == selected, Object = back.gameObject });
+            return list;
+        }
+
+        private static string KindName(RowKind k)
+        {
+            switch (k)
+            {
+                case RowKind.SubMenu: return "submenu";
+                case RowKind.GamePage: return "gamepage";
+                case RowKind.TextView: return "textview";
+                case RowKind.Text: return "note";
+                default: return k.ToString().ToLowerInvariant();
+            }
+        }
+
+        private static KitRowView ViewNamed(KitPageView kit, string label)
+        {
+            foreach (var v in kit.Views)
+                if (v.Spec != null && v.Root && v.Root.gameObject.activeSelf && GameFont.Clean(v.Spec.Label ?? "") == GameFont.Clean(label ?? "")) return v;
+            return null;
+        }
+
+        /// <summary>The seam's actions, through the same objects a player's input reaches: open (a root entry), press, move, back, focus.</summary>
+        internal static bool Probe(ModPlayer p, string action, string label, int dir)
+        {
+            var pc = p.GameController as PlayerController;
+            var inst = Find(pc);
+            if (inst == null || !IsOpen(inst)) return false;
+            if (action == "open")
+            {
+                if (!(inst.Kit?.Shown is ToolkitMenuPage shown) || !shown.IsRoot) ShowRoot(inst);
+                var kit0 = inst.Kit;
+                if (kit0 == null) return false;
+                foreach (var v in kit0.Views)
+                    if (v.Spec != null && v.Spec.Kind == RowKind.Root && GameFont.Clean(v.Spec.Label ?? "") == GameFont.Clean(label ?? ""))
+                    { PressView(kit0, v); return true; }
+                return false;
+            }
+            if (action == "key")
+            {
+                // A key as the menu reads it while it holds the keyboard (on kit pages and the game's own pages alike).
+                if (!KitKeys.Holding || inst.Kit == null) return false;
+                if (label == "escape") { KitKeys.Escape(inst.Kit); return true; }
+                if (label == "close") { CloseNow(inst); return true; }
+                return false;
+            }
+            var kit = OpenKit(p);
+            if (kit == null) return false;
+            if (action == "back")
+            {
+                var back = KitPrefabs.CanvasBack(kit.Canvas);
+                if (!back) return false;
+                back.onClick.Invoke();
+                return true;
+            }
+            var view = ViewNamed(kit, label);
+            if (view == null) return false;
+            switch (action)
+            {
+                case "press": PressView(kit, view); return true;
+                case "focus":
+                    if (!view.Sel) return false;
+                    kit.Select(view.Go);
+                    return kit.Canvas.GetSelected() == view.Go;
+                case "move":
+                {
+                    if (view is ArrowRowView)
+                    {
+                        // As the game's event system sends a pad's left/right: IUIMove on the row, which submits to an arrow button.
+                        var e = new AxisEventData(EventSystem.current) { moveDir = dir < 0 ? MoveDirection.Left : MoveDirection.Right, moveVector = new Vector2(dir < 0 ? -1f : 1f, 0f) };
+                        var moves = new List<IUIMove>();
+                        view.Go.GetComponentsInParent(false, moves);
+                        foreach (var m in moves) m.OnUIMove(e);
+                    }
+                    else kit.Move(view, dir);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static void PressView(KitPageView kit, KitRowView v)
+        {
+            var b = v.Go ? v.Go.GetComponent<UnityEngine.UI.Button>() : null;
+            if (b && v is ButtonRowView) b.onClick.Invoke();   // the game's button: its Set callback
+            else if (v.Go) ExecuteEvents.Execute(v.Go, new BaseEventData(EventSystem.current), ExecuteEvents.submitHandler);
+        }
+
+        internal static string ProbeText(ModPlayer p, string what)
+        {
+            if (what == "held") return KitKeys.Holding ? "true" : "false";
+            if (what == "on" || what == "off") { var oo = KitPrefabs.OnOff(); return what == "on" ? oo[1] : oo[0]; }
+            if (what == "page")
+            {
+                // The page showing: a kit page's title, or the game's own page's title.
+                var pi = Find(p?.GameController as PlayerController);
+                if (pi == null || !IsOpen(pi)) return null;
+                return canvasCurrentMenu(pi.Canvas) is SandboxMenuBase m ? m.title : null;
+            }
+            var kit = OpenKit(p);
+            if (kit == null) return null;
+            switch (what)
+            {
+                case "help": return kit.HelpText;
+                case "hints": return kit.HintsText;
+                case "title": return kit.Shown?.title;
+                case "ontop": return KitStack.OnTop(kit.Canvas, kit.Pc) ? "true" : "false";
+                default: return null;
+            }
         }
 
         // =====================================================================================================
@@ -251,6 +423,7 @@ namespace ModdingToolkit
             if (!c.transform.parent || !c.transform.parent.gameObject.activeInHierarchy) return;
             if (canvasOpen(c) && c.gameObject.activeSelf) return;
             inst.ClosedSince = -1f;
+            sandboxKeyLooked = false;   // the player may have rebound the Sandbox key since the last open
             if (!c.gameObject.activeSelf) c.Show();
             Invoke(canvasOpenM, c);   // turns the player's gameplay input off and shows the cursor; the root page shows when the animation ends
         }
@@ -270,6 +443,7 @@ namespace ModdingToolkit
             var c = inst.Canvas;
             if (!c) return;
             if (canvasOpen(c)) Invoke(canvasForceCloseM, c);
+            inst.Kit?.Hide();
             c.Hide();
             inst.ClosedSince = -1f;
         }
@@ -277,6 +451,8 @@ namespace ModdingToolkit
         private static void Teardown(Instance inst)
         {
             instances.Remove(inst);
+            try { inst.Kit?.Destroy(); } catch (Exception e) { Once("kit teardown", "Removing the mods menu rows failed: " + e); }
+            inst.Kit = null;
             var c = inst.Canvas;
             if (ReferenceEquals(c, null)) return;
             // Also for a canvas already destroyed with the player's UI: ForceClose gives the player's input and cursor
@@ -301,7 +477,14 @@ namespace ModdingToolkit
         // Per frame (LateUpdate, from MenuRunner): create, keep closed instances hidden, hotkeys
         // =====================================================================================================
 
+        /// <summary>Every frame. The keyboard hold is let go whenever the body didn't reach the keys (an early return, an exception).</summary>
         internal static void Tick()
+        {
+            try { TickBody(); }
+            finally { if (!KitKeys.TickedThisFrame) KitKeys.Release(); }
+        }
+
+        private static void TickBody()
         {
             for (int i = instances.Count - 1; i >= 0; i--)
                 if (!instances[i].Pc || !instances[i].Canvas) Teardown(instances[i]);
@@ -343,11 +526,33 @@ namespace ModdingToolkit
                 if (active && !open)
                 {
                     if (inst.ClosedSince < 0f) inst.ClosedSince = now;
-                    else if (now - inst.ClosedSince > 1f) { c.Hide(); inst.ClosedSince = -1f; }
+                    else if (now - inst.ClosedSince > 1f) { inst.Kit?.Hide(); c.Hide(); inst.ClosedSince = -1f; }
                 }
                 else inst.ClosedSince = -1f;
                 if (inst.OpenWhenReady) OpenNow(inst);
+                if (inst.Kit != null)
+                {
+                    if (!open) inst.Kit.EndHandles();
+                    else if (c.gameObject.activeInHierarchy)
+                    {
+                        try { inst.Kit.Tick(KitStack.OnTop(c, inst.Pc)); }
+                        catch (Exception e) { Once("kit tick", "Mods menu upkeep failed: " + e); }
+                    }
+                }
             }
+
+            // The keyboard: the keyboard owner's menu, while it's on top, on kit pages and the game's own pages alike (Esc goes
+            // Back on both; let go, Esc would also reach the game's pause action).
+            KitPageView keysKit = null; Instance keysInst = null;
+            if (havePages)
+            {
+                keysInst = Find(KeyboardOwner());
+                if (keysInst != null && keysInst.Ready && keysInst.Kit != null && IsOpen(keysInst) && keysInst.Canvas.gameObject.activeInHierarchy
+                    && KitStack.OnTop(keysInst.Canvas, keysInst.Pc))
+                    keysKit = keysInst.Kit;
+            }
+            var closing = keysInst;
+            KitKeys.Tick(keysKit, keysKit != null, () => CloseNow(closing));
 
             // No hotkeys while a console window is open: the keys are being typed.
             if (!havePages || ConsoleCaptured()) return;
@@ -372,6 +577,31 @@ namespace ModdingToolkit
                 }
             }
         }
+
+        /// <summary>The keyboard key bound to the Sandbox action (Tab by default): it closes the menu while the kit holds the keyboard.</summary>
+        internal static KeyCode SandboxKey()
+        {
+            if (sandboxKeyLooked) return sandboxKey;
+            if (!ReInput.isReady || SandboxActionId() < 0) return KeyCode.Tab;
+            sandboxKeyLooked = true;
+            sandboxKey = KeyCode.Tab;
+            try
+            {
+                foreach (var rp in ReInput.players.Players)
+                {
+                    if (rp == null || !rp.controllers.hasKeyboard) continue;
+                    var map = rp.controllers.maps.GetFirstButtonMapWithAction(ControllerType.Keyboard, sandboxActionId, true);
+                    if (map != null && map.keyCode != KeyCode.None) { sandboxKey = map.keyCode; break; }
+                }
+            }
+            catch { }
+            return sandboxKey;
+        }
+
+        internal static string CloseKeyName() => SandboxKey().ToString();
+
+        private static KeyCode sandboxKey = KeyCode.Tab;
+        private static bool sandboxKeyLooked;
 
         private static bool ConsoleCaptured()
         {
@@ -442,7 +672,7 @@ namespace ModdingToolkit
             var c = inst.Canvas;
             canvasHistory(c)?.Clear();
             canvasCurrentMenu(c) = null;
-            c.DisplayMenu(ToolkitMenuPage.Root(c, Players.For(inst.Pc)));
+            c.DisplayMenu(ToolkitMenuPage.Root(c, inst.Pc));
         }
 
         /// <summary>
@@ -510,13 +740,49 @@ namespace ModdingToolkit
             return element.IndexOf("Right Stick", StringComparison.OrdinalIgnoreCase) >= 0 ? "R3" : element;
         }
 
+        /// <summary>A page was shown: the kit draws a kit page into the list the game just emptied, and hides itself for one of the game's menus.</summary>
         private static void DisplayMenuPostfix(UIPlayerBasedSandBoxMenuCanvas __instance)
         {
             try
             {
-                if (FindCanvas(__instance) != null && canvasCurrentMenu(__instance) is ToolkitMenuPage page) page.AttachMoves();
+                var inst = FindCanvas(__instance);
+                if (inst == null) return;
+                if (canvasCurrentMenu(__instance) is ToolkitMenuPage page)
+                {
+                    if (inst.Kit == null) inst.Kit = KitPageView.Make(__instance, inst.Pc, canvasTextMenu(__instance), plugin);
+                    inst.Kit?.Show(page, false);
+                }
+                else inst.Kit?.Hide();
             }
-            catch (Exception e) { Once("moves", "Adding left/right to the mods menu rows failed: " + e); }
+            catch (Exception e) { Once("kit show", "Drawing the mods menu page failed: " + e); }
+        }
+
+        /// <summary>The Sandbox screen reads Back and Close straight from Rewired: not while something is over the open menu, or in the frame after.</summary>
+        private static bool UpdatePrefix(UIPlayerBasedSandBoxMenuCanvas __instance)
+        {
+            try
+            {
+                var inst = FindCanvas(__instance);
+                if (inst == null || !canvasOpen(__instance)) return true;
+                return KitStack.OnTop(__instance, inst.Pc);
+            }
+            catch (Exception e) { Once("update prefix", "Mods menu: checking what's on top failed: " + e); return true; }
+        }
+
+        /// <summary>A pad's Start on the open menu closes the menu instead of pausing (and not right after either).</summary>
+        private static bool TogglePausePrefix(PlayerController playerController)
+        {
+            try
+            {
+                if (Time.unscaledTime - pauseClosedAt < PauseGuard) return false;
+                var inst = Find(playerController);
+                if (inst == null || !inst.Ready || !IsOpen(inst) || !inst.Canvas.gameObject.activeInHierarchy) return true;
+                if (!KitStack.OnTop(inst.Canvas, inst.Pc)) return true;
+                CloseNow(inst);
+                pauseClosedAt = Time.unscaledTime;
+                return false;
+            }
+            catch (Exception e) { Once("pause prefix", "Mods menu: closing on the pause button failed: " + e); return true; }
         }
 
         // The game never stores its animation coroutine, so Open and Close don't stop each other's animation.
@@ -536,6 +802,7 @@ namespace ModdingToolkit
             {
                 var inst = FindCanvas(__instance);
                 if (inst == null || canvasOpen(__instance)) return;
+                inst.Kit?.Hide();
                 __instance.Hide();
                 inst.ClosedSince = -1f;
             }
@@ -582,6 +849,7 @@ namespace ModdingToolkit
             try { MenuCanvases.Tick(); errors = 0; }
             catch (Exception e)
             {
+                try { KitKeys.Release(); } catch { }
                 if (++errors == 1) ModdingToolkitPlugin.LogSource?.LogWarning("Mods menu update failed: " + e);
                 if (errors >= 100) { off = true; ModdingToolkitPlugin.LogSource?.LogWarning("Mods menu hotkeys and upkeep are off after repeated errors"); }
             }

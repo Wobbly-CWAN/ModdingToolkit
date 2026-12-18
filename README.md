@@ -128,6 +128,36 @@ public class MyMod : ToolkitMod
 - The console's `config` command reads and changes every mod's settings with no code in the mod: `config` lists mods, `config <mod>` lists its settings, `config <mod> <Section.Key> [value]` reads or writes one. Per-world settings: player 1 on the host only; switching a mod on or a `ConfirmChanges` setting needs `confirm` at the end.
 - **A copy of one of the game's buttons:** `ModUI.CloneButton(this, source, "Make this my home", OnClick)` gives the game's look and sounds with your label and a click event of its own (the game's handlers and translators aren't copied). `ModUIPlacement.NextToSource` (the default) puts it after the source in a layout group or a row, making room in a row that has no layout group (in a column with none, below the lowest button), and links the arrow keys in after the source; `Manual` leaves it where the source is for you to place. The `ModUIButton` handle has `Button`, `Label`, `Visible`, `Error` and `Dispose`, which puts the neighbours back. It goes with the game's screen. A label is in capitals if the source's was.
 
+### The Tab menu
+
+The mods menu (R3 / Tab / F2) opens on a list of entries, one per `ModMenu.Add`. A mod can add several, each with its own title and icon. Pages draw rows like the game's Options screen: an optional icon at the left, the label, and a value at the right for on/off, choices and numbers.
+
+```csharp
+ModMenu.Add(this, "My Mod", ModIcon.FromResource(typeof(MyMod).Assembly, "MyMod.icon.png"), menu =>
+{
+    menu.Info("Rules for this world. Only the host changes them.");   // the text area above the rows
+    menu.AddHeader("Travel");
+    var go = menu.AddButton("Go to space", () => Travel());
+    go.Help = "Starts the game's own trip, with everyone's vote.";      // shown under the rows while the row is selected
+    go.Confirm = "Everyone goes. Continue?";                           // asks Yes / Cancel first
+    go.Enabled = canTravel;                                            // false: greyed, still selectable, its help still shows
+    menu.AddToggle("Fast mode", () => fast.Value, v => fast.Value = v);
+    menu.AddChoice("Weather", new[] { "Sun", "Rain", "Snow" }, () => weather, i => weather = i);
+    menu.AddStepper("Speed", () => speed, v => speed = v, 0.5f, 0.5f, 3f, "0.0", "x");
+    menu.AddNote("A paragraph that wraps, between rows.");
+    menu.AddSubMenu("More", sub => sub.AddButton("Reset", Reset));
+});
+ModMenu.AddGamePage(this, "Spawn props", player => MakeSpawnerMenu(player));   // returns one of the game's own menus (a SandboxMenuBase)
+```
+
+- Every `Add…` returns a `MenuRow` handle: `Label`, `Value`, `Icon`, `Help`, `Badge` (a small tag such as "NEW", with `BadgeColor`), `Enabled`, `Confirm` and `Focus()`. Setting one redraws that row at once. A handle belongs to one build of the page: after a rebuild, leaving the page or closing the menu, `Active` turns false and the handle does nothing.
+- `Info(text)` lines and `Text` lines before the first row go to the text area at the top. When it's long, the right stick scrolls it from any row (Back included), and so do Page Up/Down and the mouse wheel over it. A `Text` line after a row is a note where it stands. `AddTextView(text, lines)` is a scrolling block of read-only text among the rows; the cursor stops on it, and with the cursor there the right stick and Page Up/Down scroll it instead of the text area.
+- Toggles, choices and steppers are arrow rows. Left and right change the value (on a toggle, left is Off and right is On); A or Enter steps forward and wraps (a stepper goes back to its minimum after its maximum). `readOnly: true` rows are greyed and ignore changes, but the cursor still stops on them.
+- `ModMenu.Refresh(player)` rebuilds the open page at the end of the frame, once however often it's called. Rows are reused and the cursor stays on the same row. Keep builds cheap: a build that takes over 5 ms is logged.
+- Icons: `ModIcon.Game(name)` (a sprite the game has loaded, by name), `FromPng(bytes)`, `FromResource(assembly, name)`, `FromFile(assembly, relativePath)` (next to your DLL) and `FromSprite(sprite)`. One that can't load leaves its slot empty, logs once and says why in `Error`.
+- Keyboard: the arrow keys move and change values, Enter selects, Esc goes back (at the root it closes), Page Up/Down scroll the text, and the Sandbox key (Tab, or whatever the player bound it to) or F2 closes. This holds on the game's own pages (`AddGamePage`) too. While the menu is on top it takes the keyboard, so Esc never opens the pause menu behind it. A prompt over the menu (a `Confirm`, a `ModNotify.Prompt`, the on-screen keyboard) gets the keys until it closes, and a `Refresh` asked meanwhile waits until the menu is on top again, so the row a `Confirm` is asking about still answers Yes. On a pad, Start closes the menu instead of pausing.
+- `MenuPage.Button`, `Toggle`, `Choice`, `Stepper`, `Text`, `SubMenu` and `GamePage` from earlier versions still work and draw the same rows.
+
 ### Typed messages
 
 Sending `[type][payload]` and finding out what happened, instead of raw bytes that vanish when the other side can't take them:

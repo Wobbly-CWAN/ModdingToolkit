@@ -16,3 +16,5 @@ UIOptionsCanvas::controllerGlypths
 SaveGraphicsData::bReflections
 # 0.9.6.5 has no VehicleSceneCollidersPerformance: InteractFeature.VehicleFar's guarded call switches that check off there (the game's scan has no such skip on 0.9.6.5 either).
 VehicleSceneCollidersPerformance
+# 1.1 and later only (the per-player on-screen keyboard for pads). KitStack looks it up with AccessTools; without it the Tab menu just doesn't count that prompt as covering it (0.4.6).
+UIPlayerBasedPromptCanvas::GetKeyboardPrompt()
