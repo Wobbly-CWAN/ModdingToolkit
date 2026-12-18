@@ -16,6 +16,33 @@ namespace ModdingToolkit
         private static string Key(string name) => "<mark=" + KitLayout.KeyCapFill + "><b><color=#FFFFFF>\u00A0" + name + "\u00A0</color></b></mark>";
         private static string PadPlain => Key("A") + " Select" + Gap + Key("B") + " Back" + Gap + Key("R3") + " Close";
 
+        /// <summary>A window's line: Back or Close for B, and the tab keys when it has tabs.</summary>
+        internal static string WindowLine(PlayerController pc, bool pad, bool arrows, bool tabs, bool deeper, out TMP_SpriteAsset asset)
+        {
+            asset = null;
+            string back = deeper ? " Back" : " Close";
+            if (!pad)
+                return (arrows ? Key("\u2039\u203a") + " Change" + Gap : "") + Key("Enter") + " Select" + Gap + Key("Esc") + back
+                    + (tabs ? Gap + Key("Q") + Key("E") + " Tabs" : "");
+            string padText = "<action=UISubmit> Select" + Gap + "<action=UICancel>" + back;
+            string plain = Key("A") + " Select" + Gap + Key("B") + back + (tabs ? Gap + Key("LB") + Key("RB") + " Tabs" : "");
+            try
+            {
+                var rp = pc ? pc.GetPlayerControllerInputManager()?.GetRewiredPlayer() : null;
+                if (rp == null && Rewired.ReInput.isReady)
+                    foreach (var p in Rewired.ReInput.players.Players)
+                    {
+                        var c = p?.controllers.GetLastActiveController();
+                        if (c != null && c.type == Rewired.ControllerType.Joystick) { rp = p; break; }
+                    }
+                if (rp == null) return plain;
+                string s = InputGlyphs.ReplaceActionTextWithGlypths(padText, rp, out asset);
+                if (string.IsNullOrEmpty(s) || !asset || s.Contains("<sprite=-1>") || s.Contains("<action=")) { asset = null; return plain; }
+                return s + (tabs ? Gap + Key("LB") + Key("RB") + " Tabs" : "");
+            }
+            catch (Exception) { asset = null; return plain; }
+        }
+
         internal static string Line(PlayerController pc, bool pad, bool arrows, out TMP_SpriteAsset asset)
         {
             asset = null;

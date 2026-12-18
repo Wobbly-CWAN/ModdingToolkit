@@ -157,6 +157,45 @@ ModMenu.AddGamePage(this, "Spawn props", player => MakeSpawnerMenu(player));   /
 - Icons: `ModIcon.Game(name)` (a sprite the game has loaded, by name), `FromPng(bytes)`, `FromResource(assembly, name)`, `FromFile(assembly, relativePath)` (next to your DLL) and `FromSprite(sprite)`. One that can't load leaves its slot empty, logs once and says why in `Error`.
 - Keyboard: the arrow keys move and change values, Enter selects, Esc goes back (at the root it closes), Page Up/Down scroll the text, and the Sandbox key (Tab, or whatever the player bound it to) or F2 closes. This holds on the game's own pages (`AddGamePage`) too. While the menu is on top it takes the keyboard, so Esc never opens the pause menu behind it. A prompt over the menu (a `Confirm`, a `ModNotify.Prompt`, the on-screen keyboard) gets the keys until it closes, and a `Refresh` asked meanwhile waits until the menu is on top again, so the row a `Confirm` is asking about still answers Yes. On a pad, Start closes the menu instead of pausing.
 - `MenuPage.Button`, `Toggle`, `Choice`, `Stepper`, `Text`, `SubMenu` and `GamePage` from earlier versions still work and draw the same rows.
+- 0.4.7 rows: `AddCheckbox`, `AddSlider` (writes once when let go, on its step), `AddInput` (with `MenuInputOptions`: `MaxLength`, `NumbersOnly`, `Placeholder`, `Validate`) and `AddList` (`MenuListItem`s with columns, badges, a checkbox, a sub-page; `onPick` runs on a press).
+
+### Windows (0.4.7)
+
+`ModUI.OpenWindow` opens a window in one local player's view, built from the same rows, with tabs if you give several. B or Esc goes back a page and closes at a tab's top page; LB/RB (Q/E, or a click) switch tabs.
+
+```csharp
+ModWindow panel = ModUI.OpenWindow(this, player, "Host tools", new[] {
+        new ModWindowTab("Players", PlayersTab), new ModWindowTab("World", WorldTab) },
+    done: w => Logger.LogInfo("closed: " + w.How),
+    options: new ModWindowOptions { RefreshSeconds = 2f });          // or Placement = ModWindowPlacement.DockedRight
+
+void WorldTab(MenuPage p)
+{
+    p.AddCheckbox("Lock time", () => locks.Time, v => locks.Time = v);
+    p.AddSlider("Time", () => locks.Hour, v => locks.Hour = v, 0.25f, 0f, 23.75f, "0.00", " h");
+    p.AddInput("Message", () => ann.Text, t => ann.Text = t, new MenuInputOptions { MaxLength = 120, Placeholder = "Be kind" });
+}
+```
+
+- `done` runs exactly once; `How` says why it closed. A window that can't open (no local player, not in a world) comes back with `Active` false and an `Error`; nothing throws.
+- `panel.Refresh()` rebuilds at the end of the frame; `panel.Tab = 1` switches tabs; `panel.Close()` closes it.
+
+### The custom multiplayer game (0.4.7)
+
+`ModHostSetup.AddSection` puts your host settings in a "Custom Multiplayer Game" window on the main menu's World page, opened by a "Custom Game" button next to Host. The game's own Host button stays vanilla.
+
+```csharp
+ModHostSetup.AddSection(this, "Server rules", p =>
+{
+    p.AddSlider("Max players", () => maxPlayers.Value, v => maxPlayers.Value = (int)v, 1f, 2f, 16f, "0");   // a ConfigEntry
+    p.AddCheckbox("Staff only in Space", () => staffSpace.Value, v => staffSpace.Value = v);
+}, validate: () => maxPlayers.Value < 2 ? "At least 2 players." : null);
+ModHostSetup.BeforeHost += ctx => { if (!Ready()) ctx.Cancel("Rules file missing."); };   // after the slot pick, before hosting
+
+bool custom = ModHostSetup.IsCustomSession;   // apply your rules only then
+```
+
+Keep the settings in BepInEx `ConfigEntry`s, so the console's `config` command and an in-world window edit the same values.
 
 ### Typed messages
 

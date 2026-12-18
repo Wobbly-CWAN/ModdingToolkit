@@ -19,7 +19,7 @@ namespace ModdingToolkit.Testing
         public static IReadOnlyList<KitProbeRow> Rows(ModPlayer player)
         {
             var list = new List<KitProbeRow>();
-            foreach (var r in MenuFeature.ProbeRows(player))
+            foreach (var r in InWindow(player) ? KitWindowProbe.Rows(player) : MenuFeature.ProbeRows(player))
                 list.Add(new KitProbeRow
                 {
                     Index = r.Index, Kind = r.Kind, Label = r.Label ?? "", Value = r.Value ?? "", Help = r.Help, Badge = r.Badge,
@@ -41,31 +41,31 @@ namespace ModdingToolkit.Testing
         public static bool OpenEntry(ModPlayer player, string title) => MenuFeature.Probe(player, "open", title, 0);
 
         /// <summary>Presses the first row labelled <paramref name="label"/> (pad A, Enter or a click: the same path). False when there's none.</summary>
-        public static bool Press(ModPlayer player, string label) => MenuFeature.Probe(player, "press", label, 0);
+        public static bool Press(ModPlayer player, string label) => InWindow(player) ? KitWindowProbe.Act(player, "press", label, 0) : MenuFeature.Probe(player, "press", label, 0);
 
         /// <summary>Left (<paramref name="dir"/> &lt; 0) or right on the first row labelled <paramref name="label"/>, as the pad's stick sends it.</summary>
-        public static bool Move(ModPlayer player, string label, int dir) => MenuFeature.Probe(player, "move", label, dir);
+        public static bool Move(ModPlayer player, string label, int dir) => InWindow(player) ? KitWindowProbe.Act(player, "move", label, dir) : MenuFeature.Probe(player, "move", label, dir);
 
-        /// <summary>The Back button: up a page, or closes the menu at the root.</summary>
-        public static bool Back(ModPlayer player) => MenuFeature.Probe(player, "back", null, 0);
+        /// <summary>The Back button: up a page, or closes the menu at the root. In a window: B, back a page or closed at a tab's top page.</summary>
+        public static bool Back(ModPlayer player) => InWindow(player) ? KitWindowProbe.Act(player, "back", null, 0) : MenuFeature.Probe(player, "back", null, 0);
 
         /// <summary>Puts the cursor on the first row labelled <paramref name="label"/>. False when there's none or it can't take the cursor.</summary>
-        public static bool Focus(ModPlayer player, string label) => MenuFeature.Probe(player, "focus", label, 0);
+        public static bool Focus(ModPlayer player, string label) => InWindow(player) ? KitWindowProbe.Act(player, "focus", label, 0) : MenuFeature.Probe(player, "focus", label, 0);
 
-        /// <summary>Tabs come with windows (0.4.7); the Tab menu has none, so this is always false.</summary>
-        public static bool SwitchTab(ModPlayer player, int dir) => false;
+        /// <summary>LB (<paramref name="dir"/> &lt; 0) or RB on the player's top window (0.4.7). The Tab menu has no tabs: false there.</summary>
+        public static bool SwitchTab(ModPlayer player, int dir) => InWindow(player) && KitWindowProbe.Act(player, "tab", null, dir);
 
         /// <summary>The page's title as shown, or null when the menu isn't showing a kit page.</summary>
-        public static string Title(ModPlayer player) => MenuFeature.ProbeText(player, "title");
+        public static string Title(ModPlayer player) => InWindow(player) ? KitWindowProbe.Text(player, "page") : MenuFeature.ProbeText(player, "title");
 
         /// <summary>The help line under the rows (the hovered or selected row's help), or null.</summary>
-        public static string Help(ModPlayer player) => MenuFeature.ProbeText(player, "help");
+        public static string Help(ModPlayer player) => InWindow(player) ? KitWindowProbe.Text(player, "help") : MenuFeature.ProbeText(player, "help");
 
         /// <summary>The hints line at the bottom, or null.</summary>
-        public static string Hints(ModPlayer player) => MenuFeature.ProbeText(player, "hints");
+        public static string Hints(ModPlayer player) => InWindow(player) ? KitWindowProbe.Text(player, "hints") : MenuFeature.ProbeText(player, "hints");
 
         /// <summary>True when the hints line shows whole in its band (no ellipsis).</summary>
-        public static bool HintsFit(ModPlayer player) => MenuFeature.ProbeText(player, "hintsfit") == "true";
+        public static bool HintsFit(ModPlayer player) => (InWindow(player) ? KitWindowProbe.Text(player, "hintsfit") : MenuFeature.ProbeText(player, "hintsfit")) == "true";
 
         /// <summary>
         /// The gap between the text area and the first row as drawn, in the menu's units, and that row's kind ("header" measures
@@ -74,7 +74,7 @@ namespace ModdingToolkit.Testing
         public static string InfoGap(ModPlayer player) => MenuFeature.ProbeText(player, "infogap");
 
         /// <summary>True when nothing (a prompt, the pause menu, the Mods window, typing) is over the player's open menu.</summary>
-        public static bool OnTop(ModPlayer player) => MenuFeature.ProbeText(player, "ontop") == "true";
+        public static bool OnTop(ModPlayer player) => (InWindow(player) ? KitWindowProbe.Text(player, "ontop") : MenuFeature.ProbeText(player, "ontop")) == "true";
 
         /// <summary>The toggle value strings the menu shows: On (the game's localized "On") and Off.</summary>
         public static string On => MenuFeature.ProbeText(null, "on");
@@ -94,13 +94,65 @@ namespace ModdingToolkit.Testing
 
         /// <summary>True while the menu holds Rewired's keyboard (its keys are read by the menu, not the game).</summary>
         public static bool KeyboardHeld => MenuFeature.ProbeText(null, "held") == "true";
+
+        // ================================================================== kit windows (0.4.7)
+        // While a player has a window open, the calls above read and drive their top window instead of the Tab menu. Pass a
+        // null player for the main menu's window (the custom game window).
+
+        private static bool InWindow(ModPlayer player) => KitWindowProbe.Has(player);
+
+        /// <summary>The player's top open window (null: the main menu's), or null.</summary>
+        public static ModWindow Window(ModPlayer player) => KitWindowProbe.Window(player);
+
+        /// <summary>The top window's tab showing (0-based), or -1.</summary>
+        public static int Tab(ModPlayer player) => int.TryParse(KitWindowProbe.Text(player, "tab"), out int t) ? t : -1;
+
+        /// <summary>How many pages deep the top window's tab is (1 at its top page), or 0.</summary>
+        public static int Depth(ModPlayer player) => int.TryParse(KitWindowProbe.Text(player, "depth"), out int d) ? d : 0;
+
+        /// <summary>Clicks tab <paramref name="index"/> on the top window's tab strip.</summary>
+        public static bool ClickTab(ModPlayer player, int index) => KitWindowProbe.Act(player, "clicktab", null, index);
+
+        /// <summary>Clicks the top window's Close button.</summary>
+        public static bool ClickClose(ModPlayer player) => KitWindowProbe.Act(player, "close", null, 0);
+
+        /// <summary>
+        /// Types <paramref name="text"/> into the top window's input row labelled <paramref name="label"/> and presses Enter, as
+        /// a keyboard player would (the row's MaxLength and NumbersOnly apply). Null when the text was kept; else the row's
+        /// Validate reason (the field closes again), or why it couldn't type.
+        /// </summary>
+        public static string Type(ModPlayer player, string label, string text) => KitWindowProbe.Type(player, label, text);
+
+        /// <summary>Drags the top window's slider labelled <paramref name="label"/> to <paramref name="value"/>; it commits the snapped value once let go, a few frames later.</summary>
+        public static bool Slide(ModPlayer player, string label, float value) => KitWindowProbe.Slide(player, label, value);
+
+        /// <summary>True when the window's view is narrow enough that list columns show on the help line.</summary>
+        public static bool Narrow(ModPlayer player) => KitWindowProbe.Text(player, "narrow") == "true";
+
+        /// <summary>The top window's frame on screen in pixels: "x y width height", or null.</summary>
+        public static string Frame(ModPlayer player) => KitWindowProbe.Text(player, "frame");
+
+        /// <summary>True when the World page shows the "Custom Game" button (some mod added a ModHostSetup section).</summary>
+        public static bool HostSetupButtonShown => KitWindowProbe.HostButtonShown;
+
+        /// <summary>Presses the World page's "Custom Game" button (opens the custom game window).</summary>
+        public static bool PressHostSetupButton() => KitWindowProbe.PressHostButton();
+
+        /// <summary>How many times the custom game window's Start has opened the game's slot picker.</summary>
+        public static int HostSetupPickerOpened => KitWindowProbe.PickerCalls;
+
+        /// <summary>
+        /// Runs what the slot picker runs after a pick, without hosting: BeforeHost with the active slot, then
+        /// ModHostSetup.Current. True when no handler cancelled.
+        /// </summary>
+        public static bool HostSetupSlotChosenNoPlay() => KitWindowProbe.SlotChosenNoPlay();
     }
 
     /// <summary>One row of <see cref="KitProbe.Rows"/>.</summary>
     public sealed class KitProbeRow
     {
         public int Index;
-        /// <summary>info, header, note, separator, textview, button, submenu, gamepage, toggle, choice, stepper, root, back.</summary>
+        /// <summary>info, header, note, separator, textview, button, submenu, gamepage, toggle, choice, stepper, root, back; in 0.4.7 also checkbox, slider, input, item, columns.</summary>
         public string Kind;
         public string Label, Value, Help, Badge;
         /// <summary>False for a read-only row (drawn greyed, still takes the cursor).</summary>
@@ -112,7 +164,7 @@ namespace ModdingToolkit.Testing
         public bool LabelFits;
         /// <summary>The label's text width and the room the row gives it, in the row's units (-1 when unknown).</summary>
         public float LabelWidth, LabelRoom;
-        /// <summary>A toggle's state; null for other rows.</summary>
+        /// <summary>A toggle's or checkbox's state, or a list item's checkbox; null for other rows.</summary>
         public bool? Checked;
         /// <summary>The badge's colour as the mod set it (null for the default).</summary>
         public Color? BadgeColor;

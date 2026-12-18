@@ -1,0 +1,590 @@
+using System;
+using System.Collections.Generic;
+using Rewired;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace ModdingToolkit
+{
+    /// <summary>
+    /// What every kit host shares (the Tab menu's <see cref="KitPageView"/>, a window's <see cref="KitWindowView"/>): the rows
+    /// drawn from a page's specs and reused by drawer and label (the nth of that label), explicit up/down navigation, the
+    /// cursor kept across rebuilds, presses and left/right with one owner per event, confirm questions, the help and hints
+    /// lines. A host says where rows live, how the cursor is read and set, and what opening a page means. Main thread.
+    /// </summary>
+    internal abstract class KitHost
+    {
+        internal PlayerController Pc;                       // null on the main menu
+        internal UIPlayerBasedSandBoxTextMenuButton ButtonPrefab;
+        internal TMP_Text Style;
+        internal RectTransform Content;
+        internal BepInEx.BaseUnityPlugin Plugin;
+        internal KitRowView Hovered;
+        /// <summary>The player moved with the arrow keys since the mouse last moved: the cursor row is drawn highlighted for them.</summary>
+        internal bool KeyboardNav;
+        internal bool Dirty;
+        /// <summary>A row's Focus asked during its page's build: the cursor starts there.</summary>
+        internal RowSpec FocusNext;
+        /// <summary>The host whose page is building now (a row's Focus during the build goes to it).</summary>
+        internal static KitHost BuildingHost;
+
+        protected readonly List<KitRowView> views = new List<KitRowView>();
+        protected readonly List<string> infoLines = new List<string>();
+        protected List<RowSpec> specs = new List<RowSpec>();
+        protected RowSpec pendingFocus;
+        protected ScrollRect rowsScroll;
+        protected RectTransform band;
+        protected TextMeshProUGUI help, hints;
+        protected string hintsKey;
+        protected static readonly HashSet<string> logged = new HashSet<string>();
+
+        internal IReadOnlyList<KitRowView> Views => views;
+        internal IReadOnlyList<string> InfoLines => infoLines;
+        internal string HelpText => help && band && band.gameObject.activeSelf ? help.text : "";
+        internal string HintsText => hints && band && band.gameObject.activeSelf ? hints.text : "";
+        /// <summary>The hints line shows whole (no ellipsis) in its band.</summary>
+        internal bool HintsFit => !hints || string.IsNullOrEmpty(hints.text) || hints.GetPreferredValues(hints.text).x <= hints.rectTransform.rect.width + 0.5f;
+
+        internal virtual float ColumnWidth => Content && Content.rect.width > 10f ? Content.rect.width : KitLayout.Column;
+        /// <summary>Too narrow for list columns: they show on the help line instead (the Tab menu, a docked window, split-screen).</summary>
+        internal bool Narrow => ColumnWidth < KitLayout.ColumnsMinWidth;
+        internal ModPlayer Player => Pc ? Players.For(Pc) : null;
+
+        /// <summary>A page is on screen (presses and moves do nothing otherwise).</summary>
+        internal abstract bool HasPage { get; }
+        /// <summary>The object with this host's cursor (the player's event system, or the main menu's).</summary>
+        internal abstract GameObject Selected { get; }
+        protected abstract void SetSelected(GameObject go);
+        /// <summary>A Back button in the navigation chain (the Tab menu's), or null.</summary>
+        internal virtual Selectable BackButton => null;
+        /// <summary>Esc on the keyboard: back a page, or close at the top.</summary>
+        internal abstract void Escape();
+        /// <summary>Q/E (and LB/RB, wired by the host): the window's tabs.</summary>
+        internal virtual void SwitchTab(int dir) { }
+        internal virtual bool HasTabs => false;
+        /// <summary>A sub-page: the Tab menu pushes a page on the game's canvas, a window on its tab's history.</summary>
+        protected abstract void OpenPage(BepInEx.BaseUnityPlugin owner, string title, Action<MenuPage> build);
+        protected abstract void OpenGamePage(BepInEx.BaseUnityPlugin owner, string label, Func<ModPlayer, object> make);
+        protected virtual void OpenRoot(RowSpec s) { }
+        /// <summary>A row that opens something was pressed: remember it so Back puts the cursor there again.</summary>
+        protected virtual void RememberCursor(string key) { }
+        /// <summary>Lays the page out after its rows were drawn (text area, help band, the rows' view).</summary>
+        protected abstract void LayoutPage();
+        /// <summary>A rule-of-thumb "is a pad driving this host": the player's last controller, or anyone's on the main menu.</summary>
+        internal virtual bool PadActive()
+        {
+            try
+            {
+                Controller c;
+                if (Pc)
+                {
+                    var rp = Pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
+                    c = rp?.controllers.GetLastActiveController();
+                }
+                else c = ReInput.isReady ? ReInput.controllers.GetLastActiveController() : null;
+                return c != null && c.type == ControllerType.Joystick;
+            }
+            catch { return false; }
+        }
+
+        // =====================================================================================================
+        // drawing
+        // =====================================================================================================
+
+        /// <summary>Runs <paramref name="build"/> with this host as the building one and draws its rows, reusing views.</summary>
+        protected void BuildAndDraw(Func<List<string>, List<RowSpec>> build, bool samePage)
+        {
+            Expire();
+            Hovered = null;
+            infoLines.Clear();
+            var outer = BuildingHost;
+            BuildingHost = this;
+            try { specs = build(infoLines) ?? new List<RowSpec>(); }
+            finally { BuildingHost = outer; }
+            Draw(samePage);
+            pendingFocus = null;
+        }
+
+        /// <summary>Puts the cursor on a row asked for in the build, else the same row (key), else the same position, else the first row, else the Back button.</summary>
+        protected void PlaceCursor(string cursor, int cursorIndex, bool onBack)
+        {
+            KitRowView target = null;
+            var asked = FocusNext; FocusNext = null;
+            if (asked != null && specs.Contains(asked) && asked.View is KitRowView av && av.Sel) target = av;
+            var sels = Selectables();
+            if (target == null && cursor != null) foreach (var v in sels) if (KeyOf(v) == cursor) { target = v; break; }
+            if (target == null && cursorIndex >= 0 && sels.Count > 0) target = sels[Mathf.Clamp(cursorIndex, 0, sels.Count - 1)];
+            if (target == null && !onBack && sels.Count > 0) target = sels[0];
+            if (target != null) Select(target.Go);
+            else if (BackButton) Select(BackButton.gameObject);
+        }
+
+        protected void Expire()
+        {
+            foreach (var s in specs) { s.Expired = true; s.View = null; if (KitField.EditingSpec == s) KitField.End(false); }
+            specs = new List<RowSpec>();
+        }
+
+        /// <summary>The page's handles end now (it's closing); the rows stay drawn until they're hidden.</summary>
+        internal void EndHandles()
+        {
+            if (specs.Count > 0) Expire();
+        }
+
+        protected static string Drawer(RowSpec s)
+        {
+            switch (s.Kind)
+            {
+                case RowKind.Toggle: case RowKind.Choice: case RowKind.Stepper: return KitPrefabs.Selection() ? "arrow" : "button";
+                case RowKind.Slider: return KitPrefabs.SliderPrefab() ? "slider" : KitPrefabs.Selection() ? "arrow" : "button";
+                case RowKind.Checkbox: return "checkbox";
+                case RowKind.Input: return "input";
+                case RowKind.Item: return "item";
+                case RowKind.ListHeader: return "columns";
+                case RowKind.Header: return "header";
+                case RowKind.Note: return "note";
+                case RowKind.Separator: return "separator";
+                case RowKind.TextView: return "textview";
+                default: return "button";
+            }
+        }
+
+        private KitRowView MakeView(string drawer)
+        {
+            switch (drawer)
+            {
+                case "arrow": return ArrowRowView.Make(this);
+                case "slider": return SliderRowView.Make(this);
+                case "checkbox": return CheckboxRowView.Make(this);
+                case "input": return InputRowView.Make(this);
+                case "item": return ItemRowView.Make(this);
+                case "columns": return ColumnsView.Make(this);
+                case "header": return HeaderView.Make(this);
+                case "note": return NoteView.Make(this);
+                case "separator": return SeparatorView.Make(this);
+                case "textview": return TextViewView.Make(this);
+                default: return ButtonRowView.Make(this);
+            }
+        }
+
+        /// <summary>Matches the specs to the views on screen (same drawer and label, the nth of that label; else any of that drawer), makes the rest, drops the leftovers, binds and orders them.</summary>
+        /// <param name="samePage">A rebuild of the page showing: a row with its Confirm question up hands it to its new self.</param>
+        /// <summary>Whether the rows were last drawn narrow (columns on the help line); a host redraws when its width crosses the line.</summary>
+        protected bool DrawnNarrow;
+
+        private void Draw(bool samePage)
+        {
+            DrawnNarrow = Narrow;
+            var old = new List<KitRowView>(views);
+            views.Clear();
+            var keys = new List<string>(specs.Count);
+            var count = new Dictionary<string, int>();
+            foreach (var s in specs)
+            {
+                string k = Drawer(s) + "\n" + (s.ReuseLabel ?? "");
+                count.TryGetValue(k, out int n);
+                count[k] = n + 1;
+                keys.Add(k + "\n" + n);
+            }
+            var oldKeys = new Dictionary<KitRowView, string>();
+            var oldCount = new Dictionary<string, int>();
+            foreach (var v in old)
+            {
+                if (!v.Root) continue;
+                string k = v.Drawer + "\n" + (v.Spec?.ReuseLabel ?? "");
+                oldCount.TryGetValue(k, out int n);
+                oldCount[k] = n + 1;
+                oldKeys[v] = k + "\n" + n;
+            }
+            var chosen = new KitRowView[specs.Count];
+            var used = new HashSet<KitRowView>();
+            for (int i = 0; i < specs.Count; i++)
+                foreach (var v in old)
+                    if (!used.Contains(v) && oldKeys.TryGetValue(v, out var ok) && ok == keys[i])
+                    {
+                        chosen[i] = v; used.Add(v);
+                        if (samePage && v.Spec != null && v.Spec.Asking) { specs[i].Asking = true; v.Spec.Next = specs[i]; }
+                        break;
+                    }
+            for (int i = 0; i < specs.Count; i++)
+            {
+                if (chosen[i] != null) continue;
+                string d = Drawer(specs[i]);
+                foreach (var v in old)
+                    if (!used.Contains(v) && v.Root && v.Drawer == d) { chosen[i] = v; used.Add(v); break; }
+                if (chosen[i] == null)
+                {
+                    try { chosen[i] = MakeView(d); }
+                    catch (Exception e) { Once("make " + d, $"Mods menu: making a {d} row failed: {e}"); }
+                    if (chosen[i] == null && d != "button") chosen[i] = ButtonRowView.Make(this);
+                }
+            }
+            foreach (var v in old) if (!used.Contains(v)) v.Destroy();
+
+            // Whatever else is in Content now isn't a row of this page (the game's buttons of a game menu shown before).
+            foreach (Transform ch in Content)
+            {
+                bool ours = false;
+                foreach (var v in chosen) if (v != null && v.Root == ch) { ours = true; break; }
+                if (!ours && ch.gameObject.activeSelf) ch.gameObject.SetActive(false);
+            }
+
+            for (int i = 0; i < specs.Count; i++)
+            {
+                var v = chosen[i];
+                if (v == null) continue;
+                var s = specs[i];
+                if (!v.Root.gameObject.activeSelf) v.Root.gameObject.SetActive(true);
+                try { v.Bind(s); }
+                catch (Exception e) { Once("bind " + v.Drawer, $"Mods menu: drawing the row '{s.Label}' failed: {e}"); }
+                s.View = v;
+                v.Root.SetAsLastSibling();
+                views.Add(v);
+            }
+            LinkNavigation();
+            LayoutPage();
+            hintsKey = null;
+        }
+
+        /// <summary>Explicit up/down through the rows, wrapping through the Back button where the host has one (the Tab menu), else round.</summary>
+        protected void LinkNavigation()
+        {
+            var sels = Selectables();
+            var back = BackButton;
+            for (int i = 0; i < sels.Count; i++)
+            {
+                var nav = new Navigation { mode = Navigation.Mode.Explicit };
+                nav.selectOnUp = i > 0 ? sels[i - 1].Sel : back ? back : sels[sels.Count - 1].Sel;
+                nav.selectOnDown = i < sels.Count - 1 ? sels[i + 1].Sel : back ? back : sels[0].Sel;
+                sels[i].Sel.navigation = nav;
+            }
+            if (back)
+            {
+                var nav = back.navigation;
+                nav.mode = Navigation.Mode.Explicit;
+                nav.selectOnUp = sels.Count > 0 ? sels[sels.Count - 1].Sel : null;
+                nav.selectOnDown = sels.Count > 0 ? sels[0].Sel : null;
+                back.navigation = nav;
+            }
+        }
+
+        internal List<KitRowView> Selectables()
+        {
+            var list = new List<KitRowView>();
+            foreach (var v in views) if (v.Sel && v.Root && v.Root.gameObject.activeSelf) list.Add(v);
+            return list;
+        }
+
+        /// <summary>The first row that takes the cursor, else the Back button.</summary>
+        internal GameObject FirstSelectable()
+        {
+            var s = Selectables();
+            return s.Count > 0 ? s[0].Go : BackButton ? BackButton.gameObject : null;
+        }
+
+        protected int SelectableIndex(KitRowView v) => Selectables().IndexOf(v);
+
+        protected static string KeyOf(KitRowView v) => v?.Spec == null ? null : v.Drawer + "\n" + (v.Spec.ReuseLabel ?? "");
+
+        internal KitRowView ViewOf(GameObject go)
+        {
+            if (!go) return null;
+            foreach (var v in views) if (v.Root && v.Root.gameObject == go) return v;
+            return null;
+        }
+
+        internal KitRowView SelectedView => ViewOf(Selected);
+
+        // =====================================================================================================
+        // the cursor
+        // =====================================================================================================
+
+        /// <summary>Moves the cursor to <paramref name="go"/> and scrolls it into view. Keyboard players get the highlight a pad would get.</summary>
+        internal void Select(GameObject go)
+        {
+            if (!go) return;
+            SetSelected(go);
+            if (Selected != go) return;
+            if (KeyboardNav && !PadActive())
+                ExecuteEvents.Execute(go, new BaseEventData(EventSystem.current), ExecuteEvents.selectHandler);
+            ScrollIntoView(go.transform as RectTransform);
+        }
+
+        /// <summary>Shows the highlight on the cursor row for a keyboard player (the game draws it only for pads).</summary>
+        internal void HighlightCursor()
+        {
+            var go = Selected;
+            if (go && !PadActive()) ExecuteEvents.Execute(go, new BaseEventData(EventSystem.current), ExecuteEvents.selectHandler);
+        }
+
+        protected void ScrollIntoView(RectTransform row)
+        {
+            if (!row || !rowsScroll || !rowsScroll.viewport || !row.IsChildOf(Content)) return;
+            float viewH = rowsScroll.viewport.rect.height, contentH = Content.rect.height;
+            if (contentH <= viewH) return;
+            var centre = Content.InverseTransformPoint(row.TransformPoint(row.rect.center));
+            float y = -centre.y;   // from the content's top (its pivot is at the top)
+            float pos = Content.anchoredPosition.y;
+            float half = row.rect.height / 2f;
+            if (y - half >= pos && y + half <= pos + viewH) return;
+            float target = Mathf.Clamp(y - viewH / 2f, 0f, contentH - viewH);
+            Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, target);
+        }
+
+        // =====================================================================================================
+        // presses, moves, the queue (from the rows' events, the keys and the test seam)
+        // =====================================================================================================
+
+        private static bool Opens(RowSpec s) =>
+            s.Kind == RowKind.Button || s.Kind == RowKind.SubMenu || s.Kind == RowKind.GamePage || s.Kind == RowKind.Root
+            || (s.Kind == RowKind.Item && s.Item?.SubPage != null);
+
+        /// <summary>A press on a row: pad A, Enter, a click. Greyed rows ignore it; a row with Confirm asks first.</summary>
+        internal void Press(KitRowView view)
+        {
+            try
+            {
+                var s = view?.Spec;
+                if (s == null || s.Expired || !s.Enabled || s.Asking || !HasPage) return;
+                bool action = Opens(s);
+                if (action) RememberCursor(KeyOf(view));   // the game selects its Back before the next page shows: remember the row now
+                if (action && !string.IsNullOrEmpty(s.Confirm)) { Ask(s); return; }
+                Act(s, view);
+            }
+            catch (Exception e) { Once("press", "A mods menu row failed: " + e); }
+        }
+
+        private void Ask(RowSpec s)
+        {
+            var owner = s.Owner ?? Plugin;
+            var player = Player;
+            if (player == null || owner == null)
+            {
+                // The main menu has no player for ModNotify's prompt: act without asking (logged once per row).
+                if (logged.Add("noconfirm " + s.Label))
+                    ModdingToolkitPlugin.LogSource?.LogInfo($"[{Callbacks.Name(owner)}] '{s.Label}': Confirm isn't asked on the main menu yet; the row acts at once");
+                Act(s, s.View as KitRowView);
+                return;
+            }
+            s.Asking = true;
+            ModNotify.Prompt(owner, player, GameFont.Clean(s.Label ?? ""), s.Confirm, new[] { "Yes", "Cancel" }, a =>
+            {
+                // The row the answer is for: this one, or what it became when its page was rebuilt with the question up.
+                var t = s;
+                t.Asking = false;
+                while (t.Expired && t.Next != null) { t = t.Next; t.Asking = false; }
+                if (a != null && a.How == ModPromptEnd.Chosen && a.Choice == 0 && !t.Expired && HasPage && t.Enabled) Act(t, t.View as KitRowView);
+            });
+        }
+
+        private void Act(RowSpec s, KitRowView view)
+        {
+            switch (s.Kind)
+            {
+                case RowKind.Button:
+                    if (s.OnClick != null) Callbacks.Guard(s.Owner, s.What, s.OnClick);
+                    RelabelAll();
+                    break;
+                case RowKind.Toggle:
+                case RowKind.Checkbox:
+                {
+                    if (s.SetBool == null) return;
+                    bool on = KitValues.GetBool(s);
+                    Callbacks.Guard(s.Owner, s.What, () => s.SetBool(!on));
+                    RelabelAll();
+                    break;
+                }
+                case RowKind.Choice: Step(s, 1, true); break;
+                case RowKind.Stepper: Step(s, 1, true); break;
+                case RowKind.Slider:
+                    if (!(view is SliderRowView)) Step(s, 1, true);   // drawn as an arrow row: a press steps, as a stepper's does
+                    break;
+                case RowKind.Input: KitField.Begin(this, view as InputRowView); break;
+                case RowKind.Item:
+                {
+                    var it = s.Item;
+                    var list = s.ListSpec;
+                    if (it == null || it.Locked) return;
+                    if (it.Checked.HasValue)
+                    {
+                        it.Checked = !it.Checked.Value;
+                        view?.Relabel();
+                    }
+                    if (it.SubPage != null) OpenPage(s.Owner, it.Label, it.SubPage);
+                    if (list?.OnPick != null) Callbacks.Guard(s.Owner, $"list item '{it.Label}'", () => list.OnPick(it));
+                    RelabelAll();
+                    break;
+                }
+                case RowKind.SubMenu:
+                    if (s.Build != null) OpenPage(s.Owner, s.Label, s.Build);
+                    break;
+                case RowKind.GamePage: OpenGamePage(s.Owner, s.Label, s.MakeGamePage); break;
+                case RowKind.Root: OpenRoot(s); break;
+            }
+        }
+
+        /// <summary>Left/right on an arrow row: Toggle sets Off/On, Choice steps and wraps, Stepper steps and clamps; a slider steps and previews.</summary>
+        internal void Move(KitRowView view, int dir)
+        {
+            try
+            {
+                var s = view?.Spec;
+                if (s == null || s.Expired || !s.Enabled || dir == 0 || !HasPage) return;
+                switch (s.Kind)
+                {
+                    case RowKind.Toggle:
+                    {
+                        if (s.SetBool == null) return;
+                        bool want = dir > 0;
+                        if (KitValues.GetBool(s) != want) Callbacks.Guard(s.Owner, s.What, () => s.SetBool(want));
+                        RelabelAll();
+                        break;
+                    }
+                    case RowKind.Choice: Step(s, dir, true); break;
+                    case RowKind.Stepper: Step(s, dir, false); break;
+                    case RowKind.Slider:
+                        if (view is SliderRowView sv) sv.StepBy(dir);
+                        else Step(s, dir, false);
+                        break;
+                }
+            }
+            catch (Exception e) { Once("move", "Mods menu left/right failed: " + e); }
+        }
+
+        /// <summary>Choice: ±1, wrapping. Stepper: ±step clamped, or (a press) +step wrapping to min at max, snapped to the step grid from min.</summary>
+        private void Step(RowSpec s, int dir, bool wrap)
+        {
+            if (s.Kind == RowKind.Choice)
+            {
+                int n = s.Options?.Count ?? 0;
+                if (n == 0 || s.SetInt == null) return;
+                int cur = KitValues.GetInt(s);
+                int next = ((cur + dir) % n + n) % n;
+                Callbacks.Guard(s.Owner, s.What, () => s.SetInt(next));
+            }
+            else if ((s.Kind == RowKind.Stepper || s.Kind == RowKind.Slider) && s.SetFloat != null)
+            {
+                float min = Math.Min(s.Min, s.Max), max = Math.Max(s.Min, s.Max), step = Math.Abs(s.Step);
+                if (step <= 0f) return;
+                float v = KitValues.GetFloat(s, min);
+                float next = wrap && dir > 0 && v >= max - step * 0.001f ? min : Mathf.Clamp(v + dir * step, min, max);
+                if (next > min && next < max) next = Mathf.Clamp(min + Mathf.Round((next - min) / step) * step, min, max);
+                if (next != v) Callbacks.Guard(s.Owner, s.What, () => s.SetFloat(next));
+            }
+            RelabelAll();
+        }
+
+        /// <summary>Every row's value from its getter, in place.</summary>
+        internal void RelabelAll()
+        {
+            if (!HasPage) return;
+            foreach (var v in views)
+            {
+                try { v.Relabel(); }
+                catch (Exception e) { Once("relabel", "Mods menu: relabelling a row failed: " + e); }
+            }
+        }
+
+        /// <summary>A handle changed a drawn row: draw it again (and lay out, a note's height may change).</summary>
+        internal void Redraw(RowSpec s)
+        {
+            if (!(s.View is KitRowView v) || !v.Root || s.Expired) return;
+            float h = v.Root.rect.height;
+            v.Bind(s);
+            if (Mathf.Abs(v.Height - h) > 0.5f) LayoutPage();
+        }
+
+        internal void Focus(RowSpec s) => pendingFocus = s;
+
+        /// <summary>The right stick or Page Up/Down: the focused text view, else the text area.</summary>
+        internal abstract void ScrollText(float amount);
+
+        /// <summary>Whether a rebuild must wait: a slider is held or a field is being typed in.</summary>
+        protected bool Busy()
+        {
+            if (KitField.EditingHost == this) return true;
+            foreach (var v in views) if (v is SliderRowView sv && sv.Holding) return true;
+            return false;
+        }
+
+        /// <summary>Per frame while showing: the queued focus, slider commits, the help line and the hints line.</summary>
+        protected void TickRows(bool onTop)
+        {
+            if (pendingFocus != null)
+            {
+                var f = pendingFocus; pendingFocus = null;
+                if (!f.Expired && f.View is KitRowView fv && fv.Sel) Select(fv.Go);
+            }
+            var sel = SelectedView;
+            foreach (var v in views)
+                if (v is SliderRowView sv)
+                {
+                    try { sv.Tick(onTop, sel == sv); }
+                    catch (Exception e) { Once("slider", "A kit slider failed: " + e); }
+                }
+            if (!help) return;
+            var hv = Hovered != null && Hovered.Root && Hovered.Root.gameObject.activeInHierarchy ? Hovered : sel;
+            string h = GameFont.Clean(HelpOf(hv), false);
+            if (help.text != h) help.text = h;
+            bool pad = PadActive();
+            string key = (pad ? "pad" : "keys") + (sel != null && sel.Spec != null && KitValues.IsArrow(sel.Spec.Kind) ? "+arrows" : "") + (HasTabs ? "+tabs" : "");
+            if (key != hintsKey)
+            {
+                hintsKey = key;
+                hints.text = HintsLine(pad, key.Contains("+arrows"), out var asset);
+                hints.spriteAsset = asset;
+            }
+        }
+
+        protected virtual string HintsLine(bool pad, bool arrows, out TMP_SpriteAsset asset) => KitHints.Line(Pc, pad, arrows, out asset);
+
+        /// <summary>The help line for a row: an input's error, the row's help (a list item: the list's help), and in a narrow view an item's columns.</summary>
+        private string HelpOf(KitRowView v)
+        {
+            var s = v?.Spec;
+            if (s == null) return "";
+            if (s.Kind == RowKind.Input && !string.IsNullOrEmpty(s.Error)) return s.Error;
+            string h = s.Help ?? s.ListSpec?.Help ?? "";
+            if (s.Kind == RowKind.Item && Narrow && s.Columns != null && s.Columns.Count > 0)
+            {
+                var names = s.ListSpec?.ListOptions?.Columns;
+                var parts = new List<string>();
+                for (int i = 0; i < s.Columns.Count; i++)
+                {
+                    if (string.IsNullOrEmpty(s.Columns[i])) continue;
+                    parts.Add(names != null && i < names.Count && !string.IsNullOrEmpty(names[i]) ? names[i] + ": " + s.Columns[i] : s.Columns[i]);
+                }
+                string cols = string.Join("  \u00B7  ", parts.ToArray());
+                h = string.IsNullOrEmpty(h) ? cols : cols + "  \u00B7  " + h;
+            }
+            return h;
+        }
+
+        /// <summary>The help and hints band: help on top, hints under it, on a dark strip.</summary>
+        protected void MakeBand(Transform host, Color back)
+        {
+            band = KitText.NewUI("Kit help and hints (ModdingToolkit)", host);
+            var bandBack = band.gameObject.AddComponent<Image>();
+            bandBack.color = back;
+            bandBack.raycastTarget = false;
+            help = KitText.NewText("Help", band, "", KitLayout.HelpSize, KitLayout.Paper, TextAlignmentOptions.MidlineLeft, Style);
+            help.enableWordWrapping = false; help.overflowMode = TextOverflowModes.Ellipsis;
+            help.rectTransform.anchorMin = new Vector2(0f, 1f); help.rectTransform.anchorMax = new Vector2(1f, 1f); help.rectTransform.pivot = new Vector2(0.5f, 1f);
+            help.rectTransform.offsetMin = new Vector2(KitLayout.LeftInset, -KitLayout.HelpHeight - 3f);
+            help.rectTransform.offsetMax = new Vector2(-KitLayout.RightMargin, -3f);
+            hints = KitText.NewText("Hints", band, "", KitLayout.HintsSize, KitLayout.Paper, TextAlignmentOptions.Midline, Style);
+            hints.enableWordWrapping = false; hints.overflowMode = TextOverflowModes.Ellipsis;
+            hints.rectTransform.anchorMin = new Vector2(0f, 0f); hints.rectTransform.anchorMax = new Vector2(1f, 0f); hints.rectTransform.pivot = new Vector2(0.5f, 0f);
+            hints.rectTransform.offsetMin = new Vector2(12f, 3f);
+            hints.rectTransform.offsetMax = new Vector2(-12f, 3f + KitLayout.HintsHeight);
+            band.gameObject.SetActive(false);
+        }
+
+        protected static void Once(string key, string message)
+        {
+            if (logged.Add(key)) ModdingToolkitPlugin.LogSource?.LogWarning(message);
+        }
+    }
+}

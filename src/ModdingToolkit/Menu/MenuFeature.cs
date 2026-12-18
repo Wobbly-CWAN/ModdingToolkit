@@ -168,6 +168,9 @@ namespace ModdingToolkit
         /// <summary>A row handle's Focus: the cursor goes there at the end of the frame.</summary>
         internal static void Focus(RowSpec s)
         {
+            // A drawn row's host takes it directly (windows work without the Tab menu); during a build, the building host.
+            if (s.View is KitRowView v && v.Host != null) { v.Host.Focus(s); return; }
+            if (!s.Expired && KitHost.BuildingHost != null) { KitHost.BuildingHost.FocusNext = s; return; }
             if (!Enabled) return;
             try { FocusGame(s); }
             catch (Exception e) { Once("Focus", e); }
@@ -176,6 +179,7 @@ namespace ModdingToolkit
         /// <summary>A row handle changed a drawn row.</summary>
         internal static void Redraw(RowSpec s)
         {
+            if (s.View is KitRowView v && v.Host != null) { v.Host.Redraw(s); return; }
             if (!Enabled) return;
             try { RedrawGame(s); }
             catch (Exception e) { Once("Redraw", e); }

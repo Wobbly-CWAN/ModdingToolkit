@@ -34,10 +34,11 @@ namespace ModdingToolkit
         public static int MaxChoices => NotifyPrompts.MaxChoices;
 
         /// <summary>
-        /// True while the toolkit has the keyboard for typing: an input line (<see cref="Input"/>) or the console window. A
+        /// True while the toolkit has the keyboard for typing: an input line (<see cref="Input"/>), the console window, or a kit
+        /// input row being typed in (0.4.7). A
         /// mod with its own hotkeys should skip them then, so typing "m" in the chat doesn't also run them.
         /// </summary>
-        public static bool IsTyping => NotifyInput.IsOpen || ConsoleFeature.InputCaptured;
+        public static bool IsTyping => NotifyInput.IsOpen || ConsoleFeature.InputCaptured || KitField.Typing;
 
         /// <summary>
         /// Shows <paramref name="text"/> to <paramref name="player"/> at <paramref name="place"/>. In the feed it's a new line

@@ -90,10 +90,12 @@ namespace ModdingToolkit
                 if (togglePause != null) harmony.Patch(togglePause, prefix: Hook(nameof(TogglePausePrefix)));
                 else Once("no pause", "Mods menu: the pause menu has no TogglePauseMenu; a pad's Start opens the pause menu over the mods menu");
                 GameInstance.onUnassignedPlayerController += OnUnassigned;
-                owner.gameObject.AddComponent<MenuRunner>();
+                MenuRunner.Ensure(owner.gameObject);
+                MenuRunner.MenuOn = true;
             }
             catch
             {
+                MenuRunner.MenuOn = false;
                 try { harmony.UnpatchSelf(); } catch { }
                 try { GameInstance.onUnassignedPlayerController -= OnUnassigned; } catch { }
                 throw;
@@ -111,6 +113,14 @@ namespace ModdingToolkit
         }
 
         internal static void Open(ModPlayer p) => Open(p.GameController as PlayerController);
+
+        /// <summary>The player's open Tab menu canvas (a window over it mutes it), or null.</summary>
+        internal static UIPlayerBasedSandBoxMenuCanvas OpenCanvasOf(PlayerController pc)
+        {
+            if (!MenuRunner.MenuOn) return null;
+            var inst = Find(pc);
+            return inst != null && IsOpen(inst) ? inst.Canvas : null;
+        }
 
         internal static void Close(ModPlayer p)
         {
@@ -131,7 +141,7 @@ namespace ModdingToolkit
         internal static void Focus(RowSpec s)
         {
             if (s.View is KitRowView v && v.Host != null) v.Host.Focus(s);
-            else if (!s.Expired && KitPageView.BuildingView != null) KitPageView.BuildingView.FocusNext = s;   // asked while building: the cursor starts there
+            else if (!s.Expired && KitHost.BuildingHost != null) KitHost.BuildingHost.FocusNext = s;   // asked while building: the cursor starts there
         }
 
         internal static void Redraw(RowSpec s)
@@ -172,36 +182,8 @@ namespace ModdingToolkit
             var selected = kit.Canvas.GetSelected();
             foreach (var v in kit.Views)
             {
-                if (v.Spec == null || !v.Root || !v.Root.gameObject.activeSelf) continue;
-                var s = v.Spec;
-                var info = new KitProbeInfo
-                {
-                    Index = list.Count, Kind = KindName(s.Kind), Label = GameFont.Clean(s.Label ?? ""), Value = v.ShownValue,
-                    Help = s.Help, Badge = s.Badge, BadgeColor = s.BadgeColor, Enabled = s.Enabled, Greyed = v.Greyed, Focused = v.Root.gameObject == selected,
-                    HasIcon = v.IconImage && v.IconImage.gameObject.activeSelf, Object = v.Root.gameObject,
-                };
-                if (s.Kind == RowKind.Toggle) info.Checked = KitValues.GetBool(s);
-                if (v.LabelText)
-                {
-                    var corners = new Vector3[4];
-                    v.Root.GetWorldCorners(corners);
-                    var left = corners[0];
-                    var lc = new Vector3[4];
-                    v.LabelText.rectTransform.GetWorldCorners(lc);
-                    float scale = v.Root.lossyScale.x > 0f ? v.Root.lossyScale.x : 1f;
-                    var lt = v.LabelText;
-                    float room = lt.rectTransform.rect.width - lt.margin.x - lt.margin.z;
-                    info.LabelWidth = string.IsNullOrEmpty(lt.text) ? 0f : lt.GetPreferredValues(lt.text).x;
-                    info.LabelRoom = room;
-                    info.LabelFits = info.LabelWidth <= room + 0.5f;
-                    info.LabelLeft = (lc[0].x - left.x) / scale + v.LabelText.margin.x;
-                    if (info.HasIcon)
-                    {
-                        v.IconImage.rectTransform.GetWorldCorners(lc);
-                        info.IconLeft = (lc[0].x - left.x) / scale;
-                    }
-                }
-                list.Add(info);
+                var info = RowInfo(v, selected, list.Count);
+                if (info != null) list.Add(info);
             }
             var back = KitPrefabs.CanvasBack(kit.Canvas);
             if (back && back.gameObject.activeInHierarchy)
@@ -209,7 +191,43 @@ namespace ModdingToolkit
             return list;
         }
 
-        private static string KindName(RowKind k)
+        /// <summary>One drawn row as the test seam reports it, or null for a row that isn't showing.</summary>
+        internal static KitProbeInfo RowInfo(KitRowView v, GameObject selected, int index)
+        {
+            if (v.Spec == null || !v.Root || !v.Root.gameObject.activeSelf) return null;
+            var s = v.Spec;
+            var info = new KitProbeInfo
+            {
+                Index = index, Kind = KindName(s.Kind), Label = GameFont.Clean(s.Label ?? ""), Value = v.ShownValue,
+                Help = s.Help ?? s.ListSpec?.Help, Badge = s.Badge, BadgeColor = s.BadgeColor, Enabled = s.Enabled, Greyed = v.Greyed, Focused = v.Root.gameObject == selected,
+                HasIcon = v.IconImage && v.IconImage.gameObject.activeSelf, Object = v.Root.gameObject,
+            };
+            if (s.Kind == RowKind.Toggle || s.Kind == RowKind.Checkbox) info.Checked = KitValues.GetBool(s);
+            if (s.Kind == RowKind.Item) info.Checked = s.Item?.Checked;
+            if (v.LabelText)
+            {
+                var corners = new Vector3[4];
+                v.Root.GetWorldCorners(corners);
+                var left = corners[0];
+                var lc = new Vector3[4];
+                v.LabelText.rectTransform.GetWorldCorners(lc);
+                float scale = v.Root.lossyScale.x > 0f ? v.Root.lossyScale.x : 1f;
+                var lt = v.LabelText;
+                float room = lt.rectTransform.rect.width - lt.margin.x - lt.margin.z;
+                info.LabelWidth = string.IsNullOrEmpty(lt.text) ? 0f : lt.GetPreferredValues(lt.text).x;
+                info.LabelRoom = room;
+                info.LabelFits = info.LabelWidth <= room + 0.5f;
+                info.LabelLeft = (lc[0].x - left.x) / scale + v.LabelText.margin.x;
+                if (info.HasIcon)
+                {
+                    v.IconImage.rectTransform.GetWorldCorners(lc);
+                    info.IconLeft = (lc[0].x - left.x) / scale;
+                }
+            }
+            return info;
+        }
+
+        internal static string KindName(RowKind k)
         {
             switch (k)
             {
@@ -217,6 +235,7 @@ namespace ModdingToolkit
                 case RowKind.GamePage: return "gamepage";
                 case RowKind.TextView: return "textview";
                 case RowKind.Text: return "note";
+                case RowKind.ListHeader: return "columns";
                 default: return k.ToString().ToLowerInvariant();
             }
         }
@@ -248,7 +267,7 @@ namespace ModdingToolkit
             {
                 // A key as the menu reads it while it holds the keyboard (on kit pages and the game's own pages alike).
                 if (!KitKeys.Holding || inst.Kit == null) return false;
-                if (label == "escape") { KitKeys.Escape(inst.Kit); return true; }
+                if (label == "escape") { inst.Kit.Escape(); return true; }
                 if (label == "close") { CloseNow(inst); return true; }
                 return false;
             }
@@ -287,10 +306,10 @@ namespace ModdingToolkit
             return false;
         }
 
-        private static void PressView(KitPageView kit, KitRowView v)
+        internal static void PressView(KitHost kit, KitRowView v)
         {
             var b = v.Go ? v.Go.GetComponent<UnityEngine.UI.Button>() : null;
-            if (b && v is ButtonRowView) b.onClick.Invoke();   // the game's button: its Set callback
+            if (b && (v is ButtonRowView || v is CheckboxRowView || v is InputRowView || v is ItemRowView)) b.onClick.Invoke();   // the game's button: its Set callback (or the kit's listener)
             else if (v.Go) ExecuteEvents.Execute(v.Go, new BaseEventData(EventSystem.current), ExecuteEvents.submitHandler);
         }
 
@@ -575,7 +594,9 @@ namespace ModdingToolkit
                     keysKit = keysInst.Kit;
             }
             var closing = keysInst;
-            KitKeys.Tick(keysKit, keysKit != null, () => CloseNow(closing));
+            var windowKeys = KitWindows.KeysHost;   // a window on top for the keyboard owner (or the main menu's) takes the keys
+            if (windowKeys != null) KitKeys.Tick(windowKeys, true, null);
+            else KitKeys.Tick(keysKit, keysKit != null, () => CloseNow(closing));
 
             // No hotkeys while a console window is open: the keys are being typed.
             if (!havePages || ConsoleCaptured()) return;
@@ -798,6 +819,7 @@ namespace ModdingToolkit
             try
             {
                 if (Time.unscaledTime - pauseClosedAt < PauseGuard) return false;
+                if (KitWindows.CloseTopOnPause(playerController)) { pauseClosedAt = Time.unscaledTime; return false; }
                 var inst = Find(playerController);
                 if (inst == null || !inst.Ready || !IsOpen(inst) || !inst.Canvas.gameObject.activeInHierarchy) return true;
                 if (!KitStack.OnTop(inst.Canvas, inst.Pc)) return true;
@@ -863,11 +885,20 @@ namespace ModdingToolkit
     /// <summary>Drives the mods menu each frame. Late, so a SandboxMenu press that closed a menu in its own Update can't reopen it.</summary>
     internal sealed class MenuRunner : MonoBehaviour
     {
+        /// <summary>The Tab menu is installed (its upkeep runs); windows tick either way.</summary>
+        internal static bool MenuOn;
         private int errors;
         private bool off;
 
+        internal static void Ensure(GameObject host)
+        {
+            if (host && !host.GetComponent<MenuRunner>()) host.AddComponent<MenuRunner>();
+        }
+
         private void LateUpdate()
         {
+            KitWindows.Tick();
+            if (!MenuOn) { KitWindows.TickKeysAlone(); return; }
             if (off) return;
             try { MenuCanvases.Tick(); errors = 0; }
             catch (Exception e)

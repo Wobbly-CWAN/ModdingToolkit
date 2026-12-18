@@ -1,0 +1,158 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+
+namespace ModdingToolkit
+{
+    /// <summary>
+    /// The test seam for kit windows (ModdingToolkit.Testing's KitProbe): the top window of a player (null: the main menu's),
+    /// its rows as drawn, and presses, moves, Back, tabs, typing and sliding through the same objects a player's input
+    /// reaches. Also the custom-game window's button and its slot-picker callback. Main thread.
+    /// </summary>
+    internal static class KitWindowProbe
+    {
+        internal static KitWindowView Top(ModPlayer p)
+        {
+            var pc = p?.GameController as PlayerController;
+            if (p != null && !pc) return null;
+            var v = KitWindows.Top(pc);
+            return v != null && v.Window.Active ? v : null;
+        }
+
+        internal static bool Has(ModPlayer p) => Top(p) != null;
+
+        internal static ModWindow Window(ModPlayer p) => Top(p)?.Window;
+
+        internal static List<KitProbeInfo> Rows(ModPlayer p)
+        {
+            var list = new List<KitProbeInfo>();
+            var w = Top(p);
+            if (w == null) return list;
+            foreach (var line in w.InfoLines)
+                list.Add(new KitProbeInfo { Index = list.Count, Kind = "info", Label = GameFont.Clean(line), Value = "", Enabled = true });
+            var selected = w.Selected;
+            foreach (var v in w.Views)
+            {
+                var info = MenuCanvases.RowInfo(v, selected, list.Count);
+                if (info != null) list.Add(info);
+            }
+            return list;
+        }
+
+        private static KitRowView Named(KitWindowView w, string label)
+        {
+            string want = GameFont.Clean(label ?? "");
+            foreach (var v in w.Views)
+                if (v.Spec != null && v.Root && v.Root.gameObject.activeSelf && GameFont.Clean(v.Spec.Label ?? "") == want) return v;
+            return null;
+        }
+
+        internal static bool Act(ModPlayer p, string action, string label, int dir)
+        {
+            var w = Top(p);
+            if (w == null) return false;
+            switch (action)
+            {
+                case "back": w.Escape(); return true;
+                case "tab": w.SwitchTab(dir); return true;
+                case "clicktab":
+                    if (dir < 0 || dir >= w.TabButtons.Count || !w.TabButtons[dir]) return false;
+                    w.TabButtons[dir].onClick.Invoke();
+                    return true;
+                case "close":
+                    if (!w.CloseButton) return false;
+                    w.CloseButton.onClick.Invoke();
+                    return true;
+            }
+            var view = Named(w, label);
+            if (view == null) return false;
+            switch (action)
+            {
+                case "press": MenuCanvases.PressView(w, view); return true;
+                case "focus":
+                    if (!view.Sel) return false;
+                    w.Select(view.Go);
+                    return w.Selected == view.Go;
+                case "move":
+                    if (view is SliderRowView) { w.Move(view, dir); return true; }
+                    if (view is ArrowRowView)
+                    {
+                        var e = new AxisEventData(EventSystem.current) { moveDir = dir < 0 ? MoveDirection.Left : MoveDirection.Right, moveVector = new Vector2(dir < 0 ? -1f : 1f, 0f) };
+                        var moves = new List<IUIMove>();
+                        view.Go.GetComponentsInParent(false, moves);
+                        foreach (var m in moves) m.OnUIMove(e);
+                        return true;
+                    }
+                    w.Move(view, dir);
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>Types <paramref name="text"/> into the input row labelled <paramref name="label"/> and presses Enter: null when kept, else why not.</summary>
+        internal static string Type(ModPlayer p, string label, string text)
+        {
+            var w = Top(p);
+            if (w == null) return "no window";
+            if (!(Named(w, label) is InputRowView iv)) return "no input row '" + label + "'";
+            return KitField.TypeForTest(w, iv, text);
+        }
+
+        /// <summary>Drags the slider labelled <paramref name="label"/> to <paramref name="value"/>, as a mouse would; it commits once let go (two frames later).</summary>
+        internal static bool Slide(ModPlayer p, string label, float value)
+        {
+            var w = Top(p);
+            if (w == null || !(Named(w, label) is SliderRowView sv)) return false;
+            sv.Drag(value);
+            return true;
+        }
+
+        internal static string Text(ModPlayer p, string what)
+        {
+            var w = Top(p);
+            if (w == null) return null;
+            switch (what)
+            {
+                case "title": return w.Window.Title;
+                case "page": return w.PageTitle;
+                case "tab": return w.TabIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                case "depth": return w.Depth.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                case "help": return w.HelpText;
+                case "hints": return w.HintsText;
+                case "hintsfit": return w.HintsFit ? "true" : "false";
+                case "ontop": return KitStack.OnTop(w) ? "true" : "false";
+                case "narrow": return w.Narrow ? "true" : "false";
+                case "frame":
+                {
+                    var r = w.FrameOnScreen();
+                    return $"{r.xMin:0} {r.yMin:0} {r.width:0} {r.height:0}";
+                }
+                case "editing": return KitField.Editing ? "true" : "false";
+            }
+            return null;
+        }
+
+        // ---- the custom game window ----
+
+        internal static bool HostButtonShown => HostSetupFeature.Available && HostSetupGame.ButtonObject;
+
+        internal static bool PressHostButton()
+        {
+            var b = HostSetupGame.ButtonObject;
+            if (!b) return false;
+            b.onClick.Invoke();
+            return true;
+        }
+
+        internal static int PickerCalls => HostSetupGame.PickerCalls;
+
+        /// <summary>Runs the slot picker's callback as after a pick, without hosting: BeforeHost, then Current. True when no one cancelled.</summary>
+        internal static bool SlotChosenNoPlay()
+        {
+            HostSetupGame.TestNoPlay = true;
+            try { HostSetupGame.OnSlotChosen(); }
+            finally { HostSetupGame.TestNoPlay = false; }
+            return HostSetupFeature.Current != null;
+        }
+    }
+}

@@ -62,12 +62,16 @@ namespace ModdingToolkit
     public sealed class MenuPage
     {
         internal MenuPage(BaseUnityPlugin owner, ModPlayer player, string title) { Owner = owner; Player = player; Title = title; }
+        internal MenuPage(BaseUnityPlugin owner, ModPlayer player, string title, ModWindow window) : this(owner, player, title) { Window = window; }
         internal BaseUnityPlugin Owner { get; }
         internal readonly List<RowSpec> Rows = new List<RowSpec>();
 
-        /// <summary>The player this page is built for.</summary>
+        /// <summary>The player this page is built for; null on the main menu (the Custom Multiplayer Game window).</summary>
         public ModPlayer Player { get; }
         public string Title { get; }
+
+        /// <summary>The window this page is in; null on the Tab menu and on the main menu's Custom Multiplayer Game window. (0.4.7)</summary>
+        public ModWindow Window { get; }
 
         // ---- the rows every toolkit since 0.3 has (signatures never change) ----
 
@@ -156,6 +160,55 @@ namespace ModdingToolkit
 
         public MenuRow AddGamePage(string label, ModIcon icon, Func<ModPlayer, object> make) => Add(new RowSpec(this, RowKind.GamePage) { Label = label, Icon = icon, MakeGamePage = make });
 
+
+        // ---- 0.4.7 ----
+
+        /// <summary>A checkbox row "[icon] Label … [x]": a press flips it. <paramref name="readOnly"/> starts it greyed.</summary>
+        public MenuRow AddCheckbox(string label, Func<bool> get, Action<bool> set, bool readOnly = false) => AddCheckbox(label, null, get, set, readOnly);
+
+        public MenuRow AddCheckbox(string label, ModIcon icon, Func<bool> get, Action<bool> set, bool readOnly = false)
+            => Add(new RowSpec(this, RowKind.Checkbox) { Label = label, Icon = icon, GetBool = get, SetBool = set, Enabled = !readOnly });
+
+        /// <summary>
+        /// A slider snapped to <paramref name="step"/> from <paramref name="min"/>. step, min, max are in AddStepper's order. With
+        /// <paramref name="commitOnRelease"/> the bar previews while held and <paramref name="set"/> runs once, with the snapped
+        /// value, on release (the stick or arrow key let go, the mouse button up, or the cursor leaving the row); without it,
+        /// set runs at most 10 times a second and only on a new step. On the keyboard the arrows step by one step.
+        /// </summary>
+        public MenuRow AddSlider(string label, Func<float> get, Action<float> set, float step, float min, float max,
+                                 string format = "0.0", string suffix = "", bool readOnly = false, bool commitOnRelease = true)
+            => AddSlider(label, null, get, set, step, min, max, format, suffix, readOnly, commitOnRelease);
+
+        public MenuRow AddSlider(string label, ModIcon icon, Func<float> get, Action<float> set, float step, float min, float max,
+                                 string format = "0.0", string suffix = "", bool readOnly = false, bool commitOnRelease = true)
+            => Add(new RowSpec(this, RowKind.Slider)
+            {
+                Label = label, Icon = icon, GetFloat = get, SetFloat = set, Step = step, Min = min, Max = max, Format = format, Suffix = suffix,
+                Enabled = !readOnly, CommitOnRelease = commitOnRelease,
+            });
+
+        /// <summary>
+        /// A one-line text field "[icon] Label … [text]". A press starts typing: on the keyboard type, Enter keeps the text and
+        /// Esc drops it; a pad opens the game's on-screen keyboard where the game has one for this view (the per-player one
+        /// from game 1.2; the shared one on the main menu). <paramref name="set"/> runs only when
+        /// <see cref="MenuInputOptions.Validate"/> passes; its error shows on the help line.
+        /// </summary>
+        public MenuRow AddInput(string label, Func<string> get, Action<string> set, MenuInputOptions options = null)
+            => Add(new RowSpec(this, RowKind.Input) { Label = label, GetString = get, SetString = set, InputOptions = options ?? new MenuInputOptions() });
+
+        /// <summary>
+        /// Item rows, all of them, in order, with a header row for <see cref="MenuListOptions.Columns"/>. A press on an item:
+        /// a locked item does nothing; a checkbox item flips <see cref="MenuListItem.Checked"/> first; an item with a
+        /// <see cref="MenuListItem.SubPage"/> opens it; then <paramref name="onPick"/> runs (null: a read-only list, presses
+        /// only open sub-pages). The handle's <see cref="MenuRow.Help"/> is the help of items without their own, and
+        /// <see cref="MenuRow.Enabled"/> false greys every item.
+        /// </summary>
+        public MenuRow AddList(IList<MenuListItem> items, Action<MenuListItem> onPick, MenuListOptions options = null)
+            => Add(new RowSpec(this, RowKind.List)
+            {
+                Label = "", Items = items != null ? new List<MenuListItem>(items) : new List<MenuListItem>(), OnPick = onPick, ListOptions = options ?? new MenuListOptions(),
+            });
+
         private MenuRow Add(RowSpec spec)
         {
             Rows.Add(spec);
@@ -163,7 +216,7 @@ namespace ModdingToolkit
         }
     }
 
-    internal enum RowKind { Button, Toggle, Choice, Stepper, Text, SubMenu, GamePage, Header, Note, Separator, TextView, Root, Info }
+    internal enum RowKind { Button, Toggle, Choice, Stepper, Text, SubMenu, GamePage, Header, Note, Separator, TextView, Root, Info, Checkbox, Slider, Input, List, Item, ListHeader }
 
     /// <summary>What a build asked for, one per row. The public handle (<see cref="MenuRow"/>) reads and writes it.</summary>
     internal sealed class RowSpec
@@ -193,6 +246,13 @@ namespace ModdingToolkit
         internal MenuFeature.Registration Entry;   // a root entry
         internal bool Asking;                      // a Confirm question is up
         internal RowSpec Next;                     // this row on its page's next rebuild, while its question was up
+        // ---- 0.4.7 ----
+        internal bool CommitOnRelease;             // a slider
+        internal Func<string> GetString; internal Action<string> SetString; internal MenuInputOptions InputOptions;   // an input
+        internal List<MenuListItem> Items; internal Action<MenuListItem> OnPick; internal MenuListOptions ListOptions;   // a list
+        internal MenuListItem Item; internal RowSpec ListSpec;   // an item, and the list it came from
+        internal List<string> Columns;             // a list's header row, or an item's columns
+        internal string Error;                     // an input's last validation error (the help line shows it)
 
         /// <summary>Set while drawn: the row view (KitRowView) that shows this spec. Typed object so this class needs no kit types.</summary>
         internal object View;
@@ -200,5 +260,8 @@ namespace ModdingToolkit
         internal bool Expired;
 
         internal string What => $"menu row '{Label}'";
+
+        /// <summary>The key rows are matched by between builds and the cursor is kept on: the label, or an item's Key.</summary>
+        internal string ReuseLabel => Kind == RowKind.Item && Item != null ? "\u0001" + Item.Key : Label;
     }
 }

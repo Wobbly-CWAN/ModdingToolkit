@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using BepInEx;
 
 namespace ModdingToolkit
@@ -16,7 +15,6 @@ namespace ModdingToolkit
         internal const string RootTitle = "Mods";
         internal const string NoneOn = "No mods are on in this world";
         internal const string NothingHere = "Nothing here.";
-        private const double SlowBuildMs = 5.0;
 
         private readonly UIPlayerBasedSandBoxMenuCanvas canvas;
         private readonly BaseUnityPlugin owner;
@@ -24,7 +22,6 @@ namespace ModdingToolkit
         private readonly Action<MenuPage> build;
         private readonly List<MenuFeature.Registration> listed;   // the root: the entries it was made for
         private bool building;
-        private static readonly HashSet<string> logged = new HashSet<string>();
 
         internal bool IsRoot { get; }
         internal BaseUnityPlugin Owner => owner;
@@ -85,29 +82,9 @@ namespace ModdingToolkit
                 return rows;
             }
             if (build == null || building) { info.Add(NothingHere); return rows; }
-            var page = new MenuPage(owner, Players.For(pc), title);
             building = true;
-            var sw = Stopwatch.StartNew();
-            try { Callbacks.Guard(owner, $"menu page '{title}'", () => build(page)); }
+            try { return KitBuild.Run(owner, Players.For(pc), title, build, null, info); }
             finally { building = false; }
-            sw.Stop();
-            if (sw.Elapsed.TotalMilliseconds > SlowBuildMs && logged.Add("slow " + Callbacks.Name(owner) + "/" + title))
-                ModdingToolkitPlugin.LogSource?.LogInfo($"[{Callbacks.Name(owner)}] the menu page '{title}' took {sw.Elapsed.TotalMilliseconds:0.0} ms to build; it runs on every refresh, so keep builds cheap");
-            bool leading = true;
-            foreach (var r in page.Rows)
-            {
-                if (r == null) continue;
-                if (r.Kind == RowKind.Info) { info.Add(r.Label ?? ""); r.Expired = true; continue; }
-                if (r.Kind == RowKind.Text)
-                {
-                    if (leading) { info.Add(r.Label ?? ""); r.Expired = true; continue; }
-                    r.Kind = RowKind.Note;
-                }
-                leading = false;
-                rows.Add(r);
-            }
-            if (rows.Count == 0 && info.Count == 0) info.Add(NothingHere);
-            return rows;
         }
     }
 }

@@ -15,7 +15,7 @@ namespace ModdingToolkit
     /// </summary>
     internal abstract class KitRowView
     {
-        internal KitPageView Host;
+        internal KitHost Host;
         internal RectTransform Root;
         internal Selectable Sel;          // null: the cursor skips it
         internal RowSpec Spec;
@@ -77,63 +77,25 @@ namespace ModdingToolkit
             Root = null;
         }
 
-        protected static string Clean(string s) => GameFont.Clean(s ?? "");
-    }
-
-    /// <summary>The values of arrow rows, from their getters (a getter that throws is logged with its mod and reads as the default).</summary>
-    internal static class KitValues
-    {
-        internal static string Shown(RowSpec r)
-        {
-            switch (r.Kind)
-            {
-                case RowKind.Toggle: return KitPrefabs.OnOff()[GetBool(r) ? 1 : 0];
-                case RowKind.Choice:
-                {
-                    int n = r.Options?.Count ?? 0;
-                    if (n == 0) return "";
-                    return GameFont.Clean(r.Options[Mathf.Clamp(GetInt(r), 0, n - 1)] ?? "");
-                }
-                case RowKind.Stepper:
-                {
-                    float v = GetFloat(r, 0f);
-                    string text;
-                    try { text = v.ToString(string.IsNullOrEmpty(r.Format) ? "0.0" : r.Format, CultureInfo.InvariantCulture); }
-                    catch (FormatException) { text = v.ToString(CultureInfo.InvariantCulture); }
-                    return GameFont.Clean(text + (r.Suffix ?? ""));
-                }
-                default: return "";
-            }
-        }
-
-        internal static bool GetBool(RowSpec r) => Callbacks.Guard(r.Owner, r.What, () => r.GetBool != null && r.GetBool(), false);
-        internal static int GetInt(RowSpec r) => Callbacks.Guard(r.Owner, r.What, () => r.GetInt != null ? r.GetInt() : 0, 0);
-        internal static float GetFloat(RowSpec r, float fallback) => Callbacks.Guard(r.Owner, r.What, () => r.GetFloat != null ? r.GetFloat() : fallback, fallback);
-
-        internal static bool IsArrow(RowKind k) => k == RowKind.Toggle || k == RowKind.Choice || k == RowKind.Stepper;
-    }
-
-    /// <summary>
-    /// A Sandbox text button (the Tab menu's own row): [icon] [label] … [badge] [value]. Buttons, submenus, game pages and root
-    /// entries; arrow rows too when the Options arrow row isn't there. The press is the button's own onClick (pad A, Enter,
-    /// a click), through the game's Set callback.
-    /// </summary>
-    internal sealed class ButtonRowView : KitRowView
-    {
-        private TextMeshProUGUI value;
-        private KitText.Badge badge;
-
-        internal override string Drawer => "button";
-        internal override float Height => KitLayout.RowHeight;
-
-        internal static ButtonRowView Make(KitPageView host)
+        /// <summary>
+        /// A clone of the host's Sandbox text button as this row's root: the press wired to the host (the game's Set callback,
+        /// or a listener on the main menu, which has no player), the title restyled at the label size and an icon slot. Null
+        /// when the host has no button prefab.
+        /// </summary>
+        internal static UIPlayerBasedSandBoxTextMenuButton SandboxRow(KitHost host, KitRowView v, string name)
         {
             var prefab = host.ButtonPrefab;
             if (!prefab) return null;
-            var v = new ButtonRowView { Host = host };
-            var b = KitPrefabs.Clone(prefab, host.Content, "Kit row (ModdingToolkit)");
+            var b = KitPrefabs.Clone(prefab, host.Content, name);
             v.Root = (RectTransform)b.transform;
-            b.Set("", pc => host.Press(v), host.Pc);
+            if (host.Pc) b.Set("", pc => host.Press(v), host.Pc);
+            else
+            {
+                // The main menu has no player: the button's own callback needs one, so the press is a listener of the kit's.
+                b.Set("", null, null);
+                var btn = b.GetComponent<Button>();
+                if (btn) btn.onClick.AddListener(() => host.Press(v));
+            }
             v.Sel = b.GetComponent<Selectable>();
             var title = KitPrefabs.ButtonTitle(b);
             v.LabelText = title;
@@ -153,6 +115,77 @@ namespace ModdingToolkit
             irt.sizeDelta = new Vector2(KitLayout.IconSize, KitLayout.IconSize);
             irt.anchoredPosition = new Vector2(KitLayout.LeftInset, 0f);
             v.IconImage.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+            v.Root.gameObject.AddComponent<KitRowHover>().View = v;
+            return b;
+        }
+
+        protected static string Clean(string s) => GameFont.Clean(s ?? "");
+    }
+
+    /// <summary>The values of arrow rows, from their getters (a getter that throws is logged with its mod and reads as the default).</summary>
+    internal static class KitValues
+    {
+        internal static string Shown(RowSpec r)
+        {
+            switch (r.Kind)
+            {
+                case RowKind.Toggle: return KitPrefabs.OnOff()[GetBool(r) ? 1 : 0];
+                case RowKind.Choice:
+                {
+                    int n = r.Options?.Count ?? 0;
+                    if (n == 0) return "";
+                    return GameFont.Clean(r.Options[Mathf.Clamp(GetInt(r), 0, n - 1)] ?? "");
+                }
+                case RowKind.Stepper:
+                case RowKind.Slider:
+                {
+                    float v = GetFloat(r, 0f);
+                    string text;
+                    try { text = v.ToString(string.IsNullOrEmpty(r.Format) ? "0.0" : r.Format, CultureInfo.InvariantCulture); }
+                    catch (FormatException) { text = v.ToString(CultureInfo.InvariantCulture); }
+                    return GameFont.Clean(text + (r.Suffix ?? ""));
+                }
+                default: return "";
+            }
+        }
+
+        internal static bool GetBool(RowSpec r) => Callbacks.Guard(r.Owner, r.What, () => r.GetBool != null && r.GetBool(), false);
+        internal static int GetInt(RowSpec r) => Callbacks.Guard(r.Owner, r.What, () => r.GetInt != null ? r.GetInt() : 0, 0);
+        internal static float GetFloat(RowSpec r, float fallback) => Callbacks.Guard(r.Owner, r.What, () => r.GetFloat != null ? r.GetFloat() : fallback, fallback);
+
+        internal static bool IsArrow(RowKind k) => k == RowKind.Toggle || k == RowKind.Choice || k == RowKind.Stepper || k == RowKind.Slider;
+
+        internal static string GetString(RowSpec r) => Callbacks.Guard(r.Owner, r.What, () => r.GetString != null ? r.GetString() ?? "" : "", "");
+
+        /// <summary>A float as a row shows it: its format and suffix.</summary>
+        internal static string Format(RowSpec r, float v)
+        {
+            string text;
+            try { text = v.ToString(string.IsNullOrEmpty(r.Format) ? "0.0" : r.Format, CultureInfo.InvariantCulture); }
+            catch (FormatException) { text = v.ToString(CultureInfo.InvariantCulture); }
+            return GameFont.Clean(text + (r.Suffix ?? ""));
+        }
+    }
+
+    /// <summary>
+    /// A Sandbox text button (the Tab menu's own row): [icon] [label] … [badge] [value]. Buttons, submenus, game pages and root
+    /// entries; arrow rows too when the Options arrow row isn't there. The press is the button's own onClick (pad A, Enter,
+    /// a click), through the game's Set callback.
+    /// </summary>
+    internal sealed class ButtonRowView : KitRowView
+    {
+        private TextMeshProUGUI value;
+        private KitText.Badge badge;
+
+        internal override string Drawer => "button";
+        internal override float Height => KitLayout.RowHeight;
+
+        internal static ButtonRowView Make(KitHost host)
+        {
+            var v = new ButtonRowView { Host = host };
+            var b = SandboxRow(host, v, "Kit row (ModdingToolkit)");
+            if (!b) return null;
+            var title = v.LabelText;
             v.value = KitText.NewText("Value", v.Root, "", KitLayout.ValueSize, title ? title.color : KitLayout.Paper, TextAlignmentOptions.MidlineRight, title);
             v.value.enableWordWrapping = false;
             var vrt = v.value.rectTransform;
@@ -160,7 +193,6 @@ namespace ModdingToolkit
             vrt.anchoredPosition = new Vector2(-KitLayout.ValueRight, 0f);
             v.value.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
             v.badge = KitText.Badge.Make(v.Root, title);
-            v.Root.gameObject.AddComponent<KitRowHover>().View = v;
             return v;
         }
 
@@ -233,7 +265,7 @@ namespace ModdingToolkit
         internal override string Drawer => "arrow";
         internal override float Height => KitLayout.RowHeight;
 
-        internal static ArrowRowView Make(KitPageView host)
+        internal static ArrowRowView Make(KitHost host)
         {
             var prefab = KitPrefabs.Selection();
             if (!prefab) return null;
@@ -336,6 +368,7 @@ namespace ModdingToolkit
                     if (s.Options != null) for (int i = 0; i < s.Options.Count && i < 64; i++) texts.Add(Clean(s.Options[i]));
                     break;
                 case RowKind.Stepper:
+                case RowKind.Slider:
                     foreach (var f in new[] { s.Min, s.Max })
                     {
                         string t;
@@ -380,7 +413,7 @@ namespace ModdingToolkit
         internal override string Drawer => "header";
         internal override float Height => KitLayout.HeaderHeight;
 
-        internal static HeaderView Make(KitPageView host)
+        internal static HeaderView Make(KitHost host)
         {
             var v = new HeaderView { Host = host };
             v.LabelText = KitText.NewText("Kit header (ModdingToolkit)", host.Content, "", KitLayout.HeaderSize, KitLayout.Ink, TextAlignmentOptions.BottomLeft, host.Style);
@@ -409,7 +442,7 @@ namespace ModdingToolkit
         internal override string Drawer => "note";
         internal override float Height => height;
 
-        internal static NoteView Make(KitPageView host)
+        internal static NoteView Make(KitHost host)
         {
             var v = new NoteView { Host = host };
             v.LabelText = KitText.NewText("Kit note (ModdingToolkit)", host.Content, "", KitLayout.NoteSize, KitLayout.Ink, TextAlignmentOptions.TopLeft, host.Style);
@@ -434,7 +467,7 @@ namespace ModdingToolkit
         internal override string Drawer => "separator";
         internal override float Height => KitLayout.SeparatorHeight;
 
-        internal static SeparatorView Make(KitPageView host)
+        internal static SeparatorView Make(KitHost host)
         {
             var v = new SeparatorView { Host = host, Root = KitText.NewUI("Kit separator (ModdingToolkit)", host.Content) };
             var c = KitLayout.Ink; c.a = 0.3f;
@@ -453,7 +486,7 @@ namespace ModdingToolkit
         internal override string Drawer => "textview";
         internal override float Height => height;
 
-        internal static TextViewView Make(KitPageView host)
+        internal static TextViewView Make(KitHost host)
         {
             var v = new TextViewView { Host = host };
             v.Block = KitText.Block.Make("Kit text view (ModdingToolkit)", host.Content, KitLayout.TextViewSize, host.Style, KitLayout.LeftInset - 8f, KitLayout.RightMargin - 8f);

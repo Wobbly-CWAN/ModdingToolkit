@@ -1,0 +1,636 @@
+using System;
+using System.Collections.Generic;
+using BepInEx;
+using Rewired;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace ModdingToolkit
+{
+    /// <summary>
+    /// A kit window on screen: a copy of the game's Options screen (its frame, title, tab strip and one page's scroll view;
+    /// the page logic and the Apply/Defaults buttons go), with kit rows in the page. In a world it hangs under the player's
+    /// own gameplay canvas and uses that player's event system; on the main menu it's a screen canvas of its own on the
+    /// ConstantEventSystem, as the Mods window. Each tab keeps a history of pages: a sub-page pushes, B (Esc) pops and at
+    /// a tab's top page closes. Plain C#: no MonoBehaviour of its own; <see cref="KitWindows"/> ticks it. Main thread.
+    /// </summary>
+    internal sealed class KitWindowView : KitHost
+    {
+        private sealed class Page
+        {
+            internal BaseUnityPlugin Owner;
+            internal string Title;
+            internal Action<MenuPage> Build;
+            internal string SavedCursor;
+        }
+
+        internal readonly ModWindow Window;
+        private readonly PlayerEventSystem es;
+        private GameObject rootGo;                 // destroyed on close
+        private RectTransform root, anchor, frame, titleRT, pages, bar, scrollView, closeRT;
+        private TMP_Text titleText;
+        private Button closeButton;
+        private readonly List<Button> tabButtons = new List<Button>();
+        private Sprite tabShow, tabHidden;
+        private Rect frame0, pages0, title0, close0;
+        private float barFromTop, barHeight;
+        private Vector2 svMin0, svMax0, laidOutFor = new Vector2(-1f, -1f);
+        private KitText.Block info;
+        private float tabWidth0;
+
+        private readonly List<List<Page>> history = new List<List<Page>>();
+        private Page shown;
+        private float nextAutoRefresh;
+        private readonly object inputHandle = new object();
+        private PlayerControllerInputManager im;
+        private Action lbCb, rbCb;
+        private int cancelActionId = -2;
+        private int openedFrame;
+        private CanvasGroup muted;                 // the Tab menu's group under this window
+        private float mutedAlpha; private bool mutedInteractable, mutedBlocks;
+
+        internal int TabIndex { get; private set; }
+        internal LoadScene OpenedScene;
+        internal bool MainMenu => Pc == null;
+        internal string PageTitle => shown?.Title;
+        internal int Depth => TabIndex < history.Count ? history[TabIndex].Count : 0;
+
+        private KitWindowView(ModWindow w, PlayerController pc, PlayerEventSystem es)
+        {
+            Window = w; Pc = pc; this.es = es; Plugin = w.Mod;
+        }
+
+        // =====================================================================================================
+        // building the window
+        // =====================================================================================================
+
+        /// <summary>Makes the window's objects, or returns null with <paramref name="error"/>.</summary>
+        internal static KitWindowView Make(ModWindow w, PlayerController pc, out string error)
+        {
+            error = null;
+            KitPrefabs.Resolve();
+            var prefab = KitPrefabs.SandboxButton();
+            if (!prefab) { error = "the game's Sandbox button isn't loaded yet"; return null; }
+            PlayerEventSystem es;
+            RectTransform parent = null;
+            if (pc)
+            {
+                var external = pc.GetPlayerBasedUI()?.GetUIGameplayCanvas()?.GetExternalCanvas();
+                if (!external || !external.gameObject.activeInHierarchy) { error = "the player's view isn't showing"; return null; }
+                es = external.GetPlayerEventSystem();
+                parent = (RectTransform)external.transform;
+            }
+            else es = UnitySingleton<ConstantEventSystem>.Instance;
+            if (!es) { error = "no event system for the window"; return null; }
+            var v = new KitWindowView(w, pc, es) { ButtonPrefab = prefab };
+            try { v.Build(parent); }
+            catch (Exception e)
+            {
+                v.Teardown();
+                error = "building it failed: " + e.Message;
+                Once("build", "Kit window: building the window failed: " + e);
+                return null;
+            }
+            return v;
+        }
+
+        private void Build(RectTransform parent)
+        {
+            var src = KitPrefabs.OptionsCanvasPrefab() ?? throw new InvalidOperationException("the game's Options screen wasn't found");
+            var staging = new GameObject("ModdingToolkit staging");
+            staging.SetActive(false);
+            try
+            {
+                var copy = UnityEngine.Object.Instantiate(src.gameObject, staging.transform, false);
+                var oc = copy.GetComponent<UIOptionsCanvas>();
+                // The game shows a canvas by fading its groups in; the copy is shown by the kit, so they start shown.
+                foreach (var g in copy.GetComponentsInChildren<CanvasGroup>(true)) { g.alpha = 1f; g.interactable = true; g.blocksRaycasts = true; }
+                var allPages = copy.GetComponentsInChildren<UIOptionsPage>(true);
+                UIOptionsPage page = null;
+                foreach (var p in allPages) if (KitPrefabs.UsablePage(p)) { page = p; break; }
+                if (!page) throw new InvalidOperationException("no Options page with a scroll view and a tab");
+                var srcTab = KitPrefabs.PageTabButton(page);
+                tabShow = KitPrefabs.PageTabShow(page);
+                tabHidden = KitPrefabs.PageTabHidden(page);
+                var srcPage = (RectTransform)page.transform;
+                var pagesRT = srcPage.parent as RectTransform;
+                var barRT = srcTab ? srcTab.transform.parent as RectTransform : null;
+                if (!pagesRT || !barRT || barRT.parent != pagesRT) throw new InvalidOperationException("the Options tabs aren't beside the pages");
+
+                Button applyB = null, defaultsB = null, cancelB = null;
+                foreach (var b in copy.GetComponentsInChildren<Button>(true))
+                {
+                    if (ButtonCloner.HasPersistent(b, "Apply")) applyB = b;
+                    else if (ButtonCloner.HasPersistent(b, "Defaults")) defaultsB = b;
+                    else if (ButtonCloner.HasPersistent(b, "Discard")) cancelB = b;
+                }
+                Image frameImg = null;
+                foreach (var img in copy.GetComponentsInChildren<Image>(true))
+                    if (img.sprite && img.sprite.name == "options_background") { frameImg = img; break; }
+                if (!frameImg) throw new InvalidOperationException("the Options frame (options_background) wasn't found");
+                var frameRT = frameImg.rectTransform;
+                var anchorRT = frameRT.parent as RectTransform;
+                var titleTr = frameRT.Find("Title");
+                var titleT = titleTr ? titleTr.GetComponent<TMP_Text>() : frameRT.GetComponentInChildren<TMP_Text>(true);
+                if (!titleT || !anchorRT || !pagesRT.IsChildOf(anchorRT)) throw new InvalidOperationException("unexpected Options layout");
+
+                // The game's layout, read before anything moves (anchor space).
+                frame0 = KitLayoutMath.InAncestor(frameRT, anchorRT);
+                pages0 = KitLayoutMath.InAncestor(pagesRT, anchorRT);
+                title0 = KitLayoutMath.InAncestor((RectTransform)titleT.transform, anchorRT);
+                close0 = cancelB ? KitLayoutMath.InAncestor((RectTransform)cancelB.transform, anchorRT) : default(Rect);
+                var pr = pagesRT.rect;
+                var barR = KitLayoutMath.InParent(barRT);
+                var pg = KitLayoutMath.InParent(srcPage);
+                barFromTop = pr.yMax - barR.center.y; barHeight = barR.height;
+
+                foreach (var rt in new[] { pagesRT, cancelB ? (RectTransform)cancelB.transform : null })
+                    if (rt && rt.parent != anchorRT) rt.SetParent(anchorRT, false);
+                titleRT = (RectTransform)titleT.transform;
+                titleRT.SetParent(anchorRT, false);
+                titleRT.SetSiblingIndex(frameRT.GetSiblingIndex() + 1);
+                ButtonCloner.StripLocalizers(titleT.gameObject);
+                titleText = titleT;
+                frameImg.sprite = KitLayoutMath.Rebordered(frameImg.sprite, 200f);
+
+                // One page: its background and scroll view, stretched over the pages with the game's insets; the rest goes.
+                foreach (var p in allPages) if (p && p != page) UnityEngine.Object.DestroyImmediate(p.gameObject);
+                UnityEngine.Object.DestroyImmediate(page);
+                srcPage.name = "Rows";
+                srcPage.anchorMin = Vector2.zero; srcPage.anchorMax = Vector2.one; srcPage.pivot = new Vector2(0.5f, 0.5f);
+                srcPage.offsetMin = new Vector2(pg.xMin - pr.xMin, pg.yMin - pr.yMin);
+                srcPage.offsetMax = new Vector2(pg.xMax - pr.xMax, pg.yMax - pr.yMax);
+                var kids = new List<RectTransform>();
+                foreach (Transform c in srcPage) if (c is RectTransform crt) kids.Add(crt);
+                foreach (var c in kids) KitLayoutMath.StretchKeep(c, srcPage);
+                rowsScroll = srcPage.GetComponentInChildren<ScrollRect>(true);
+                if (!rowsScroll || !rowsScroll.content) throw new InvalidOperationException("the Options page has no scroll view");
+                while (rowsScroll.content.childCount > 0) UnityEngine.Object.DestroyImmediate(rowsScroll.content.GetChild(0).gameObject);
+                Content = rowsScroll.content;
+                var vl = Content.GetComponent<VerticalLayoutGroup>() ?? Content.gameObject.AddComponent<VerticalLayoutGroup>();
+                vl.padding = new RectOffset(0, 0, 0, 0); vl.spacing = 0f;
+                vl.childControlWidth = true; vl.childForceExpandWidth = true;
+                vl.childControlHeight = false; vl.childForceExpandHeight = false;   // rows set their own heights, as in the Tab menu
+                vl.childAlignment = TextAnchor.UpperLeft;
+                var fit = Content.GetComponent<ContentSizeFitter>() ?? Content.gameObject.AddComponent<ContentSizeFitter>();
+                fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize; fit.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+                Content.anchorMin = new Vector2(0f, 1f); Content.anchorMax = new Vector2(1f, 1f); Content.pivot = new Vector2(0.5f, 1f);
+                rowsScroll.horizontal = false;
+                scrollView = (RectTransform)rowsScroll.transform;
+                svMin0 = scrollView.offsetMin; svMax0 = scrollView.offsetMax;
+
+                // Tabs: the first one is the template; one per window tab, clickable; none for a single tab.
+                var tabs = new List<Button>();
+                foreach (Transform t in barRT) { var b = t.GetComponent<Button>(); if (b) tabs.Add(b); }
+                for (int i = 1; i < tabs.Count; i++) UnityEngine.Object.DestroyImmediate(tabs[i].gameObject);
+                var tmpl = tabs.Count > 0 ? tabs[0] : null;
+                int n = Window.Tabs.Count;
+                if (tmpl)
+                {
+                    tabWidth0 = ((RectTransform)tmpl.transform).sizeDelta.x;
+                    ButtonCloner.StripLocalizers(tmpl.gameObject);
+                    tmpl.onClick = new Button.ButtonClickedEvent();
+                    tmpl.navigation = new Navigation { mode = Navigation.Mode.None };
+                    for (int i = 0; i < n; i++)
+                    {
+                        var b = i == 0 ? tmpl : UnityEngine.Object.Instantiate(tmpl.gameObject, barRT, false).GetComponent<Button>();
+                        b.name = "Tab " + (i + 1);
+                        b.gameObject.SetActive(true);
+                        int k = i;
+                        b.onClick.AddListener(() => ClickTab(k));
+                        var tt = b.GetComponentInChildren<TMP_Text>(true);
+                        if (tt) { tt.enableAutoSizing = true; tt.fontSizeMin = 14f; tt.fontSizeMax = Mathf.Max(tt.fontSize, 20f); tt.enableWordWrapping = false; tt.text = GameFont.Clean(Window.Tabs[i].Title); }
+                        tabButtons.Add(b);
+                    }
+                }
+                var hl = barRT.GetComponent<HorizontalLayoutGroup>();
+                if (hl) { hl.childControlWidth = false; hl.childForceExpandWidth = false; hl.childAlignment = TextAnchor.UpperCenter; hl.spacing = 6f; }
+                barRT.anchorMin = new Vector2(0f, 1f); barRT.anchorMax = new Vector2(1f, 1f); barRT.pivot = new Vector2(0.5f, 0.5f);
+                barRT.sizeDelta = new Vector2(0f, barHeight);
+                barRT.anchoredPosition = new Vector2(0f, -barFromTop);
+                barRT.gameObject.SetActive(n > 1 && tabButtons.Count > 0);
+                bar = barRT;
+
+                // Close: the Cancel button, renamed, for a mouse; Apply and Defaults go (rows apply at once).
+                if (applyB) UnityEngine.Object.DestroyImmediate(applyB.gameObject);
+                if (defaultsB) UnityEngine.Object.DestroyImmediate(defaultsB.gameObject);
+                var lbB = KitPrefabs.CanvasLB(oc); var rbB = KitPrefabs.CanvasRB(oc);
+                if (lbB) UnityEngine.Object.DestroyImmediate(lbB.gameObject);
+                if (rbB) UnityEngine.Object.DestroyImmediate(rbB.gameObject);
+                if (cancelB)
+                {
+                    closeButton = cancelB;
+                    closeRT = (RectTransform)cancelB.transform;
+                    ButtonCloner.StripLocalizers(cancelB.gameObject);
+                    cancelB.onClick = new Button.ButtonClickedEvent();
+                    cancelB.onClick.AddListener(() => Window.End(ModWindowEnd.ClosedByPlayer, null));
+                    cancelB.navigation = new Navigation { mode = Navigation.Mode.None };
+                    var ct = cancelB.GetComponentInChildren<TMP_Text>(true);
+                    if (ct) ct.text = "Close";
+                }
+
+                Style = KitPrefabs.ButtonTitle(ButtonPrefab);
+                var area = scrollView.parent ? scrollView.parent : srcPage;   // the text area and the band share the rows' parent, as in the Tab menu
+                info = KitText.Block.Make("Kit text area (ModdingToolkit)", area, KitLayout.InfoSize, Style, KitLayout.LeftInset - 8f, 10f);
+                info.Text.color = KitLayout.InfoInk;
+                info.Text.fontStyle = FontStyles.Italic;
+                info.Root.anchorMin = new Vector2(scrollView.anchorMin.x, scrollView.anchorMax.y);
+                info.Root.anchorMax = scrollView.anchorMax;
+                info.Root.pivot = new Vector2(0.5f, 1f);
+                info.Root.gameObject.SetActive(false);
+                MakeBand(area, KitLayout.WindowBand);
+                band.anchorMin = scrollView.anchorMin;
+                band.anchorMax = new Vector2(scrollView.anchorMax.x, scrollView.anchorMin.y);
+                band.pivot = new Vector2(0.5f, 0f);
+                Content.gameObject.AddComponent<KitScroll>().Host = this;
+
+                foreach (var a in anchorRT.GetComponents<Animator>()) UnityEngine.Object.DestroyImmediate(a);
+                foreach (var a in anchorRT.GetComponents<Animation>()) UnityEngine.Object.DestroyImmediate(a);
+                if (oc) UnityEngine.Object.DestroyImmediate(oc);
+
+                if (parent)
+                {
+                    // In the player's view: a plain stretched object under their gameplay canvas, the anchor moved into it.
+                    rootGo = new GameObject("Kit window: " + Window.Title + ButtonCloner.Suffix, typeof(RectTransform));
+                    rootGo.layer = parent.gameObject.layer;
+                    root = (RectTransform)rootGo.transform;
+                    root.SetParent(parent, false);
+                    root.anchorMin = Vector2.zero; root.anchorMax = Vector2.one; root.offsetMin = root.offsetMax = Vector2.zero;
+                    root.SetAsLastSibling();
+                    anchorRT.SetParent(root, false);
+                    foreach (var t in anchorRT.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = rootGo.layer;
+                    UnityEngine.Object.DestroyImmediate(copy);
+                }
+                else
+                {
+                    // The main menu: the copy's own screen canvas, above the menus (the Mods window sits at the same order).
+                    rootGo = copy;
+                    rootGo.name = "Kit window: " + Window.Title + ButtonCloner.Suffix;
+                    var canvas = copy.GetComponent<Canvas>();
+                    if (canvas) { canvas.overrideSorting = true; canvas.sortingOrder = 1001; }
+                    var safe = copy.GetComponentInChildren<UISafeAreaRectTransform>(true);
+                    root = safe ? (RectTransform)safe.transform : (RectTransform)copy.transform;
+                    if (anchorRT.parent != root) anchorRT.SetParent(root, false);
+                    copy.transform.SetParent(null, false);
+                }
+                anchor = anchorRT;
+                frame = frameRT;
+                this.pages = pagesRT;
+                anchor.anchorMin = anchor.anchorMax = new Vector2(0.5f, 0.5f);
+                anchor.pivot = new Vector2(0.5f, 0.5f);
+                anchor.anchoredPosition = Vector2.zero;
+                rootGo.SetActive(true);
+                SetTitle();
+            }
+            finally { UnityEngine.Object.Destroy(staging); }
+        }
+
+        internal void SetTitle()
+        {
+            if (titleText) titleText.text = GameFont.Clean(Window.Title);
+        }
+
+        // =====================================================================================================
+        // open, close
+        // =====================================================================================================
+
+        /// <summary>Shows the first page, takes the player's input (in a world), and mutes the Tab menu underneath.</summary>
+        internal void Open(UIPlayerBasedSandBoxMenuCanvas under)
+        {
+            openedFrame = Time.frameCount;
+            OpenedScene = KitWindows.CurrentScene();
+            for (int i = 0; i < Math.Max(1, Window.Tabs.Count); i++) history.Add(new List<Page>());
+            if (Pc)
+            {
+                try
+                {
+                    im = Pc.GetPlayerControllerInputManager();
+                    if (im) { im.DisableGameplayInput(inputHandle, true); im.ShowCursor(inputHandle); }
+                }
+                catch (Exception e) { Once("input", "Kit window: taking the player's input failed: " + e.Message); }
+                if (under && under.gameObject.activeInHierarchy)
+                {
+                    muted = under.GetComponent<CanvasGroup>() ?? under.gameObject.AddComponent<CanvasGroup>();
+                    mutedAlpha = muted.alpha; mutedInteractable = muted.interactable; mutedBlocks = muted.blocksRaycasts;
+                    muted.interactable = false; muted.blocksRaycasts = false;
+                    if (Window.Options.Placement == ModWindowPlacement.DockedRight) muted.alpha = 0f;
+                }
+            }
+            try
+            {
+                lbCb = () => { if (KitWindows.IsTop(this)) SwitchTab(-1); };
+                rbCb = () => { if (KitWindows.IsTop(this)) SwitchTab(1); };
+                es.AddLBPressedCallback(lbCb);
+                es.AddRBPressedCallback(rbCb);
+            }
+            catch { lbCb = rbCb = null; }
+            int start = Window.WantTab >= 0 ? Window.WantTab : Window.Options.Tab;
+            Window.WantTab = -1;
+            Layout(true);
+            ShowTab(Mathf.Clamp(start, 0, Math.Max(0, Window.Tabs.Count - 1)));
+            nextAutoRefresh = Time.unscaledTime + Window.Options.RefreshSeconds;
+            Dirty = true;   // once more next frame: the text was measured before the new objects' first canvas update
+        }
+
+        internal void Destroy()
+        {
+            if (KitField.EditingHost == this) KitField.End(false);
+            Expire();
+            try { if (lbCb != null) es?.RemoveLBPressedCallback(lbCb); if (rbCb != null) es?.RemoveRBPressedCallback(rbCb); } catch { }
+            try { if (im) { im.EnableGameplayInput(inputHandle); im.HideCursor(inputHandle); } } catch { }
+            if (muted) { muted.alpha = mutedAlpha; muted.interactable = mutedInteractable; muted.blocksRaycasts = mutedBlocks; }
+            muted = null;
+            Teardown();
+        }
+
+        private void Teardown()
+        {
+            foreach (var v in views) v.Destroy();
+            views.Clear();
+            if (rootGo) UnityEngine.Object.Destroy(rootGo);
+            rootGo = null;
+        }
+
+        /// <summary>The window's objects are still there and showing.</summary>
+        internal bool Alive => rootGo && root && root.gameObject.activeInHierarchy;
+        internal bool Destroyed => !rootGo;
+
+        // =====================================================================================================
+        // pages and tabs
+        // =====================================================================================================
+
+        internal override bool HasPage => shown != null;
+        internal override GameObject Selected => es ? es.GetSelected() : null;
+        protected override void SetSelected(GameObject go) { if (es) es.SetSelected(go); }
+        internal override bool HasTabs => Window.Tabs.Count > 1;
+
+        internal void MarkDirty() => Dirty = true;
+
+        private void ShowTab(int index)
+        {
+            int n = Math.Max(1, Window.Tabs.Count);
+            TabIndex = (index % n + n) % n;
+            var h = history[TabIndex];
+            h.Clear();
+            var tab = Window.Tabs.Count > 0 ? Window.Tabs[TabIndex] : null;
+            h.Add(new Page { Owner = Window.Mod, Title = tab?.Title ?? Window.Title, Build = tab?.Build });
+            RefreshTabs();
+            Show(h[h.Count - 1], false);
+        }
+
+        private void ClickTab(int k)
+        {
+            if (!KitWindows.IsTop(this) || k == TabIndex) return;
+            ShowTab(k);
+        }
+
+        internal override void SwitchTab(int dir)
+        {
+            if (Window.Tabs.Count < 2 || KitField.Editing) return;
+            ShowTab(TabIndex + dir);
+        }
+
+        private void RefreshTabs()
+        {
+            for (int i = 0; i < tabButtons.Count; i++)
+            {
+                var b = tabButtons[i];
+                if (!b) continue;
+                bool cur = i == TabIndex;
+                b.interactable = !cur;
+                var sprite = cur ? tabShow : tabHidden;
+                if (b.image && sprite) b.image.sprite = sprite;
+            }
+        }
+
+        private void Show(Page page, bool keepCursor)
+        {
+            Dirty = false;
+            string cursor = null; int cursorIndex = -1;
+            var sel = Selected;
+            if (keepCursor && shown == page)
+            {
+                var sv = ViewOf(sel);
+                if (sv != null) { cursor = KeyOf(sv); cursorIndex = SelectableIndex(sv); }
+            }
+            else
+            {
+                if (shown != null && shown != page && ViewOf(sel) != null && rememberedFrame != Time.frameCount) shown.SavedCursor = KeyOf(ViewOf(sel));
+                cursor = page.SavedCursor;
+            }
+            bool samePage = shown == page;
+            shown = page;
+            var player = Pc ? Players.For(Pc) : null;
+            BuildAndDraw(lines =>
+            {
+                var specs = KitBuild.Run(page.Owner ?? Window.Mod, player, page.Title, page.Build, Window, lines);
+                foreach (var s in specs)
+                    if (s.Kind == RowKind.GamePage)
+                    {
+                        // The game's own pages need the Tab menu's canvas: greyed here, logged once.
+                        s.Enabled = false;
+                        if (logged.Add("window gamepage " + Callbacks.Name(s.Owner) + "/" + s.Label))
+                            ModdingToolkitPlugin.LogSource?.LogInfo($"[{Callbacks.Name(s.Owner)}] '{s.Label}': a game page can't open in a window (the Tab menu only); it's greyed");
+                    }
+                return specs;
+            }, samePage);
+            if (!keepCursor && Content) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
+            PlaceCursor(cursor, cursorIndex, false);
+        }
+
+        private int rememberedFrame = -1;
+
+        protected override void RememberCursor(string key)
+        {
+            if (shown == null) return;
+            shown.SavedCursor = key;
+            rememberedFrame = Time.frameCount;   // the row pressed: Show mustn't overwrite it with the selection (a click elsewhere, the test seam)
+        }
+
+        protected override void OpenPage(BaseUnityPlugin owner, string title, Action<MenuPage> build)
+        {
+            var h = history[TabIndex];
+            var p = new Page { Owner = owner ?? Window.Mod, Title = title, Build = build };
+            h.Add(p);
+            Show(p, false);
+        }
+
+        protected override void OpenGamePage(BaseUnityPlugin owner, string label, Func<ModPlayer, object> make) { }   // greyed in windows
+
+        /// <summary>B or Esc: back a page, or close at a tab's top page.</summary>
+        internal override void Escape()
+        {
+            if (KitField.Editing) return;
+            var h = history[TabIndex];
+            if (h.Count > 1)
+            {
+                h.RemoveAt(h.Count - 1);
+                Show(h[h.Count - 1], false);
+                return;
+            }
+            Window.End(ModWindowEnd.ClosedByPlayer, null);
+        }
+
+        protected override string HintsLine(bool pad, bool arrows, out TMP_SpriteAsset asset) =>
+            KitHints.WindowLine(Pc, pad, arrows, HasTabs, Depth > 1, out asset);
+
+        // =====================================================================================================
+        // per frame
+        // =====================================================================================================
+
+        /// <summary>Every frame while open. <paramref name="onTop"/>: nothing is over it, and it's the player's top window.</summary>
+        internal void Tick(bool onTop)
+        {
+            Layout(false);
+            if (shown != null && DrawnNarrow != Narrow) Dirty = true;   // sized after the first draw (split-screen, docked)
+            if (Window.WantTab >= 0) { int t = Window.WantTab; Window.WantTab = -1; ShowTab(t); }
+            if (Window.Options.RefreshSeconds > 0f && Time.unscaledTime >= nextAutoRefresh)
+            {
+                nextAutoRefresh = Time.unscaledTime + Window.Options.RefreshSeconds;
+                Dirty = true;
+            }
+            if (Dirty && onTop && shown != null && !Busy()) Show(shown, true);
+            TickRows(onTop);
+            if (onTop && Time.frameCount > openedFrame + 1 && CancelPressed()) Escape();
+        }
+
+        /// <summary>B on this window's player's pad (anyone's on the main menu). Esc is the keyboard's (KitKeys).</summary>
+        private bool CancelPressed()
+        {
+            if (KitField.Editing || Time.frameCount - KitField.PadClosedFrame <= 1) return false;
+            try
+            {
+                if (!ReInput.isReady) return false;
+                if (cancelActionId == -2) cancelActionId = ReInput.mapping.GetActionId("UICancel");
+                if (cancelActionId < 0) return false;
+                if (Pc)
+                {
+                    var rp = Pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
+                    return rp != null && rp.GetButtonDown(cancelActionId) && rp.controllers.GetLastActiveController()?.type == ControllerType.Joystick;
+                }
+                foreach (var p in ReInput.players.Players)
+                    if (p != null && p.GetButtonDown(cancelActionId) && p.controllers.GetLastActiveController()?.type == ControllerType.Joystick) return true;
+            }
+            catch { }
+            return false;
+        }
+
+        internal override void ScrollText(float amount)
+        {
+            if (shown == null) return;
+            if (SelectedView is TextViewView tv) { tv.Block.ScrollBy(amount); return; }
+            if (info.Root && info.Root.gameObject.activeInHierarchy) info.ScrollBy(amount);
+        }
+
+        internal override float ColumnWidth => Content && Content.rect.width > 10f ? Content.rect.width : 900f;
+
+        // =====================================================================================================
+        // layout
+        // =====================================================================================================
+
+        /// <summary>Scale for the view (split-screen shrinks it), then the frame by placement and size; the rest keeps its place relative to the frame.</summary>
+        private void Layout(bool force)
+        {
+            if (!root || !anchor) return;
+            var size = root.rect.size;
+            if (!force && (size - laidOutFor).sqrMagnitude < 0.25f) return;
+            if (size.x < 100f || size.y < 100f) return;
+            laidOutFor = size;
+            float k = Mathf.Clamp(Mathf.Min(size.x / 1600f, size.y / 900f), 0.45f, 1f);
+            anchor.localScale = new Vector3(k, k, 1f);
+            anchor.anchoredPosition = Vector2.zero;
+            var avail = size / k;
+
+            float padL = pages0.xMin - frame0.xMin, padR = frame0.xMax - pages0.xMax;
+            float padT = frame0.yMax - pages0.yMax, padB = pages0.yMin - frame0.yMin;
+            Rect f;
+            if (Window.Options.Placement == ModWindowPlacement.DockedRight)
+            {
+                float w = Mathf.Clamp(avail.x * 0.46f, Mathf.Min(560f + padL + padR, avail.x * 0.96f), 900f + padL + padR);
+                float h = avail.y * 0.94f;
+                f = new Rect(avail.x / 2f - w - avail.x * 0.015f, -h / 2f, w, h);
+            }
+            else
+            {
+                float fw, fh;
+                switch (Window.Options.Size)
+                {
+                    case ModWindowSize.Small: fw = 0.5f; fh = 0.62f; break;
+                    case ModWindowSize.Medium: fw = 0.7f; fh = 0.8f; break;
+                    default: fw = 0.92f; fh = 0.9f; break;
+                }
+                float w = Mathf.Min(avail.x * fw, 1760f);
+                w = Mathf.Max(w, Mathf.Min(padL + padR + 480f, avail.x * 0.96f));
+                float h = avail.y * fh;
+                f = new Rect(-w / 2f, -h / 2f, w, h);
+            }
+            var p = new Rect(f.xMin + padL, f.yMin + padB, Mathf.Max(100f, f.width - padL - padR), Mathf.Max(100f, f.height - padT - padB));
+            KitLayoutMath.Place(frame, f);
+            KitLayoutMath.Place(pages, p);
+            var tc = new Vector2(p.center.x + (title0.center.x - pages0.center.x), f.yMax - (frame0.yMax - title0.center.y));
+            KitLayoutMath.Place(titleRT, new Rect(tc - title0.size / 2f, new Vector2(Mathf.Min(title0.width * 1.6f, p.width), title0.height)));
+            if (closeRT)
+            {
+                var cc = new Vector2(p.center.x, f.yMin + (close0.center.y - frame0.yMin));
+                KitLayoutMath.Place(closeRT, new Rect(cc - close0.size / 2f, close0.size));
+            }
+            if (bar && tabButtons.Count > 0)
+            {
+                float each = Mathf.Min(tabWidth0 > 0f ? tabWidth0 : 157f, (p.width - 12f) / tabButtons.Count - 6f);
+                foreach (var b in tabButtons) { var r = (RectTransform)b.transform; r.sizeDelta = new Vector2(each, r.sizeDelta.y); }
+            }
+            if (shown != null) LayoutPage();
+            foreach (var v in views) if (v is ItemRowView || v is ColumnsView) Dirty = true;   // columns may come or go with the width
+        }
+
+        protected override void LayoutPage()
+        {
+            if (!scrollView) return;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(Content);
+            float rows = 0f;
+            foreach (var v in views) if (v.Root && v.Root.gameObject.activeSelf) rows += v.Root.rect.height;
+            var parent = scrollView.parent as RectTransform;
+            float span = parent ? parent.rect.height * (scrollView.anchorMax.y - scrollView.anchorMin.y) : scrollView.rect.height;
+            float total = span + (svMax0.y - svMin0.y);
+            float bottom = svMin0.y, top = svMax0.y;
+            band.gameObject.SetActive(true);
+            band.offsetMin = new Vector2(svMin0.x, bottom);
+            band.offsetMax = new Vector2(svMax0.x, bottom + KitLayout.BandHeight);
+            float rowsBottom = bottom + KitLayout.BandHeight + KitLayout.InfoGap;
+            float rowsTop = top;
+            if (infoLines.Count > 0)
+            {
+                info.Root.gameObject.SetActive(true);
+                float rightInset = rowsScroll && rowsScroll.viewport ? Mathf.Max(0f, scrollView.rect.width - rowsScroll.viewport.rect.width) : KitLayout.RightMargin;
+                info.Root.offsetMin = new Vector2(svMin0.x, top - 10f);
+                info.Root.offsetMax = new Vector2(svMax0.x - rightInset, top);
+                float h = KitText.FitInfo(info, infoLines, total - KitLayout.BandHeight - KitLayout.InfoGap - rows, total, KitPageView.FirstRowIsHeader(views), out float gap);
+                info.Root.offsetMin = new Vector2(svMin0.x, top - h);
+                info.Scroll.verticalNormalizedPosition = 1f;
+                rowsTop = top - h - gap;
+            }
+            else info.Root.gameObject.SetActive(false);
+            scrollView.offsetMin = new Vector2(svMin0.x, rowsBottom);
+            scrollView.offsetMax = new Vector2(svMax0.x, rowsTop);
+            hintsKey = null;
+        }
+
+        /// <summary>The frame's rect in the view, in screen pixels (for the test seam's screenshots and checks).</summary>
+        internal Rect FrameOnScreen()
+        {
+            if (!frame) return default(Rect);
+            var c = new Vector3[4];
+            frame.GetWorldCorners(c);
+            var cam = frame.GetComponentInParent<Canvas>()?.rootCanvas;
+            Camera camera = cam && cam.renderMode != RenderMode.ScreenSpaceOverlay ? cam.worldCamera : null;
+            var a = RectTransformUtility.WorldToScreenPoint(camera, c[0]);
+            var b = RectTransformUtility.WorldToScreenPoint(camera, c[2]);
+            return Rect.MinMaxRect(a.x, a.y, b.x, b.y);
+        }
+
+        internal IList<Button> TabButtons => tabButtons;
+        internal Button CloseButton => closeButton;
+    }
+}

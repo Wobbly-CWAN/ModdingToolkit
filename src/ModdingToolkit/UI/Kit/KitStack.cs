@@ -13,24 +13,55 @@ namespace ModdingToolkit
     /// </summary>
     internal static class KitStack
     {
-        private static readonly Dictionary<UIPlayerBasedSandBoxMenuCanvas, int> coveredAt = new Dictionary<UIPlayerBasedSandBoxMenuCanvas, int>();
+        private static readonly Dictionary<object, int> coveredAt = new Dictionary<object, int>();
         private static int pruneAt;
 
-        /// <summary>True when nothing is over this player's open Tab menu now or in the last frame.</summary>
+        /// <summary>True when nothing is over this player's open Tab menu now or in the last frame (a kit window counts).</summary>
         internal static bool OnTop(UIPlayerBasedSandBoxMenuCanvas canvas, PlayerController pc)
         {
             if (!canvas || !pc) return false;
+            return Settle(canvas, Covered(pc) || KitWindows.HasWindow(pc));
+        }
+
+        /// <summary>True when nothing is over this window now or in the last frame, and it's its player's top window.</summary>
+        internal static bool OnTop(KitWindowView w)
+        {
+            if (w == null) return false;
+            bool covered = !KitWindows.IsTop(w) || (w.Pc ? Covered(w.Pc) : CoveredMainMenu());
+            return Settle(w, covered);
+        }
+
+        private static bool Settle(object key, bool covered)
+        {
             int frame = Time.frameCount;
-            if (Covered(pc)) { coveredAt[canvas] = frame; return false; }
-            if (coveredAt.TryGetValue(canvas, out int at) && frame - at <= 1) return false;
+            if (covered) { coveredAt[key] = frame; return false; }
+            if (coveredAt.TryGetValue(key, out int at) && frame - at <= 1) return false;
             if (frame >= pruneAt)
             {
                 pruneAt = frame + 600;
-                var dead = new List<UIPlayerBasedSandBoxMenuCanvas>();
-                foreach (var k in coveredAt.Keys) if (!k) dead.Add(k);
+                var dead = new List<object>();
+                foreach (var k in coveredAt.Keys)
+                    if (k is UnityEngine.Object o ? !o : k is KitWindowView v && v.Destroyed) dead.Add(k);
                 foreach (var k in dead) coveredAt.Remove(k);
             }
             return true;
+        }
+
+        /// <summary>The main menu's window: under Options, the Mods window, a prompt or the shared keyboard, or the console's typing.</summary>
+        private static bool CoveredMainMenu()
+        {
+            var options = UnitySingleton<UIOptionsCanvas>.GetRawInstance();
+            if (options && options.IsShowing()) return true;
+            try { if (SettingsFeature.WindowShowing) return true; } catch { }
+            try { if (NotifyInput.IsOpen || ConsoleFeature.InputCaptured) return true; } catch { }
+            try
+            {
+                var prompts = UnitySingleton<UIPromptsCanvas>.GetRawInstance();
+                if (prompts && prompts.IsShowingGeneric()) return true;
+            }
+            catch { }
+            if (KitField.SharedKeyboardShowing) return true;
+            return false;
         }
 
         private static bool Covered(PlayerController pc)
@@ -46,7 +77,7 @@ namespace ModdingToolkit
             var options = UnitySingleton<UIOptionsCanvas>.GetRawInstance();
             if (options && options.IsShowing()) return true;
             try { if (SettingsFeature.WindowShowing) return true; } catch { }
-            try { if (ModNotify.IsTyping) return true; } catch { }   // ModNotify's input line, or the console
+            try { if (NotifyInput.IsOpen || ConsoleFeature.InputCaptured) return true; } catch { }   // ModNotify's input line, or the console
             return false;
         }
 

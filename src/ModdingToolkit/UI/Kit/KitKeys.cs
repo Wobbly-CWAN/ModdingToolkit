@@ -7,7 +7,7 @@ using UnityEngine.UI;
 namespace ModdingToolkit
 {
     /// <summary>
-    /// The keyboard on the Tab menu (D85): while the keyboard owner's menu is on top, the kit holds Rewired's keyboard
+    /// The keyboard on the Tab menu and kit windows (D85): while the keyboard owner's kit UI is on top, the kit holds Rewired's keyboard
     /// (<see cref="KeyboardHold"/>, so Esc can't reach the game's pause and Tab can't reach the Sandbox screen's own Update)
     /// and reads the keys itself: the arrows move and change values, Enter presses, Esc goes back, Page Up/Down scroll the
     /// text, and the Sandbox key (Tab) closes; F2 closes through the toolkit's hotkey. Up/down follow the rows' navigation
@@ -37,7 +37,7 @@ namespace ModdingToolkit
         /// Every frame. <paramref name="kit"/> is the keyboard owner's open Tab menu and <paramref name="active"/> says whether
         /// it's on top and settled; <paramref name="close"/> closes it.
         /// </summary>
-        internal static void Tick(KitPageView kit, bool active, Action close)
+        internal static void Tick(KitHost kit, bool active, Action close)
         {
             tickedFrame = Time.frameCount;
             if (!active || kit == null)
@@ -48,6 +48,7 @@ namespace ModdingToolkit
             }
             KeyboardHold.Take(Hold, mouse: false);
             Holding = true;
+            if (KitField.Typing) { held = KeyCode.None; return; }   // a kit field takes the keys (KitField reads them)
             try { Keys(kit, close); errors = 0; }
             catch (Exception e) { if (errors++ < 3) ModdingToolkitPlugin.LogSource?.LogWarning("Mods menu keys failed: " + e); }
         }
@@ -59,20 +60,22 @@ namespace ModdingToolkit
             held = KeyCode.None;
         }
 
-        private static void Keys(KitPageView kit, Action close)
+        private static void Keys(KitHost kit, Action close)
         {
             var mouse = Input.mousePosition;
             if ((mouse - lastMouse).sqrMagnitude > 4f && lastMouse != Vector3.zero && kit.KeyboardNav)
             {
                 // The mouse took over: no keyboard highlight until the next key.
                 kit.KeyboardNav = false;
-                var sel = kit.Canvas.GetSelected();
+                var sel = kit.Selected;
                 if (sel && !kit.PadActive()) ExecuteEvents.Execute(sel, new BaseEventData(EventSystem.current), ExecuteEvents.deselectHandler);
             }
             lastMouse = mouse;
 
-            if (Input.GetKeyDown(MenuCanvases.SandboxKey())) { close(); return; }
-            if (Input.GetKeyDown(KeyCode.Escape)) { Escape(kit); return; }
+            if (close != null && Input.GetKeyDown(MenuCanvases.SandboxKey())) { close(); return; }
+            if (Input.GetKeyDown(KeyCode.Escape)) { kit.Escape(); return; }
+            if (kit.HasTabs && Input.GetKeyDown(KeyCode.Q)) { kit.SwitchTab(-1); return; }
+            if (kit.HasTabs && Input.GetKeyDown(KeyCode.E)) { kit.SwitchTab(1); return; }
             if (Input.GetKey(KeyCode.PageUp)) kit.ScrollText(1f);
             if (Input.GetKey(KeyCode.PageDown)) kit.ScrollText(-1f);
 
@@ -96,26 +99,17 @@ namespace ModdingToolkit
             Move(kit, key);
         }
 
-        /// <summary>Esc: the game's Back, on a kit page or one of the game's own pages (up a page, or closed at the root).</summary>
-        internal static void Escape(KitPageView kit)
-        {
-            var back = KitPrefabs.CanvasBack(kit.Canvas);
-            if (back && back.gameObject.activeInHierarchy && back.interactable) back.onClick.Invoke();
-        }
-
         /// <summary>The selected object, or the page's first row when nothing usable is selected (a keyboard player often has none).</summary>
-        private static GameObject Current(KitPageView kit)
+        private static GameObject Current(KitHost kit)
         {
-            var go = kit.Canvas.GetSelected();
+            var go = kit.Selected;
             if (go && go.activeInHierarchy) return go;
-            var back = kit.Back;
-            var first = back ? back.navigation.selectOnDown : null;
-            var target = first ? first.gameObject : back ? back.gameObject : null;
+            var target = kit.FirstSelectable();
             if (target) kit.Select(target);
             return null;
         }
 
-        private static void Move(KitPageView kit, KeyCode key)
+        private static void Move(KitHost kit, KeyCode key)
         {
             var go = Current(kit);
             if (!go) return;
@@ -132,8 +126,15 @@ namespace ModdingToolkit
             if (next && next != sel && next.gameObject.activeInHierarchy && next.IsInteractable())
             {
                 kit.Select(next.gameObject);
-                go = kit.Canvas.GetSelected();
+                go = kit.Selected;
                 if (!go) return;
+            }
+            // A kit slider steps by its step on the keys (the game's own move would nudge it by a frame's worth).
+            var view = kit.ViewOf(go);
+            if (view is SliderRowView && (dir == MoveDirection.Left || dir == MoveDirection.Right))
+            {
+                kit.Move(view, dir == MoveDirection.Left ? -1 : 1);
+                return;
             }
             // The row's own left/right, as the game's event system sends it for a pad.
             moves.Clear();

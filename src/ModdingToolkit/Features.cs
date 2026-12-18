@@ -21,6 +21,8 @@ namespace ModdingToolkit
             Start("on-screen text", () => NotifyFeature.Init(plugin));
             Start("Mods window", () => SettingsFeature.Init(plugin));
             Start("in-game mods menu", () => MenuFeature.Init(plugin));
+            Start("kit windows", () => KitWindows.Install(plugin));
+            Start("custom multiplayer game", () => HostSetupFeature.Init(plugin));
             Start("debug screen", () => DebugFeature.Init(plugin));
             Start("achievements switch-off", () => AchievementsFeature.Init(plugin));
             Start("saves", () => SavesFeature.Init(plugin));

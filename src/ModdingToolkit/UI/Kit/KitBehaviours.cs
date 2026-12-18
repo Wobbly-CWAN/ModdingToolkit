@@ -41,7 +41,7 @@ namespace ModdingToolkit
     /// </summary>
     internal sealed class KitScroll : MonoBehaviour, IUIRightMove
     {
-        internal KitPageView Host;
+        internal KitHost Host;
 
         public void OnUIRightMove(AxisEventData e)
         {

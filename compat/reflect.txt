@@ -50,6 +50,26 @@ Sandbox|UIPlayerBasedSandBoxMenuCanvas|field|backButton|
 Game|UIOptionsMenuSettingSelection|field|settingText|
 Game|UIOptionsMenuSettingSelection|field|leftArrowButton|
 Game|UIOptionsMenuSettingSelection|field|rightArrowButton|
+# UI/Kit/KitPrefabs.cs, Resolve (0.4.7): the slider, the checkbox, the Options tabs and LB/RB, the Sandbox screen prefab
+# (each optional: a miss draws sliders as arrow rows, checkboxes as On/Off, or turns windows off, logged once).
+Game|UIOptionsPage|field|sliderPrefab|
+Game|UIOptionsMenuSettingSlider|field|titleText|
+Game|UIOptionsMenuSettingSlider|field|slider|
+Game|UIOptionsPage|field|tabButton|
+Game|UIOptionsPage|field|tabButton_Show|
+Game|UIOptionsPage|field|tabButton_Hidden|
+Game|UIOptionsCanvas|field|lbButton|
+Game|UIOptionsCanvas|field|rbButton|
+Game|UIMultiplayerMenuCanvas|field|friendsOnlyButton|
+Game|ModdablePlayerController|field|sandboxUIPrefab|
+Sandbox|UIPlayerBasedSandBoxMenuCanvas|field|textMenu|
+# UI/Kit/KitField.cs, Look (0.4.7): the game's on-screen keyboards, by reflection. The per-player one (UIPlayerBasedPromptKeyboard,
+# reached through GetKeyboardPrompt) is 1.2 only: missing on older builds on purpose (a pad types with the keyboard there).
+Game|UIPromptsCanvas|method|ShowKeyboard|UIKeyboardPrompt/OnKeyboardCompleted,System.Int32,System.String
+Game|UIPromptsCanvas|method|HideKeyboard|
+Game|UIPromptsCanvas|field|keyboardPrompt|
+Game|UIPlayerBasedPromptKeyboard|method|ShowKeyboard|UIPlayerBasedPromptKeyboard/OnKeyboardCompleted,System.Int32,System.String
+Game|UIPlayerBasedPromptKeyboard|method|HideKeyboard|
 #
 # Net/GameNet.cs, Send: Type.GetMethod picks the one-connection overload (1.0 and later). Game 0.9.6.5 only has the
 # HawkConnection[] overload instead, which is what the fallback uses; uncomment it to check a 0.9.x build.

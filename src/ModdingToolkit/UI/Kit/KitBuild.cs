@@ -1,0 +1,82 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using BepInEx;
+
+namespace ModdingToolkit
+{
+    /// <summary>
+    /// Runs a page's build callback and turns what it asked for into the rows to draw, for every host (the Tab menu, windows,
+    /// the main menu's window): Info lines and a leading run of Text go to the text area, a later Text is a note, and a list
+    /// becomes its header row and one row per item (or its Empty line). No game types here.
+    /// </summary>
+    internal static class KitBuild
+    {
+        private const double SlowBuildMs = 5.0;
+        private static readonly HashSet<string> logged = new HashSet<string>();
+
+        /// <summary>Builds a page for <paramref name="player"/> (null on the main menu) and returns its rows; the text area's lines go to <paramref name="info"/>.</summary>
+        internal static List<RowSpec> Run(BaseUnityPlugin owner, ModPlayer player, string title, Action<MenuPage> build, ModWindow window, List<string> info)
+        {
+            var page = new MenuPage(owner, player, title, window);
+            var sw = Stopwatch.StartNew();
+            Callbacks.Guard(owner, $"menu page '{title}'", () => build?.Invoke(page));
+            sw.Stop();
+            if (sw.Elapsed.TotalMilliseconds > SlowBuildMs && logged.Add("slow " + Callbacks.Name(owner) + "/" + title))
+                ModdingToolkitPlugin.LogSource?.LogInfo($"[{Callbacks.Name(owner)}] the menu page '{title}' took {sw.Elapsed.TotalMilliseconds:0.0} ms to build; it runs on every refresh, so keep builds cheap");
+            return Map(page.Rows, info);
+        }
+
+        /// <summary>The rows to draw from what a build asked for.</summary>
+        internal static List<RowSpec> Map(List<RowSpec> asked, List<string> info)
+        {
+            var rows = new List<RowSpec>();
+            bool leading = true;
+            foreach (var r in asked)
+            {
+                if (r == null) continue;
+                if (r.Kind == RowKind.Info) { info.Add(r.Label ?? ""); r.Expired = true; continue; }
+                if (r.Kind == RowKind.Text)
+                {
+                    if (leading) { info.Add(r.Label ?? ""); r.Expired = true; continue; }
+                    r.Kind = RowKind.Note;
+                }
+                leading = false;
+                if (r.Kind == RowKind.List) { Expand(r, rows); continue; }
+                rows.Add(r);
+            }
+            if (rows.Count == 0 && info.Count == 0) info.Add(ToolkitMenuPageText.NothingHere);
+            return rows;
+        }
+
+        /// <summary>A list's rows: its column header (when it has columns and items), each item, or its Empty line. The list's own spec isn't drawn; its handle reaches the items.</summary>
+        private static void Expand(RowSpec list, List<RowSpec> rows)
+        {
+            var items = list.Items ?? new List<MenuListItem>();
+            var cols = list.ListOptions?.Columns;
+            if (items.Count == 0)
+            {
+                rows.Add(new RowSpec(list.Owner, RowKind.Note) { Label = list.ListOptions?.Empty ?? "Nothing here.", ListSpec = list });
+                return;
+            }
+            if (cols != null && cols.Count > 0)
+                rows.Add(new RowSpec(list.Owner, RowKind.ListHeader) { Label = "", Columns = new List<string>(cols), ListSpec = list });
+            foreach (var it in items)
+            {
+                if (it == null) continue;
+                rows.Add(new RowSpec(list.Owner, RowKind.Item)
+                {
+                    Label = it.Label, Value = string.IsNullOrEmpty(it.Value) && it.Owned ? "Owned" : it.Value, Icon = it.Icon, Badge = it.Locked && string.IsNullOrEmpty(it.Badge) ? "Locked" : it.Badge,
+                    BadgeColor = it.BadgeColor, Help = it.Help, Item = it, ListSpec = list, Columns = new List<string>(it.Columns),
+                    Enabled = list.Enabled && !it.Locked,
+                });
+            }
+        }
+    }
+
+    /// <summary>Texts shared by the hosts.</summary>
+    internal static class ToolkitMenuPageText
+    {
+        internal const string NothingHere = "Nothing here.";
+    }
+}

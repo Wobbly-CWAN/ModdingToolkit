@@ -98,6 +98,7 @@ namespace ToolkitSelfTest
             Reg("Net.Channel", () => { _chan = Net.Channel(this); _chan.Received += (peer, data) => _recv++; });
             Awake04();
             Awake046();
+            Awake047();
             foreach (var e in _regErrors) Check("registration: " + e, false);
             Check("registration: every Awake call returned without throwing", _regErrors.Count == 0, _regErrors.Count == 0 ? "" : _regErrors.Count + " threw");
             Check("registration: ModConsole.Add returned true for a new name", _echoAdded);
@@ -133,6 +134,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.3 map on the main menu", MenuMapChecks043());
             yield return Guard("0.4.5 cloned buttons", CloneButtonChecks045());
             yield return Guard("0.4.1 world settings sync", SyncChecks041());
+            yield return Guard("0.4.7 custom game", HostSetupChecks047(), 120f);
         }
 
         protected override void BeforeWorld() => PrepareWorldFile04();
@@ -144,6 +146,8 @@ namespace ToolkitSelfTest
             yield return Guard("mods menu", ModsMenuChecks());
             yield return Guard("0.4.6 tab menu", TabMenuChecks046(), 240f);
             yield return Guard("0.4.6 tab menu, split-screen", TabMenuSplitChecks046(), 300f);
+            yield return Guard("0.4.7 windows", WindowChecks047(), 240f);
+            yield return Guard("0.4.7 windows, split-screen", WindowSplitChecks047(), 300f);
             yield return Guard("pause menu", PauseChecks());
             yield return Guard("activation confirm", ConfirmChecks());
             yield return Guard("console", ConsoleChecks());

@@ -18,3 +18,7 @@ SaveGraphicsData::bReflections
 VehicleSceneCollidersPerformance
 # 1.1 and later only (the per-player on-screen keyboard for pads). KitStack looks it up with AccessTools; without it the Tab menu just doesn't count that prompt as covering it (0.4.6).
 UIPlayerBasedPromptCanvas::GetKeyboardPrompt()
+# 1.2 only (the per-player on-screen keyboard's type). KitField looks it up by name; without it a pad can't type into a world window's field, the keyboard can (0.4.7).
+UIPlayerBasedPromptKeyboard
+# 1.0 and later. ModHostSetup's Start hosts the slot's last scene through a guarded call, and Wobbly Island on 0.9.6.5, as its own Host button does (0.4.7).
+SaveGameManager::GetLastLoadedScene()

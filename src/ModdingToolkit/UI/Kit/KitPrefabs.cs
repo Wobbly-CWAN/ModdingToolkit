@@ -29,6 +29,20 @@ namespace ModdingToolkit
         internal static AccessTools.FieldRef<UIPlayerBasedSandBoxTextMenu, RectTransform> TextContent;
         internal static AccessTools.FieldRef<UIPlayerBasedSandBoxTextMenuButton, TextMeshProUGUI> ButtonTitle;
         internal static AccessTools.FieldRef<UIPlayerBasedSandBoxMenuCanvas, Button> CanvasBack;
+        // 0.4.7: the slider, the checkbox and the Sandbox button for hosts that have no Tab menu of their own.
+        internal static AccessTools.FieldRef<UIOptionsPage, UIOptionsMenuSettingSlider> PageSlider;
+        internal static AccessTools.FieldRef<UIOptionsMenuSettingSlider, TMP_Text> SliderTitle;
+        internal static AccessTools.FieldRef<UIOptionsMenuSettingSlider, Slider> SliderBar;
+        internal static AccessTools.FieldRef<UIOptionsPage, Button> PageTabButton;
+        internal static AccessTools.FieldRef<UIOptionsPage, Sprite> PageTabShow, PageTabHidden;
+        private static AccessTools.FieldRef<UIOptionsCanvas, Button> canvasLB, canvasRB;
+        private static AccessTools.FieldRef<UIMultiplayerMenuCanvas, UIButtonCheckbox> friendsOnly;
+        private static AccessTools.FieldRef<ModdablePlayerController, UIPlayerBasedCanvas> sandboxUIPrefab;
+        private static AccessTools.FieldRef<UIPlayerBasedSandBoxMenuCanvas, UIPlayerBasedSandBoxTextMenu> canvasTextMenu;
+        private static bool sliderLooked, checkboxLooked;
+        private static UIOptionsMenuSettingSlider slider;
+        private static UIButtonCheckbox checkbox;
+        private static UIPlayerBasedSandBoxTextMenuButton sandboxButton;
 
         /// <summary>The members the Tab menu can't do without; throws when one is missing, so the menu stays off.</summary>
         internal static void Resolve()
@@ -53,6 +67,111 @@ namespace ModdingToolkit
                 PageSelection = null;
                 Once("selection fields", "Mods menu: the Options arrow row can't be used on this game version (" + e.Message + "); arrow rows draw as buttons");
             }
+            try
+            {
+                PageSlider = Field<UIOptionsPage, UIOptionsMenuSettingSlider>("sliderPrefab");
+                SliderTitle = Field<UIOptionsMenuSettingSlider, TMP_Text>("titleText");
+                SliderBar = Field<UIOptionsMenuSettingSlider, Slider>("slider");
+            }
+            catch (Exception e)
+            {
+                PageSlider = null;
+                Once("slider fields", "Kit: the Options slider can't be used on this game version (" + e.Message + "); sliders draw as arrow rows");
+            }
+            try
+            {
+                PageTabButton = Field<UIOptionsPage, Button>("tabButton");
+                PageTabShow = Field<UIOptionsPage, Sprite>("tabButton_Show");
+                PageTabHidden = Field<UIOptionsPage, Sprite>("tabButton_Hidden");
+            }
+            catch (Exception e) { PageTabButton = null; Once("tab fields", "Kit: the Options tabs can't be read on this game version (" + e.Message + "); windows can't open"); }
+            try { canvasLB = Field<UIOptionsCanvas, Button>("lbButton"); canvasRB = Field<UIOptionsCanvas, Button>("rbButton"); }
+            catch { canvasLB = canvasRB = null; }
+            try { friendsOnly = Field<UIMultiplayerMenuCanvas, UIButtonCheckbox>("friendsOnlyButton"); }
+            catch (Exception e) { friendsOnly = null; Once("checkbox fields", "Kit: the game's checkbox can't be used on this game version (" + e.Message + "); checkboxes show On/Off"); }
+            try
+            {
+                sandboxUIPrefab = Field<ModdablePlayerController, UIPlayerBasedCanvas>("sandboxUIPrefab");
+                canvasTextMenu = Field<UIPlayerBasedSandBoxMenuCanvas, UIPlayerBasedSandBoxTextMenu>("textMenu");
+            }
+            catch (Exception e) { sandboxUIPrefab = null; Once("sandbox prefab fields", "Kit: the Sandbox button prefab can't be read on this game version (" + e.Message + "); windows can't open"); }
+        }
+
+        internal static Button CanvasLB(UIOptionsCanvas c) => c && canvasLB != null ? canvasLB(c) : null;
+        internal static Button CanvasRB(UIOptionsCanvas c) => c && canvasRB != null ? canvasRB(c) : null;
+
+        /// <summary>An Options page a window can be made from: a tab and a scroll view.</summary>
+        internal static bool UsablePage(UIOptionsPage p) =>
+            p && PageTabButton != null && PageTabButton(p) && p.GetComponentInChildren<ScrollRect>(true);
+
+        internal static UIOptionsCanvas OptionsCanvasPrefab()
+        {
+            string path = null;
+            try { path = (Attribute.GetCustomAttribute(typeof(UIOptionsCanvas), typeof(UnitySingletonAttribute)) as UnitySingletonAttribute)?.resourcesLoadPath; }
+            catch { }
+            if (string.IsNullOrEmpty(path)) path = "Prefabs/UI/Options-Canvas";
+            return Resources.Load<UIOptionsCanvas>(path);
+        }
+
+        /// <summary>The Options screen's slider row prefab, or null (sliders then draw as arrow rows).</summary>
+        internal static UIOptionsMenuSettingSlider SliderPrefab()
+        {
+            if (sliderLooked) return slider;
+            sliderLooked = true;
+            if (PageSlider == null) return null;
+            try
+            {
+                var prefab = OptionsCanvasPrefab();
+                if (prefab)
+                    foreach (var page in prefab.GetComponentsInChildren<UIOptionsPage>(true))
+                    {
+                        var s = PageSlider(page);
+                        if (s && SliderTitle(s) && SliderBar(s)) { slider = s; break; }
+                    }
+                if (!slider) Once("slider", "Kit: the Options screen's slider wasn't found; sliders draw as arrow rows");
+            }
+            catch (Exception e) { Once("slider", "Kit: reading the Options slider failed (" + e.Message + "); sliders draw as arrow rows"); }
+            return slider;
+        }
+
+        /// <summary>The Multiplayer menu's "Friends only" checkbox (UIButtonCheckbox), or null (checkboxes then show On/Off).</summary>
+        internal static UIButtonCheckbox CheckboxPrefab()
+        {
+            if (checkboxLooked) return checkbox;
+            checkboxLooked = true;
+            if (friendsOnly == null) return null;
+            try
+            {
+                string path = null;
+                try { path = (Attribute.GetCustomAttribute(typeof(UIMultiplayerMenuCanvas), typeof(UnitySingletonAttribute)) as UnitySingletonAttribute)?.resourcesLoadPath; }
+                catch { }
+                if (string.IsNullOrEmpty(path)) path = "Prefabs/UI/MultiplayerMenu-Canvas";
+                var prefab = Resources.Load<UIMultiplayerMenuCanvas>(path);
+                checkbox = prefab ? friendsOnly(prefab) : null;
+                if (!checkbox) Once("checkbox", "Kit: the Multiplayer menu's checkbox wasn't found at Resources/" + path + "; checkboxes show On/Off");
+            }
+            catch (Exception e) { Once("checkbox", "Kit: reading the game's checkbox failed (" + e.Message + "); checkboxes show On/Off"); }
+            return checkbox;
+        }
+
+        /// <summary>
+        /// The Sandbox text menu's button prefab, read from the Sandbox screen prefab the content manager holds (loaded at
+        /// startup, so it's there on the main menu too), for hosts that have no Tab menu. Null until it's loaded.
+        /// </summary>
+        internal static UIPlayerBasedSandBoxTextMenuButton SandboxButton()
+        {
+            if (sandboxButton) return sandboxButton;
+            if (sandboxUIPrefab == null || TextButtonPrefab == null) return null;
+            try
+            {
+                var pcm = UnitySingleton<PersistentContentManager>.GetRawInstance();
+                var mpc = pcm ? pcm.GetModdablePlayerControllerPrefab() : null;
+                var ui = mpc ? sandboxUIPrefab(mpc) as UIPlayerBasedSandBoxMenuCanvas : null;
+                var tm = ui ? canvasTextMenu(ui) : null;
+                sandboxButton = tm ? TextButtonPrefab(tm) : null;
+            }
+            catch (Exception e) { Once("sandbox button", "Kit: reading the Sandbox button prefab failed: " + e.Message); }
+            return sandboxButton;
         }
 
         /// <summary>The Options screen's arrow row prefab, or null.</summary>

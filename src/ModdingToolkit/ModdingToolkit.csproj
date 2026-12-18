@@ -6,7 +6,7 @@
     <RootNamespace>ModdingToolkit</RootNamespace>
     <Product>ModdingToolkit</Product>
     <BepInExPluginGuid>cwan.moddingtoolkit</BepInExPluginGuid>
-    <Version>0.4.6</Version>
+    <Version>0.4.7</Version>
     <Description>Base layer for Wobbly Life BepInEx mods: ToolkitMod base class, GameInfo and version checks.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591;BepInEx001</NoWarn>

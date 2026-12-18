@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using BepInEx;
 using UnityEngine;
 using UnityEngine.UI;
@@ -54,6 +56,36 @@ namespace ModdingToolkit
                 return new ModUIButton(null, e.GetType().Name + ": " + e.Message);
             }
         }
+
+        /// <summary>
+        /// Opens a window in one local player's view, in a loaded world, built from the same rows as the Tab menu (0.4.7).
+        /// Local only, main thread. <paramref name="done"/> runs exactly once when it closes (<see cref="ModWindow.How"/> says
+        /// why). Never throws: a window that can't open comes back inactive, with <see cref="ModWindow.Error"/> and How =
+        /// NotShown (and done has run).
+        /// </summary>
+        public static ModWindow OpenWindow(BaseUnityPlugin mod, ModPlayer player, string title, Action<MenuPage> build,
+                                           Action<ModWindow> done = null, ModWindowOptions options = null) =>
+            OpenWindow(mod, player, title, build == null ? null : new[] { new ModWindowTab(title, build) }, done, options);
+
+        /// <summary>
+        /// Opens a window with tabs (LB/RB, Q/E, or a click switch them) in one local player's view, in a loaded world (0.4.7).
+        /// Otherwise as <see cref="OpenWindow(BaseUnityPlugin, ModPlayer, string, Action{MenuPage}, Action{ModWindow}, ModWindowOptions)"/>.
+        /// </summary>
+        public static ModWindow OpenWindow(BaseUnityPlugin mod, ModPlayer player, string title, IList<ModWindowTab> tabs,
+                                           Action<ModWindow> done = null, ModWindowOptions options = null)
+        {
+            try { return OpenWindowGame(mod, player, title, tabs, done, options); }
+            catch (Exception e)
+            {
+                var w = new ModWindow(mod, player, title, tabs, done, options);
+                w.End(ModWindowEnd.NotShown, "kit windows are off on this game version (" + e.GetType().Name + ")");
+                return w;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ModWindow OpenWindowGame(BaseUnityPlugin mod, ModPlayer player, string title, IList<ModWindowTab> tabs, Action<ModWindow> done, ModWindowOptions options) =>
+            KitWindows.OpenWindow(mod, player, title, tabs, done, options, false);
     }
 
     /// <summary>A button made by <see cref="ModUI.CloneButton"/>. Main thread: elsewhere its setters and Dispose do nothing.</summary>

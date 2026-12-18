@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -60,6 +61,30 @@ namespace ModdingToolkit
             rule.pivot = new Vector2(0.5f, 0f);
             rule.offsetMin = new Vector2(left, y); rule.offsetMax = new Vector2(-right, y + thickness);
             return img;
+        }
+
+        /// <summary>
+        /// Fills the text area with <paramref name="lines"/> and returns its height: what the text needs, within the room the
+        /// rows leave (<paramref name="room"/>, before the gap), else up to about a third of the page, at least 2 lines, in whole
+        /// lines. <paramref name="gap"/> is the space to leave under it (half a row; a header's own space above its letters counts).
+        /// </summary>
+        internal static float FitInfo(Block info, IList<string> lines, float room, float total, bool firstIsHeader, out float gap)
+        {
+            var clean = new List<string>(lines.Count);
+            foreach (var l in lines) clean.Add(GameFont.Clean(l));
+            info.Text.text = string.Join("\n", clean.ToArray());
+            float width = info.Root.rect.width - (KitLayout.LeftInset - 8f) - 10f;
+            float needed = info.NeededHeight(width);
+            float minH = 2f * KitLayout.InfoSize * KitLayout.LineFactor + 12f;
+            gap = KitLayout.InfoRowsGap - (firstIsHeader ? KitLayout.HeaderTopSpace : 0f);
+            float avail = room - gap;
+            float h = Mathf.Min(needed, Mathf.Max(avail, Mathf.Max(minH, total * 0.33f)));
+            if (h < needed)
+            {
+                float line = info.Text.GetPreferredValues("A\nA", width, 0f).y - info.Text.GetPreferredValues("A", width, 0f).y;
+                if (line > 1f) h = Mathf.Max(12f + line * Mathf.Max(2f, Mathf.Floor((h - 12f) / line)), minH);
+            }
+            return h;
         }
 
         /// <summary>A scrolling block of text: a translucent back, a RectMask2D viewport and a TMP text sized to its content.</summary>
