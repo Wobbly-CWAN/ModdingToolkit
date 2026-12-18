@@ -163,7 +163,7 @@ namespace ToolkitSelfTest
 
             // The window.
             int builds0 = _hSectionBuilds;
-            Check("custom game: pressing the button opens the window", KitProbe.PressHostSetupButton());
+            Check("custom game: the button can be pressed (the window's own checks follow)", KitProbe.PressHostSetupButton());
             yield return WaitFor(() => KitProbe.Window(null) != null, 5f);
             yield return Frames(3);
             var w = KitProbe.Window(null);

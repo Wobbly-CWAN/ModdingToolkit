@@ -96,9 +96,7 @@ namespace ModdingToolkit
         /// <summary>The game's loaded scene (a window ends when it changes: the world unloaded, or the main menu left).</summary>
         internal static LoadScene CurrentScene()
         {
-            var gi = UnitySingleton<GameInstance>.GetRawInstance();
-            if (!gi) return LoadScene.Invaild;
-            try { return gi.GetActiveLoadScene(); } catch { return LoadScene.Invaild; }
+            try { return WorldEvents.ActiveLoadScene(); } catch { return LoadScene.Invaild; }
         }
 
         internal static void Forget(ModWindow w) => open.Remove(w);

@@ -243,6 +243,27 @@ namespace ModdingToolkit
 
         private static bool menuFallbackNoted;
 
+        /// <summary>
+        /// The game's active LoadScene, with one fix: on 1.0.0.3 and 0.9.6.5 the game reports the main menu it boots into as
+        /// Invaild (its scene data path carries ".unity", so the game's own lookup misses it). There Unity's active scene name
+        /// says MainMenu, and this returns MainMenu. Invaild without a GameInstance or when the game's check throws.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static LoadScene ActiveLoadScene()
+        {
+            var gi = UnitySingleton<GameInstance>.GetRawInstance();
+            if (!gi) return LoadScene.Invaild;
+            LoadScene scene;
+            try { scene = gi.GetActiveLoadScene(); } catch { return LoadScene.Invaild; }
+            if (scene == LoadScene.Invaild && UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "MainMenu")
+            {
+                var arcade = UnitySingleton<ArcadeInstance>.GetRawInstance();
+                var lobby = arcade ? arcade.GetLobbyInstance() : null;
+                if (!lobby || lobby.GetArcadeMode() == ArcadeMode.None) { NoteMenuFallback(); return LoadScene.MainMenu; }
+            }
+            return scene;
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void NoteMenuFallback()
         {

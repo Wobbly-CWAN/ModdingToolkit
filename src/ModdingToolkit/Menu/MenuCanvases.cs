@@ -390,13 +390,9 @@ namespace ModdingToolkit
         private static bool Eligible(PlayerController pc)
         {
             if (!pc || pc is ModdablePlayerController || !pc.IsLocal()) return false;
-            var gi = UnitySingleton<GameInstance>.GetRawInstance();
-            if (gi)
-            {
-                LoadScene scene;
-                try { scene = gi.GetActiveLoadScene(); } catch { scene = LoadScene.Invaild; }
-                if (scene == LoadScene.MainMenu || scene == LoadScene.Arcade_Lobby) return false;
-            }
+            LoadScene scene;
+            try { scene = WorldEvents.ActiveLoadScene(); } catch { scene = LoadScene.Invaild; }
+            if (scene == LoadScene.MainMenu || scene == LoadScene.Arcade_Lobby) return false;
             var arcade = UnitySingleton<ArcadeInstance>.GetRawInstance();
             var lobby = arcade ? arcade.GetLobbyInstance() : null;
             return !lobby || lobby.GetArcadeMode() == ArcadeMode.None;

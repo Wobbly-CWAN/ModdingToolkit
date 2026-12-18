@@ -218,7 +218,7 @@ namespace ModdingToolkit
         /// </summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static bool InMainMenu() =>
-            UnitySingleton<GameInstance>.InstanceExists && UnitySingleton<GameInstance>.Instance.GetActiveLoadScene() == LoadScene.MainMenu;
+            WorldEvents.ActiveLoadScene() == LoadScene.MainMenu;   // with the 1.0.0.3/0.9.6.5 main-menu fix
 
         /// <summary>Position of a local controller among the local players, ordered by the game's local player id; -1 if not local.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
