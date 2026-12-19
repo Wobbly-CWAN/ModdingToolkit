@@ -53,7 +53,11 @@ namespace ModdingToolkit
                 // The World page again before the game left the main menu: the custom hosting didn't happen (the game's Play
                 // returned early), so there's no custom session.
                 if (HostSetupFeature.Current != null && !playing && KitWindows.OnMainMenu()) HostSetupFeature.Current = null;
-                RefreshButton();
+                // The game shows the World page from its camera animator's state callback (MainMenuAnimationStateMachine.OnStateEnter),
+                // where Unity refuses DestroyImmediate: a button made there kept the copy's localizers, which wrote "Tutorial" back
+                // into it. So the first button is made in the kit's upkeep (MenuRunner's LateUpdate, later this frame).
+                if (button == null || !button.Clone) makePending = true;
+                else RefreshButton();
             }
             catch (Exception e) { HostSetupFeature.Log("show", "Custom game: adding the button to the World page failed: " + e); }
         }
@@ -61,6 +65,8 @@ namespace ModdingToolkit
         /// <summary>The column's spacer above Back, folded away while the button shows so the column keeps its height.</summary>
         private static GameObject spacer;
         private static bool spacerWasActive;
+        /// <summary>The World page showed before its button was made: <see cref="Tick"/> makes it, outside the animator callback.</summary>
+        private static bool makePending;
 
         /// <summary>
         /// The button shows once a section is registered. It's a small button like Tutorial and "Friends Only?", the Host row's
@@ -272,8 +278,14 @@ namespace ModdingToolkit
         /// <summary>Every frame (from the kit's upkeep): the button's label, the window's reason, and the session's end.</summary>
         internal static void Tick()
         {
-            // The label: something in the game can write the source's text back into the copy after it's made (seen on 1.2 after
-            // the camera move to the World page), so it's put back while it shows.
+            if (makePending)
+            {
+                makePending = false;
+                try { RefreshButton(); }
+                catch (Exception e) { HostSetupFeature.Log("show", "Custom game: adding the button to the World page failed: " + e); }
+            }
+            // The label: a localizer left on the copy writes the source's text back (it happened when the button was made inside
+            // the game's animator callback, where its removal was refused), so it's put back while it shows.
             if (button != null && button.Unit && button.Unit.activeInHierarchy)
             {
                 var t = button.Unit.GetComponentInChildren<TMPro.TMP_Text>(true);

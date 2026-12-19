@@ -198,12 +198,20 @@ namespace ModdingToolkit
             return moved;
         }
 
-        /// <summary>Removes Unity Localization components (LocalizeStringEvent, GameObjectLocalizer), which overwrite text on enable.</summary>
+        /// <summary>
+        /// Removes Unity Localization components (LocalizeStringEvent, GameObjectLocalizer), which overwrite text on enable.
+        /// Each is switched off first: where Unity refuses DestroyImmediate (an animator or physics callback, OnValidate) it's
+        /// destroyed at the end of the frame instead, and can't write its text before then.
+        /// </summary>
         internal static void StripLocalizers(GameObject go)
         {
             foreach (var c in go.GetComponentsInChildren<Component>(true))
                 if (c && c.GetType().Name.IndexOf("Locali", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (c is Behaviour b) b.enabled = false;
                     UnityEngine.Object.DestroyImmediate(c);
+                    if (c) UnityEngine.Object.Destroy(c);
+                }
         }
 
         /// <summary>Sets every text in the copy. With <paramref name="upper"/> unset, each text keeps its own casing style ("OPTIONS" becomes "MODS").</summary>
