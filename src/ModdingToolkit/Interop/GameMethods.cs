@@ -49,11 +49,14 @@ namespace ModdingToolkit
                     why = $"has {named.Count} overloads on {t.Name}; give its parameter types";
                     return null;
                 }
-                var fit = named.Where(m => Fits(m, parameters, prefix)).OrderBy(m => m.GetParameters().Length).ToList();
+                // A game method IL2CPP has comes before the interop's managed convenience overloads (Mathf.Max(params float[])
+                // beside Max(Il2CppStructArray<float>)): a patch on one of those would never run, and Call goes through it anyway.
+                var fit = named.Where(m => Fits(m, parameters, prefix))
+                    .OrderBy(m => GameMethodMatch.Native(m) ? 0 : 1).ThenBy(m => m.GetParameters().Length).ToList();
                 if (fit.Count == 0) continue;
-                if (fit.Count > 1)
+                if (fit.Count > 1 && GameMethodMatch.Native(fit[0]) == GameMethodMatch.Native(fit[1]) && fit[0].GetParameters().Length == fit[1].GetParameters().Length)
                     ModLog.LogOnce(ModdingToolkitPlugin.LogSource, "method-overloads:" + Describe(type, name, parameters),
-                        $"ModInterop.Method: {fit.Count} overloads of {t.Name}.{name} fit {Describe(type, name, parameters)}; using the shortest, {Describe(fit[0])}.",
+                        $"ModInterop.Method: {fit.Count} overloads of {t.Name}.{name} fit {Describe(type, name, parameters)}; using {Describe(fit[0])}.",
                         BepInEx.Logging.LogLevel.Info);
                 return fit[0];
             }

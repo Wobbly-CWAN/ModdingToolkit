@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using Il2CppInterop.Common;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.Injection;
 using Il2CppInterop.Runtime.InteropTypes;
@@ -264,6 +265,23 @@ namespace ModdingToolkit
             s.Name == g.Name && s.Namespace != null && g.Namespace != null
             && (s.Namespace == "System" || s.Namespace.StartsWith("System.", StringComparison.Ordinal))
             && g.Namespace == "Il2Cpp" + s.Namespace;
+
+        private static readonly Dictionary<MethodInfo, bool> native = new Dictionary<MethodInfo, bool>();
+
+        /// <summary>
+        /// Whether this is one of IL2CPP's own methods (the interop's generated wrapper of one), not a managed convenience
+        /// overload the generator added or a mod's own method.
+        /// </summary>
+        internal static bool Native(MethodInfo m)
+        {
+            lock (native)
+                if (native.TryGetValue(m, out var known)) return known;
+            bool r;
+            try { r = Il2CppInteropUtils.GetIl2CppMethodInfoPointerFieldForGeneratedMethod(m) != null; }
+            catch (Exception) { r = false; }
+            lock (native) native[m] = r;
+            return r;
+        }
 
         /// <summary>PatchGroup.Method's lookup with parameter types: all of them, matched as <see cref="Same"/>.</summary>
         internal static MethodInfo ForPatch(Type type, string name, Type[] args) => GameMethods.Find(type, name, args, false, out _);

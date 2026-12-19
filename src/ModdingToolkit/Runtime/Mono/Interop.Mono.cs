@@ -117,6 +117,9 @@ namespace ModdingToolkit
     {
         internal static bool Same(Type steamStyle, Type game) => steamStyle == game;
 
+        /// <summary>Whether the game runs this method's own code (always on Mono).</summary>
+        internal static bool Native(MethodInfo m) => true;
+
         /// <summary>PatchGroup.Method's lookup with parameter types: exactly as before (AccessTools).</summary>
         internal static MethodInfo ForPatch(Type type, string name, Type[] args) => HarmonyLib.AccessTools.Method(type, name, args);
     }

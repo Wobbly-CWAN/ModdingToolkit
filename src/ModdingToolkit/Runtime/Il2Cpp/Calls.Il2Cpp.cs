@@ -115,7 +115,7 @@ namespace ModdingToolkit
         {
             lock (Plans) if (Plans.TryGetValue(m, out var known)) return known;
             var p = new Plan { Params = m.GetParameters() };
-            if (m.DeclaringType != null && m.DeclaringType.IsValueType) throw CallArgs.Bad(m, "methods of value types aren't supported");
+            if (!m.IsStatic && m.DeclaringType != null && m.DeclaringType.IsValueType) throw CallArgs.Bad(m, "instance methods of value types aren't supported");
             try
             {
                 var f = Il2CppInteropUtils.GetIl2CppMethodInfoPointerFieldForGeneratedMethod(m);
