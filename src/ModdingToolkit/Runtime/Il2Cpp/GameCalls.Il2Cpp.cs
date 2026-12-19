@@ -86,6 +86,29 @@ namespace ModdingToolkit
             cb(text, stack, type);
         }
 
+        [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private delegate IntPtr InteractStringFn(IntPtr self, IntPtr playerController, IntPtr method);
+        private static InteractStringFn interactStringFn;
+        private static IntPtr interactStringInfo;
+
+        /// <summary>
+        /// ActionInteract.GetInteractString's own code for <paramref name="self"/>, called non-virtually: an injected
+        /// subclass's override can't call base, because the generated proxy dispatches virtually, back into the override.
+        /// </summary>
+        internal static string ActionInteractString(ActionInteract self, PlayerController playerController)
+        {
+            if (interactStringFn == null)
+            {
+                var m = typeof(ActionInteract).GetMethod(nameof(ActionInteract.GetInteractString), new[] { typeof(PlayerController) });
+                var f = Il2CppInterop.Common.Il2CppInteropUtils.GetIl2CppMethodInfoPointerFieldForGeneratedMethod(m);
+                interactStringInfo = (IntPtr)f.GetValue(null);
+                interactStringFn = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<InteractStringFn>(
+                    System.Runtime.InteropServices.Marshal.ReadIntPtr(interactStringInfo));   // Il2CppMethodInfo.methodPointer
+            }
+            var s = interactStringFn(self.Pointer, playerController == null ? IntPtr.Zero : playerController.Pointer, interactStringInfo);
+            return s == IntPtr.Zero ? null : Il2CppInterop.Runtime.IL2CPP.Il2CppStringToManaged(s);
+        }
+
         /// <summary>
         /// True when the method's native code is a bare return. IL2CPP folds identical bodies into one function, so an empty
         /// method shares its code with every other empty method in the game: a detour on it runs for all of them, reading

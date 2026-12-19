@@ -16,7 +16,16 @@ namespace ModdingToolkit
     internal sealed partial class ButtonRowFit { public ButtonRowFit(IntPtr p) : base(p) { } }
     internal sealed partial class ConsoleBehaviour { public ConsoleBehaviour(IntPtr p) : base(p) { } }
     internal sealed partial class DebugBehaviour { public DebugBehaviour(IntPtr p) : base(p) { } }
-    internal sealed partial class InteractComponent { public InteractComponent(IntPtr p) : base(p) { } }
+    internal sealed partial class InteractComponent
+    {
+        public InteractComponent(IntPtr p) : base(p) { }
+
+        // ActionInteract's own prompt. base.GetInteractString would call the generated proxy, which goes through
+        // il2cpp_runtime_invoke: that dispatches virtually, back into this override, until the stack overflows (the
+        // first Game Pass world run, 2026-12-19). GameCalls runs ActionInteract's native code directly instead.
+        [HideFromIl2Cpp]
+        private string BaseInteractString(PlayerController playerController) => GameCalls.ActionInteractString(this, playerController);
+    }
     internal sealed partial class KitRowHover { public KitRowHover(IntPtr p) : base(p) { } }
     internal sealed partial class KitRowPress { public KitRowPress(IntPtr p) : base(p) { } }
     internal sealed partial class KitScroll { public KitScroll(IntPtr p) : base(p) { } }

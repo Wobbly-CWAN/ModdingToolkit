@@ -21,6 +21,6 @@ namespace ModdingToolkit
         public override bool IsAvaliableToEnter(PlayerController playerController) => enabled && InteractFeature.Offered(Handle, playerController);
 
         public override string GetInteractString(PlayerController playerController) =>
-            InteractFeature.PromptFor(Handle, playerController) ?? base.GetInteractString(playerController);
+            InteractFeature.PromptFor(Handle, playerController) ?? BaseInteractString(playerController);
     }
 }
