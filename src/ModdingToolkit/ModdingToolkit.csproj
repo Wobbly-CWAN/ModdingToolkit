@@ -14,6 +14,8 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591;BepInEx001</NoWarn>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <!-- Game Pass only: IL2CPP's class flags and its argument arrays are raw pointers (Runtime/Il2Cpp). Steam stays safe. -->
+    <AllowUnsafeBlocks Condition="'$(TargetFramework)' == 'net6.0'">true</AllowUnsafeBlocks>
 
     <!-- Both editions: net472 (Steam) and net6.0 (Game Pass). Edition code lives in Runtime/Mono and Runtime/Il2Cpp.
          No IgnoresAccessChecksTo until the self-test runner stops refusing it (plan step 6). -->

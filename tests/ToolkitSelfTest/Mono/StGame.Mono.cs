@@ -11,10 +11,13 @@ using UnityEngine.EventSystems;
 
 namespace ToolkitSelfTest
 {
-    internal static class StGame
+    internal static partial class StGame
     {
         /// <summary>This build is the Game Pass one.</summary>
         internal static bool GamePass => false;
+
+        /// <summary>Runs <paramref name="a"/> on a .NET worker thread.</summary>
+        internal static void OnWorkerThread(Action a) { var t = new System.Threading.Thread(() => a()); t.Start(); t.Join(); }
 
         /// <summary>Registers the self-test's own components with the game (Mono: nothing to do).</summary>
         internal static void RegisterTypes() { }

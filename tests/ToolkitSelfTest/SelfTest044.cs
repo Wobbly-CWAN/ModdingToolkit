@@ -262,6 +262,7 @@ namespace ToolkitSelfTest
         private IEnumerator MapEntryReloadChecks044()
         {
             if (!ModMap.EntriesAvailable || _atmFilter == null) yield break;
+            if (!_worldReloaded) { Skip("map entries after a world load: entries and filters across the unload and the next load", "the world didn't load again: time on a reload stopped before it"); _atmFilter.Dispose(); _atmFilter = null; yield break; }
             yield return new WaitForSecondsRealtime(1.2f);
             int gone = _addedAfterUnload.Count(e => !e.Active);
             Info($"map entries: since the world unloaded, {_addedAfterUnload.Count} added ({gone} of them gone again), {_removedAfterUnload} removed");

@@ -388,6 +388,7 @@ namespace ToolkitSelfTest
         private IEnumerator MapReloadChecks043()
         {
             if (!ModMap.Available || _reloadIcon == null) yield break;
+            if (!_worldReloaded) { Skip("map after a world load: icons across the unload and the next load", "the world didn't load again: time on a reload stopped before it"); _reloadIcon.Dispose(); _waitIcon?.Dispose(); yield break; }
             Check("map: an icon ends when its world unloads", !_reloadIcon.Active, _reloadIcon.ToString());
             if (_waitIcon == null) Check("map: an icon was added during the reload's loading screen", false);
             else

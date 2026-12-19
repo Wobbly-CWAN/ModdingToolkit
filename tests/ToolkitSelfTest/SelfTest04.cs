@@ -75,6 +75,26 @@ namespace ToolkitSelfTest
             });
         }
 
+        /// <summary>Values the settings don't accept, put into the world's file by PrepareWorldFile04, as they load.</summary>
+        private IEnumerator WorldFileValueChecks04()
+        {
+            string file = System.IO.Path.GetFullPath(SaveGameManager.Instance.GetFullSavePath() + "/GameSaves/SaveSlot_" + SaveSlot.Value + "/Mods/" + Guid + ".cfg");
+            Check("world values: a good value in the same section loads from the file (so the checks below read it)", _wsInRange.Value == 7, _wsInRange.Value.ToString());
+            Check("world values: an out-of-range value in the file loads as the default, not clamped", _wsOutOfRange.Value == 5, _wsOutOfRange.Value.ToString());
+            Check("world values: an unreadable value loads as the default", _wsGarbage.Value == 3, _wsGarbage.Value.ToString());
+            Check("world values: a value not in the list loads as the default", _wsNotInList.Value == "Alpha", _wsNotInList.Value);
+            var late2 = _wc.Bind("Bad", "LateBound", 5, "Bound after the world loaded.", new AcceptableValueRange<int>(0, 10));
+            Check("world values: a setting bound in a loaded world checks the file's value too", late2.Value == 5, late2.Value.ToString());
+            _wsOutOfRange.Value = 50;
+            Check("world values: setting a value out of range still clamps", _wsOutOfRange.Value == 10, _wsOutOfRange.Value.ToString());
+            _wsOutOfRange.Value = 5;
+            yield return new WaitForSecondsRealtime(1.5f);
+            string text = File.Exists(file) ? File.ReadAllText(file) : "";
+            Check("world values: the file got the value that was set, and values that weren't set stay as they were",
+                text.Contains("OutOfRange = 5") && !text.Contains("OutOfRange = 50") && text.Contains("Garbage = notanumber") && text.Contains("NotInList = Delta") && text.Contains("LateBound = 50"), file);
+
+        }
+
         /// <summary>Before the world loads: puts values the settings don't accept into the slot's file, as a hand edit would.</summary>
         private void PrepareWorldFile04()
         {
@@ -180,21 +200,17 @@ namespace ToolkitSelfTest
             _wsActive.Value = wasActive;
             yield return Frames(2);
 
-            // Values the settings don't accept, loaded from the file
-            string file = System.IO.Path.GetFullPath(SaveGameManager.Instance.GetFullSavePath() + "/GameSaves/SaveSlot_" + SaveSlot.Value + "/Mods/" + Guid + ".cfg");
-            Check("world values: a good value in the same section loads from the file (so the checks below read it)", _wsInRange.Value == 7, _wsInRange.Value.ToString());
-            Check("world values: an out-of-range value in the file loads as the default, not clamped", _wsOutOfRange.Value == 5, _wsOutOfRange.Value.ToString());
-            Check("world values: an unreadable value loads as the default", _wsGarbage.Value == 3, _wsGarbage.Value.ToString());
-            Check("world values: a value not in the list loads as the default", _wsNotInList.Value == "Alpha", _wsNotInList.Value);
-            var late2 = _wc.Bind("Bad", "LateBound", 5, "Bound after the world loaded.", new AcceptableValueRange<int>(0, 10));
-            Check("world values: a setting bound in a loaded world checks the file's value too", late2.Value == 5, late2.Value.ToString());
-            _wsOutOfRange.Value = 50;
-            Check("world values: setting a value out of range still clamps", _wsOutOfRange.Value == 10, _wsOutOfRange.Value.ToString());
-            _wsOutOfRange.Value = 5;
-            yield return new WaitForSecondsRealtime(1.5f);
-            string text = File.Exists(file) ? File.ReadAllText(file) : "";
-            Check("world values: the file got the value that was set, and values that weren't set stay as they were",
-                text.Contains("OutOfRange = 5") && !text.Contains("OutOfRange = 50") && text.Contains("Garbage = notanumber") && text.Contains("NotInList = Delta") && text.Contains("LateBound = 50"), file);
+            // Values the settings don't accept, loaded from the file. On Game Pass the toolkit replaced the file at the load: a
+            // slot folder without SlotInfo.sav reads as an abandoned world's (the world is in the Xbox cloud until step 8).
+            if (StGame.GamePass)
+            {
+                Skip("world values: values the settings don't accept load from the world's file as the default, and a value set is written back",
+                    "Game Pass: the world is in the Xbox cloud, so the slot folder has no SlotInfo.sav and the toolkit replaces the world's file at every load, until step 8's local saves");
+                _wsOutOfRange.Value = 50;
+                Check("world values: setting a value out of range still clamps", _wsOutOfRange.Value == 10, _wsOutOfRange.Value.ToString());
+                _wsOutOfRange.Value = 5;
+            }
+            else yield return WorldFileValueChecks04();
 
             // Players and peers
             var me = Net.LocalPlayers.FirstOrDefault();
@@ -245,7 +261,7 @@ namespace ToolkitSelfTest
             var parent2 = ModPatches.Group(this, "ST parent2", g => { child2 = g.Optional("ST child2", c => PatchPlus(c, nameof(T4))); throw new InvalidOperationException("st boom"); });
             Check("PatchGroup.Optional: a parent that fails after its child takes the child down", !parent2.Active && child2 != null && !child2.Active && T4() == 4, $"{parent2}; {child2}; T4 {T4()}");
 
-            var names = ModPatches.Of(this).Select(g => g.Name).ToList();
+            var names = ModPatches.Of(this).Select(g => g.Name).Where(n => !n.StartsWith("ST5 ", StringComparison.Ordinal)).ToList();   // 0.5.0's own groups
             Check("ModPatches.Of: lists the groups in order", names.SequenceEqual(new[] { "ST good", "ST bad", "ST parent", "ST child", "ST parent2", "ST child2" }), string.Join(", ", names));
 
             var lateChild = parent2.Optional("ST late child", c => PatchPlus(c, nameof(T4)));

@@ -498,8 +498,13 @@ namespace ToolkitSelfTest
                 Check($"windows split: every hints line fits ({n} players)", players.All(p => KitProbe.HintsFit(p)), string.Join(" | ", players.Select(p => KitProbe.Hints(p))));
                 var frames = players.Select(p => KitProbe.Frame(p)).ToList();
                 Check($"windows split: the windows sit in their own views ({n} players)", frames.Distinct().Count() == n, string.Join(" ; ", frames));
-                Check($"windows split: a docked window's list puts its columns on the help line, a centred one keeps them ({n} players)",
-                    players.Select((p, i) => KitProbe.Narrow(p) == (i % 2 == 1)).All(x => x), string.Join(",", players.Select(p => KitProbe.Narrow(p))));
+                // A docked window takes under half its view's width: too narrow for list columns in a half-width view (side-by-side
+                // two players, four players), wide enough in a full-width one (the game's top-and-bottom two-player split). A
+                // centred window keeps them in every view.
+                Func<ModPlayer, bool> halfWidth = p => ModCameras.All.FirstOrDefault(c => Equals(c.Player, p))?.Camera is Camera cam && cam && cam.rect.width < 0.75f;
+                Check($"windows split: a docked window's list puts its columns on the help line in a half-width view, a centred one keeps them ({n} players)",
+                    players.Select((p, i) => KitProbe.Narrow(p) == (i % 2 == 1 && halfWidth(p))).All(x => x),
+                    string.Join(",", players.Select(p => KitProbe.Narrow(p))) + "; views " + ViewportRects());
                 yield return Shot($"047-split-{n}");
                 if (players.Count > 1)
                 {

@@ -30,7 +30,9 @@ namespace ModdingToolkit
         // override runs at the same point as Steam's onInteract handler. A handler on onInteract never ran here: RequestEnter
         // reached the component (the interactor stamped its request time), the event held one handler, and invoking the event
         // directly didn't reach it either, while the same converted Action<PlayerController> invoked on its own did (EasyButtons'
-        // Game Pass runs, 2026-12-19; the cause is still open). The interop makes OnInteract public.
+        // Game Pass runs, 2026-12-19). Most likely cause: injected classes lacked IL2CPP's has_references flag, so the delegate
+        // only the inherited field held was freed; Reg now sets it. The override stays: it's simpler. The interop makes
+        // OnInteract public.
         public override void OnInteract(PlayerController playerController) => Used(playerController);
 
         [HideFromIl2Cpp]
@@ -70,16 +72,24 @@ namespace ModdingToolkit
         }
 
         // One type at a time: a type that fails is logged, and its feature reports itself off when it can't add the component.
+        // Each gets the has-references repair (GameClasses.MarkReferences): ModsWindowView and InteractComponent inherit game
+        // fields (UIElement's onShow and hideCoroutine, ActionInteract's onInteract) that would otherwise point at freed objects.
         private static void Reg<T>(params Type[] interfaces) where T : class
         {
             try
             {
-                if (ClassInjector.IsTypeRegisteredInIl2Cpp<T>()) return;
-                if (interfaces.Length == 0) { ClassInjector.RegisterTypeInIl2Cpp<T>(); return; }
-                var all = new Type[interfaces.Length + 1];
-                all[0] = typeof(IEventSystemHandler);
-                Array.Copy(interfaces, 0, all, 1, interfaces.Length);
-                ClassInjector.RegisterTypeInIl2Cpp<T>(new RegisterTypeOptions { Interfaces = all });
+                if (!ClassInjector.IsTypeRegisteredInIl2Cpp<T>())
+                {
+                    if (interfaces.Length == 0) ClassInjector.RegisterTypeInIl2Cpp<T>();
+                    else
+                    {
+                        var all = new Type[interfaces.Length + 1];
+                        all[0] = typeof(IEventSystemHandler);
+                        Array.Copy(interfaces, 0, all, 1, interfaces.Length);
+                        ClassInjector.RegisterTypeInIl2Cpp<T>(new RegisterTypeOptions { Interfaces = all });
+                    }
+                }
+                GameClasses.MarkReferences(typeof(T));
             }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("Registering " + typeof(T).Name + " with IL2CPP failed: " + e); }
         }

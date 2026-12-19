@@ -167,10 +167,38 @@ namespace ModdingToolkit
 
         /// <summary>
         /// A method declared on <paramref name="type"/> or a base type, any visibility. With <paramref name="args"/> it must match
-        /// those parameter types exactly; with none given, the name must be unique. Throws a clear error when it's gone.
+        /// those parameter types exactly; with none given, the name must be unique. Throws a clear error when it's gone. On Game
+        /// Pass the types are written as on Steam (typeof(Vector3?), typeof(Action&lt;T&gt;), typeof(Guid), typeof(T[]),
+        /// typeof(object)) and matched to the interop's, as <see cref="ModInterop.Method"/> does.
         /// </summary>
         public MethodInfo Method(Type type, string name, params Type[] args) =>
-            Need(args == null || args.Length == 0 ? AccessTools.Method(type, name) : AccessTools.Method(type, name, args), Describe(type, name, args));
+            Need(args == null || args.Length == 0 ? AccessTools.Method(type, name) : GameMethodMatch.ForPatch(type, name, args), Describe(type, name, args));
+
+        /// <summary>
+        /// Patches <paramref name="original"/> with this group's Harmony instance, after <see cref="Check"/>. Use it in place of
+        /// Harmony.Patch inside the group's setup: on Game Pass a target whose native code other methods share then throws, so
+        /// the group is off with a clear reason instead of patching thousands of methods. Returns what Harmony.Patch returns.
+        /// </summary>
+        public MethodInfo Patch(MethodBase original, HarmonyMethod prefix = null, HarmonyMethod postfix = null, HarmonyMethod finalizer = null)
+        {
+            Check(original);
+            return Harmony.Patch(original, prefix: prefix, postfix: postfix, finalizer: finalizer);
+        }
+
+        /// <summary>
+        /// Game Pass: throws <see cref="NotSupportedException"/> (so a group in setup is off) when patching
+        /// <paramref name="original"/> would also patch other methods, because IL2CPP shares its native code with them: every
+        /// empty method shares one `ret`, and many one-line getters and setters share theirs. Patch a caller, or a method with
+        /// its own code, instead. Steam: never throws for that. Both: <see cref="ArgumentNullException"/> for null. Returns
+        /// <paramref name="original"/>.
+        /// </summary>
+        public MethodBase Check(MethodBase original)
+        {
+            if (original == null) throw new ArgumentNullException(nameof(original));
+            var why = GameCode.Refuse(original);
+            if (why != null) throw new NotSupportedException(why);
+            return original;
+        }
 
         /// <summary>As <see cref="Method(Type, string, Type[])"/>, finding the type by name first.</summary>
         public MethodInfo Method(string typeName, string name, params Type[] args) => Method(Type(typeName), name, args);
@@ -199,6 +227,7 @@ namespace ModdingToolkit
                 apply?.Invoke(this);
                 Active = true;
                 Error = null;
+                GameCode.Audit(this);   // Game Pass: logs patches made outside Patch on shared native code; the group stays on
             }
             catch (Exception e)
             {
