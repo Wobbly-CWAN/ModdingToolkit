@@ -150,6 +150,7 @@ namespace ModdingToolkit
                 var barR = KitLayoutMath.InParent(barRT);
                 var pg = KitLayoutMath.InParent(srcPage);
                 barFromTop = pr.yMax - barR.center.y; barHeight = barR.height;
+                stripBottom0 = (frame0.yMax - pages0.yMax) + (pr.yMax - pg.yMax);   // the frame art's tab strip ends at the page's top
 
                 foreach (var rt in new[] { pagesRT, cancelB ? (RectTransform)cancelB.transform : null })
                     if (rt && rt.parent != anchorRT) rt.SetParent(anchorRT, false);

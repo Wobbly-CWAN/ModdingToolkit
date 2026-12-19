@@ -52,24 +52,21 @@ namespace ModdingToolkit
         }
 
         /// <summary>
-        /// The question as a small copy of the window itself, measured from the window as it stands: the frame art, the title
-        /// in the frame's title plate, a page over the frame's tab strip with the text, and Yes / Cancel where Close sits.
+        /// The question as a small copy of the window itself: the frame art at the window's size, the title in its plate,
+        /// the tab strip covered, then the text and Yes / Cancel.
         /// </summary>
         private void BuildAsk(string title, string text)
         {
             var frameImg = frame.GetComponent<Image>();
             var fr = KitLayoutMath.InAncestor(frame, anchor);
             var pr = KitLayoutMath.InAncestor(pages, anchor);
-            var rowsPage = RowsPage();
-            var rp = rowsPage ? KitLayoutMath.InAncestor(rowsPage, anchor) : pr;
             var tr = titleRT ? KitLayoutMath.InAncestor(titleRT, anchor) : new Rect(fr.center.x - 300f, fr.yMax - 90f, 600f, 70f);
             var cr = closeRT ? KitLayoutMath.InAncestor(closeRT, anchor) : new Rect(fr.center.x - 120f, fr.yMin + 30f, 240f, 80f);
-            float pagesSide = pr.xMin - fr.xMin, pageSide = Mathf.Max(0f, rp.xMin - pr.xMin);
-            float topToPage = AskPageTop;   // the page covers the frame art's tab strip, under its outline
-            float pageBottom = rp.yMin - fr.yMin;                               // the page's bottom, above where Close sits
-            float closeFromBottom = cr.center.y - fr.yMin;
+            float side = pr.xMin - fr.xMin, sideR = fr.xMax - pr.xMax;   // the art's inner box, as the window's pages sit in it
+            float mid = (side - sideR) / 2f;   // the inner box's middle, from the panel's
+            float titleFromTop = fr.yMax - tr.center.y;   // the window's own: the art below is drawn at the window's size
             float w = Mathf.Min(fr.width, 1100f);
-            float inner = w - 2f * (pagesSide + pageSide);
+            float inner = w - side - sideR;
             float btnW = Mathf.Clamp(cr.width, 200f, 300f), btnH = Mathf.Clamp(cr.height, 60f, 100f);
 
             askRoot = new GameObject("Kit confirm" + ButtonCloner.Suffix, typeof(RectTransform));
@@ -78,43 +75,47 @@ namespace ModdingToolkit
             dim.SetParent(anchor, false);
             dim.anchorMin = dim.anchorMax = dim.pivot = new Vector2(0.5f, 0.5f);
             dim.sizeDelta = new Vector2(20000f, 20000f);
-            dim.anchoredPosition = Vector2.zero;
+            dim.anchoredPosition = anchor.rect.center;
             var dimImg = askRoot.AddComponent<Image>();
             dimImg.color = new Color(0f, 0f, 0f, 0.6f);
             dimImg.raycastTarget = true;   // the window's rows, tabs and Close take no clicks under it
 
-            var body = KitText.NewText("Body", dim, text, KitLayout.NoteSize + 4f, KitLayout.Ink, TextAlignmentOptions.Center, Style);
-            float bodyH = Mathf.Max(40f, body.GetPreferredValues(text, inner - 80f, 0f).y);
-            float h = topToPage + 36f + bodyH + 36f + pageBottom;
-
             var panel = KitText.NewUI("Panel", dim);
             panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(0.5f, 0.5f);
-            panel.sizeDelta = new Vector2(w, h);
-            panel.anchoredPosition = new Vector2(fr.center.x, fr.center.y);
             var pimg = panel.gameObject.AddComponent<Image>();
             if (frameImg)
             {
                 pimg.sprite = frameImg.sprite; pimg.color = frameImg.color; pimg.material = frameImg.material;
-                pimg.type = frameImg.type; pimg.pixelsPerUnitMultiplier = frameImg.pixelsPerUnitMultiplier;   // the art at the window's size
+                pimg.type = frameImg.type; pimg.pixelsPerUnitMultiplier = frameImg.pixelsPerUnitMultiplier;
             }
             pimg.raycastTarget = true;
+            // The art's fixed top and bottom (sliced borders): the panel stays taller than both, or Unity squeezes them and
+            // the title plate and the tab strip no longer sit where the window's do.
+            float ppu = Mathf.Max(0.01f, pimg.pixelsPerUnit * Mathf.Max(0.01f, pimg.pixelsPerUnitMultiplier));
+            var border = pimg.sprite ? pimg.sprite.border : Vector4.zero;
+            float artTop = border.w / ppu, artBottom = border.y / ppu;
+            float stripBottom = Mathf.Max(stripBottom0, 60f);   // the art's tab strip ends here (the window's page top as built)
 
-            // The page: a copy of the window's page background, over the frame art's strip.
-            var pageImg = rowsPage ? rowsPage.GetComponent<Image>() : null;
-            var page = KitText.NewUI("Page", panel);
-            page.anchorMin = Vector2.zero; page.anchorMax = Vector2.one;
-            page.offsetMin = new Vector2(pagesSide + pageSide, pageBottom);
-            page.offsetMax = new Vector2(-(pagesSide + pageSide), -topToPage);
-            if (pageImg)
-            {
-                var img = page.gameObject.AddComponent<Image>();
-                img.sprite = pageImg.sprite; img.color = pageImg.color; img.material = pageImg.material; img.type = pageImg.type;
-                img.pixelsPerUnitMultiplier = pageImg.pixelsPerUnitMultiplier;
-                img.raycastTarget = false;
-            }
-            body.rectTransform.SetParent(page, false);
-            KitText.Stretch(body.rectTransform, 40f, 20f, 40f, 20f);
-            body.alignment = TextAlignmentOptions.Midline;
+            var body = KitText.NewText("Body", panel, text, KitLayout.NoteSize + 4f, KitLayout.Ink, TextAlignmentOptions.Midline, Style);
+            float bodyH = Mathf.Max(40f, body.GetPreferredValues(text, inner - 80f, 0f).y);
+            float bottomPad = Mathf.Max(artBottom, 50f);   // under the buttons: the art's bottom border
+            float h = Mathf.Max(stripBottom + 24f + bodyH + 24f + btnH + 24f + bottomPad, artTop + artBottom + 20f);
+            panel.sizeDelta = new Vector2(w, h);
+            panel.anchoredPosition = new Vector2(fr.center.x, fr.center.y) - anchor.rect.center;
+
+            // The strip under the title plate is for tabs: covered in the page's gold, under the inner box's outline.
+            var cover = KitText.NewUI("Strip cover", panel);
+            cover.anchorMin = new Vector2(0f, 1f); cover.anchorMax = Vector2.one; cover.pivot = new Vector2(0.5f, 1f);
+            cover.offsetMin = new Vector2(side + 8f, -stripBottom - 2f);   // inside the box's side outlines
+            cover.offsetMax = new Vector2(-sideR - 8f, -Mathf.Max(0f, stripBottom - FrameStripHeight));
+            var cimg = cover.gameObject.AddComponent<Image>();
+            cimg.color = PageGold * (frameImg ? frameImg.color : Color.white);
+            cimg.raycastTarget = false;
+
+            var brt = body.rectTransform;
+            brt.anchorMin = new Vector2(0f, 1f); brt.anchorMax = Vector2.one; brt.pivot = new Vector2(0.5f, 1f);
+            brt.offsetMin = new Vector2(side + 40f, -(stripBottom + 24f + bodyH));
+            brt.offsetMax = new Vector2(-(sideR + 40f), -(stripBottom + 24f));
 
             if (titleText)
             {
@@ -124,22 +125,22 @@ namespace ModdingToolkit
                 var trt = (RectTransform)t.transform;
                 trt.anchorMin = trt.anchorMax = new Vector2(0.5f, 1f);
                 trt.pivot = new Vector2(0.5f, 0.5f);
-                trt.sizeDelta = new Vector2(Mathf.Min(tr.width, w - 2f * pagesSide), AskTitleHeight);
-                trt.anchoredPosition = new Vector2(0f, -AskTitleFromTop);
+                trt.sizeDelta = new Vector2(Mathf.Min(tr.width, inner), tr.height);
+                trt.anchoredPosition = new Vector2(mid, -titleFromTop);   // on the art's plate, over the inner box's middle
                 var tmp = t.GetComponent<TMP_Text>();
                 if (tmp)
                 {
                     tmp.text = title; tmp.raycastTarget = false;
                     tmp.enableWordWrapping = false;
-                    tmp.enableAutoSizing = true; tmp.fontSizeMin = 18f; tmp.fontSizeMax = Mathf.Max(20f, titleText.fontSize);   // fits the art's title plate
+                    tmp.enableAutoSizing = true; tmp.fontSizeMin = 18f; tmp.fontSizeMax = Mathf.Max(20f, titleText.fontSize);
                 }
             }
 
             var row = KitText.NewUI("Buttons", panel);
-            row.anchorMin = row.anchorMax = new Vector2(0.5f, 0f);
-            row.pivot = new Vector2(0.5f, 0.5f);
+            row.anchorMin = row.anchorMax = new Vector2(0.5f, 1f);
+            row.pivot = new Vector2(0.5f, 1f);
             row.sizeDelta = new Vector2(2f * btnW + 40f, btnH);
-            row.anchoredPosition = new Vector2(0f, closeFromBottom);
+            row.anchoredPosition = new Vector2(mid, -(stripBottom + 24f + bodyH + 24f));
             var hl = row.gameObject.AddComponent<HorizontalLayoutGroup>();
             hl.spacing = 40f;
             hl.childAlignment = TextAnchor.MiddleCenter;
@@ -154,11 +155,10 @@ namespace ModdingToolkit
             LayoutRebuilder.ForceRebuildLayoutImmediate(row);
         }
 
-        /// <summary>
-        /// Where the question's frame art (the window's sprite, drawn at its own size) has its title plate's middle, its
-        /// plate's height and the bottom of the inner box's top outline, from the top: measured on 1.2's options_background.
-        /// </summary>
-        private const float AskTitleFromTop = 45f, AskTitleHeight = 54f, AskPageTop = 91f;
+        private static readonly Color PageGold = new Color(0.855f, 0.631f, 0.118f, 1f);   // the frame art's page gold (1.2's options_background)
+
+        /// <summary>From the frame's top to its page's top as built: where the frame art's tab strip ends (window units).</summary>
+        private float stripBottom0;
 
         /// <summary>The window's page under the pages (the "Rows" copy of the Options page), or null.</summary>
         private RectTransform RowsPage()
