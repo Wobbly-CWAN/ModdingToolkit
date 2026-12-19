@@ -154,7 +154,7 @@ namespace ModdingToolkit
                 b.x = left;
                 made = UnityEngine.Sprite.Create(s.texture, r, new UnityEngine.Vector2(s.pivot.x / s.rect.width, s.pivot.y / s.rect.height), s.pixelsPerUnit, 0, UnityEngine.SpriteMeshType.FullRect, b);
                 made.name = s.name + ButtonCloner.Suffix;
-                rebordered[s] = made;
+                rebordered[s] = GameAssets.Keep(made);
                 return made;
             }
             catch { return s; }

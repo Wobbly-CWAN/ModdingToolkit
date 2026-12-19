@@ -93,6 +93,8 @@ namespace ModdingToolkit
                 if (!src) throw new InvalidOperationException("no Options page with both row prefabs, a layout root and a tab");
                 var selPrefab = ModsWindow.PageSelectionPrefab[src];
                 var sliPrefab = ModsWindow.PageSliderPrefab[src];
+                // The row prefabs are assets only this class's fields hold once the copied page is gone (GameAssets.Keep).
+                GameAssets.Keep(selPrefab); GameAssets.Keep(sliPrefab);
                 var srcTab = ModsWindow.PageTabButton[src];
                 var show = ModsWindow.PageTabShow[src];
                 var hidden = ModsWindow.PageTabHidden[src];
@@ -229,7 +231,8 @@ namespace ModdingToolkit
                 v.leftContent = lScroll.content; v.rightContent = rScroll.content;
                 v.lb = lbB; v.rb = rbB; v.apply = applyB; v.defaults = defaultsB; v.cancel = cancelB;
                 v.tabButtons.AddRange(tabs);
-                v.tabShow = show; v.tabHidden = hidden; v.modNormal = normal; v.modCurrent = pressed ? pressed : normal;
+                v.tabShow = GameAssets.Keep(show); v.tabHidden = GameAssets.Keep(hidden);
+                v.modNormal = GameAssets.Keep(normal); v.modCurrent = GameAssets.Keep(pressed ? pressed : normal);
                 v.modTemplate = tmpl;
                 v.selectionPrefab = selPrefab; v.sliderPrefab = sliPrefab;
                 v.textStyle = ModsWindow.SelectionTitle[selPrefab];
@@ -636,6 +639,7 @@ namespace ModdingToolkit
         [HideFromIl2Cpp]
         private UIOptionsMenuSettingSelection NewSelection(string label, string[] labels, int index)
         {
+            if (!selectionPrefab) throw new InvalidOperationException("the selection row template is gone (" + (selectionPrefab is null ? "never set" : "destroyed or unloaded") + ")");
             var r = Instantiate(selectionPrefab, rightContent, false);
             rowObjects.Add(r.gameObject);
             r.Initalize(label, labels, index, null, null, false);

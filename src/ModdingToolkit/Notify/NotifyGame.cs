@@ -91,7 +91,7 @@ namespace ModdingToolkit
             if (font) return font;
             if (fontLooked && Time.frameCount % 120 != 0) return TMP_Settings.defaultFontAsset;
             fontLooked = true;
-            font = Resources.FindObjectsOfTypeAll<TMP_FontAsset>().FirstOrDefault(f => f && f.name == "Lavi SDF");
+            font = GameAssets.Keep(Resources.FindObjectsOfTypeAll<TMP_FontAsset>().FirstOrDefault(f => f && f.name == "Lavi SDF"));
             return font ? font : TMP_Settings.defaultFontAsset;
         }
 

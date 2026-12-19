@@ -156,4 +156,10 @@ namespace ModdingToolkit
         internal static Guid ToGuid(GameGuid g) => g;
         internal static GameGuid ToGame(Guid g) => g;
     }
+
+    /// <summary>Steam: Unity sees the C# references, so nothing to do (Game Pass marks the asset; Runtime/Il2Cpp/Adapters.Il2Cpp.cs).</summary>
+    internal static class GameAssets
+    {
+        internal static T Keep<T>(T asset) where T : UnityEngine.Object => asset;
+    }
 }

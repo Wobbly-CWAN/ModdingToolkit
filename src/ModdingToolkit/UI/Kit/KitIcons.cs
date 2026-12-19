@@ -82,10 +82,10 @@ namespace ModdingToolkit
             tex.name = "ModIcon " + icon.Name;
             tex.filterMode = FilterMode.Bilinear;
             tex.wrapMode = TextureWrapMode.Clamp;
-            UnityEngine.Object.DontDestroyOnLoad(tex);
+            UnityEngine.Object.DontDestroyOnLoad(GameAssets.Keep(tex));
             var s = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
             s.name = tex.name;
-            UnityEngine.Object.DontDestroyOnLoad(s);
+            UnityEngine.Object.DontDestroyOnLoad(GameAssets.Keep(s));
             icon.Png = null;   // decoded: the bytes aren't needed again
             return s;
         }

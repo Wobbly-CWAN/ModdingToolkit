@@ -284,7 +284,7 @@ namespace ModdingToolkit
                 fieldSprite = Sprite.Create(src.texture, r, new Vector2(0.5f, 0.5f), src.pixelsPerUnit * 2f, 0, SpriteMeshType.FullRect,
                                             new Vector4(border, border, border, border));
                 fieldSprite.name = src.name + ButtonCloner.Suffix;
-                UnityEngine.Object.DontDestroyOnLoad(fieldSprite);
+                UnityEngine.Object.DontDestroyOnLoad(GameAssets.Keep(fieldSprite));
             }
             catch (Exception e) { Once("field sprite error", "Kit: making the text box sprite failed (" + e.Message + "); text fields draw as a plain fill"); fieldSprite = null; }
             return fieldSprite;
@@ -296,7 +296,7 @@ namespace ModdingToolkit
             if (style && style.font) return style.font;
             if (font) return font;
             foreach (var f in Resources.FindObjectsOfTypeAll<TMP_FontAsset>())
-                if (f && f.name == "Lavi SDF") { font = f; break; }
+                if (f && f.name == "Lavi SDF") { font = GameAssets.Keep(f); break; }
             return font;
         }
 

@@ -438,7 +438,7 @@ namespace ModdingToolkit
             if (text != null && px == fontPx) return;
             fontPx = px;
             adv.Clear();
-            if (!fontTried) { fontTried = true; font = LoadMono(); }
+            if (!fontTried) { fontTried = true; font = GameAssets.Keep(LoadMono()); }
             var f = font != null ? font : GUI.skin.font;
             pad = Mathf.Max(2f, Mathf.Round(6f * scale));
             var zero = new RectOffset(0, 0, 0, 0);

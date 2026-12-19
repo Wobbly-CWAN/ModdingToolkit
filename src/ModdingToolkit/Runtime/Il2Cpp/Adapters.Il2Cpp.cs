@@ -277,4 +277,20 @@ namespace ModdingToolkit
             return System.Runtime.CompilerServices.Unsafe.As<Guid, GameGuid>(ref g);
         }
     }
+
+    /// <summary>
+    /// Game assets the toolkit holds only in C# (a prefab to copy later, a sprite to swap in). Unity on IL2CPP can't see
+    /// .NET references, so an asset unload (every single scene load) frees an asset nothing in the game references, and a
+    /// later use throws or crashes in native code. Keep marks it DontUnloadUnusedAsset, as Steam's Mono references keep it.
+    /// </summary>
+    internal static class GameAssets
+    {
+        internal static T Keep<T>(T asset) where T : UnityEngine.Object
+        {
+            if (!asset) return asset;
+            asset.hideFlags |= UnityEngine.HideFlags.DontUnloadUnusedAsset;
+            if (asset is UnityEngine.Component c && c.gameObject) c.gameObject.hideFlags |= UnityEngine.HideFlags.DontUnloadUnusedAsset;
+            return asset;
+        }
+    }
 }
