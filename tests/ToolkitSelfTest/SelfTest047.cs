@@ -132,15 +132,15 @@ namespace ToolkitSelfTest
             if (cloneRt && screen)
             {
                 // Every row of the column stays inside the page, and none overlaps the next.
-                var corners = new Vector3[4];
+                Vector3[] corners;
                 var rects = new List<Rect>();
                 foreach (Transform c in screen.transform)
                 {
                     if (!c.gameObject.activeInHierarchy) continue;
-                    ((RectTransform)c).GetWorldCorners(corners);
+                    corners = StGame.Corners((RectTransform)c);
                     rects.Add(new Rect(corners[0].x, corners[0].y, corners[2].x - corners[0].x, corners[2].y - corners[0].y));
                 }
-                ((RectTransform)wc.transform).GetWorldCorners(corners);
+                corners = StGame.Corners((RectTransform)wc.transform);
                 float pageBottom = corners[0].y, pageTop = corners[2].y;
                 bool inside = rects.All(r => r.yMin >= pageBottom - 0.5f && r.yMax <= pageTop + 0.5f);
                 bool apart = true;

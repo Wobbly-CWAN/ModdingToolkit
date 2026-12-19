@@ -57,6 +57,15 @@ namespace ToolkitSelfTest
             for (int i = 0; i < t.childCount; i++) yield return t.GetChild(i);
         }
 
+        /// <summary>A rect's four world corners. GetWorldCorners fills the array it's given, and a managed array passed to it is
+        /// a temporary IL2CPP copy, so the corners come through an IL2CPP array here.</summary>
+        internal static Vector3[] Corners(RectTransform rt)
+        {
+            var a = new Il2CppStructArray<Vector3>(4);
+            rt.GetWorldCorners(a);
+            return new[] { a[0], a[1], a[2], a[3] };
+        }
+
         internal static GameObject NewObject(string name, params Type[] components)
             => new GameObject(name, new Il2CppReferenceArray<Il2CppSystem.Type>(components.Select(Il2CppType.From).ToArray()));
 

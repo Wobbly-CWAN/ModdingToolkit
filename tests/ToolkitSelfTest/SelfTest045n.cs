@@ -72,12 +72,12 @@ namespace ToolkitSelfTest
             var line = view ? view.Find("Feed 0") as RectTransform : null;
             float ScreenY(RectTransform r, int corner)
             {
-                var cs = new Vector3[4]; r.GetWorldCorners(cs);
+                var cs = StGame.Corners(r);
                 var c = r.GetComponentInParent<Canvas>().rootCanvas;
                 return RectTransformUtility.WorldToScreenPoint(c.renderMode == RenderMode.ScreenSpaceOverlay ? null : c.worldCamera, cs[corner]).y;
             }
             float mmTop = mm ? ScreenY(mm, 1) : -1f, lineBottom = line ? ScreenY(line, 0) : -1f;
-            float mmLeft = mm ? RectTransformUtility.WorldToScreenPoint(mm.GetComponentInParent<Canvas>().rootCanvas.worldCamera, new Func<Vector3>(() => { var cs = new Vector3[4]; mm.GetWorldCorners(cs); return cs[0]; })()).x : -1f;
+            float mmLeft = mm ? RectTransformUtility.WorldToScreenPoint(mm.GetComponentInParent<Canvas>().rootCanvas.worldCamera, StGame.Corners(mm)[0]).x : -1f;
             Check($"{what}: the feed is placed from the minimap's top edge, and its bottom line is above the minimap on screen",
                 fromMinimap && mm && line && lineBottom > mmTop, $"from minimap {fromMinimap}, base {baseY:F0} units; screen: feed bottom {lineBottom:F0}, minimap top {mmTop:F0}, minimap left {mmLeft:F0}");
         }
@@ -507,7 +507,7 @@ namespace ToolkitSelfTest
                     var cam = pc.GetGameplayCamera()?.GetCamera();
                     var canvas = back4 ? back4.GetComponentInParent<Canvas>().rootCanvas : null;
                     if (!back4 || !cam || !canvas) { outside.Add($"P{pc.GetLocalPlayerid() + 1}: no frame or camera"); continue; }
-                    var cs = new Vector3[4]; back4.GetWorldCorners(cs);
+                    var cs = StGame.Corners(back4);
                     var a0 = RectTransformUtility.WorldToScreenPoint(canvas.worldCamera, cs[0]);
                     var a2 = RectTransformUtility.WorldToScreenPoint(canvas.worldCamera, cs[2]);
                     var view = cam.pixelRect;

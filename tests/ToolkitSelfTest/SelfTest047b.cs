@@ -171,9 +171,8 @@ namespace ToolkitSelfTest
             bool above = false;
             if (search?.Object && sr && sr.viewport)
             {
-                var a = new Vector3[4]; var b = new Vector3[4];
-                ((RectTransform)search.Object.transform).GetWorldCorners(a);
-                sr.viewport.GetWorldCorners(b);
+                var a = StGame.Corners((RectTransform)search.Object.transform);
+                var b = StGame.Corners(sr.viewport);
                 above = !search.Object.transform.IsChildOf(sr.content) && a[0].y >= b[1].y - 1f;
             }
             Check("list: the search field stays above the scrolling rows", above);

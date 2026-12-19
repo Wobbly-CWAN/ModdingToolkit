@@ -656,11 +656,10 @@ namespace ToolkitSelfTest
             var root = canvas ? canvas.rootCanvas : null;
             Camera cam = root && root.renderMode != RenderMode.ScreenSpaceOverlay ? root.worldCamera : null;
             var items = new List<(Transform t, string name, Rect r)>();
-            var c = new Vector3[4];
             foreach (Transform t in row)
             {
                 if (!t.gameObject.activeInHierarchy || !t.GetComponentInChildren<Selectable>(false) || !(t is RectTransform rt)) continue;
-                rt.GetWorldCorners(c);
+                var c = StGame.Corners(rt);
                 Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, c[0]), b = RectTransformUtility.WorldToScreenPoint(cam, c[2]);
                 var label = t.GetComponentInChildren<TMP_Text>(true)?.text ?? t.GetComponentInChildren<Text>(true)?.text ?? t.name;
                 items.Add((t, label.Trim(), Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y))));

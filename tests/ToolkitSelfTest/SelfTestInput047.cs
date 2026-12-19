@@ -569,8 +569,7 @@ namespace ToolkitSelfTest
         private static void ClickReaches047(Selectable b, string what)
         {
             var rt = (RectTransform)b.transform;
-            var corners = new Vector3[4];
-            rt.GetWorldCorners(corners);
+            var corners = StGame.Corners(rt);
             var canvas = b.GetComponentInParent<Canvas>();
             var root = canvas ? canvas.rootCanvas : null;
             Camera cam = root && root.renderMode != RenderMode.ScreenSpaceOverlay ? root.worldCamera : null;

@@ -27,6 +27,9 @@ namespace ToolkitSelfTest
         /// <summary>A transform's children, in order.</summary>
         internal static IEnumerable<Transform> Children(Transform t) => t.Cast<Transform>();
 
+        /// <summary>A rect's four world corners (Game Pass reads them through an IL2CPP array).</summary>
+        internal static Vector3[] Corners(RectTransform rt) { var a = new Vector3[4]; rt.GetWorldCorners(a); return a; }
+
         internal static GameObject NewObject(string name, params Type[] components) => new GameObject(name, components);
 
         /// <summary>A managed callback as a UnityAction (a button's onClick).</summary>
