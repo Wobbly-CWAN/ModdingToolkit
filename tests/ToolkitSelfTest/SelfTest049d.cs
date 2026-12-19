@@ -233,8 +233,8 @@ namespace ToolkitSelfTest
                 var back = new Outcome();
                 yield return Until(() => OnMainMenu && KitProbe.DirectIp("lite") == "false" && KitProbe.DirectIp("settled").Length == 0, 180f, back);
                 var s3 = DipState();
-                Check("direct IP: after leaving the hosted game the transport is back on Steam lobbies", back.Ok && Get(s3, "type") == "SteamP2PNetworkManager", $"{KitProbe.DirectIp("state")} after {back.Seconds:F0} s");
-                Check("direct IP: back on Steam: prefabs, subscribers and holders as at the start", Get(s3, "prefabs") == Get(s0, "prefabs") && Get(s3, "subscribers") == Get(s0, "subscribers")
+                Check("direct IP: after leaving the hosted game the transport is back on Steam lobbies", back.Ok && Get(s3, "type") == "SteamP2PNetworkManager", $"{KitProbe.DirectIp("state")} after {back.Seconds:F0} s; busy '{KitProbe.DirectIp("busy")}', autorevert {KitProbe.DirectIp("autorevert")}, settled '{KitProbe.DirectIp("settled")}', main menu {OnMainMenu}");
+                Check("direct IP: back on Steam: prefabs, subscribers and holders as at the start", Get(s3, "type") == "SteamP2PNetworkManager" && Get(s3, "prefabs") == Get(s0, "prefabs") && Get(s3, "subscribers") == Get(s0, "subscribers")
                     && Get(s3, "wobbly") == "True" && Get(s3, "gameinstance") == "True" && Get(s3, "managers") == "1", KitProbe.DirectIp("state"));
                 Check("direct IP: the port is free again", !StDirectIp.PortTaken(port));
                 Check("direct IP: the player's name is the Steam name again", StDirectIp.MyName() == steamName, StDirectIp.MyName());

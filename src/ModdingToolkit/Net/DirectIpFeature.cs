@@ -302,7 +302,8 @@ namespace ModdingToolkit
         /// </summary>
         private static IEnumerator Watch()
         {
-            float settledSince = -1f;
+            float settledSince = -1f, waitingSince = -1f;
+            string waitLogged = null;
             while (true)
             {
                 yield return new WaitForSecondsRealtime(0.25f);
@@ -313,8 +314,20 @@ namespace ModdingToolkit
                         NotifyFeature.Show(plugin, Net.LocalPlayers[0], ModNotifyPlace.Feed, notice, new ModNotifyOptions { Seconds = 8f });
                         notice = null;
                     }
-                    if (BusyWith != null || !AutoRevert || revertFailed || !IsLite()) { settledSince = -1f; continue; }
-                    if (DirectIpGame.Settled() != null) { settledSince = -1f; continue; }
+                    if (!AutoRevert || revertFailed || !IsLite()) { settledSince = -1f; waitingSince = -1f; continue; }
+                    string wait = BusyWith != null ? "busy with " + BusyWith : DirectIpGame.Settled();
+                    if (wait != null)
+                    {
+                        // Logged once a wait has lasted 10 s, and again when its reason changes: a revert that never comes says why.
+                        if (waitingSince < 0f) waitingSince = Time.realtimeSinceStartup;
+                        else if (Time.realtimeSinceStartup - waitingSince > 10f && wait != waitLogged)
+                        {
+                            waitLogged = wait;
+                            ModdingToolkitPlugin.LogSource?.LogInfo("Direct IP: back to Steam lobbies when the main menu is free; waiting: " + wait);
+                        }
+                        settledSince = -1f; continue;
+                    }
+                    waitingSince = -1f; waitLogged = null;
                     if (settledSince < 0f) { settledSince = Time.realtimeSinceStartup; continue; }
                     if (Time.realtimeSinceStartup - settledSince < 1f) continue;
                     settledSince = -1f;
