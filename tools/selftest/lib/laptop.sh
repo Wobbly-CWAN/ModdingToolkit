@@ -29,7 +29,7 @@
 #              changed, and keeps the newest 10 backup sets
 #   loader     Game Pass with --gp-loader: the copy's loader is recorded first and put back after the run, with its interop
 #   sign-in    Game Pass: keys are refused unless the log says "sign-in guard on" (sign-in waits for the owner's OK);
-#              --gp-signin (the owner's OK only) starts win/signin-watch.ps1, which signs the copy in to the account
+#              --gp-signin (the default on Game Pass; the owner, 2026-12-19) starts win/signin-watch.ps1, which signs the copy in to the account
 #              already on the laptop (clicks the title, then the Xbox window's "Let's go"); post ends it
 set -u
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

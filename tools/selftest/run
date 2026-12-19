@@ -44,9 +44,11 @@
 #   --gp-interop-dlls <dir>    Game Pass: put this folder's Il2CppInterop.*.dll in that stage first (the old ones are zipped)
 #   --keys "<s>:<text> ..."    Game Pass: post WM_CHAR keys to the game window; refused unless the log says "sign-in guard on"
 #   --gp-signin                Game Pass (either side of --partner): sign the copy in to the Xbox account already on the
-#                              laptop, unattended (win/signin-watch.ps1 clicks the title, then the Xbox window's "Let's
-#                              go"). It signs the owner's account in: only with the owner's OK
-#                              It also sets [SelfTest] BlockSignIn = false on that side.
+#                              laptop, unattended (win/signin-watch.ps1 brings the game, then the Xbox window, to the
+#                              front, clicks the title, then "Let's go"). The default on every Game Pass side (the owner,
+#                              2026-12-19: "I don't want to do this manually every time"), except with --keys. It also
+#                              sets [SelfTest] BlockSignIn = false on that side. The kit answers the tutorial question No.
+#   --no-gp-signin             leave the Game Pass copy at the title screen
 # Two machines (asks the owner first: both test slots, an online game):
 #   --partner <machine>[:<edition>]  a network run: this side hosts, the partner joins once the host logs "TWOPC READY".
 #                              The host gets NetRole/NetPort/NetWaitSeconds, the client NetRole/NetHostIp/NetPort.
@@ -81,7 +83,7 @@ tk=${TK:-}; kit=${KIT-__unset__}; section=SelfTest; only=""; slot=${SLOT:-5}; au
 timeout=${TIMEOUT:-}; redirect_wait=${REDIRECT_WAIT:-90}; result_tag=selftest; no_result=0; secs=0; game_args=""; seed=""; out=${OUT:-}
 gp_test=""; gp_tk=""; gp_kit=""; gp_loader=""; gp_dlls=""; keys=""; shots=""
 partner=""; p_test=""; p_tk=""; p_kit=""; p_exe=""; p_guid=""; port=27015; wait_client=600; ready_wait=900
-transport=direct; p_slot=""; p_shots=""; p_gp_loader=""; gp_signin=0
+transport=direct; p_slot=""; p_shots=""; p_gp_loader=""; gp_signin=auto
 [ -n "${PLUGINS:-}" ] && while IFS= read -r x; do plugins+=("$x"); done < <(split_list "$PLUGINS")
 [ -n "${CFG:-}" ] && cfgs+=("$CFG")
 [ -n "${GUEST_CFG:-}" ] && while IFS= read -r x; do guests+=("$x"); done < <(guest_entries "$GUEST_CFG")
@@ -143,6 +145,7 @@ while [ $# -gt 0 ]; do
     --partner-gp-loader) need "$@"; p_gp_loader=$2; shift;;
     --transport) need "$@"; transport=$2; shift;;
     --gp-signin) gp_signin=1;;
+    --no-gp-signin) gp_signin=0;;
     --port) need "$@"; port=$2; shift;;
     --wait-client) need "$@"; wait_client=$2; shift;;
     --ready-wait) need "$@"; ready_wait=$2; shift;;
@@ -228,6 +231,9 @@ settings_for() {
   t_test=$(resolve "$t_arg" "$1" "$t_tk" "$t_kit") || exit 2
   [ -f "$t_test" ] || bad "the build left no DLL for $1 ($t_test)"
 }
+# signin_for <edition>: 1 when that side signs in (Game Pass, unless --no-gp-signin, or --keys without --gp-signin: keys
+# need ToolkitSelfTest's sign-in guard)
+signin_for() { [ "$1" = gp ] && [ "$gp_signin" != 0 ] && { [ "$gp_signin" = 1 ] || [ -z "$keys" ]; } && echo 1 || echo 0; }
 # export_run <machine> <edition> <copy> <exe> <out> <guid> <role>: the R_* settings a backend reads
 export_run() {
   export R_ON=$1 R_EDITION=$2 R_EXE=$4 R_OUT=$5 R_GUID=$6 R_TEST=$t_test R_TK=$t_tk R_KIT=$t_kit R_PLUGINS=$t_plugins
@@ -235,12 +241,12 @@ export_run() {
   export R_SECS=$secs R_REDIRECT_WAIT=$redirect_wait R_ARGS=$game_args R_SEED=$seed R_ONLINE=$online
   export R_EXPECT="$(printf '%s\n' "${expects[@]}")" R_REJECT="$(printf '%s\n' "${rejects[@]}")"
   export R_TIMEOUT=${timeout:-$([ "$1" = laptop ] && echo 2400 || echo 1200)}
-  export R_SHOTS=$shots R_GP_LOADER=$gp_loader R_GP_DLLS=$gp_dlls R_KEYS=$keys R_GP_SIGNIN=$([ "$2" = gp ] && echo $gp_signin || echo 0)
+  export R_SHOTS=$shots R_GP_LOADER=$gp_loader R_GP_DLLS=$gp_dlls R_KEYS=$keys R_GP_SIGNIN=$(signin_for "$2")
   export R_LOCK=${LOCK:-} R_LOCK_WAIT=$lock_wait R_LAUNCH=${LAUNCH:-} R_GAME_NAME=${GAME_NAME:-}
   export R_WINHOST=${WINHOST:-${WIN_HOST:-}} R_WIN_SSH=${WIN_SSH:-} R_WIN_KEY_ALIAS=${WIN_KEY_ALIAS:-}
   local c; c=$(printf '%s\n' "${cfgs[@]}"); [ -n "$7" ] && c=$(printf '%s\n%s' "$7" "$c")
   # a signed-in Game Pass side: ToolkitSelfTest's sign-in guard ([SelfTest] BlockSignIn, on by default) would block it
-  [ "$2" = gp ] && [ "$gp_signin" = 1 ] && c=$(printf 'BlockSignIn = false\n%s' "$c")
+  [ "$(signin_for "$2")" = 1 ] && c=$(printf 'BlockSignIn = false\n%s' "$c")
   export R_CFG=$c R_GUEST_CFG=$(printf '%s\n' "${guests[@]}")
 }
 # CWAN_RUN_DESKTOP_BACKEND / CWAN_RUN_LAPTOP_BACKEND: stand-ins for the offline test (test-run.sh)

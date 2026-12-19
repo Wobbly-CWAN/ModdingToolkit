@@ -7,9 +7,11 @@
 #    only when the text says "Let's go" and no console or the game itself is under that point.
 #    Why not UI Automation alone: while the game runs, UI Automation doesn't see the live sign-in window (probes 4-6,
 #    2026-12-18); it only sees one left over after the game closed. It stays as a second way in.
+#  - Before it looks or clicks, it brings the window it needs to the front: the game while it waits at the title, the Xbox
+#    window once that is up (a window behind the game or the console is neither seen nor clickable).
 #  - While the game sits on "Press any key to continue" (the test kit's "sign-in: waiting at the title screen" line in the
-#    copy's BepInEx log, SelfTestPlugin.Eos.cs) and no sign-in window is up, clicks the game's lower-left corner every 8 s,
-#    which opens the sign-in.
+#    copy's BepInEx log; SelfTestPlugin.WaitForSignIn logs it for every kit self-test on Game Pass) and no sign-in window is
+#    up, it clicks the game window's lower-left corner every 8 s, which opens the sign-in.
 #  - Stops once the kit logs "sign-in: done", when the copy's game has been gone for 30 s, or at -Secs.
 # Log: -Log (default D:\cwan-test\go\gp\tmp\signin-watch.log).
 # Test without a game: -TestImage <png> runs the green search and the OCR on that picture and prints the result.
@@ -44,6 +46,37 @@ public static class SwIn {
     int n = 0;
     EnumWindows((h, l) => { if (IsWindowVisible(h)) { var sb = new System.Text.StringBuilder(64); GetWindowText(h, sb, 64); if (sb.ToString() == "Xbox") n++; } return true; }, IntPtr.Zero);
     return n;
+  }
+  public static IntPtr XboxWindow() {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((h, l) => { if (IsWindowVisible(h)) { var sb = new System.Text.StringBuilder(64); GetWindowText(h, sb, 64); if (sb.ToString() == "Xbox") { found = h; return false; } } return true; }, IntPtr.Zero);
+    return found;
+  }
+
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L; public int T; public int R; public int B; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  public static int[] Rect(IntPtr h) { RECT r; return GetWindowRect(h, out r) ? new[] { r.L, r.T, r.R, r.B } : null; }
+
+  // Windows only lets the foreground owner hand the foreground on. A tap of Alt (what a user's keypress does) and joining
+  // the foreground thread's input lift that for this process; SW_RESTORE first if the window is minimised.
+  public static bool Focus(IntPtr h) {
+    if (h == IntPtr.Zero) return false;
+    if (GetForegroundWindow() == h) return true;
+    if (IsIconic(h)) ShowWindow(h, 9);
+    uint pid; uint fg = GetWindowThreadProcessId(GetForegroundWindow(), out pid), me = GetCurrentThreadId();
+    bool joined = fg != 0 && fg != me && AttachThreadInput(me, fg, true);
+    keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);
+    BringWindowToTop(h); SetForegroundWindow(h);
+    if (joined) AttachThreadInput(me, fg, false);
+    return GetForegroundWindow() == h;
   }
 
   public static Bitmap Screen() {
@@ -145,6 +178,15 @@ Set-Content -LiteralPath $Log -Value ("{0:HH:mm:ss} watching for {1} s; OCR {2}"
 
 $NoClick = 'conhost|OpenConsole|WindowsTerminal|cmd|powershell|pwsh'
 $GamePids = { @(Get-Process -Name 'Wobbly Life*' -ErrorAction SilentlyContinue | ForEach-Object { [uint32]$_.Id }) }
+$GameWindow = { $g = Get-Process -Name 'Wobbly Life*' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1; if ($g) { $g.MainWindowHandle } else { [IntPtr]::Zero } }
+$script:focusNote = @{}
+function FocusWin([IntPtr]$h, [string]$what) {
+  if ($h -eq [IntPtr]::Zero) { return $false }
+  $ok = [SwIn]::Focus($h)
+  $k = "$what $ok"
+  if (-not $script:focusNote.ContainsKey($k)) { $script:focusNote[$k] = 1; Say ("{0} {1}" -f $what, $(if ($ok) { 'brought to the front' } else { "couldn't be brought to the front" })) }
+  $ok
+}
 function OwnerAt([int]$x, [int]$y) { $p = [SwIn]::PidAt($x, $y); [pscustomobject]@{ Pid = $p; Name = (Get-Process -Id $p -ErrorAction SilentlyContinue).ProcessName } }
 
 function Click([int]$x, [int]$y) {
@@ -192,12 +234,17 @@ while (((Get-Date) - $t0).TotalSeconds -lt $Secs) {
     $state = GameState
     if ($state -ne $prevState) { Say "game state: $state"; $prevState = $state }
     if ($state -eq 'menu') { Say 'the kit says the sign-in is done'; break }
-    if (@(& $GamePids).Count -gt 0) { $gameSeen = Get-Date }
+    if (@(& $GamePids).Count -gt 0) {
+      if (-not $gameSeen) { $gw = & $GameWindow; if ($gw -ne [IntPtr]::Zero) { [void](FocusWin $gw 'the game window') } }
+      $gameSeen = Get-Date
+    }
     elseif ($gameSeen -and ((Get-Date) - $gameSeen).TotalSeconds -ge 30) { Say 'the game closed'; break }
     if (((Get-Date) - $beat).TotalSeconds -ge 30) { $beat = Get-Date; Say "still watching ($state)" }
 
     if (((Get-Date) - $lastScan).TotalSeconds -ge 3) {
       $lastScan = Get-Date
+      $xw = [SwIn]::XboxWindow()
+      if ($xw -ne [IntPtr]::Zero) { $lastWin = Get-Date; [void](FocusWin $xw 'the Xbox window'); Start-Sleep -Milliseconds 500 }
       $shot = [SwIn]::Screen()
       try { $btn = FindLetsGoOnScreen $shot } finally { $shot.Dispose() }
       if ($btn) {
@@ -216,9 +263,13 @@ while (((Get-Date) - $t0).TotalSeconds -lt $Secs) {
     # Click through the title only while no sign-in window is up, and not right after one closed.
     if ($state -eq 'title' -and ((Get-Date) - $lastKey).TotalSeconds -ge 8 -and ((Get-Date) - $lastWin).TotalSeconds -ge 10) {
       $lastKey = Get-Date
-      $o = OwnerAt 60 960
-      if ((& $GamePids) -contains $o.Pid) { Click 60 960; Say 'title screen: clicked to continue' }
-      else { Say ("title screen: not clicking, {0} covers the game there" -f $o.Name) }
+      $gw = & $GameWindow
+      [void](FocusWin $gw 'the game window'); Start-Sleep -Milliseconds 300
+      $r = if ($gw -ne [IntPtr]::Zero) { [SwIn]::Rect($gw) } else { $null }
+      $tx, $ty = if ($r) { ($r[0] + 60), ($r[3] - 120) } else { 60, 960 }
+      $o = OwnerAt $tx $ty
+      if ((& $GamePids) -contains $o.Pid) { Click $tx $ty; Say ("title screen: clicked to continue at {0},{1}" -f $tx, $ty) }
+      else { Say ("title screen: not clicking, {0} covers the game at {1},{2}" -f $o.Name, $tx, $ty) }
     }
   } catch { Say ("loop error: {0}" -f $_.Exception.Message) }
   Start-Sleep -Milliseconds 1000

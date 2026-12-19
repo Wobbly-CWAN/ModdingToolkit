@@ -134,6 +134,9 @@ namespace ModdingToolkit.Testing
             if (NetMode) { yield return NetRun(); yield break; }
             yield return Wait(3f);
             yield return CloseEarlyAccessNotice();
+            var signIn = new Outcome();
+            yield return WaitForSignIn(signIn);
+            if (!signIn.Ok) { Finish(); yield break; }
             yield return Section("main menu", MenuChecks(), WorldLimit, false);
             var world = new Outcome();
             yield return EnterWorld(SaveSlot.Value, world, BeforeWorld);
@@ -371,13 +374,93 @@ namespace ModdingToolkit.Testing
             Info($"loading save slot {slot}");
             try { GameReady.LoadSlot(slot); }
             catch (Exception e) { Check("loading the save slot starts", false, e.ToString()); yield break; }
-            yield return Until(() => IslandLoaded && GameReady.LocalCharacter(0) != null, 180f, o);
-            if (!o.Ok) { Check("the island and a local character load", false, "180 s"); yield break; }
+            yield return UntilInWorld(180f, o);
+            if (!o.Ok) { Check("the island and a local character load", false, o.Detail ?? "180 s"); yield break; }
             yield return Until(() => DocksLoaded, 30f);
             Info($"island and player in ({o.Seconds:F0} s), settling {SettleSeconds:F0} s");
             yield return Wait(SettleSeconds);
             yield return SkipDialogs();
             result.Ok = true;
+        }
+
+        /// <summary>
+        /// Game Pass: waits up to NetSignInSeconds for the Xbox sign-in and the save list, logging "sign-in: ..." lines: the
+        /// runner's sign-in watcher (tools/selftest/win/signin-watch.ps1) reads them to click through the title screen and the
+        /// Xbox window's "Let's go". Ok at once on Steam, and when the game is already signed in.
+        /// </summary>
+        protected IEnumerator WaitForSignIn(Outcome result)
+        {
+            result.Ok = true;
+            if (GameInfo.Flavour != BuildFlavour.GamePass) yield break;
+            int limit = NetSignInSeconds.Value;
+            float t0 = Time.realtimeSinceStartup, lastNote = -100f;
+            string state = null;
+            bool waited = false;
+            while (Time.realtimeSinceStartup - t0 < limit)
+            {
+                string now;
+                try
+                {
+                    now = KitPrompts.SignInShowing() ? "waiting at the title screen (Game Pass: press a key, then the Xbox window's Let's go)"
+                        : KitPrompts.LoadingSaveData() ? "loading the save data"
+                        : !GameReady.SaveListKnown() ? "waiting for the save list"
+                        : null;
+                }
+                catch (Exception e) { now = "the sign-in state can't be read: " + e.GetType().Name + ": " + e.Message; }
+                if (now == null) break;
+                waited = true;
+                if (now != state || Time.realtimeSinceStartup - lastNote > 30f)
+                {
+                    Info($"sign-in: {now} ({Time.realtimeSinceStartup - t0:F0} s)");
+                    state = now; lastNote = Time.realtimeSinceStartup;
+                }
+                yield return Wait(0.5f);
+            }
+            bool ok = state == null || (GameReady.SaveListKnown() && !KitPrompts.SignInShowing());
+            if (!ok)
+            {
+                result.Ok = false;
+                Check("Game Pass: signed in to Xbox and the save list loaded", false,
+                    $"not in {limit} s; last state: {state} (tools/selftest/run signs in with --gp-signin, its default on Game Pass)");
+                yield break;
+            }
+            Info(waited ? $"sign-in: done ({Time.realtimeSinceStartup - t0:F0} s)" : "sign-in: done (already signed in)");
+        }
+
+        /// <summary>
+        /// Until the island and a local character are in. A slot that asks "do you want the tutorial?" gets No, as a player who
+        /// skips it; any other prompt of the game's on the main menu ends the wait with its text as the reason.
+        /// </summary>
+        protected IEnumerator UntilInWorld(float timeout, Outcome result)
+        {
+            result.Ok = false; result.Detail = null;
+            float t0 = Time.realtimeSinceStartup;
+            bool answeredTutorial = false;
+            while (Time.realtimeSinceStartup - t0 < timeout)
+            {
+                if (IslandLoaded && GameReady.LocalCharacter(0) != null) { result.Ok = true; break; }
+                string text = null; int buttons = 0;
+                try { if (OnMainMenu && KitPrompts.GenericShowing()) { text = KitPrompts.GenericText(); buttons = KitPrompts.GenericButtons(); } }
+                catch (Exception e) { L.LogWarning($"{Prefix}reading the game's prompt failed: {e.Message}"); }
+                if (text != null)
+                {
+                    yield return Wait(0.5f);   // the game's prompt buttons ignore clicks for a moment after they appear
+                    if (!answeredTutorial && buttons == 2 && text.IndexOf("tutorial", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        answeredTutorial = true;
+                        bool clicked = false;
+                        try { clicked = KitPrompts.ClickGeneric(1); } catch (Exception e) { Info("answering the tutorial question failed: " + e.Message); }
+                        Info($"the slot asks for the tutorial ('{text}'): answered No{(clicked ? "" : " (the click failed)")}, as a player who skips it");
+                        yield return Wait(1f);
+                        continue;
+                    }
+                    result.Detail = $"the game showed '{text}' after {Time.realtimeSinceStartup - t0:F0} s";
+                    break;
+                }
+                yield return Wait(0.25f);
+            }
+            result.Seconds = Time.realtimeSinceStartup - t0;
+            if (!result.Ok && result.Detail == null) result.Detail = $"{timeout:F0} s";
         }
 
         /// <summary>Leaves the world for the main menu (120 s), then enters the same slot again.</summary>
