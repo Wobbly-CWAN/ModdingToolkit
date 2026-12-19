@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using HawkNetworking;
+using HarmonyLib;
 
 namespace ModdingToolkit.Testing
 {
@@ -10,6 +11,20 @@ namespace ModdingToolkit.Testing
     {
         /// <summary>The game's list as a managed one (Mono: the list itself, or an empty one for null).</summary>
         internal static List<T> Items<T>(List<T> list) => list ?? new List<T>();
+
+        /// <summary>LocalPlayerManager's private static profile table: which profile a joining local id plays.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void SetPlayerSelect(int id, int profile)
+        {
+#pragma warning disable CWAN006 // Steam-only file: a real field here (Il2Cpp/KitGame.Il2Cpp.cs uses the interop property)
+            var f = AccessTools.Field(typeof(LocalPlayerManager), "LocalPlayerPlayerSelect") ?? throw new MissingFieldException(nameof(LocalPlayerManager), "LocalPlayerPlayerSelect");
+#pragma warning restore CWAN006
+            ((Dictionary<int, int>)f.GetValue(null))[id] = profile;
+        }
+
+        /// <summary>How many pages a mission's picture pages have (their private array).</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static int PageCount(UIMissionCutscenePages c) => (GameMembers.Field(typeof(UIMissionCutscenePages), "pages")?.GetValue(c) as Array)?.Length ?? 0;
 
         /// <summary>SaveGameManager.SetActiveSlot with a managed callback.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]

@@ -16,6 +16,9 @@
     <PackageId>WobblyCWAN.ModdingToolkit.Testing</PackageId>
     <PackageLicenseExpression>LGPL-3.0-only</PackageLicenseExpression>
     <IsPackable>false</IsPackable>
+    <!-- As the toolkit: GameLibs as they are, no IgnoresAccessChecksTo (the runners refuse a kit that carries it). Private
+         game fields go through the toolkit's GameField/GameMembers, which read the interop property on Game Pass. -->
+    <GameIgnoresAccessChecks>false</GameIgnoresAccessChecks>
     <GenerateMyPluginInfo>false</GenerateMyPluginInfo>
   </PropertyGroup>
 

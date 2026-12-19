@@ -19,6 +19,14 @@ namespace ModdingToolkit.Testing
             return r;
         }
 
+        /// <summary>LocalPlayerManager's private static profile table (a public interop property here).</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void SetPlayerSelect(int id, int profile) => LocalPlayerManager.LocalPlayerPlayerSelect[id] = profile;
+
+        /// <summary>How many pages a mission's picture pages have (an interop property here).</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static int PageCount(UIMissionCutscenePages c) => c.pages?.Length ?? 0;
+
         /// <summary>SaveGameManager.SetActiveSlot with a managed callback.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void SetActiveSlot(Action<SaveSlotInfoData> then, int slot)
