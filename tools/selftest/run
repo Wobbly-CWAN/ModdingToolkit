@@ -1,0 +1,316 @@
+#!/usr/bin/env bash
+# One self-test runner for every mod, both editions and both machines (D92). Settings come from this repo's local.env.
+#
+# Usage: tools/selftest/run <test> [options]
+#   <test>  the self-test plugin DLL, or its .csproj (or a folder with one csproj), built here in Release: net472 for the
+#           Steam edition, net6.0 for Game Pass. The BepInEx GUID is read from the DLL's [BepInPlugin] (--guid overrides).
+#
+# Where:
+#   --on desktop|laptop        the machine (default desktop). The laptop is the Windows test slot (WIN_SSH and WIN_HOST in local.env).
+#   --edition steam|gp|both    the game edition (default steam). Game Pass exists only on the laptop.
+#   --copy <dir>[|<exe>]       desktop: the CWAN copy (default COPY from local.env); repeat it for a matrix, one run each
+#   --matrix                   desktop: every "<copy>|<exe>" line of MATRIX in local.env, one run each, with a summary
+#   --exe eos|steam|<file>     the Steam edition's exe: eos = "Wobbly Life_EOS.exe" (desktop default), steam = "Wobbly
+#                              Life.exe" (laptop default, as before). Game Pass always runs "Wobbly Life.exe" (our launcher).
+# What goes in:
+#   --tk <dll|none>            the toolkit for this run (desktop default: the copy's own; laptop: required). none = no toolkit
+#   --kit <dll|none>           ModdingToolkit.Testing.dll (default this repo's net472 build when it exists; none on Game Pass)
+#   --plugin <folder>=<dll>    one more plugin (the mod under test, a released mod beside it); repeat it
+#   --gp-test, --gp-tk, --gp-kit, --gp-plugin   the same for the Game Pass run of --edition both
+#   --build-prop <K=V>         an MSBuild property for building a <test> project; repeat it
+# The test's cfg (BepInEx/config/<guid>.cfg):
+#   --section <name>           its section (SelfTest; Multiple Houses' test reads [Test])
+#   --only <words>             "Only = <words>": the toolkit self-test's sections to run (a quick run)
+#   --cfg <line>               one more line (printf %b escapes: 'Mode = a', '[TwoPc]\nOrdered = on'); repeat it
+#   --slot <n>                 the save slot the test plays (5)
+#   --hands-on                 Auto = false: the test waits for its keys and the run ends when the player quits
+#   --guest-cfg '<guid>|<lines>'  a cfg file for another plugin of this run (printf %b); repeat it
+# Running:
+#   --timeout <s>              wait this long for the RESULT line (1200; laptop 2400)
+#   --redirect-wait <s>        end the game when the save redirect isn't logged by then (90; not on Game Pass)
+#   --result-tag <tag>         the tag of the RESULT line (selftest; Multiple Houses: mhtest)
+#   --no-result --secs <s>     a probe without a RESULT line: run <s> seconds, then judge by --expect and --reject
+#   --expect <regex>, --reject <regex>   must / must not be in the log; repeat them
+#   --args "<game args>"       desktop: more arguments for the exe (-screen-width 1920 ...)
+#   --seed <tar.gz>            desktop: start from this save archive (a run's saves-after-run.tar.gz); the copy's saves go back after
+#   --online                   desktop: also needs Steam logged on (hosting, joining)
+#   --wait <s>                 desktop: wait up to <s> for the shared lock instead of refusing at once
+#   --out <dir>                output folder (default $WORK/selftest-runs/<guid>/<time>-<machine>-<edition>[-<copy>])
+#   --dry-run                  print the resolved runs and stop
+# Laptop only:
+#   --shots "<s> ..."          screenshots at these seconds after launch
+#   --gp-loader <stage>        Game Pass: run on the loader in gp\stage\<stage> (fork794 is our Il2CppInterop fork); the
+#                              copy's own loader and its interop go back afterwards
+#   --gp-interop-dlls <dir>    Game Pass: put this folder's Il2CppInterop.*.dll in that stage first (the old ones are zipped)
+#   --keys "<s>:<text> ..."    Game Pass: post WM_CHAR keys to the game window; refused unless the log says "sign-in guard on"
+# Two machines (asks the owner first: both test slots, an online game):
+#   --partner <machine>[:<edition>]  a network run: this side hosts, the partner joins once the host logs "TWOPC READY".
+#                              The host gets NetRole/NetPort/NetWaitSeconds, the client NetRole/NetHostIp/NetPort.
+#   --partner-test, --partner-tk, --partner-kit, --partner-plugin, --partner-cfg, --partner-guest-cfg, --partner-exe,
+#   --partner-guid             the client side's own settings (default: the host's)
+#   --port <n> (27015), --wait-client <s> (600), --ready-wait <s> (900)
+#
+# The old variables still work as defaults: TK, KIT, PLUGINS, CFG, GUEST_CFG, SLOT, EXPECT, REJECT, TIMEOUT,
+# REDIRECT_WAIT, OUT, AUTO, COPY, LOCK, LAUNCH, GAME_NAME, WINHOST.
+#
+# Exit: 0 when every run passed; 1 a run failed; 2 a run refused (nothing was changed) or bad usage.
+# The guards are listed at the top of lib/desktop.sh and lib/laptop.sh; tools/selftest/test-run.sh checks each offline.
+set -u
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+tk_repo=$(cd "$here/../.." && pwd)
+[ -f "$tk_repo/local.env" ] || { echo "Copy $tk_repo/local.env.example to $tk_repo/local.env and fill it in." >&2; exit 2; }
+. "$tk_repo/local.env"
+. "$here/lib/common.sh"
+usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2; }
+bad() { echo "run: $*" >&2; exit 2; }
+
+test_arg=""; on=desktop; edition=steam; guid=""; exe_opt=""; matrix=0; dry=0; online=0; lock_wait=""
+declare -a copies=() plugins=() cfgs=() guests=() expects=() rejects=() props=() gp_plugins=() p_plugins=() p_cfgs=() p_guests=()
+tk=${TK:-}; kit=${KIT-__unset__}; section=SelfTest; only=""; slot=${SLOT:-5}; auto=${AUTO:-true}
+timeout=${TIMEOUT:-}; redirect_wait=${REDIRECT_WAIT:-90}; result_tag=selftest; no_result=0; secs=0; game_args=""; seed=""; out=${OUT:-}
+gp_test=""; gp_tk=""; gp_kit=""; gp_loader=""; gp_dlls=""; keys=""; shots=""
+partner=""; p_test=""; p_tk=""; p_kit=""; p_exe=""; p_guid=""; port=27015; wait_client=600; ready_wait=900
+[ -n "${PLUGINS:-}" ] && while IFS= read -r x; do plugins+=("$x"); done < <(split_list "$PLUGINS")
+[ -n "${CFG:-}" ] && cfgs+=("$CFG")
+[ -n "${GUEST_CFG:-}" ] && while IFS= read -r x; do guests+=("$x"); done < <(guest_entries "$GUEST_CFG")
+[ -n "${EXPECT:-}" ] && while IFS= read -r x; do expects+=("$x"); done < <(split_list "$EXPECT")
+[ -n "${REJECT:-}" ] && while IFS= read -r x; do rejects+=("$x"); done < <(split_list "$REJECT")
+
+need() { [ $# -ge 2 ] || bad "$1 needs a value"; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage;;
+    --on) need "$@"; on=$2; shift;;
+    --edition) need "$@"; edition=$2; shift;;
+    --copy) need "$@"; copies+=("$2"); shift;;
+    --matrix) matrix=1;;
+    --exe) need "$@"; exe_opt=$2; shift;;
+    --guid) need "$@"; guid=$2; shift;;
+    --tk) need "$@"; tk=$2; shift;;
+    --kit) need "$@"; kit=$2; shift;;
+    --plugin) need "$@"; plugins+=("$2"); shift;;
+    --gp-test) need "$@"; gp_test=$2; shift;;
+    --gp-tk) need "$@"; gp_tk=$2; shift;;
+    --gp-kit) need "$@"; gp_kit=$2; shift;;
+    --gp-plugin) need "$@"; gp_plugins+=("$2"); shift;;
+    --build-prop) need "$@"; props+=("-p:$2"); shift;;
+    --section) need "$@"; section=$2; shift;;
+    --only) need "$@"; only=$2; shift;;
+    --cfg) need "$@"; cfgs+=("$2"); shift;;
+    --slot) need "$@"; slot=$2; shift;;
+    --hands-on) auto=false;;
+    --guest-cfg) need "$@"; guests+=("$2"); shift;;
+    --timeout) need "$@"; timeout=$2; shift;;
+    --redirect-wait) need "$@"; redirect_wait=$2; shift;;
+    --result-tag) need "$@"; result_tag=$2; shift;;
+    --no-result) no_result=1;;
+    --secs) need "$@"; secs=$2; shift;;
+    --expect) need "$@"; expects+=("$2"); shift;;
+    --reject) need "$@"; rejects+=("$2"); shift;;
+    --args) need "$@"; game_args=$2; shift;;
+    --seed) need "$@"; seed=$2; shift;;
+    --online) online=1;;
+    --wait) need "$@"; lock_wait=$2; shift;;
+    --out) need "$@"; out=$2; shift;;
+    --dry-run) dry=1;;
+    --shots) need "$@"; shots=$2; shift;;
+    --gp-loader) need "$@"; gp_loader=$2; shift;;
+    --gp-interop-dlls) need "$@"; gp_dlls=$2; shift;;
+    --keys) need "$@"; keys=$2; shift;;
+    --partner) need "$@"; partner=$2; shift;;
+    --partner-test) need "$@"; p_test=$2; shift;;
+    --partner-tk) need "$@"; p_tk=$2; shift;;
+    --partner-kit) need "$@"; p_kit=$2; shift;;
+    --partner-plugin) need "$@"; p_plugins+=("$2"); shift;;
+    --partner-cfg) need "$@"; p_cfgs+=("$2"); shift;;
+    --partner-guest-cfg) need "$@"; p_guests+=("$2"); shift;;
+    --partner-exe) need "$@"; p_exe=$2; shift;;
+    --partner-guid) need "$@"; p_guid=$2; shift;;
+    --port) need "$@"; port=$2; shift;;
+    --wait-client) need "$@"; wait_client=$2; shift;;
+    --ready-wait) need "$@"; ready_wait=$2; shift;;
+    -*) bad "unknown option $1 (--help lists them)";;
+    *) [ -z "$test_arg" ] || bad "one <test> only (got '$test_arg' and '$1')"; test_arg=$1;;
+  esac
+  shift
+done
+[ -n "$test_arg" ] || usage
+case "$on" in desktop|laptop) ;; *) bad "--on is desktop or laptop";; esac
+case "$edition" in steam|gp|both) ;; *) bad "--edition is steam, gp or both";; esac
+case "$auto" in true|false) ;; *) bad "AUTO must be true or false";; esac
+[ "$on" = desktop ] && [ "$edition" != steam ] && bad "Game Pass runs only on the laptop (--on laptop)"
+for n in "$slot" "$redirect_wait" "$secs" "$port" "$wait_client" "$ready_wait" ${timeout:+"$timeout"} ${lock_wait:+"$lock_wait"}; do
+  [[ "$n" =~ ^[0-9]+$ ]] || bad "'$n' isn't a number"; done
+[ $no_result = 1 ] && [ "$secs" = 0 ] && bad "--no-result needs --secs (how long the probe runs)"
+[ "$secs" != 0 ] && [ $no_result = 0 ] && bad "--secs is for probes: add --no-result"
+[ -n "$keys$gp_loader$gp_dlls" ] && [ "$edition" = steam ] && bad "--keys, --gp-loader and --gp-interop-dlls are Game Pass options"
+[ -n "$shots$gp_loader$gp_dlls$keys" ] && [ "$on" = desktop ] && bad "--shots and the Game Pass options are laptop options"
+[ -n "$game_args$seed" ] && [ "$on" = laptop ] && bad "--args and --seed are desktop options for now"
+[ -n "$gp_dlls" ] && [ -z "$gp_loader" ] && bad "--gp-interop-dlls needs --gp-loader (the stage they go into)"
+[ -n "$partner" ] && { [ "$edition" = both ] || [ ${#copies[@]} -gt 1 ] || [ $matrix = 1 ]; } && bad "--partner runs one pairing: no --edition both, matrix or several copies"
+
+# ---- the test DLL: given, or built from its project ----
+# build_test <project> <tfm>: prints the built DLL's path. The project builds Release against GAME_REF_COPY, the
+# toolkit and the kit given (the self-test projects take WobblyLifeDir, ToolkitDll and KitDll).
+build_test() {
+  local proj=$1 tfm=$2 t_tk=$3 t_kit=$4 blog p
+  [ -d "$proj" ] && { p=$(ls "$proj"/*.csproj 2>/dev/null); [ "$(echo "$p" | grep -c .)" = 1 ] || bad "$proj holds $(echo "$p" | grep -c .) csproj files, not one"; proj=$p; }
+  [ -f "$proj" ] || bad "no test DLL or project: $proj"
+  local -a bp=(-c Release -nologo -v q -f "$tfm" "${props[@]}")
+  [ "$tfm" = net472 ] && [ -n "${GAME_REF_COPY:-}" ] && bp+=("-p:WobblyLifeDir=$GAME_REF_COPY")
+  [ -n "$t_tk" ] && [ "$t_tk" != none ] && bp+=("-p:ToolkitDll=$(readlink -f "$t_tk")")
+  [ -n "$t_kit" ] && [ "$t_kit" != none ] && bp+=("-p:KitDll=$(readlink -f "$t_kit")")
+  blog=$(mktemp /tmp/selftest-build.XXXX.log)
+  echo "building $(basename "$proj") ($tfm)" >&2
+  dotnet build "$proj" "${bp[@]}" > "$blog" 2>&1 || { tail -20 "$blog" >&2; bad "the build failed (log: $blog)"; }
+  rm -f "$blog"
+  dotnet msbuild "$proj" -nologo -getProperty:TargetPath -p:Configuration=Release -p:TargetFramework="$tfm" "${props[@]}" 2>/dev/null | tail -1
+}
+default_kit="$tk_repo/src/ModdingToolkit.Testing/bin/Release/net472/ModdingToolkit.Testing.dll"
+resolve() {   # resolve <test arg> <edition> <tk> <kit>: the DLL for that edition
+  case "$1" in *.dll) [ -f "$1" ] || bad "no test DLL: $1"; readlink -f "$1";;
+    *) build_test "$1" "$([ "$2" = gp ] && echo net6.0 || echo net472)" "$3" "$4";; esac
+}
+
+# ---- the runs ----
+# A run is: machine|edition|copy|exe. Settings that differ per run are worked out in run_one.
+declare -a runs=()
+win_exe() { case "$1" in eos) echo "Wobbly Life_EOS.exe";; steam) echo "Wobbly Life.exe";; *) echo "$1";; esac; }
+if [ "$on" = desktop ]; then
+  [ $matrix = 1 ] && while IFS= read -r l; do l=${l%%#*}; l=$(echo "$l" | sed 's/^ *//; s/ *$//'); [ -n "$l" ] && copies+=("$l"); done <<< "${MATRIX:-}"
+  [ ${#copies[@]} -gt 0 ] || copies=("${COPY:?set COPY in local.env or pass --copy}")
+  for c in "${copies[@]}"; do
+    cd_=${c%%|*}; ce=${c#*|}; [ "$ce" = "$c" ] && ce=$(win_exe "${exe_opt:-eos}")
+    runs+=("desktop|steam|$cd_|$(win_exe "$ce")")
+  done
+else
+  [ ${#copies[@]} = 0 ] && [ $matrix = 0 ] || bad "--copy and --matrix are desktop options (the laptop has one copy per edition)"
+  [ "$edition" != gp ] && runs+=("laptop|steam|-|$(win_exe "${exe_opt:-steam}")")
+  [ "$edition" != steam ] && runs+=("laptop|gp|-|Wobbly Life.exe")
+fi
+
+ts=$(date +%Y%m%d-%H%M%S)
+# settings_for <edition>: sets t_test t_tk t_kit t_plugins for that edition's run
+settings_for() {
+  t_tk=$tk; t_kit=$kit; t_plugins=$(printf '%s\n' "${plugins[@]}"); t_arg=$test_arg
+  if [ "$1" = gp ]; then
+    [ "$edition" = both ] && { t_tk=${gp_tk:-}; t_kit=${gp_kit:-none}; t_plugins=$(printf '%s\n' "${gp_plugins[@]}"); t_arg=${gp_test:-$test_arg}; }
+    [ "$t_kit" = __unset__ ] && t_kit=none
+  else
+    [ "$t_kit" = __unset__ ] && { [ -f "$default_kit" ] && t_kit=$default_kit || t_kit=""; }
+  fi
+  # absolute paths: MSBuild resolves references from the project's folder, and the laptop backend re-runs itself
+  [ -f "$t_tk" ] && t_tk=$(readlink -f "$t_tk"); [ -f "$t_kit" ] && t_kit=$(readlink -f "$t_kit")
+  t_plugins=$(while IFS= read -r it; do [ -n "$it" ] || continue; f=${it#*=}; [ "$f" != "$it" ] && [ -f "$f" ] && it="${it%%=*}=$(readlink -f "$f")"; echo "$it"; done <<< "$t_plugins")
+  t_test=$(resolve "$t_arg" "$1" "$t_tk" "$t_kit") || exit 2
+  [ -f "$t_test" ] || bad "the build left no DLL for $1 ($t_test)"
+}
+# export_run <machine> <edition> <copy> <exe> <out> <guid> <role>: the R_* settings a backend reads
+export_run() {
+  export R_ON=$1 R_EDITION=$2 R_EXE=$4 R_OUT=$5 R_GUID=$6 R_TEST=$t_test R_TK=$t_tk R_KIT=$t_kit R_PLUGINS=$t_plugins
+  export R_COPY=$3 R_SECTION=$section R_ONLY=$only R_SLOT=$slot R_AUTO=$auto R_RESULT_TAG=$result_tag R_NO_RESULT=$no_result
+  export R_SECS=$secs R_REDIRECT_WAIT=$redirect_wait R_ARGS=$game_args R_SEED=$seed R_ONLINE=$online
+  export R_EXPECT="$(printf '%s\n' "${expects[@]}")" R_REJECT="$(printf '%s\n' "${rejects[@]}")"
+  export R_TIMEOUT=${timeout:-$([ "$1" = laptop ] && echo 2400 || echo 1200)}
+  export R_SHOTS=$shots R_GP_LOADER=$gp_loader R_GP_DLLS=$gp_dlls R_KEYS=$keys
+  export R_LOCK=${LOCK:-} R_LOCK_WAIT=$lock_wait R_LAUNCH=${LAUNCH:-} R_GAME_NAME=${GAME_NAME:-}
+  export R_WINHOST=${WINHOST:-${WIN_HOST:-}} R_WIN_SSH=${WIN_SSH:-} R_WIN_KEY_ALIAS=${WIN_KEY_ALIAS:-}
+  local c; c=$(printf '%s\n' "${cfgs[@]}"); [ -n "$7" ] && c=$(printf '%s\n%s' "$7" "$c")
+  export R_CFG=$c R_GUEST_CFG=$(printf '%s\n' "${guests[@]}")
+}
+# CWAN_RUN_DESKTOP_BACKEND / CWAN_RUN_LAPTOP_BACKEND: stand-ins for the offline test (test-run.sh)
+backend() { [ "$1" = desktop ] && echo "${CWAN_RUN_DESKTOP_BACKEND:-$here/lib/desktop.sh}" || echo "${CWAN_RUN_LAPTOP_BACKEND:-$here/lib/laptop.sh}"; }
+
+# ---- a two-machine run ----
+if [ -n "$partner" ]; then
+  pm=${partner%%:*}; pe=${partner#*:}; [ "$pe" = "$partner" ] && pe=steam
+  case "$pm" in desktop|laptop) ;; *) bad "--partner is desktop or laptop[:steam|gp]";; esac
+  case "$pe" in steam|gp) ;; *) bad "--partner edition is steam or gp";; esac
+  [ "$pm" = "$on" ] && bad "the partner must be the other machine"
+  [ "$pm" = desktop ] && [ "$pe" = gp ] && bad "Game Pass runs only on the laptop"
+  IFS='|' read -r hm he hc hx <<< "${runs[0]}"
+  # the host's address as the client sees it
+  if [ "$hm" = desktop ]; then host_ip=${TWOPC_HOST_IP:?set TWOPC_HOST_IP in local.env (this desktop as the laptop sees it)}
+  else host_ip=${WINHOST:-${WIN_HOST:?set WIN_HOST in local.env}}; fi
+  settings_for "$he"; [ -n "$guid" ] && hg=$guid || hg=$(python3 -I "$here/lib/plugininfo.py" "$t_test" | head -1 | cut -f1)
+  [ -n "$hg" ] || bad "no [BepInPlugin] GUID in $t_test: pass --guid"
+  hout=${out:-$WORK/selftest-runs/$hg/$ts-twopc}; mkdir -p "$hout"
+  ready_file="$hout/host.ready"; rm -f "$ready_file"
+  h_test=$t_test h_tk=$t_tk h_kit=$t_kit h_plugins=$t_plugins
+  # the client side: its own settings or the host's
+  [ -n "$p_test" ] && test_arg=$p_test
+  [ -n "$p_tk" ] && tk=$p_tk; [ -n "$p_kit" ] && kit=$p_kit
+  [ ${#p_plugins[@]} -gt 0 ] && plugins=("${p_plugins[@]}")
+  settings_for "$pe"
+  c_test=$t_test c_tk=$t_tk c_kit=$t_kit c_plugins=$t_plugins
+  [ -n "$p_guid" ] && cg=$p_guid || cg=$(python3 -I "$here/lib/plugininfo.py" "$c_test" | head -1 | cut -f1)
+  [ -n "$cg" ] || bad "no [BepInPlugin] GUID in $c_test: pass --partner-guid"
+  [ "$pm" = desktop ] && cx=$(win_exe "${p_exe:-eos}") || { [ "$pe" = gp ] && cx="Wobbly Life.exe" || cx=$(win_exe "${p_exe:-steam}"); }
+  [ "$pm" = desktop ] && cc=${COPY:?} || cc=-
+  echo "two machines: host $hm/$he ($hg, $(basename "$h_test")), client $pm/$pe ($cg, $(basename "$c_test")), host address $host_ip, UDP $port"
+  echo "output: $hout"
+  [ $dry = 1 ] && exit 0
+  start=$(date +%s)
+  ( t_test=$h_test t_tk=$h_tk t_kit=$h_kit t_plugins=$h_plugins
+    export_run "$hm" "$he" "$hc" "$hx" "$hout/host" "$hg" "NetRole = host\nNetPort = $port\nNetWaitSeconds = $wait_client"
+    export R_READY_RE='TWOPC READY' R_READY_FILE=$ready_file R_ONLINE=1
+    [ "$hm" = laptop ] && export R_NAME="twopc-$ts-host"
+    exec bash "$(backend "$hm")" ) > "$hout/host.out" 2>&1 &
+  hp=$!
+  got=0
+  for _ in $(seq 1 $((ready_wait / 5))); do sleep 5; [ -f "$ready_file" ] && { got=1; break; }; kill -0 $hp 2>/dev/null || break; done
+  crc=""
+  if [ $got = 1 ]; then
+    echo "host ready at $(date +%T); starting the client"
+    # the client side's own cfg and guest cfg replace the host's
+    [ ${#p_cfgs[@]} -gt 0 ] && cfgs=("${p_cfgs[@]}"); [ ${#p_guests[@]} -gt 0 ] && guests=("${p_guests[@]}")
+    ( t_test=$c_test t_tk=$c_tk t_kit=$c_kit t_plugins=$c_plugins
+      export_run "$pm" "$pe" "$cc" "$cx" "$hout/client" "$cg" "NetRole = client\nNetHostIp = $host_ip\nNetPort = $port"
+      export R_ONLINE=1
+      [ "$pm" = laptop ] && export R_NAME="twopc-$ts-client"
+      exec bash "$(backend "$pm")" ) > "$hout/client.out" 2>&1
+    crc=$?
+    echo "client exit $crc"; grep -a 'RUNNER RESULT' "$hout/client.out" | tail -1
+  else
+    echo "the host never logged 'TWOPC READY' (see $hout/host.out); not starting the client"
+  fi
+  wait $hp; hrc=$?
+  echo "host exit $hrc"; tail -15 "$hout/host.out"
+  [ $got = 1 ] && [ "$hrc" = 0 ] && [ "$crc" = 0 ] && exit 0
+  [ "$hrc" = 2 ] && exit 2
+  exit 1
+fi
+
+# ---- one or more runs, one after the other ----
+pause=${PAUSE:-/tmp/wobbly-life-selftest.pause}
+declare -a rows=(); all=0; n=0
+for r in "${runs[@]}"; do
+  IFS='|' read -r m e c x <<< "$r"
+  settings_for "$e"
+  g=$guid; [ -n "$g" ] || g=$(python3 -I "$here/lib/plugininfo.py" "$t_test" | head -1 | cut -f1)
+  [ -n "$g" ] || bad "no [BepInPlugin] GUID in $t_test: pass --guid"
+  name="$m-$e$([ "$c" != - ] && echo "-$(basename "$c")")"
+  [ "$e" = steam ] && name="$name-$([ "$x" = "Wobbly Life_EOS.exe" ] && echo eos || echo steamexe)"
+  if [ -z "$out" ]; then o="$WORK/selftest-runs/$g/$ts-$name"
+  elif [ ${#runs[@]} = 1 ]; then o=$out
+  else o="$out/$name"; fi
+  if [ $dry = 1 ]; then
+    own="the copy's own"
+    echo "run $name: test $t_test ($g), tk ${t_tk:-$own}, kit ${t_kit:-none}, exe $x$([ "$c" != - ] && echo ", copy $c"), out $o"
+    [ -n "$t_plugins" ] && echo "  plugins: $(echo "$t_plugins" | tr '\n' ' ')"
+    continue
+  fi
+  if [ -e "$pause" ]; then echo "paused before $name: remove $pause to go on"; while [ -e "$pause" ]; do sleep 10; done; echo "resumed"; fi
+  echo "=== $name"
+  mkdir -p "$o"
+  ( export_run "$m" "$e" "$c" "$x" "$o" "$g" ""; export R_NAME="$g-$ts-$name"; exec bash "$(backend "$m")" ) 2>&1 | ( trap '' INT TERM; exec tee "$o/runner.out" )
+  # (tee ignores Ctrl+C: it must keep reading while the backend's exit trap puts the copy back)
+  rc=${PIPESTATUS[0]}; n=$((n + 1))
+  res=$(grep -a -h "\[$result_tag\] RESULT" "$o/LogOutput.log" 2>/dev/null | sed 's/.*RESULT //' | head -1)
+  rows+=("$(printf '%-44s exit %s  %s' "$name" "$rc" "${res:-no RESULT}")")
+  [ "$rc" = 0 ] || all=1
+  [ "$rc" = 2 ] && { all=2; [ ${#runs[@]} -gt 1 ] && echo "run refused; stopping here"; break; }
+done
+[ $dry = 1 ] && exit 0
+if [ ${#runs[@]} -gt 1 ]; then echo; echo "=== summary"; printf '%s\n' "${rows[@]}"; fi
+exit $all

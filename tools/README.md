@@ -55,7 +55,45 @@ member that the GameLibs build compiles but that crashes at JIT time in the game
 
 The same check for a mod: `<repo dir> <project name>`. It builds a temporary copy, so the repo is untouched.
 
-## selftest/
+## selftest/run (one runner for every mod, both editions, both machines)
+
+    tools/selftest/run <test.dll | test project> [--on desktop|laptop] [--edition steam|gp|both] [options]
+    tools/selftest/test-run.sh        # offline, no game: one scenario per guard
+    tools/selftest/test-laptop.sh     # the laptop's refusals, on the real slot, no game
+
+`run` replaces `run.sh`, `matrix.sh` and `twopc.sh` below, the mods' own `run.sh` scripts and the laptop runners that lived
+outside git. `--help` lists every option; the old variables (`TK`, `KIT`, `PLUGINS`, `CFG`, `GUEST_CFG`, `EXPECT`, `REJECT`,
+`TIMEOUT`, ...) still work as defaults. It reads the test's GUID from its `[BepInPlugin]`, and builds a test project first
+(Release; net472 for Steam, net6.0 for Game Pass) when given one.
+
+    # the toolkit's self-test, a few sections, on this desktop's copy (waits up to 2 h for the shared lock)
+    tools/selftest/run tests/ToolkitSelfTest --only registration --wait 7200
+    # a mod's test with the mod, on the laptop's Steam copy
+    tools/selftest/run MyModSelfTest.dll --on laptop --tk ModdingToolkit.dll --plugin MyMod=MyMod.dll
+    # Multiple Houses: its test reads [Test] and logs [mhtest] RESULT; start from an earlier run's saves
+    tools/selftest/run MHSelfTest.dll --section Test --cfg 'Mode = b' --result-tag mhtest --seed saves-after-run.tar.gz
+    # every copy and exe in MATRIX, with a summary table
+    tools/selftest/run tests/ToolkitSelfTest --matrix
+    # a Game Pass title-screen probe on our Il2CppInterop fork's loader (no RESULT line: run 220 s, judge the log)
+    tools/selftest/run GpProbe.dll --on laptop --edition gp --tk none --gp-loader fork794 --no-result --secs 220 --expect '...'
+    # two machines: the desktop hosts, the laptop joins (ask the owner first)
+    tools/selftest/run HostToolsNetTest.dll --partner laptop --tk ModdingToolkit.dll --plugin HostTools=HostTools.dll
+
+Each safety guard of the old scripts is kept; `lib/desktop.sh` and `lib/laptop.sh` list them at the top:
+
+| Guard | Desktop (Steam) | Laptop Steam | Laptop Game Pass |
+|---|---|---|---|
+| Lock | `/tmp/wobbly-life-selftest.lock`, refuses when held (`--wait`: waits); a caller holding it passes `LOCK=<own inner lock>`; the game never inherits it | `/tmp/wobbly-life-selftest-win.lock`, waits; `CWAN_WIN_LOCK_HELD=1` for callers holding it | same |
+| A game running | refuses (the prefix is shared) | refuses | refuses |
+| Steam client | refuses when it isn't running; `--online` also needs connection_log's `[Logged On` | refuses when it isn't running | not needed |
+| Leftovers | parked plugins from an earlier run | a state file (any runner's), plugins besides ModdingToolkit | a state file, any plugins or patchers |
+| `IgnoresAccessChecksTo` | refuses such a toolkit or kit | same | same |
+| Snapshot and verify | real Steam saves (tar + hashes), the copy's saves and config, put back and compared on every exit | real saves (zip + hashes, counts must match), copy saves, config, toolkit folder, the game's prefs key | LocalLow (restored), the package folder (the Xbox save cache: verify-only, D93), config, prefs key |
+| Plugins | every plugin but the toolkit parked and put back | the deployed ones removed, the toolkit folder put back | same |
+| Save redirect | ends the game without "saves go to" or when a plugin fails to load | same | exempt until plan step 8 routes Game Pass saves |
+| Other | NVRM lines in the kernel log end the run | the prefs key imported back when the run changed it; the newest 10 backup sets kept | the copy's loader and interop put back after `--gp-loader`; keys only after "sign-in guard on" |
+
+## selftest/ (the old scripts, kept until the runner above replaces them everywhere)
 
     tools/selftest/run.sh <guid> <test.dll> [exe]
     tools/selftest/matrix.sh <guid> <test.dll> ["<copy dir>|<exe>" ...]

@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# The laptop backend of tools/selftest/run: one run on the Windows test slot (WIN_SSH in local.env), Steam or Game Pass.
+# Started by run with its settings in R_* variables; not meant to be called by hand. A port of
+# scratch/toolkit-work/win/run-win-tk.sh (with Graphics Overhaul's wl.sh helpers) and of the Game Pass harness
+# scratch/gp-research/step2/win (run2.sh, gprun.sh, gp.sh), driving win/cwan-run.ps1 on the laptop.
+#
+# The laptop's rules: the SSH session is elevated, so anything that writes runs unelevated as the logged-in user
+# (runas /trustlevel through lim-run.cmd) and files we copy over are given to that user; everything stays in
+# D:\cwan-test\go\; no system, registry or service changes (the game's own prefs key is exported and put back).
+#
+# Guards (cwan-run.ps1 does the laptop side; test-laptop.sh checks the refusals without a game):
+#   lock       /tmp/wobbly-life-selftest-win.lock, waited on (flock -o: the game's processes never hold it). Callers that
+#              already hold it set CWAN_WIN_LOCK_HELD=1. Graphics runs never queue behind it (their own rule).
+#   strict     refuse a toolkit or kit DLL with IgnoresAccessChecksTo
+#   state      refuse while go\tmp\state.json or go\gp\tmp\state.json exists (an earlier run of this runner, go.ps1,
+#              go-tk.ps1 or gp.ps1 didn't put things back)
+#   game       refuse while any Wobbly Life process runs on the laptop
+#   steam      Steam edition: refuse when the Steam client isn't running there
+#   session    refuse when nobody is logged in to a desktop (the game needs one)
+#   leftovers  refuse when the copy has plugins other than ModdingToolkit (Game Pass: any patchers too)
+#   snapshot   Steam: the real saves (zip + hashes, the counts must match), the copy's saves, config, toolkit folder;
+#              Game Pass: LocalLow\RubberBandGames and the package folder (zip + hashes), config, toolkit folder;
+#              both: the game's prefs key (reg export)
+#   redirect   Steam: the game is ended when "saves go to" is missing after R_REDIRECT_WAIT or a plugin failed to load.
+#              Game Pass is exempt until plan step 8 routes its saves (cloud saves on the owner's account, D93)
+#   verify     on every exit: post ends the game, deletes the tasks, removes the deployed plugins, puts the toolkit,
+#              config and copy saves back (hash-checked), checks the real saves (Steam: restores changed files and fails
+#              the run; Game Pass: LocalLow put back, the package folder verify-only), imports the prefs back when they
+#              changed, and keeps the newest 10 backup sets
+#   loader     Game Pass with --gp-loader: the copy's loader is recorded first and put back after the run, with its interop
+#   sign-in    Game Pass: keys are refused unless the log says "sign-in guard on" (sign-in waits for the owner's OK)
+set -u
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+. "$here/common.sh"
+die() { echo "REFUSED: $*" >&2; echo "RUNNER RESULT: REFUSED"; exit 2; }
+
+N=${R_NAME:?}; edition=${R_EDITION:?}; out=${R_OUT:?}; guid=${R_GUID:?}; DLL=${R_TEST:?}
+TO=${R_TIMEOUT:-2400}; redirect_wait=${R_REDIRECT_WAIT:-90}; secs=${R_SECS:-0}
+[[ "$N" =~ ^[A-Za-z0-9_.-]+$ && "$guid" =~ ^[A-Za-z0-9_.-]+$ && "$TO" =~ ^[0-9]+$ ]] || die "bad name, guid or timeout"
+WINHOST=${R_WINHOST:?set WIN_HOST in local.env (the laptop address; DHCP moves it)}
+WIN_SSH=${R_WIN_SSH:-}; WIN_KEY_ALIAS=${R_WIN_KEY_ALIAS:-}
+lock=${R_WIN_LOCK:-/tmp/wobbly-life-selftest-win.lock}
+mkdir -p "$out"
+
+# ---- the laptop lock: wait for it, hold it for the whole run ----
+if [ -z "${CWAN_WIN_LOCK_HELD:-}" ]; then
+  flock -n "$lock" true || echo "waiting for the laptop lock $lock (another session's run)"
+  exec flock -o "$lock" env CWAN_WIN_LOCK_HELD=1 bash "$0"
+fi
+
+. "$here/winssh.sh"
+
+# ---- refuse before changing anything ----
+tk=${R_TK:-}; kit=${R_KIT:-}; exe=${R_EXE:-Wobbly Life.exe}
+[ -n "$tk" ] || die "the laptop needs --tk (a ModdingToolkit.dll, or none)"
+notk=0; [ "$tk" = none ] && { notk=1; tk=""; }
+[ "$kit" = none ] && kit=""
+for f in ${tk:+"$tk"} ${kit:+"$kit"} "$DLL"; do [ -f "$f" ] || die "missing $f"; done
+for f in ${tk:+"$tk"} ${kit:+"$kit"}; do flagged "$f" && die "$f carries IgnoresAccessChecksTo (a WobblyLifeDir build)"; done
+declare -a plug_dirs=() plug_dlls=()
+while IFS= read -r it; do
+  d=${it%%=*}; f=${it#*=}
+  [ "$d" != "$it" ] && [[ "$d" =~ ^[A-Za-z0-9_.-]+$ && "$(basename "$f")" =~ ^[A-Za-z0-9_.-]+\.dll$ ]] && [ -f "$f" ] || die "plugin item '$it' isn't <folder>=<existing dll> (letters, digits, _ . - only)"
+  plug_dirs+=("$d"); plug_dlls+=("$f")
+done < <(split_list "${R_PLUGINS:-}")
+if [ -n "${R_GP_DLLS:-}" ]; then ls "$R_GP_DLLS"/Il2CppInterop.*.dll >/dev/null 2>&1 || die "no Il2CppInterop.*.dll in $R_GP_DLLS"; fi
+[[ "${R_GP_LOADER:-x}" =~ ^[A-Za-z0-9_.-]+$ ]] || die "bad --gp-loader name"
+for kv in ${R_KEYS:-}; do [[ "$kv" =~ ^[0-9]+:[a-z0-9]{1,16}$ ]] || die "--keys item '$kv' isn't <seconds>:<1-16 lowercase letters or digits>"; done
+for s in ${R_SHOTS:-}; do [[ "$s" =~ ^[0-9]+$ ]] || die "--shots item '$s' isn't a number of seconds"; done
+
+# ---- stage what goes to the laptop ----
+stage=$(mktemp -d /tmp/selftest-win-stage.XXXXXX); mkdir "$stage/runner"
+S=$stage/runner
+tname=$(basename "$DLL" .dll)
+cp "$DLL" "$S/$tname.dll"
+if [ $notk = 1 ]; then echo "no toolkit in this run" > "$S/no-toolkit.txt"; else cp "$tk" "$S/ModdingToolkit.dll"; fi
+: > "$S/deployed.txt"
+if [ -n "$kit" ]; then cp "$kit" "$S/ModdingToolkit.Testing.dll"; echo "ModdingToolkit.Testing=ModdingToolkit.Testing.dll" >> "$S/deployed.txt"; fi
+echo "$tname=$tname.dll" >> "$S/deployed.txt"
+for i in "${!plug_dirs[@]}"; do
+  b=$(basename "${plug_dlls[$i]}"); cp "${plug_dlls[$i]}" "$S/$b"; echo "${plug_dirs[$i]}=$b" >> "$S/deployed.txt"
+done
+printf '%s' "$exe" > "$S/exe.txt"
+printf '%s' "$edition" > "$S/edition.txt"
+printf '%s' "${R_RESULT_TAG:-selftest}" > "$S/tag.txt"
+write_cfg "$S/selftest.cfg"
+printf '%s' "$guid" > "$S/selftest-guid.txt"
+while IFS= read -r entry; do
+  [ -n "$entry" ] || continue
+  g=${entry%%|*}; lines=${entry#*|}
+  [ "$g" != "$entry" ] && [[ "$g" =~ ^[A-Za-z0-9_.-]+$ ]] && [ "$g" != "$guid" ] || { rm -rf "$stage"; die "guest cfg entry '${entry:0:60}' isn't <guid>|<lines>"; }
+  printf '%b\n' "$lines" > "$S/guestcfg-$g.cfg"
+  echo "guest config: $g.cfg"
+done < <(guest_entries "${R_GUEST_CFG:-}")
+test_plugin=$(plugin_name "$DLL" "$guid"); printf '%s' "$test_plugin" > "$S/testplugin.txt"
+echo "laptop $WINHOST, $edition: test plugin ${test_plugin:-(name not read)}; exe $exe; toolkit $([ $notk = 1 ] && echo none || sha256sum "$tk" | cut -c1-16)"
+
+pre_done=0; finished=0; start=0; result=""; post_rc=0; loader_prep=0
+# On every exit: end the copy's game, put the copy back, check the real saves, delete the tasks, fetch the log and shots,
+# put the Game Pass loader back.
+undo() {
+  local rc=$?
+  set +e; trap '' PIPE; trap - EXIT INT TERM
+  rm -rf "$stage"
+  local real_ok=1
+  if [ $pre_done = 1 ]; then
+    echo "--- putting the laptop back"
+    LIMWAIT=900 wl_lim post > "$out/.post.txt" 2>&1; cat "$out/.post.txt"; post_rc=$WL_RC
+    if [ "$post_rc" != 0 ] && ! grep -a -q 'post done' "$out/.post.txt"; then
+      echo "post exit $post_rc before it finished; trying once more"; LIMWAIT=900 wl_lim post > "$out/.post2.txt" 2>&1; cat "$out/.post2.txt"; post_rc=$WL_RC
+      cat "$out/.post2.txt" >> "$out/.post.txt"
+    fi
+    local t; t=$(mktemp -d); wl_get "out/$N" "$t" 2>&1 | tail -3
+    if [ -d "$t/$N" ]; then cp -a "$t/$N/." "$out/" && echo "fetched the run's output into $out"; else echo "nothing to fetch"; fi
+    if [ -n "${R_SHOTS:-}" ]; then
+      mkdir -p "$out/shots"; wl_get out/runner-shots/. "$out/shots/" 2>/dev/null
+      wl_psc "Remove-Item -Recurse -Force 'D:\\cwan-test\\go\\out\\runner-shots' -ErrorAction SilentlyContinue" >/dev/null
+      echo "screenshots: $(ls "$out/shots" 2>/dev/null | wc -l)"
+    fi
+    if [ "$edition" = steam ]; then grep -a -q 'real saves unchanged' "$out/.post.txt" && real_ok=0
+    else grep -a -q -E 'locallow (unchanged|back to its backed-up state)' "$out/.post.txt" && real_ok=0; fi
+    cp "$out/.post.txt" "$out/post.txt"; rm -rf "$t" "$out/.post.txt" "$out/.post2.txt"
+    [ "$post_rc" = 0 ] || { echo "!!! the restore on the laptop reported problems (see above)"; [ $rc = 0 ] && rc=1; }
+    [ $real_ok = 0 ] || { echo "!!! the real saves were not confirmed unchanged: treat them as unverified"; [ $rc = 0 ] && rc=1; }
+  fi
+  if [ $loader_prep = 1 ]; then
+    echo "--- putting the Game Pass copy's loader back"
+    LIMWAIT=900 wl_lim loaderback; [ "$WL_RC" = 0 ] || { echo "!!! loaderback exit $WL_RC: the copy may be on another loader"; [ $rc = 0 ] && rc=1; }
+  fi
+  if [ $finished = 1 ]; then verdict "$out/LogOutput.log" || { [ $rc = 0 ] && rc=1; }; else [ $rc = 0 ] && rc=1; echo "the run didn't finish"; fi
+  echo "RUNNER RESULT: $(case $rc in 0) echo PASS;; 2) echo REFUSED;; *) echo FAIL;; esac) (exit $rc)"
+  exit $rc
+}
+refused() { finished=1; trap - EXIT; rm -rf "$stage"; echo "RUNNER RESULT: REFUSED"; exit 2; }
+trap undo EXIT
+trap 'echo "interrupted"; exit 130' INT TERM
+
+# ---- laptop: reachable? ----
+nc -z -w 5 "$WINHOST" 22 2>/dev/null || { (exec 3<>/dev/tcp/$WINHOST/22) 2>/dev/null; } || { echo "REFUSED: the laptop doesn't answer on $WINHOST:22"; refused; }
+wl_push || { echo "REFUSED: couldn't push the scripts"; refused; }
+wl_stage "$S" || { echo "REFUSED: couldn't push the staged DLLs"; refused; }
+echo "staged $tname"
+
+# ---- Game Pass: the loader for this run ----
+if [ "$edition" = gp ] && [ -n "${R_GP_LOADER:-}" ]; then
+  echo "--- loader"
+  LIMWAIT=120 wl_lim loaderprep "$R_GP_LOADER"
+  [ "$WL_RC" = 2 ] && { echo "loaderprep refused"; refused; }
+  [ "$WL_RC" = 0 ] || { echo "loaderprep failed ($WL_RC)"; exit 1; }
+  loader_prep=1
+  if [ -n "${R_GP_DLLS:-}" ]; then
+    LIMWAIT=120 wl_lim stagebak "$R_GP_LOADER"; [ "$WL_RC" = 0 ] || { echo "stagebak failed ($WL_RC)"; exit 1; }
+    scp -q "${WSSH[@]}" "$R_GP_DLLS"/Il2CppInterop.*.dll "$WIN_SSH:D:/cwan-test/go/gp/stage/$R_GP_LOADER/BepInEx/core/" || { echo "copying the Il2CppInterop DLLs failed"; exit 1; }
+    wl_own "D:\\cwan-test\\go\\gp\\stage\\$R_GP_LOADER"
+    wl_psc "Get-ChildItem 'D:\\cwan-test\\go\\gp\\stage\\$R_GP_LOADER\\BepInEx\\core' -Filter 'Il2CppInterop.*.dll' | ForEach-Object { '  now {0} {1}' -f \$_.Name, \$_.VersionInfo.ProductVersion }"
+  fi
+  LIMWAIT=900 wl_lim loader "$R_GP_LOADER"; [ "$WL_RC" = 0 ] || { echo "the loader switch failed ($WL_RC)"; exit 1; }
+fi
+
+# ---- refuse / snapshot / deploy ----
+echo "--- pre"
+LIMWAIT=900 wl_lim pre "$N"
+[ "$WL_RC" = 2 ] && { echo "pre refused"; [ $loader_prep = 1 ] && exit 2; refused; }
+pre_done=1
+[ "$WL_RC" = 0 ] || { echo "pre failed ($WL_RC)"; exit 1; }
+
+# ---- launch and watch ----
+echo "--- launch"
+LIMWAIT=120 wl_lim launch; [ "$WL_RC" = 0 ] || { echo "launch failed ($WL_RC)"; exit 1; }
+start=$(date +%s); empties=0; ready_done=0; done_s=""; done_k=""
+while true; do
+  sleep 3; el=$(( $(date +%s) - start ))
+  st=$(WL_TIMEOUT=60 wl_ro status)
+  if ! grep -q '^running=' <<<"$st"; then empties=$((empties+1)); [ $empties -ge 8 ] && { result="ABORTED: the laptop stopped answering"; break; }; continue; fi
+  empties=0
+  val() { sed -n "s/.* $1=\([A-Za-z0-9]*\).*/\1/p" <<<" $st" | head -1; }
+  running=$(val running); saves=$(val saves); chain=$(val chain); loaded=$(val loaded); task=$(val task); ready=$(val ready); guard=$(val guard)
+  fail=$(sed -n 's/^fail=//p' <<<"$st" | head -1)
+  [ -n "$fail" ] && { result="ABORTED: a plugin didn't load or the save redirect failed: ${fail:0:200}"; break; }
+  [ "${R_NO_RESULT:-0}" != 1 ] && grep -q '^result=' <<<"$st" && { result="RESULT after ${el}s"; break; }
+  if [ $ready_done = 0 ] && [ "$ready" = 1 ]; then ready_done=1; [ -n "${R_READY_FILE:-}" ] && date +%s > "$R_READY_FILE"; echo "ready line at ${el}s"; fi
+  [ "$chain" = 1 ] && [ "$loaded" = 0 ] && { result="ABORTED: the test plugin ($test_plugin) didn't load: no 'Loading [$test_plugin ...]' by the end of the chainloader"; break; }
+  [ "$edition" = steam ] && [ $el -ge "$redirect_wait" ] && [ "$saves" != 1 ] && { result="ABORTED: no 'saves go to' line ${redirect_wait}s after launch (the toolkit didn't load?)"; break; }
+  for s in ${R_SHOTS:-}; do if [ $el -ge "$s" ] && [[ " $done_s " != *" $s "* ]]; then done_s="$done_s $s"; LIMWAIT=60 wl_lim shot "$N-${el}s" | tail -1; fi; done
+  for kv in ${R_KEYS:-}; do s=${kv%%:*}; if [ $el -ge "$s" ] && [[ " $done_k " != *" $s "* ]]; then
+    done_k="$done_k $s"
+    if [ "$guard" = 1 ]; then echo "keys at ${el}s"; LIMWAIT=60 wl_lim keys "${kv#*:}" | tail -1
+    else echo "keys at ${el}s skipped: no 'sign-in guard on' line in the log"; fi
+  fi; done
+  [ "$secs" -gt 0 ] && [ $el -ge "$secs" ] && { result="ran ${secs}s (probe run)"; break; }
+  [ $el -ge "$TO" ] && { result="ABORTED: no RESULT line within ${TO}s"; break; }
+  [ "${running:-0}" = 0 ] && [ $el -ge 60 ] && [ "$task" != Running ] && { result="the game closed without a RESULT line"; break; }
+done
+echo "$result"
+case "$result" in RESULT*)   # the self-test quits by itself a few seconds after RESULT
+  for i in $(seq 1 14); do st=$(WL_TIMEOUT=60 wl_ro status); grep -q '^running=0' <<<"$st" && break; sleep 2; done;; esac
+echo "watched ${el}s"
+case "$result" in ABORTED*) finished=1; exit 1;; esac
+finished=1
+exit 0

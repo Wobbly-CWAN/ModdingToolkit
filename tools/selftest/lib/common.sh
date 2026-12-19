@@ -1,0 +1,46 @@
+# Shared by tools/selftest/run and its backends (desktop.sh, laptop.sh). Source it.
+
+# split_list <text>: one item per line from a list given with newlines or ';' (EXPECT, REJECT, PLUGINS).
+split_list() { printf '%s\n' "$1" | tr ';' '\n' | sed '/^$/d'; }
+
+# guest_entries <text>: GUEST_CFG entries ('<guid>|<lines>') one per line; entries are separated by newlines or ';;'.
+guest_entries() { printf '%s\n' "$1" | sed 's/;;/\n/g' | sed '/^$/d'; }
+
+# plugin_name <dll> <guid>: the test's BepInPlugin name (BepInEx logs "Loading [<name> <version>]"); empty if unread.
+plugin_name() { python3 -I "$(dirname "${BASH_SOURCE[0]}")/plugininfo.py" "$1" "$2" 2>/dev/null; }
+
+# flagged <dll>: the DLL carries IgnoresAccessChecksTo (a WobblyLifeDir or publicized build). Such a toolkit hid
+# private-access crashes that the released build (without the attribute) hit, so runs refuse it (today's behaviour,
+# kept until the SDK puts the attribute in every build and the guard becomes "the tested DLL is the release build").
+flagged() { grep -a -q IgnoresAccessChecksTo "$1" 2>/dev/null; }
+
+# verdict <log>: prints the self-test's counts and failures and the checks below; returns 1 unless the run passed.
+#   R_RESULT_TAG    the tag before RESULT (selftest: "[selftest] RESULT PASS")
+#   R_NO_RESULT=1   a probe without a RESULT line: only EXPECT and REJECT decide
+#   R_EXPECT, R_REJECT  regexes, newline or ';' separated
+verdict() {
+  local log=$1 vrc=0 tag=${R_RESULT_TAG:-selftest} p
+  if [ ! -f "$log" ]; then echo "FAILED: no log from this run"; return 1; fi
+  grep -a -oE "\[$tag\] (PASS|FAIL|SKIP)" "$log" | sort | uniq -c
+  grep -a -E "\[$tag\] (FAIL|RESULT)" "$log" | cut -c1-400 | head -40
+  if [ "${R_NO_RESULT:-0}" != 1 ]; then
+    grep -a -q "\[$tag\] RESULT PASS" "$log" || { echo "FAILED: no RESULT PASS line"; vrc=1; }
+  fi
+  while IFS= read -r p; do
+    grep -a -qE -- "$p" "$log" && echo "expected, found: $p" || { echo "FAILED: expected in the log: $p"; vrc=1; }
+  done < <(split_list "${R_EXPECT:-}")
+  while IFS= read -r p; do
+    if grep -a -qE -- "$p" "$log"; then echo "FAILED: in the log: $(grep -a -E -- "$p" "$log" | head -1 | cut -c1-300)"; vrc=1; fi
+  done < <(split_list "${R_REJECT:-}")
+  # Information only (the Cheats runner printed it): load and access exceptions anywhere in the log.
+  echo "load/access exceptions in the log: $(grep -a -cE 'MissingMethodException|TypeLoadException|MissingFieldException|MethodAccessException|FieldAccessException' "$log")"
+  return $vrc
+}
+
+# write_cfg <file>: the test's cfg for this run. R_SECTION (SelfTest), R_AUTO (true), R_SLOT (5), R_ONLY, R_CFG (printf %b).
+write_cfg() {
+  local only=""
+  [ -n "${R_ONLY:-}" ] && only="Only = ${R_ONLY}\n"
+  printf '[%s]\nAuto = %s\nQuitWhenDone = %s\nSaveSlot = %s\n%b%b\n' "${R_SECTION:-SelfTest}" "${R_AUTO:-true}" "${R_AUTO:-true}" \
+    "${R_SLOT:-5}" "$only" "${R_CFG:-}" > "$1"
+}
