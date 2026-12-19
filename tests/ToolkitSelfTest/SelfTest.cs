@@ -334,7 +334,9 @@ namespace ToolkitSelfTest
                 Achievements.Changed -= h;
                 Check("own-world mark (host): returns true and the loaded world is marked", marked && Achievements.OffInThisWorld, $"{marked}, {Achievements.OffInThisWorld}");
                 Check("own-world mark (host): the reason is kept, after the earlier marks", Achievements.OffReason.Contains("cwan.moddingtoolkit: self-test my world") && Achievements.OffReason.StartsWith(before), Achievements.OffReason);
-                Check("own-world mark (host): Changed fired", changed > 0, changed + "x");
+                // Game Pass keeps the slot's mod settings between runs (the cloud slot isn't restored), so the mark can be there from before.
+                if (before.Contains("cwan.moddingtoolkit: self-test my world")) Check("own-world mark (host): already marked by an earlier run, so Changed didn't fire", changed == 0, changed + "x");
+                else Check("own-world mark (host): Changed fired", changed > 0, changed + "x");
                 Check("own-world mark (host): a backup only if the world wasn't marked yet", count() == nb + (wasOff ? 0 : 1), $"{nb} -> {count()} (already marked: {wasOff})");
                 yield return WaitFor(() => File.Exists(liveCfg) && File.ReadAllText(liveCfg).Contains("self-test my world"), 4f);
                 Check("own-world mark (host): the world's toolkit file holds it", File.Exists(liveCfg) && File.ReadAllText(liveCfg).Contains("self-test my world"), liveCfg);

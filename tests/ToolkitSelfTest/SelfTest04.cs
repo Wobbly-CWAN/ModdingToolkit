@@ -154,7 +154,9 @@ namespace ToolkitSelfTest
             int um = _worldEvents.IndexOf("Unloading MainMenu"), li = _worldEvents.IndexOf("Loaded Island");
             Check("ModWorld: inside Unloading, Kind still reads the world that's ending", _kindInUnloading.Contains("MainMenu saw MainMenu") && _kindInUnloading.All(x => x.Split(' ')[0] == x.Split(' ')[2]), string.Join(", ", _kindInUnloading));
             Check("ModWorld: a scope's undo at unload still sees the world that's ending", _kindInMenuUndo == "MainMenu", _kindInMenuUndo);
-            Check("ModWorld: Unloading(MainMenu), then Loaded(Island), each once", um >= 0 && li > um && _worldEvents.Count(e => e == "Loaded Island") == 1 && _worldEvents.Count(e => e == "Unloading MainMenu") == 1, string.Join(", ", _worldEvents));
+            // Since the last main menu: earlier sections (direct IP hosts a world and leaves it) add their own pairs before.
+            var sinceMenu = _worldEvents.Skip(_worldEvents.LastIndexOf("Loaded MainMenu") + 1).ToList();
+            Check("ModWorld: from the main menu, Unloading(MainMenu), then Loaded(Island), each once", sinceMenu.SequenceEqual(new[] { "Unloading MainMenu", "Loaded Island" }), string.Join(", ", _worldEvents));
             var docks = SceneManager.GetSceneByName("WobblyIsland_Docks");
             if (docks.IsValid() && docks.isLoaded) Check("ModWorld: Loaded(Island) came once the Docks scene was in", _islandDocksAtLoaded);
             else Info("0.4: no Docks scene on this build; Loaded(Island) came after the island's loading settled");
