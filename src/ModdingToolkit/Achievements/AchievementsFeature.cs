@@ -59,7 +59,10 @@ namespace ModdingToolkit
             {
                 var type = AccessTools.TypeByName(name);
                 var m = type == null ? null : AccessTools.DeclaredMethod(type, "UpdateAchievementToken", new[] { typeof(WobblyAchievementToken) });
-                if (m != null) tokens.Add(m);
+                if (m == null) continue;
+                // Game Pass: an empty override (Lite's) hands nothing on, and its code is shared with every empty method.
+                if (GameCalls.NativeBodyEmpty(m)) { Log($"{name}.UpdateAchievementToken is empty here; not patched"); continue; }
+                tokens.Add(m);
             }
             if (tokens.Count == 0) throw new MissingMethodException(Edition.TokenAchievementManagers[0], "UpdateAchievementToken");
             var harmony = new Harmony(ModdingToolkitPlugin.PluginGuid + ".achievements");

@@ -85,5 +85,23 @@ namespace ModdingToolkit
             else if ((e.Level & LogLevel.Warning) != 0) type = LogType.Warning;
             cb(text, stack, type);
         }
+
+        /// <summary>
+        /// True when the method's native code is a bare return. IL2CPP folds identical bodies into one function, so an empty
+        /// method shares its code with every other empty method in the game: a detour on it runs for all of them, reading
+        /// their registers as its arguments (an empty LiteAchievementManager.UpdateAchievementToken crashed the game in a
+        /// UI Instantiate). Such a method does nothing, so there is nothing to patch.
+        /// </summary>
+        internal static bool NativeBodyEmpty(System.Reflection.MethodInfo m)
+        {
+            var f = Il2CppInterop.Common.Il2CppInteropUtils.GetIl2CppMethodInfoPointerFieldForGeneratedMethod(m);
+            var info = f == null ? IntPtr.Zero : (IntPtr)f.GetValue(null);
+            if (info == IntPtr.Zero) return false;
+            var code = System.Runtime.InteropServices.Marshal.ReadIntPtr(info);   // Il2CppMethodInfo.methodPointer, the first field
+            if (code == IntPtr.Zero) return false;
+            // ret, or ret 0 (C2 00 00: what this GameAssembly.dll has for LiteAchievementManager.UpdateAchievementToken)
+            var b0 = System.Runtime.InteropServices.Marshal.ReadByte(code);
+            return b0 == 0xC3 || (b0 == 0xC2 && System.Runtime.InteropServices.Marshal.ReadInt16(code, 1) == 0);
+        }
     }
 }

@@ -34,5 +34,8 @@ namespace ModdingToolkit
             DebugLogConsole.FindCommands("", true, found);
             return found;
         }
+
+        /// <summary>Game Pass only (IL2CPP folds identical method bodies); Mono never shares a method's code.</summary>
+        internal static bool NativeBodyEmpty(System.Reflection.MethodInfo m) => false;
     }
 }
