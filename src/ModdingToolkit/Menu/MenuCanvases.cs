@@ -206,7 +206,7 @@ namespace ModdingToolkit
             var info = new KitProbeInfo
             {
                 Index = index, Kind = KindName(s.Kind), Label = GameFont.Clean(s.Label ?? ""), Value = v.ShownValue,
-                Help = s.Help ?? s.ListSpec?.Help, Badge = s.Badge, BadgeColor = s.BadgeColor, Enabled = s.Enabled, Greyed = v.Greyed, Focused = v.Root.gameObject == selected,
+                Help = s.Help ?? s.ListSpec?.Help, Badge = s.Badge, BadgeColor = s.BadgeColor, Enabled = s.Enabled, Greyed = v.Greyed, Focused = selected && (v.Root.gameObject == selected || (v is CustomRowView && selected.transform.IsChildOf(v.Root))),
                 HasIcon = v.IconImage && v.IconImage.gameObject.activeSelf, Object = v.Root.gameObject,
             };
             if (s.Kind == RowKind.Toggle || s.Kind == RowKind.Checkbox) info.Checked = KitValues.GetBool(s);

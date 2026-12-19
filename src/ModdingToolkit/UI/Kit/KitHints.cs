@@ -46,6 +46,32 @@ namespace ModdingToolkit
         /// <summary>One more group for the end of a line: a key cap and what it does (a list's search: "Y Search").</summary>
         internal static string More(string key, string what) => Gap + Key(key) + " " + what;
 
+        /// <summary>
+        /// A window's tab key beside the strip (<paramref name="dir"/> &lt; 0: the left one): the pad's LB/RB glyph, or an
+        /// "LB"/"RB" cap when the pad has no glyph; Q/E caps on the keyboard.
+        /// </summary>
+        internal static string TabKey(PlayerController pc, bool pad, int dir, out TMP_SpriteAsset asset)
+        {
+            asset = null;
+            if (!pad) return Key(dir < 0 ? "Q" : "E");
+            string plain = Key(dir < 0 ? "LB" : "RB");
+            try
+            {
+                var rp = pc ? pc.GetPlayerControllerInputManager()?.GetRewiredPlayer() : null;
+                if (rp == null && Rewired.ReInput.isReady)
+                    foreach (var p in Rewired.ReInput.players.Players)
+                    {
+                        var c = p?.controllers.GetLastActiveController();
+                        if (c != null && c.type == Rewired.ControllerType.Joystick) { rp = p; break; }
+                    }
+                if (rp == null) return plain;
+                string s = InputGlyphs.ReplaceActionTextWithGlypths(dir < 0 ? "<action=UILB>" : "<action=UIRB>", rp, out asset);
+                if (string.IsNullOrEmpty(s) || !asset || s.Contains("<sprite=-1>") || s.Contains("<action=")) { asset = null; return plain; }
+                return s;
+            }
+            catch (Exception) { asset = null; return plain; }
+        }
+
         internal static string Line(PlayerController pc, bool pad, bool arrows, out TMP_SpriteAsset asset)
         {
             asset = null;

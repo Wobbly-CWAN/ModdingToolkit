@@ -76,6 +76,27 @@ namespace ModdingToolkit
                     if (!w.CloseButton) return false;
                     w.CloseButton.onClick.Invoke();
                     return true;
+                case "clicktabkey":
+                {
+                    var b = w.TabKeyButton(dir);
+                    if (!b || !b.gameObject.activeInHierarchy) return false;
+                    b.onClick.Invoke();
+                    return true;
+                }
+                case "answer":
+                {
+                    var b = dir > 0 ? w.ConfirmYes : w.ConfirmCancel;
+                    if (!b) return false;
+                    b.onClick.Invoke();
+                    return true;
+                }
+                case "confirmfocus":
+                {
+                    var b = dir > 0 ? w.ConfirmYes : w.ConfirmCancel;
+                    if (!b) return false;
+                    w.Select(b.gameObject);
+                    return w.Selected == b.gameObject;
+                }
             }
             var view = Named(w, label);
             if (view == null) return false;
@@ -159,6 +180,27 @@ namespace ModdingToolkit
                     return $"{r.xMin:0} {r.yMin:0} {r.width:0} {r.height:0}";
                 }
                 case "editing": return KitField.Editing ? "true" : "false";
+                case "tabkeys": return w.TabKeysText;
+                case "strip": return w.StripFolded;
+                case "hud": return w.HudOnScreen();
+                case "hudinset": return w.HudInset.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+                case "confirm": return w.ConfirmText;
+                case "confirmfocus":
+                {
+                    var sel = w.Selected;
+                    return !w.ConfirmOpen ? null : sel && w.ConfirmYes && sel == w.ConfirmYes.gameObject ? "yes" : sel && w.ConfirmCancel && sel == w.ConfirmCancel.gameObject ? "cancel" : "other";
+                }
+                case "bar":
+                {
+                    var b = w.TabBar;
+                    return b && b.gameObject.activeInHierarchy ? "shown" : "hidden";
+                }
+                case "pagetop":
+                {
+                    // The rows' scroll view's top and the frame's top on screen, in pixels (the strip's height shows between them).
+                    var r = w.RowsTopOnScreen();
+                    return r.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+                }
             }
             if (what.StartsWith("rect:", System.StringComparison.Ordinal))
             {
@@ -169,6 +211,22 @@ namespace ModdingToolkit
             }
             return null;
         }
+
+        /// <summary>The block of the custom row keyed <paramref name="key"/> in the player's top window, or null.</summary>
+        internal static RectTransform CustomBlock(ModPlayer p, string key)
+        {
+            var w = Top(p);
+            if (w == null) return null;
+            foreach (var v in w.Views)
+                if (v is CustomRowView cv && v.Spec != null && v.Spec.CustomKey == key && v.Root && v.Root.gameObject.activeSelf) return cv.Block;
+            return null;
+        }
+
+        internal static void ForcePad(bool? on) => KitInput.ForcedPad = on;
+
+        internal static GameObject Selected(ModPlayer p) => Top(p)?.Selected;
+
+        internal static int CanvasesStripped => CustomRowView.StrippedCount;
 
         // ---- the custom game window ----
 

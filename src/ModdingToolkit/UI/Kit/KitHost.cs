@@ -214,6 +214,7 @@ namespace ModdingToolkit
         /// <summary>A rule-of-thumb "is a pad driving this host": the player's last controller, or anyone's on the main menu.</summary>
         internal virtual bool PadActive()
         {
+            if (KitInput.ForcedPad.HasValue) return KitInput.ForcedPad.Value;
             try
             {
                 Controller c;
@@ -260,7 +261,9 @@ namespace ModdingToolkit
                 foreach (var b in Bodies()) { var v = b.Realize(cursor); if (v != null && v.Sel) { target = v; break; } }
             if (target == null && cursorIndex >= 0 && sels.Count > 0) target = sels[Mathf.Clamp(cursorIndex, 0, sels.Count - 1)];
             if (target == null && !onBack && sels.Count > 0) target = sels[0];
-            if (target != null) Select(target.Go);
+            var was = Selected;
+            if (target is CustomRowView && was && was.activeInHierarchy && was.transform.IsChildOf(target.Root)) Select(was);   // the same control in the block
+            else if (target != null) Select(target.Go);
             else if (BackButton) Select(BackButton.gameObject);
         }
 
@@ -293,6 +296,7 @@ namespace ModdingToolkit
                 case RowKind.Note: return "note";
                 case RowKind.Separator: return "separator";
                 case RowKind.TextView: return "textview";
+                case RowKind.Custom: return "custom";
                 default: return "button";
             }
         }
@@ -312,6 +316,7 @@ namespace ModdingToolkit
                 case "note": return NoteView.Make(this);
                 case "separator": return SeparatorView.Make(this);
                 case "textview": return TextViewView.Make(this);
+                case "custom": return CustomRowView.Make(this);
                 default: return ButtonRowView.Make(this);
             }
         }
@@ -392,10 +397,10 @@ namespace ModdingToolkit
                 v.Root.SetAsLastSibling();
                 views.Add(v);
             }
-            LinkNavigation();
             LayoutPage();
             HookScroll();
             SyncLists(true);
+            LinkNavigation();   // after the layout and the lists: a custom block's controls are wired by where they sit
             hintsKey = null;
         }
 
@@ -406,17 +411,16 @@ namespace ModdingToolkit
             var back = BackButton;
             for (int i = 0; i < sels.Count; i++)
             {
-                var nav = new Navigation { mode = Navigation.Mode.Explicit };
-                nav.selectOnUp = i > 0 ? sels[i - 1].Sel : back ? back : sels[sels.Count - 1].Sel;
-                nav.selectOnDown = i < sels.Count - 1 ? sels[i + 1].Sel : back ? back : sels[0].Sel;
-                sels[i].Sel.navigation = nav;
+                var up = i > 0 ? sels[i - 1].NavBottom : back ? back : sels[sels.Count - 1].NavBottom;
+                var down = i < sels.Count - 1 ? sels[i + 1].NavTop : back ? back : sels[0].NavTop;
+                sels[i].Link(up, down);
             }
             if (back)
             {
                 var nav = back.navigation;
                 nav.mode = Navigation.Mode.Explicit;
-                nav.selectOnUp = sels.Count > 0 ? sels[sels.Count - 1].Sel : null;
-                nav.selectOnDown = sels.Count > 0 ? sels[0].Sel : null;
+                nav.selectOnUp = sels.Count > 0 ? sels[sels.Count - 1].NavBottom : null;
+                nav.selectOnDown = sels.Count > 0 ? sels[0].NavTop : null;
                 back.navigation = nav;
             }
             foreach (var b in Bodies()) b.LinkGrid();
@@ -452,6 +456,7 @@ namespace ModdingToolkit
                 if (v is ListBodyView b) { var bv = b.ViewOf(go); if (bv != null) return bv; continue; }
                 if (v.Root && v.Root.gameObject == go) return v;
             }
+            foreach (var v in views) if (v is CustomRowView && v.Root && go.transform.IsChildOf(v.Root)) return v;   // a control inside a custom block
             return null;
         }
 
@@ -522,24 +527,32 @@ namespace ModdingToolkit
             var owner = s.Owner ?? Plugin;
             var player = Player;
             if (Pc && (player == null || owner == null)) return;   // as 0.4.6: no prompt, no action
+            s.Asking = true;
             if (!Pc)
             {
-                // The main menu has no player for ModNotify's prompt: act without asking (logged once per row).
-                if (logged.Add("noconfirm " + s.Label))
-                    ModdingToolkitPlugin.LogSource?.LogInfo($"[{Callbacks.Name(owner)}] '{s.Label}': Confirm isn't asked on the main menu yet; the row acts at once");
-                Act(s, s.View as KitRowView);
+                // The main menu has no player for ModNotify's prompt: the host asks itself (a window's own Yes / Cancel).
+                if (!AskHere(s, yes => Answered(s, yes)))
+                {
+                    s.Asking = false;
+                    Once("noconfirm " + s.Label, $"[{Callbacks.Name(owner)}] '{s.Label}': its Confirm question couldn't be shown here, so the row did nothing");
+                }
                 return;
             }
-            s.Asking = true;
-            ModNotify.Prompt(owner, player, GameFont.Clean(s.Label ?? ""), s.Confirm, new[] { "Yes", "Cancel" }, a =>
-            {
-                // The row the answer is for: this one, or what it became when its page was rebuilt with the question up.
-                var t = s;
-                t.Asking = false;
-                while (t.Expired && t.Next != null) { t = t.Next; t.Asking = false; }
-                if (a != null && a.How == ModPromptEnd.Chosen && a.Choice == 0 && !t.Expired && HasPage && t.Enabled) Act(t, t.View as KitRowView);
-            });
+            ModNotify.Prompt(owner, player, GameFont.Clean(s.Label ?? ""), s.Confirm, new[] { "Yes", "Cancel" },
+                a => Answered(s, a != null && a.How == ModPromptEnd.Chosen && a.Choice == 0));
         }
+
+        /// <summary>A Confirm question's answer: the row acts only on Yes, and only if it (or what it became when its page was rebuilt with the question up) is still there.</summary>
+        private void Answered(RowSpec s, bool yes)
+        {
+            var t = s;
+            t.Asking = false;
+            while (t.Expired && t.Next != null) { t = t.Next; t.Asking = false; }
+            if (yes && !t.Expired && HasPage && t.Enabled) Act(t, t.View as KitRowView);
+        }
+
+        /// <summary>Asks <paramref name="s"/>'s Confirm question in the host itself (the main menu, which has no player prompt); false when it can't.</summary>
+        protected virtual bool AskHere(RowSpec s, Action<bool> answer) => false;
 
         private void Act(RowSpec s, KitRowView view)
         {

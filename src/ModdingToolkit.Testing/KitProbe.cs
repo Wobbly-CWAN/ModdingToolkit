@@ -167,6 +167,59 @@ namespace ModdingToolkit.Testing
             };
         }
 
+        // ================================================================== 0.4.7 phase B
+
+        /// <summary>
+        /// The keys beside the top window's tab strip as shown: "pad glyphs" (the pad's LB/RB glyphs), "pad LB RB" (caps, for a
+        /// pad without glyphs), "keys Q E", or "" when there are none (a single tab).
+        /// </summary>
+        public static string TabKeys(ModPlayer player) => KitWindowProbe.Text(player, "tabkeys");
+
+        /// <summary>Clicks the key left (<paramref name="dir"/> &lt; 0) or right of the top window's tab strip.</summary>
+        public static bool ClickTabKey(ModPlayer player, int dir) => KitWindowProbe.Act(player, "clicktabkey", null, dir);
+
+        /// <summary>"shown" or "hidden": the top window's tab strip.</summary>
+        public static string TabStrip(ModPlayer player) => KitWindowProbe.Text(player, "bar");
+
+        /// <summary>What a single-tab window folded of its tab strip (the page's top inset before and after), or "".</summary>
+        public static string StripFolded(ModPlayer player) => KitWindowProbe.Text(player, "strip");
+
+        /// <summary>The top of the top window's rows page on screen, in pixels from the bottom.</summary>
+        public static float RowsTop(ModPlayer player) => float.TryParse(KitWindowProbe.Text(player, "pagetop"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float f) ? f : -1f;
+
+        /// <summary>The player's money HUD on screen in pixels ("x y width height"), as the top window reads it; "" when it has none.</summary>
+        public static string MoneyHud(ModPlayer player) => KitWindowProbe.Text(player, "hud");
+
+        /// <summary>How far the top window's frame top came down to keep clear of the money HUD (window units), "0" when it didn't.</summary>
+        public static string HudInset(ModPlayer player) => KitWindowProbe.Text(player, "hudinset");
+
+        /// <summary>
+        /// Every kit host reads "a pad is driving it" as <paramref name="on"/> (null: back to the players' real last controller),
+        /// for the hints line and the tab keys.
+        /// </summary>
+        public static void ForcePad(bool? on) => KitWindowProbe.ForcePad(on);
+
+        /// <summary>The text of the top window's own confirm question (the main menu's Yes / Cancel), or null when none is up.</summary>
+        public static string Confirm(ModPlayer player) => KitWindowProbe.Text(player, "confirm");
+
+        /// <summary>Clicks Yes (<paramref name="yes"/>) or Cancel on the top window's confirm question.</summary>
+        public static bool AnswerConfirm(ModPlayer player, bool yes) => KitWindowProbe.Act(player, "answer", null, yes ? 1 : 0);
+
+        /// <summary>Puts the cursor on Yes or Cancel of the top window's confirm question.</summary>
+        public static bool FocusConfirm(ModPlayer player, bool yes) => KitWindowProbe.Act(player, "confirmfocus", null, yes ? 1 : 0);
+
+        /// <summary>"yes", "cancel" or "other": where the cursor is with the confirm question up; null without one.</summary>
+        public static string ConfirmFocus(ModPlayer player) => KitWindowProbe.Text(player, "confirmfocus");
+
+        /// <summary>The RectTransform a custom row keyed <paramref name="key"/> gave its create callback, in the top window; null when there's none.</summary>
+        public static RectTransform CustomBlock(ModPlayer player, string key) => KitWindowProbe.CustomBlock(player, key);
+
+        /// <summary>How many Canvas components the kit removed from custom blocks so far.</summary>
+        public static int CustomCanvasesRemoved => KitWindowProbe.CanvasesStripped;
+
+        /// <summary>The selected object of the top window's player (null: the main menu's), for checks inside custom blocks.</summary>
+        public static GameObject Selected(ModPlayer player) => KitWindowProbe.Selected(player);
+
         /// <summary>True when the World page shows the "Custom Game" button (some mod added a ModHostSetup section).</summary>
         public static bool HostSetupButtonShown => KitWindowProbe.HostButtonShown;
 
@@ -202,7 +255,7 @@ namespace ModdingToolkit.Testing
     public sealed class KitProbeRow
     {
         public int Index;
-        /// <summary>info, header, note, separator, textview, button, submenu, gamepage, toggle, choice, stepper, root, back; in 0.4.7 also checkbox, slider, input, item, columns, search, cell.</summary>
+        /// <summary>info, header, note, separator, textview, button, submenu, gamepage, toggle, choice, stepper, root, back; in 0.4.7 also checkbox, slider, input, item, columns, search, cell, custom (Label is its key).</summary>
         public string Kind;
         public string Label, Value, Help, Badge;
         /// <summary>False for a read-only row (drawn greyed, still takes the cursor).</summary>

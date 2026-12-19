@@ -16,7 +16,7 @@ namespace ModdingToolkit
     /// ConstantEventSystem, as the Mods window. Each tab keeps a history of pages: a sub-page pushes, B (Esc) pops and at
     /// a tab's top page closes. Plain C#: no MonoBehaviour of its own; <see cref="KitWindows"/> ticks it. Main thread.
     /// </summary>
-    internal sealed class KitWindowView : KitHost
+    internal sealed partial class KitWindowView : KitHost
     {
         private sealed class Page
         {
@@ -217,6 +217,8 @@ namespace ModdingToolkit
                 barRT.anchoredPosition = new Vector2(0f, -barFromTop);
                 barRT.gameObject.SetActive(n > 1 && tabButtons.Count > 0);
                 bar = barRT;
+                if (n > 1 && tabButtons.Count > 0) MakeTabKeys(barRT, ((RectTransform)tabButtons[0].transform).sizeDelta.y);
+                else FoldStrip(pagesRT, srcPage, barRT, pr, pg);
 
                 // Close: the Cancel button, renamed, for a mouse; Apply and Defaults go (rows apply at once).
                 if (applyB) UnityEngine.Object.DestroyImmediate(applyB.gameObject);
@@ -338,6 +340,7 @@ namespace ModdingToolkit
         /// </summary>
         internal void Destroy()
         {
+            DropAsk();
             if (KitField.EditingHost == this) KitField.End(false);
             Expire();
             try { if (im) { im.EnableGameplayInput(inputHandle); im.HideCursor(inputHandle); } } catch { }
@@ -432,7 +435,7 @@ namespace ModdingToolkit
 
         internal override void SwitchTab(int dir)
         {
-            if (Window.Tabs.Count < 2 || KitField.Editing) return;
+            if (Window.Tabs.Count < 2 || KitField.Editing || ConfirmBusy) return;
             ShowTab(TabIndex + dir);
         }
 
@@ -507,7 +510,7 @@ namespace ModdingToolkit
         /// <summary>B or Esc: back a page, or close at a tab's top page.</summary>
         internal override void Escape()
         {
-            if (KitField.Editing) return;
+            if (KitField.Editing || EscapeAsk()) return;
             var h = history[TabIndex];
             if (h.Count > 1)
             {
@@ -548,8 +551,10 @@ namespace ModdingToolkit
                 nextAutoRefresh = Time.unscaledTime + Window.Options.RefreshSeconds;
                 Dirty = true;
             }
-            if (Dirty && onTop && shown != null && !Busy()) Show(shown, true);
+            if (Dirty && onTop && shown != null && !Busy() && !ConfirmOpen) Show(shown, true);   // the question's row stays the one it answers
             TickRows(onTop);
+            TickTabKeys();
+            if (onTop) TickAsk();
             if (onTop && Time.frameCount > openedFrame + 1 && CancelPressed()) Escape();
         }
 
@@ -614,9 +619,13 @@ namespace ModdingToolkit
         {
             if (!root || !anchor) return;
             var size = root.rect.size;
-            if (!force && (size - laidOutFor).sqrMagnitude < 0.25f) return;
+            Rect hud = default(Rect);
+            try { hud = HudInRoot(); } catch { }
+            if (!force && (size - laidOutFor).sqrMagnitude < 0.25f && hud == hudSeen) return;
             if (size.x < 100f || size.y < 100f) return;
+            if ((size - laidOutFor).sqrMagnitude >= 0.25f) ResetHudInset();   // another view size: measure again
             laidOutFor = size;
+            hudSeen = hud;
             float k = Mathf.Clamp(Mathf.Min(size.x / 1600f, size.y / 900f), 0.45f, 1f);
             anchor.localScale = new Vector3(k, k, 1f);
             anchor.anchoredPosition = Vector2.zero;
@@ -645,6 +654,7 @@ namespace ModdingToolkit
                 float h = avail.y * fh;
                 f = new Rect(-w / 2f, -h / 2f, w, h);
             }
+            f = AvoidHud(f, k);
             var p = new Rect(f.xMin + padL, f.yMin + padB, Mathf.Max(100f, f.width - padL - padR), Mathf.Max(100f, f.height - padT - padB));
             KitLayoutMath.Place(frame, f);
             KitLayoutMath.Place(pages, p);
@@ -657,7 +667,7 @@ namespace ModdingToolkit
             }
             if (bar && tabButtons.Count > 0)
             {
-                float each = Mathf.Min(tabWidth0 > 0f ? tabWidth0 : 157f, (p.width - 12f) / tabButtons.Count - 6f);
+                float each = Mathf.Min(tabWidth0 > 0f ? tabWidth0 : 157f, (p.width - 12f - TabKeysWidth) / tabButtons.Count - 6f);
                 foreach (var b in tabButtons) { var r = (RectTransform)b.transform; r.sizeDelta = new Vector2(each, r.sizeDelta.y); }
             }
             if (shown != null) LayoutPage();

@@ -34,6 +34,9 @@ namespace ModdingToolkit
             padFrame = Time.frameCount; padPc = pc; padButton = button;
         }
 
+        /// <summary>The test seam: every kit host reads "a pad is driving it" as this (null: the players' real last controller).</summary>
+        internal static bool? ForcedPad;
+
         internal static bool PadFed(PlayerController pc, string button) =>
             padFrame == Time.frameCount && padButton == button && (pc == null || !padPc || padPc == pc);
 

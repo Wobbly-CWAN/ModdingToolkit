@@ -239,6 +239,21 @@ namespace ModdingToolkit
                 GridColumns = Math.Max(0, columns),
             });
 
+        /// <summary>
+        /// The mod's own Unity UI in a block <paramref name="height"/> tall, across the row's full width. <paramref name="create"/>
+        /// runs once with the block's RectTransform and stays drawn while a row with this <paramref name="key"/> stays on the
+        /// page (rebuilds reuse it); <paramref name="update"/>, if given, runs on every build after that. Selectables the mod
+        /// adds take the cursor: up and down lead in and out of the block in reading order, left and right move along a line
+        /// (a Selectable the mod set to Explicit navigation keeps its own). No Canvas inside: the game's navigation stays
+        /// within one canvas, so a Canvas the mod adds is removed (logged once). <see cref="MenuRow.Enabled"/> false greys the
+        /// block and the cursor skips it. (0.4.7)
+        /// </summary>
+        public MenuRow AddCustom(string key, float height, Action<RectTransform> create, Action<RectTransform> update = null)
+            => Add(new RowSpec(this, RowKind.Custom)
+            {
+                Label = key ?? "", CustomKey = key ?? "", CustomHeight = float.IsNaN(height) ? 1f : Mathf.Clamp(height, 1f, 4000f), CustomCreate = create, CustomUpdate = update,
+            });
+
         private MenuRow Add(RowSpec spec)
         {
             Rows.Add(spec);
@@ -247,7 +262,7 @@ namespace ModdingToolkit
     }
 
     internal enum RowKind { Button, Toggle, Choice, Stepper, Text, SubMenu, GamePage, Header, Note, Separator, TextView, Root, Info, Checkbox, Slider, Input, List, Item, ListHeader,
-        Search, Grid, Cell, ListBody }
+        Search, Grid, Cell, ListBody, Custom }
 
     /// <summary>What a build asked for, one per row. The public handle (<see cref="MenuRow"/>) reads and writes it.</summary>
     internal sealed class RowSpec
@@ -289,6 +304,7 @@ namespace ModdingToolkit
         internal KitListState ListState;           // a list's or grid's body and its built-in search (KitList.cs)
         internal Action<string> Live;              // a search field: runs on every change while typing (the built-in search)
         internal bool Pinned;                      // a search field that's the page's first row: drawn above the scrolling rows
+        internal string CustomKey; internal float CustomHeight; internal Action<RectTransform> CustomCreate, CustomUpdate;   // a custom block
 
         /// <summary>Set while drawn: the row view (KitRowView) that shows this spec. Typed object so this class needs no kit types.</summary>
         internal object View;
@@ -298,6 +314,6 @@ namespace ModdingToolkit
         internal string What => $"menu row '{Label}'";
 
         /// <summary>The key rows are matched by between builds and the cursor is kept on: the label, or an item's Key.</summary>
-        internal string ReuseLabel => (Kind == RowKind.Item || Kind == RowKind.Cell) && Item != null ? "\u0001" + Item.Key : Label;
+        internal string ReuseLabel => (Kind == RowKind.Item || Kind == RowKind.Cell) && Item != null ? "\u0001" + Item.Key : Kind == RowKind.Custom ? "\u0002" + CustomKey : Label;
     }
 }

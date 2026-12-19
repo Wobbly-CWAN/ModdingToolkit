@@ -23,7 +23,18 @@ namespace ModdingToolkit
         internal Image IconImage;
         internal TMP_Text LabelText;
 
-        internal GameObject Go => Root ? Root.gameObject : null;
+        /// <summary>The object the cursor goes to: the row's Selectable (the row itself, or a custom block's first control).</summary>
+        internal GameObject Go => Sel ? Sel.gameObject : Root ? Root.gameObject : null;
+        /// <summary>Where the cursor enters from the row above and from the row below (a custom block's first and last lines).</summary>
+        internal virtual Selectable NavTop => Sel;
+        internal virtual Selectable NavBottom => Sel;
+
+        /// <summary>Explicit up/down to the neighbouring rows.</summary>
+        internal virtual void Link(Selectable up, Selectable down)
+        {
+            if (!Sel) return;
+            Sel.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnUp = up, selectOnDown = down };
+        }
         internal abstract string Drawer { get; }
         internal abstract float Height { get; }
 
