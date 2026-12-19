@@ -27,6 +27,13 @@ namespace ModdingToolkit
             DebugLogConsole.AddCommand<string, string, string, string>(name, desc, (a, b, c, d) => run(new[] { a, b, c, d }), "arg1", "arg2", "arg3", "arg4");
         }
 
+        /// <summary>The console's help command, replaced (see ConsoleGame.ReplaceHelp).</summary>
+        internal static void ReplaceConsoleHelp(Action all, Action<string> matching)
+        {
+            DebugLogConsole.AddCommand("help", "Lists the commands", all);
+            DebugLogConsole.AddCommand<string>("help", "Lists the commands whose name contains the text", matching, "text");
+        }
+
         /// <summary>Every command the console library knows.</summary>
         internal static List<ConsoleMethodInfo> FindConsoleCommands()
         {

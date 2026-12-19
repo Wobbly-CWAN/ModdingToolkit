@@ -49,12 +49,29 @@ namespace ModdingToolkit
         /// <summary>A console command for 0 to 4 arguments (the library takes IL2CPP delegates).</summary>
         internal static void AddConsoleCommand(string name, string desc, Action<string[]> run)
         {
-            DebugLogConsole.AddCommand(name, desc, DelegateSupport.ConvertDelegate<Il2CppSystem.Action>((Action)(() => run(new string[0]))));
-            DebugLogConsole.AddCommand<string>(name, desc, DelegateSupport.ConvertDelegate<Il2CppSystem.Action<string>>((Action<string>)(a => run(new[] { a }))), "arg1");
-            DebugLogConsole.AddCommand<string, string>(name, desc, DelegateSupport.ConvertDelegate<Il2CppSystem.Action<string, string>>((Action<string, string>)((a, b) => run(new[] { a, b }))), "arg1", "arg2");
-            DebugLogConsole.AddCommand<string, string, string>(name, desc, DelegateSupport.ConvertDelegate<Il2CppSystem.Action<string, string, string>>((Action<string, string, string>)((a, b, c) => run(new[] { a, b, c }))), "arg1", "arg2", "arg3");
-            DebugLogConsole.AddCommand<string, string, string, string>(name, desc, DelegateSupport.ConvertDelegate<Il2CppSystem.Action<string, string, string, string>>((Action<string, string, string, string>)((a, b, c, d) => run(new[] { a, b, c, d }))), "arg1", "arg2", "arg3", "arg4");
+            AddConsoleDelegate(name, desc, DelegateSupport.ConvertDelegate<Il2CppSystem.Action>((Action)(() => run(new string[0]))));
+            AddConsoleDelegate(name, desc, DelegateSupport.ConvertDelegate<Il2CppSystem.Action<string>>((Action<string>)(a => run(new[] { a }))), "arg1");
+            AddConsoleDelegate(name, desc, DelegateSupport.ConvertDelegate<Il2CppSystem.Action<string, string>>((Action<string, string>)((a, b) => run(new[] { a, b }))), "arg1", "arg2");
+            AddConsoleDelegate(name, desc, DelegateSupport.ConvertDelegate<Il2CppSystem.Action<string, string, string>>((Action<string, string, string>)((a, b, c) => run(new[] { a, b, c }))), "arg1", "arg2", "arg3");
+            AddConsoleDelegate(name, desc, DelegateSupport.ConvertDelegate<Il2CppSystem.Action<string, string, string, string>>((Action<string, string, string, string>)((a, b, c, d) => run(new[] { a, b, c, d }))), "arg1", "arg2", "arg3", "arg4");
         }
+
+        /// <summary>The console's help command, replaced (see ConsoleGame.ReplaceHelp).</summary>
+        internal static void ReplaceConsoleHelp(Action all, Action<string> matching)
+        {
+            AddConsoleDelegate("help", "Lists the commands", DelegateSupport.ConvertDelegate<Il2CppSystem.Action>(all));
+            AddConsoleDelegate("help", "Lists the commands whose name contains the text", DelegateSupport.ConvertDelegate<Il2CppSystem.Action<string>>(matching), "text");
+        }
+
+        /// <summary>
+        /// Registers a converted delegate as a command. The library's AddCommand(Action...) stores the delegate's Method and
+        /// Target and runs Method.Invoke(Target, args). On a converted delegate Method is its type's Invoke and Target is the
+        /// interop's bridge object, so that call threw TargetException ("Object does not match target type") for every mod
+        /// command. Registered as the delegate's own Invoke on the delegate itself, the library calls delegate.Invoke(args),
+        /// which runs the managed handler; the listing, help and completion read the same entry as before.
+        /// </summary>
+        private static void AddConsoleDelegate(string name, string desc, Il2CppSystem.Delegate d, params string[] parameterNames)
+            => DebugLogConsole.AddCommandInstance(name, desc, "Invoke", d, parameterNames);
 
         /// <summary>Every command the console library knows.</summary>
         internal static List<ConsoleMethodInfo> FindConsoleCommands()

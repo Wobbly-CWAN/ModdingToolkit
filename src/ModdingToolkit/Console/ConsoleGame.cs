@@ -107,11 +107,7 @@ namespace ModdingToolkit
 
         /// <summary>Replaces the library's help (same signatures), which lists each toolkit command five times, once per overload.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static void ReplaceHelp(Action all, Action<string> matching)
-        {
-            DebugLogConsole.AddCommand("help", "Lists the commands", all);
-            DebugLogConsole.AddCommand<string>("help", "Lists the commands whose name contains the text", matching, "text");
-        }
+        internal static void ReplaceHelp(Action all, Action<string> matching) => GameCalls.ReplaceConsoleHelp(all, matching);
 
         /// <summary>Every command the library knows (name, signature with markup), one per overload.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
