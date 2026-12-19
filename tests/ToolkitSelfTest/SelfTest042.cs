@@ -318,6 +318,9 @@ namespace ToolkitSelfTest
         // Last: it leaves the world. A night is saved (the run script puts the copy's saves back), the world loads again, and
         // nothing may fire from the leave until after Loaded, while IsDay already reads night in Loaded. If the time doesn't
         // come back near 250 the save didn't keep it, and the check says so instead of passing on a day load.
+        /// <summary>TimeReloadChecks041 left the world and loaded it again (the after-a-world-load sections need that).</summary>
+        private bool _worldReloaded;
+
         private IEnumerator TimeReloadChecks041()
         {
             var cycle = DayNightCycle.InstanceExists ? DayNightCycle.Instance : null;
@@ -349,6 +352,7 @@ namespace ToolkitSelfTest
                 t0 = Time.realtimeSinceStartup;
                 while (dayAtLoaded == null && Time.realtimeSinceStartup - t0 < 180f) yield return null;
                 if (dayAtLoaded == null) { Check("time on a reload: the island loads again", false, "no ModWorld.Loaded(Island) in 180 s"); yield break; }
+                _worldReloaded = true;
                 yield return new WaitForSecondsRealtime(5f);
             }
             finally { ModTime.DayChanged -= onDay; ModWorld.Loaded -= onLoaded; }
