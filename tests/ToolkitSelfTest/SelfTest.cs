@@ -54,6 +54,8 @@ namespace ToolkitSelfTest
 
         private void Awake()
         {
+            Reg("the self-test's own components (Game Pass: class injection)", StGame.RegisterTypes);
+            AwakeEdition();
             _only = BindConfig("SelfTest", "Only", "", "Run only the sections whose names contain one of these comma-separated words (empty: all). For quick iteration only: a release needs the full run.");
             _cfgToggle = BindConfig("Page", "Toggle", false, "A toggle.");
             _cfgChoice = BindConfig("Page", "Choice", "Alpha", "A choice.", new AcceptableValueList<string>(Choices));
@@ -102,6 +104,7 @@ namespace ToolkitSelfTest
             Awake047b();
             Awake047bMisc();
             AwakeHandsOn047();
+            Awake048p();
             foreach (var e in _regErrors) Check("registration: " + e, false);
             Check("registration: every Awake call returned without throwing", _regErrors.Count == 0, _regErrors.Count == 0 ? "" : _regErrors.Count + " threw");
             Check("registration: ModConsole.Add returned true for a new name", _echoAdded);
@@ -133,6 +136,7 @@ namespace ToolkitSelfTest
 
         protected override IEnumerator MenuChecks()
         {
+            yield return Guard("0.4.8 plugin base, flavour and Guid", PluginBaseChecks048(), 60f);
             yield return Guard("main menu", MainMenuChecks());
             yield return Guard("0.4 main menu", MenuChecks04());
             yield return Guard("0.4.3 map on the main menu", MenuMapChecks043());
@@ -179,6 +183,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.4 map entries and filters", MapEntryChecks044(), 180f);
             yield return Guard("0.4.5 typed messages", TypedChecks045());
             yield return Guard("0.4.8 ModRpc", RpcChecks048(), 60f);
+            yield return Guard("0.4.8 ModRpc, a game handler", RpcGameChecks048(), 60f);
             yield return Guard("0.4.5 game exceptions keep their trace", TraceChecks045());
             yield return Guard("0.4.5 on-screen text", NotifyChecks045(), 240f);
             yield return Guard("0.4.5 on-screen text, split-screen", NotifySplitChecks045(), 240f);
@@ -303,7 +308,7 @@ namespace ToolkitSelfTest
             if (!Achievements.Available) Skip("own-world mark (host): achievements can't be blocked on this game", "not available");
             else
             {
-                var tk = BepInEx.Bootstrap.Chainloader.PluginInfos["cwan.moddingtoolkit"].Instance;
+                var tk = (BaseUnityPlugin)PluginInstance("cwan.moddingtoolkit");
                 bool wasOff = Achievements.OffInThisWorld; string before = Achievements.OffReason; int nb = count(), changed = 0;
                 Action h = () => changed++;
                 Achievements.Changed += h;
@@ -386,7 +391,7 @@ namespace ToolkitSelfTest
             yield return WaitFor(() => !LoadingUp(), 60f);
             Check("main menu: the loading screen is gone", !LoadingUp());
 
-            var mm = FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
+            var mm = UnityEngine.Object.FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
             var oc = UnitySingleton<UIOptionsCanvas>.Instance;
             Check("options: UIMainMenu and Options canvas found", mm && oc);
             if (!mm || !oc) yield break;
@@ -506,7 +511,7 @@ namespace ToolkitSelfTest
         }
 
         private const string WindowName = "Mods window (ModdingToolkit)";
-        private static UICanvas Win() => FindObjectsOfType<UICanvas>(true).FirstOrDefault(c => c && c.name == WindowName);
+        private static UICanvas Win() => UnityEngine.Object.FindObjectsOfType<UICanvas>(true).FirstOrDefault(c => c && c.name == WindowName);
         private static bool WinOpen(UICanvas w) => w && w.gameObject.activeSelf;
         private static string Txt(Component c) { var t = c ? c.GetComponentInChildren<TMP_Text>(true) : null; return t ? t.text.Trim() : ""; }
         private static List<Button> WinButtons(UICanvas w) => w ? w.GetComponentsInChildren<Button>(false).ToList() : new List<Button>();
@@ -697,7 +702,7 @@ namespace ToolkitSelfTest
         }
 
         private static UIPlayerBasedSandBoxMenuCanvas CanvasFor(PlayerController pc)
-            => FindObjectsOfType<UIPlayerBasedSandBoxMenuCanvas>(true).FirstOrDefault(c => c && c.GetPlayerController() == pc && c.bOpen && c.gameObject.activeInHierarchy);
+            => UnityEngine.Object.FindObjectsOfType<UIPlayerBasedSandBoxMenuCanvas>(true).FirstOrDefault(c => c && c.GetPlayerController() == pc && c.bOpen && c.gameObject.activeInHierarchy);
 
         // The mods menu's rows as drawn (kit pages make no game buttons): ModdingToolkit.Testing's KitProbe.
         private static List<KitProbeRow> Rows(ModPlayer p) => KitProbe.Rows(p).ToList();
@@ -1105,7 +1110,7 @@ namespace ToolkitSelfTest
             yield return Shot("console-open");
 
             // config: read, write, read back, restore, on a toolkit bool.
-            var tk = BepInEx.Bootstrap.Chainloader.PluginInfos["cwan.moddingtoolkit"].Instance;
+            var tk = (BaseUnityPlugin)PluginInstance("cwan.moddingtoolkit");
             var label = tk.Config[new ConfigDefinition("Display", "ShowModdedLabel")] as ConfigEntry<bool>;
             Check("config: the toolkit's Display.ShowModdedLabel entry exists", label != null);
             if (label != null)

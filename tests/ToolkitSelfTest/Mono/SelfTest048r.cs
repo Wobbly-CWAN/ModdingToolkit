@@ -2,6 +2,9 @@
 // game delivers the host's own RPCs to itself at once (HawkSendMessage -> OnReadMessage(me) -> InvokeRPC ->
 // InvokeRPC_Internal), so a probe RPC registered on the player's network object goes through the hook on the spot.
 // Guards can't be removed, so each one checks rpcLive and stays inert after the section.
+// Steam only: the probe's handler is a managed (HawkNetReader, HawkRPCInfo) delegate, which Il2CppInterop can't convert on
+// Game Pass (HawkRPCInfo is a small struct with a reference field). SelfTest048g.cs runs the same checks on a game handler
+// on both editions; Il2Cpp/SelfTest048r.Il2Cpp.cs skips this section there.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -59,8 +62,10 @@ namespace ToolkitSelfTest
             var me = no.GetMe();
             var probe = pc.gameObject.AddComponent<RpcProbe>();
             var other = pc.gameObject.AddComponent<RpcProbeOther>();
+#pragma warning disable CWAN004 // Steam-only file: a managed handler is the point here (SelfTest048g.cs uses a game handler)
             byte idx = no.RegisterRPC(probe.ProbeRpc);
             byte idxOther = no.RegisterRPC(other.ProbeRpc);
+#pragma warning restore CWAN004
 
             // Two guards on one handler, each reading the request from its start, plus one that throws on demand.
             bool g1 = ModRpc.Guard<RpcProbe>("ProbeRpc", (b, call) =>
@@ -152,13 +157,13 @@ namespace ToolkitSelfTest
                 // 7. Send on a component without a network object.
                 var lone = new GameObject("ST rpc lone");
                 try { Check("rpc: Send on a behaviour without a network object returns false", !ModRpc.Send(lone.transform, 0, ModRpcTarget.All)); }
-                finally { Destroy(lone); }
+                finally { UnityEngine.Object.Destroy(lone); }
             }
             finally
             {
                 rpcLive = false; rpcDrop = false; rpcGuardThrows = false;
-                if (probe) Destroy(probe);
-                if (other) Destroy(other);
+                if (probe) UnityEngine.Object.Destroy(probe);
+                if (other) UnityEngine.Object.Destroy(other);
             }
             yield return null;
 

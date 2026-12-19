@@ -1,0 +1,111 @@
+// Game Pass build of the self-test's edition-specific game calls (IL2CPP: the game's lists, delegates and System.Type
+// arguments are Il2CppSystem types, and game interfaces are generated classes). Mono/StGame.Mono.cs has the same names for
+// Steam.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppInterop.Runtime.Runtime;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.EventSystems;
+
+namespace ToolkitSelfTest
+{
+    internal static class StGame
+    {
+        /// <summary>This build is the Game Pass one.</summary>
+        internal static bool GamePass => true;
+
+        /// <summary>Registers the self-test's own components with IL2CPP, before anything adds one.</summary>
+        internal static void RegisterTypes() => Il2CppInterop.Runtime.Injection.ClassInjector.RegisterTypeInIl2Cpp<SelfTestSeat>();
+
+        /// <summary>A managed copy of the game's list (empty for null).</summary>
+        internal static List<T> Items<T>(Il2CppSystem.Collections.Generic.List<T> list)
+        {
+            var r = new List<T>();
+            if (list == null) return r;
+            for (int i = 0; i < list.Count; i++) r.Add(list[i]);
+            return r;
+        }
+
+        internal static List<T> Items<T>(Il2CppSystem.Collections.Generic.IList<T> list)
+        {
+            var r = new List<T>();
+            if (list == null) return r;
+            int n = list.Cast<Il2CppSystem.Collections.Generic.ICollection<T>>().Count;
+            for (int i = 0; i < n; i++) r.Add(list[i]);
+            return r;
+        }
+
+        internal static List<T> Items<T>(Il2CppSystem.Collections.Generic.IEnumerable<T> items)
+        {
+            var r = new List<T>();
+            if (items == null) return r;
+            var e = items.GetEnumerator();
+            var walk = e.Cast<Il2CppSystem.Collections.IEnumerator>();
+            while (walk.MoveNext()) r.Add(e.Current);
+            return r;
+        }
+
+        /// <summary>A transform's children, in order (a Transform isn't enumerable through the interop).</summary>
+        internal static IEnumerable<Transform> Children(Transform t)
+        {
+            for (int i = 0; i < t.childCount; i++) yield return t.GetChild(i);
+        }
+
+        internal static GameObject NewObject(string name, params Type[] components)
+            => new GameObject(name, new Il2CppReferenceArray<Il2CppSystem.Type>(components.Select(Il2CppType.From).ToArray()));
+
+        /// <summary>A managed callback as a UnityAction (a button's onClick).</summary>
+        internal static UnityAction Ui(Action a) => DelegateSupport.ConvertDelegate<UnityAction>(a);
+
+        internal static Component GetComponent(Component on, Type t) => on.GetComponent(Il2CppType.From(t));
+
+        // One IL2CPP object per managed owner, alive as long as the owner: the game compares its keys by reference.
+        private static readonly ConditionalWeakTable<object, Il2CppSystem.Object> keys = new ConditionalWeakTable<object, Il2CppSystem.Object>();
+
+        /// <summary>A managed object as a key the game stores.</summary>
+        internal static Il2CppSystem.Object Key(object o)
+            => o == null ? null : o as Il2CppSystem.Object ?? keys.GetValue(o, _ => new Il2CppSystem.Object());
+
+        /// <summary>
+        /// A value read from a game field of an interface type, as the object itself: the pooled wrapper of its real class (or
+        /// an injected type's own object). The interface-typed getter returns a separate wrapper of the interface class.
+        /// </summary>
+        internal static object Real(object o)
+            => o is Il2CppObjectBase b && b.Pointer != IntPtr.Zero ? Il2CppObjectPool.Get<Il2CppSystem.Object>(b.Pointer) : o;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void SetActiveSlot(Action<SaveSlotInfoData> then, int slot)
+            => SaveGameManager.Instance.SetActiveSlot(DelegateSupport.ConvertDelegate<Il2CppSystem.Action<SaveSlotInfoData>>(then), slot);
+
+        internal static List<RaycastResult> RaycastAll(EventSystem es, PointerEventData data)
+        {
+            var hits = new Il2CppSystem.Collections.Generic.List<RaycastResult>();
+            es.RaycastAll(data, hits);
+            return Items(hits);
+        }
+
+        /// <summary>A managed exception's text (Unity's own formatter takes IL2CPP exceptions only).</summary>
+        internal static string ExceptionText(Exception e) => e?.ToString() ?? "";
+
+        /// <summary>Listens to Unity's log; pass the result to <see cref="UnhookUnityLog"/>.</summary>
+        internal static object HookUnityLog(Action<string, string, LogType> handler)
+        {
+            var cb = DelegateSupport.ConvertDelegate<Application.LogCallback>(handler);
+            Application.add_logMessageReceived(cb);
+            return cb;
+        }
+
+        internal static void UnhookUnityLog(object token) => Application.remove_logMessageReceived((Application.LogCallback)token);
+
+        /// <summary>The interactor's RequestEnter with the action it holds, as the game interface's wrapper.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void RequestEnter(PlayerControllerInteractor it, object action)
+            => it.RequestEnter(action is Il2CppObjectBase b && b.Pointer != IntPtr.Zero ? b.TryCast<IActionEnterExitInteract>() : null);
+    }
+}

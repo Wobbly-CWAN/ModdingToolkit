@@ -45,10 +45,10 @@ namespace ToolkitSelfTest
         }
 
         private static UIPlayerBasedPromptBasicPrompt Basic(PlayerController pc) =>
-            AccessTools.Field(typeof(UIPlayerBasedPromptCanvas), "basicPrompt").GetValue(pc.GetPlayerBasedUI().GetUIPromptCanvas()) as UIPlayerBasedPromptBasicPrompt;
+            StFields.BasicPrompt(pc.GetPlayerBasedUI().GetUIPromptCanvas());
 
         private static HorizontalOrVerticalLayoutGroup Row(UIPlayerBasedPromptBasicPrompt b) =>
-            AccessTools.Field(typeof(UIPlayerBasedPromptBasicPrompt), "buttonLayout").GetValue(b) as HorizontalOrVerticalLayoutGroup;
+            StFields.ButtonRow(b);
 
         /// <summary>The prompt's live buttons (old ones wait a frame for Destroy, so they're skipped by count).</summary>
         private static List<Button> PromptButtons(UIPlayerBasedPromptBasicPrompt b, int n)
@@ -65,7 +65,7 @@ namespace ToolkitSelfTest
         private void CheckAboveMinimap(string what, PlayerController pc)
         {
             var view = View(pc);
-            var comp = view ? view.GetComponent(NView) : null;
+            var comp = view ? StGame.GetComponent(view, NView) : null;
             bool fromMinimap = comp != null && (bool)AccessTools.Property(NView, "FromMinimap").GetValue(comp);
             float baseY = comp != null ? (float)AccessTools.Property(NView, "BaseY").GetValue(comp) : -1f;
             var mm = pc.GetPlayerBasedUI()?.GetComponentInChildren<UIGameplayMinimap>(true)?.transform as RectTransform;
@@ -98,7 +98,7 @@ namespace ToolkitSelfTest
             Check("notify: Available, 8 feed lines, prompts take 8 choices", ModNotify.Available && ModNotify.FeedLines == 8 && ModNotify.MaxChoices == 8,
                 $"available {ModNotify.Available}, lines {ModNotify.FeedLines}, choices {ModNotify.MaxChoices}");
             if (!ModNotify.Available) yield break;
-            var toolkit = Chainloader.PluginInfos.TryGetValue("cwan.moddingtoolkit", out var ti) ? ti.Instance : null;
+            var toolkit = PluginInstance("cwan.moddingtoolkit") as BaseUnityPlugin;
 
             // ---- the feed, centre and headline ----
             var r = ModNotify.Show(this, p1, ModNotifyPlace.Feed, "Feed line one");
@@ -134,7 +134,7 @@ namespace ToolkitSelfTest
             ModNotify.Show(this, p1, ModNotifyPlace.UpperCenter, "Waiting for players", new ModNotifyOptions { Seconds = 0f });
             yield return new WaitForSecondsRealtime(4.6f);
             Check("notify: Seconds 0 stays past the default", Shown(pc, "Upper center") == "Waiting for players", Shown(pc, "Upper center"));
-            if (toolkit) ModNotify.Clear(toolkit, p1, ModNotifyPlace.UpperCenter);
+            if (toolkit != null) ModNotify.Clear(toolkit, p1, ModNotifyPlace.UpperCenter);
             yield return Frames(2);
             Check("notify: Clear by another mod leaves this mod's text", Shown(pc, "Upper center") == "Waiting for players", Shown(pc, "Upper center"));
             var cr = ModNotify.Clear(this, p1, ModNotifyPlace.UpperCenter);
@@ -262,7 +262,7 @@ namespace ToolkitSelfTest
             var h2 = ModNotify.Prompt(this, p1, "Second", "", new[] { "C", "D" }, a => second = a);
             yield return WaitFor(() => basic.IsShowing(), 3f);
             yield return Frames(2);
-            var titleTx = AccessTools.Field(typeof(UIPlayerBasedPromptBasicPrompt), "titleText").GetValue(basic) as TMP_Text;
+            var titleTx = StFields.PromptTitle(basic);
             Check("prompt: a second prompt waits while the first shows", titleTx?.text == "First" && h2.Active && second == null, $"title {titleTx?.text}");
             h1.Close();
             yield return WaitFor(() => titleTx.text == "Second" && basic.IsShowing(), 4f);

@@ -118,7 +118,7 @@ namespace ToolkitSelfTest
             {
                 if (!ReInput.isReady) return "-";
                 var parts = new List<string>();
-                foreach (var p in ReInput.players.Players)
+                foreach (var p in StGame.Items(ReInput.players.Players))
                 {
                     if (p == null || (p.controllers.joystickCount == 0 && !p.controllers.hasKeyboard && !p.controllers.hasMouse)) continue;
                     parts.Add($"{p.id}: last {Ctl047(p.controllers.GetLastActiveController())} (kb {p.controllers.hasKeyboard}, mouse {p.controllers.hasMouse}, pads {p.controllers.joystickCount})");
@@ -142,12 +142,12 @@ namespace ToolkitSelfTest
             Try047(s, "main menu canvases", MenuCanvases047);
             Try047(s, "event systems", () =>
             {
-                var all = FindObjectsOfType<EventSystem>();
+                var all = UnityEngine.Object.FindObjectsOfType<EventSystem>();
                 return $"{all.Length} active: " + string.Join(", ", all.Select(e => e.name + (e.enabled ? "" : " (off)")));
             });
             Try047(s, "toolkit canvases", () =>
             {
-                var ours = FindObjectsOfType<Canvas>().Where(c => c && c.isRootCanvas && (c.name.Contains("(ModdingToolkit)") || c.name.StartsWith("Kit window:"))).ToList();
+                var ours = UnityEngine.Object.FindObjectsOfType<Canvas>().Where(c => c && c.isRootCanvas && (c.name.Contains("(ModdingToolkit)") || c.name.StartsWith("Kit window:"))).ToList();
                 return ours.Count == 0 ? "none showing" : string.Join(", ", ours.Select(c => $"{c.name} order {c.sortingOrder}{(c.GetComponent<GraphicRaycaster>() ? " takes clicks" : "")}"));
             });
         }
@@ -194,7 +194,7 @@ namespace ToolkitSelfTest
             try { return CesLockCount047(ces).ToString(); } catch { return "?"; }
         }
 
-        private static int CesLockCount047(ConstantEventSystem ces) => ces.lockInputHandles == null ? 0 : ces.lockInputHandles.Count(h => h != null);
+        private static int CesLockCount047(ConstantEventSystem ces) => ces.lockInputHandles == null ? 0 : StGame.Items(ces.lockInputHandles).Count(h => h != null);
 
         private static string LocalPlayers047()
         {
@@ -223,13 +223,13 @@ namespace ToolkitSelfTest
             bool need = OnMainMenu && (!_iwMain || !_iwWorld);
             if (!need && _iwMods) return;
             _iwFindAt = Time.unscaledTime;
-            if (OnMainMenu && !_iwMain) _iwMain = FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
-            if (OnMainMenu && !_iwWorld) _iwWorld = FindObjectsOfType<UIMainMenuWorldCanvas>(true).FirstOrDefault(m => m);
+            if (OnMainMenu && !_iwMain) _iwMain = UnityEngine.Object.FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
+            if (OnMainMenu && !_iwWorld) _iwWorld = UnityEngine.Object.FindObjectsOfType<UIMainMenuWorldCanvas>(true).FirstOrDefault(m => m);
             if (OnMainMenu && !_iwArcade) { try { _iwArcade = FindArcade047(); } catch { } }
-            if (!_iwMods) _iwMods = FindObjectsOfType<UICanvas>(true).FirstOrDefault(c => c && c.name == WindowName);
+            if (!_iwMods) _iwMods = UnityEngine.Object.FindObjectsOfType<UICanvas>(true).FirstOrDefault(c => c && c.name == WindowName);
         }
 
-        private static UICanvas FindArcade047() => FindObjectsOfType<UIMainMenuArcadeCanvas>(true).FirstOrDefault(m => m);   // not on every game version
+        private static UICanvas FindArcade047() => UnityEngine.Object.FindObjectsOfType<UIMainMenuArcadeCanvas>(true).FirstOrDefault(m => m);   // not on every game version
 
         private string MenuCanvases047()
         {
@@ -287,9 +287,7 @@ namespace ToolkitSelfTest
         {
             var es = EventSystem.current;
             if (!es) return null;
-            var hits = new List<RaycastResult>();
-            es.RaycastAll(new PointerEventData(es) { position = point }, hits);
-            return hits;
+            return StGame.RaycastAll(es, new PointerEventData(es) { position = point });
         }
 
         /// <summary>Every pad's elements away from rest (axes past 0.1, buttons down); <paramref name="all"/> lists every pad, else only active ones.</summary>
@@ -297,7 +295,7 @@ namespace ToolkitSelfTest
         {
             if (!ReInput.isReady) return "Rewired not ready";
             var parts = new List<string>();
-            foreach (var j in ReInput.controllers.Joysticks)
+            foreach (var j in StGame.Items(ReInput.controllers.Joysticks))
             {
                 if (j == null) continue;
                 var live = new List<string>();
@@ -318,15 +316,15 @@ namespace ToolkitSelfTest
         {
             if (!ReInput.isReady) return "Rewired not ready";
             var parts = new List<string>();
-            foreach (var p in ReInput.players.Players)
+            foreach (var p in StGame.Items(ReInput.players.Players))
             {
                 if (p == null) continue;
                 foreach (var type in new[] { ControllerType.Keyboard, ControllerType.Mouse, ControllerType.Joystick })
-                    foreach (var map in p.controllers.maps.GetAllMaps(type))
+                    foreach (var map in StGame.Items(p.controllers.maps.GetAllMaps(type)))
                     {
                         if (map == null) continue;
                         var ui = new List<string>();
-                        foreach (var a in map.AllMaps)
+                        foreach (var a in StGame.Items(map.AllMaps))
                         {
                             var act = ReInput.mapping.GetAction(a.actionId);
                             if (act == null || !act.name.StartsWith("UI", StringComparison.Ordinal)) continue;
@@ -351,7 +349,7 @@ namespace ToolkitSelfTest
                 if (ReInput.isReady)
                 {
                     bool pad = false, kbm = false;
-                    foreach (var p in ReInput.players.Players)
+                    foreach (var p in StGame.Items(ReInput.players.Players))
                     {
                         var c = p?.controllers.GetLastActiveController();
                         if (c == null) continue;
@@ -407,8 +405,8 @@ namespace ToolkitSelfTest
 
         private IEnumerator InputAfterWindowsCore047()
         {
-            var mm = FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
-            var wc = FindObjectsOfType<UIMainMenuWorldCanvas>(true).FirstOrDefault(c => c);
+            var mm = UnityEngine.Object.FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
+            var wc = UnityEngine.Object.FindObjectsOfType<UIMainMenuWorldCanvas>(true).FirstOrDefault(c => c);
             var mods = Win();
             if (!mm || !wc || !mods || !ModHostSetup.Available) { Skip("input after the main-menu windows", "not on this game"); yield break; }
             yield return WaitFor(() => !LoadingUp(), 60f);
@@ -508,8 +506,8 @@ namespace ToolkitSelfTest
             Check("input: the game's main-menu event system has no input lock", locks == 0, locks.ToString());
             var es = EventSystem.current;
             Check("input: the current event system is the game's, enabled", es && ces && es.gameObject == ces.gameObject && es.isActiveAndEnabled, es ? es.name : "none");
-            Check("input: no kit window's objects are left", !FindObjectsOfType<Canvas>(true).Any(c => c && c.name.StartsWith("Kit window:")),
-                string.Join(", ", FindObjectsOfType<Canvas>(true).Where(c => c && c.name.StartsWith("Kit window:")).Select(c => c.name)));
+            Check("input: no kit window's objects are left", !UnityEngine.Object.FindObjectsOfType<Canvas>(true).Any(c => c && c.name.StartsWith("Kit window:")),
+                string.Join(", ", UnityEngine.Object.FindObjectsOfType<Canvas>(true).Where(c => c && c.name.StartsWith("Kit window:")).Select(c => c.name)));
             var play = mm.GetComponentsInChildren<Button>(false).FirstOrDefault(b => Enumerable.Range(0, b.onClick.GetPersistentEventCount()).Any(i => b.onClick.GetPersistentMethodName(i) == "OnPlayButtonClicked"));
             if (!ClickedByHand047("input: the main page shows and takes input"))
                 Check("input: the main page shows and takes input (no group muted)", Shown047(mm) && Group047(mm.gameObject) == "", Group047(mm.gameObject));
@@ -548,7 +546,7 @@ namespace ToolkitSelfTest
             {
                 Info($"main page: the World page's Back didn't bring it (main {Shown047(mm)}, world {Shown047(wc)}); swapping the pages by hand");
                 if (wc) wc.Hide();
-                var canvas = FindObjectsOfType<UIMainMenuCanvas>(true).FirstOrDefault(c => c);
+                var canvas = UnityEngine.Object.FindObjectsOfType<UIMainMenuCanvas>(true).FirstOrDefault(c => c);
                 if (canvas) canvas.Show();
                 if (mm) mm.Show();
                 yield return WaitFor(Done, 3f);

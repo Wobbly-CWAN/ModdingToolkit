@@ -29,14 +29,14 @@ namespace ToolkitSelfTest
         /// <summary>The open Tab menu's canvas group takes input and shows (or there's no group: nothing muted it).</summary>
         private static bool MenuGroupLive047()
         {
-            var c = FindObjectsOfType<UIPlayerBasedSandBoxMenuCanvas>().FirstOrDefault(x => x && x.gameObject.activeInHierarchy);
+            var c = UnityEngine.Object.FindObjectsOfType<UIPlayerBasedSandBoxMenuCanvas>().FirstOrDefault(x => x && x.gameObject.activeInHierarchy);
             var g = c ? c.GetComponent<CanvasGroup>() : null;
             return c && (!g || (g.interactable && g.blocksRaycasts && g.alpha > 0.99f));
         }
 
         private static string MenuGroupText047()
         {
-            var c = FindObjectsOfType<UIPlayerBasedSandBoxMenuCanvas>().FirstOrDefault(x => x && x.gameObject.activeInHierarchy);
+            var c = UnityEngine.Object.FindObjectsOfType<UIPlayerBasedSandBoxMenuCanvas>().FirstOrDefault(x => x && x.gameObject.activeInHierarchy);
             var g = c ? c.GetComponent<CanvasGroup>() : null;
             return !c ? "no menu canvas" : !g ? "no group" : $"interactable {g.interactable}, raycasts {g.blocksRaycasts}, alpha {g.alpha}";
         }
@@ -101,10 +101,10 @@ namespace ToolkitSelfTest
         {
             Check("custom game: ModHostSetup.Available on this game", ModHostSetup.Available);
             Check("custom game: no custom session on the main menu at start", ModHostSetup.Current == null && !ModHostSetup.IsCustomSession);
-            var wc = FindObjectsOfType<UIMainMenuWorldCanvas>(true).FirstOrDefault(c => c);
+            var wc = UnityEngine.Object.FindObjectsOfType<UIMainMenuWorldCanvas>(true).FirstOrDefault(c => c);
             Check("custom game: the World page (UIMainMenuWorldCanvas) is there", wc);
             if (!wc || !ModHostSetup.Available) yield break;
-            var mm = FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
+            var mm = UnityEngine.Object.FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
             bool mmShown = mm && mm.gameObject.activeInHierarchy;
             // Go to the World page as the player does (the main page's Play World: the camera moves, the pages swap).
             bool navigated = false;

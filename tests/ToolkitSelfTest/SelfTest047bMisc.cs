@@ -72,7 +72,7 @@ namespace ToolkitSelfTest
         /// <summary>A plain Unity button in a custom block, from <paramref name="x0"/> to <paramref name="x1"/> of its width.</summary>
         private static Button StButton(RectTransform parent, string name, float x0, float x1, Action click, float y0 = 0f, float y1 = 1f)
         {
-            var go = new GameObject(name, typeof(RectTransform));
+            var go = StGame.NewObject(name, typeof(RectTransform));
             go.layer = parent.gameObject.layer;
             var rt = (RectTransform)go.transform;
             rt.SetParent(parent, false);
@@ -83,8 +83,8 @@ namespace ToolkitSelfTest
             var b = go.AddComponent<Button>();
             b.targetGraphic = img;
             var cb = b.colors; cb.selectedColor = cb.highlightedColor = new Color(1f, 0.9f, 0.3f, 1f); b.colors = cb;
-            b.onClick.AddListener(() => click());
-            var t = new GameObject("Text", typeof(RectTransform));
+            b.onClick.AddListener(StGame.Ui(() => click()));
+            var t = StGame.NewObject("Text", typeof(RectTransform));
             t.layer = go.layer;
             var trt = (RectTransform)t.transform;
             trt.SetParent(rt, false);
@@ -108,8 +108,8 @@ namespace ToolkitSelfTest
 
         private IEnumerator MainMenuConfirmChecks047b()
         {
-            var wc = FindObjectsOfType<UIMainMenuWorldCanvas>(true).FirstOrDefault(c => c);
-            var mm = FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
+            var wc = UnityEngine.Object.FindObjectsOfType<UIMainMenuWorldCanvas>(true).FirstOrDefault(c => c);
+            var mm = UnityEngine.Object.FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
             if (!wc || !ModHostSetup.Available) { Skip("main menu confirm: the custom game window", "not on this game"); yield break; }
             bool navigated = false;
             if (mm && mm.gameObject.activeInHierarchy)
@@ -230,7 +230,7 @@ namespace ToolkitSelfTest
             p.AddCustom("st-canvas", 60f, rt =>
             {
                 _cCanvasCreates++;
-                var child = new GameObject("ST nested canvas", typeof(RectTransform));
+                var child = StGame.NewObject("ST nested canvas", typeof(RectTransform));
                 child.transform.SetParent(rt, false);
                 child.AddComponent<Canvas>();
                 child.AddComponent<GraphicRaycaster>();
@@ -375,7 +375,7 @@ namespace ToolkitSelfTest
                 var pc = p?.GameController as PlayerController;
                 var gen = pc ? pc.GetPlayerBasedUI()?.GetUIGameplayCanvas()?.GetGenericCanvas() : null;
                 if (!gen) return;
-                if (show) gen.ShowMoney(handle); else gen.HideMoney(handle);
+                if (show) gen.ShowMoney(StGame.Key(handle)); else gen.HideMoney(StGame.Key(handle));
             }
             catch (Exception e) { Info("money HUD: showing it failed: " + e.Message); }
         }
@@ -533,7 +533,7 @@ namespace ToolkitSelfTest
         private bool _rvGrid;
         private readonly List<string> _rvMade = new List<string>();
 
-        private static void Mark047b(RectTransform rt, string name) { var go = new GameObject(name, typeof(RectTransform)); go.transform.SetParent(rt, false); }
+        private static void Mark047b(RectTransform rt, string name) { var go = StGame.NewObject(name, typeof(RectTransform)); go.transform.SetParent(rt, false); }
 
         private void ReviewPage047b(MenuPage p)
         {

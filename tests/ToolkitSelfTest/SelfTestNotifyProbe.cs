@@ -24,7 +24,7 @@ namespace ToolkitSelfTest
             if (pc == null) { Info("probe: no local player"); yield break; }
             var pbui = pc.GetPlayerBasedUI();
             var promptCanvas = pbui.GetUIPromptCanvas();
-            var basic = AccessTools.Field(typeof(UIPlayerBasedPromptCanvas), "basicPrompt").GetValue(promptCanvas) as Component;
+            Component basic = StFields.BasicPrompt(promptCanvas);
             Info($"probe: screen {Screen.width}x{Screen.height}; basic prompt {(basic ? basic.name : "none")}");
             Info("probe: prompt canvas scaler " + Scaler(promptCanvas.GetComponentInParent<Canvas>()));
 
@@ -62,7 +62,7 @@ namespace ToolkitSelfTest
                     foreach (var p in LocalPcs())
                         p.GetPlayerBasedUI().GetUIPromptCanvas().ShowPrompt("Vote: the next race", desc, eight.Select(t => new PromptButtonAction(t, null)).ToArray());
                     yield return new WaitForSecondsRealtime(1.5f);
-                    var b0 = AccessTools.Field(typeof(UIPlayerBasedPromptCanvas), "basicPrompt").GetValue(LocalPcs()[0].GetPlayerBasedUI().GetUIPromptCanvas()) as Component;
+                    Component b0 = StFields.BasicPrompt(LocalPcs()[0].GetPlayerBasedUI().GetUIPromptCanvas());
                     Info($"probe: --- prompt with 8 choices, {players} players, player 1 ---\n" + Dump(b0.transform, 0, 4));
                     yield return Shot($"probe-prompt-8-split{players}");
                     foreach (var p in LocalPcs()) p.GetPlayerBasedUI().GetUIPromptCanvas().HidePrompt();

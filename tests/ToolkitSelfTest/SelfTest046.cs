@@ -65,8 +65,8 @@ namespace ToolkitSelfTest
                     t.SetPixel(x, y, d < 14f ? new Color(1f, 0.78f, 0.1f, 1f) : new Color(0f, 0f, 0f, 0f));
                 }
             t.Apply();
-            var bytes = t.EncodeToPNG();
-            Destroy(t);
+            byte[] bytes = ImageConversion.EncodeToPNG(t);
+            UnityEngine.Object.Destroy(t);
             return bytes;
         }
 
@@ -106,7 +106,7 @@ namespace ToolkitSelfTest
         }
 
         private static List<string> GameRows(UIPlayerBasedSandBoxMenuCanvas c)
-            => c && c.textMenu ? c.textMenu.menuButtons.Where(b => b && b.gameObject.activeInHierarchy).Select(b => b.titleText ? b.titleText.text : "").ToList() : new List<string>();
+            => c && c.textMenu ? StGame.Items(c.textMenu.menuButtons).Where(b => b && b.gameObject.activeInHierarchy).Select(b => b.titleText ? b.titleText.text : "").ToList() : new List<string>();
 
         private IEnumerator OpenMenu(ModPlayer player)
         {

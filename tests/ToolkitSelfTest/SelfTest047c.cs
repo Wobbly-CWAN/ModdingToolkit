@@ -81,7 +81,7 @@ namespace ToolkitSelfTest
         private static bool GamePadMove(GameObject row, int dir)
         {
             if (!row) return false;
-            var es = FindObjectsOfType<PlayerEventSystem>().FirstOrDefault(e => e && e.GetSelected() == row);
+            var es = UnityEngine.Object.FindObjectsOfType<PlayerEventSystem>().FirstOrDefault(e => e && e.GetSelected() == row);
             var onMove = HarmonyLib.AccessTools.Method(typeof(PlayerEventSystem), "OnMove", new[] { typeof(Selectable), typeof(AxisEventData), typeof(AxisEventData) });
             if (!es || onMove == null) return false;
             var e1 = new AxisEventData(EventSystem.current) { moveDir = dir < 0 ? MoveDirection.Left : MoveDirection.Right, moveVector = new Vector2(dir, 0f) };

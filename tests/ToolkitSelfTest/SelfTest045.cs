@@ -111,7 +111,7 @@ namespace ToolkitSelfTest
         // ModUI.CloneButton on the main menu, beside the toolkit's own Mods button (cloned from the game's Options button).
         private IEnumerator CloneButtonChecks045()
         {
-            var mm = FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
+            var mm = UnityEngine.Object.FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
             var mods = mm ? FindButton(mm.transform.root, "Mods") : null;
             if (!mods) { Check("clone button: the main menu's Mods button is there to work beside", false); yield break; }
             // The cloner's rule: a button alone in a holder that sits in a layout is cloned with its holder.
@@ -129,7 +129,7 @@ namespace ToolkitSelfTest
             Check("clone button: no source gives an inactive handle with an Error, no throw", !bad.Active && bad.Button == null && bad.Error != null, $"{bad}");
 
             // Manual: where the source is, nothing else changes.
-            var before = unit.parent.Cast<Transform>().OfType<RectTransform>().ToDictionary(t => t, t => t.anchoredPosition);
+            var before = StGame.Children(unit.parent).OfType<RectTransform>().ToDictionary(t => t, t => t.anchoredPosition);
             var srcNav = source.navigation;
             int clicks = 0;
             var h = ModUI.CloneButton(this, source, "Self-test manual", () => clicks++, ModUIPlacement.Manual);
@@ -387,6 +387,13 @@ namespace ToolkitSelfTest
         // toolkit's ModGraphics finalizer is on that method.
         private IEnumerator TraceChecks045()
         {
+            if (StGame.GamePass)
+            {
+                // BepInEx 6's detours catch every exception a patched method throws, so none reaches the game's caller (the
+                // toolkit's PassOn logs and swallows there): nothing to keep a trace for.
+                Skip("trace: a game exception passes the toolkit's finalizer with its trace", "Game Pass: exceptions never leave a patched method");
+                yield break;
+            }
             var sgm = SaveGameManager.Instance;
             if (sgm == null) { Check("trace: a SaveGameManager", false); yield break; }
             Info($"trace: the toolkit's ApplyAllSettings finalizer is {(ModGraphics.Available ? "on" : "off (nothing to pass on)")}");
@@ -399,7 +406,7 @@ namespace ToolkitSelfTest
             Check("trace: the game's exception still reaches the caller, same type", got is TraceCheckException, got?.GetType().Name ?? "nothing thrown");
             string st = got?.StackTrace ?? "", first = st.Split('\n').FirstOrDefault()?.Trim() ?? "";
             Check("trace: its stack trace starts where it was thrown", first.Contains(nameof(TraceCheckThrower)), first);
-            string logged = got == null ? "" : StackTraceUtility.ExtractStringFromException(got);
+            string logged = got == null ? "" : StGame.ExceptionText(got);
             Check("trace: and Unity's log text has that frame", logged.Contains(nameof(TraceCheckThrower)), logged.Split('\n').Skip(1).FirstOrDefault()?.Trim());
             sgm.ApplyAllSettings();   // once more without the thrower, so every handler has run on the current settings
             yield return Frames(2);

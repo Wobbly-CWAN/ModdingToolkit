@@ -286,7 +286,7 @@ namespace ToolkitSelfTest
             Check("ToolkitMod's automatic patches: one failure removes all of them", dg != null && !dg.Active && T5() == 5 && dg.Harmony.Id == Guid + ".defaulttest", $"{dg}; T5 {T5()}");
 
             // A released mod on the default group: PAE 1.0.0, deployed beside the self-test by the run script.
-            if (Chainloader.PluginInfos.TryGetValue(PaeGuid, out var pae) && pae.Instance is ToolkitMod paeMod)
+            if (PluginInstance(PaeGuid) is ToolkitMod paeMod)
             {
                 var groups = ModPatches.Of(paeMod);
                 Check("released PAE: its automatic patches are one group that's on", groups.Count == 1 && groups[0].Active && paeMod.PatchesActive, string.Join("; ", groups));
@@ -298,9 +298,8 @@ namespace ToolkitSelfTest
 
             // The status shows up in the console's mods command.
             var lines = new List<string>();
-            Application.LogCallback grab = (msg, st, type) => lines.Add(msg);
-            Application.logMessageReceived += grab;
-            try { DebugLogConsole.ExecuteCommand("mods"); } finally { Application.logMessageReceived -= grab; }
+            var grab = StGame.HookUnityLog((msg, st, type) => lines.Add(msg));
+            try { DebugLogConsole.ExecuteCommand("mods"); } finally { StGame.UnhookUnityLog(grab); }
             string all = string.Join("\n", lines);
             Check("mods command: lists the groups that are off, with the reason", all.Contains("off: ST bad") && all.Contains("NoSuchMethod") && all.Contains("off: ST parent > ST child"), all.Length > 600 ? all.Substring(0, 600) : all);
             Check("mods command: doesn't list groups that are on", !all.Contains("off: ST good") && !all.Contains("off: ST parent ("));

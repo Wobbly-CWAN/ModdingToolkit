@@ -20,9 +20,6 @@ namespace ToolkitSelfTest
 
     public partial class SelfTest
     {
-        private static readonly FieldInfo NearbyField = AccessTools.Field(typeof(PlayerControllerInteractor), "nearbyAction");
-        private static readonly FieldInfo RequestingField = AccessTools.Field(typeof(PlayerControllerInteractor), "bRequestEnterExit");
-        private static readonly MethodInfo RequestEnterMethod = AccessTools.Method(typeof(PlayerControllerInteractor), "RequestEnter", new[] { typeof(IActionEnterExitInteract) });
         private static string _lastPrompt;
         // The band and rim test colours: magenta and cyan unless the scene has them (1.1's has cyan); picked from a baseline shot.
         private static Color Magenta = new Color(1f, 0f, 1f), Cyan = new Color(0f, 1f, 1f);
@@ -51,11 +48,19 @@ namespace ToolkitSelfTest
         private static string InteractorState(PlayerController pc)
         {
             var it = pc.GetPlayerControllerInteractor();
-            string F(string name) { var f = AccessTools.Field(typeof(PlayerControllerInteractor), name); var v = f?.GetValue(it); return f == null ? "?" : v is bool bv ? bv.ToString() : (v != null && !(v is UnityEngine.Object o && !o)).ToString(); }
-            return $"(local id {pc.GetLocalPlayerid()}: rewired {F("player")}, ui {F("playerBasedUI")}, input {F("bInteratorInputEnabled")}, allowed {it.IsAllowedToActionInteract()}, entered {it.HasEnteredAction()}, nearby {NearbyName(pc)})";
+            string F(bool? v) => v?.ToString() ?? "?";
+            return $"(local id {pc.GetLocalPlayerid()}: rewired {F(StFields.Try(() => StFields.HasRewiredPlayer(it)))}, ui {F(StFields.Try(() => StFields.HasUi(it)))}, input {F(StFields.Try(() => StFields.InputEnabled(it)))}, allowed {it.IsAllowedToActionInteract()}, entered {it.HasEnteredAction()}, nearby {NearbyName(pc)})";
         }
 
-        private static object Nearby(PlayerController pc) => NearbyField.GetValue(pc.GetPlayerControllerInteractor());
+        private static object Nearby(PlayerController pc) => StFields.Nearby(pc.GetPlayerControllerInteractor());
+
+        /// <summary>The interactor's members the checks use: false when one is missing on this game version.</summary>
+        private static bool InteractorMembers(PlayerController pc)
+        {
+            var it = pc.GetPlayerControllerInteractor();
+            try { StFields.Nearby(it); StFields.Requesting(it); StFields.ScanTime(it); return true; }
+            catch (MissingMemberException) { return false; }
+        }
         private static bool NearbyIs(PlayerController pc, GameObject go) => Nearby(pc) is Component c && c && c.gameObject == go;
         private static string NearbyName(PlayerController pc) => Nearby(pc) is Component c && c ? c.gameObject.name : "none";
 
@@ -116,8 +121,8 @@ namespace ToolkitSelfTest
         private static bool PressInteract(PlayerController pc)
         {
             var it = pc.GetPlayerControllerInteractor();
-            if (!it.IsActionEnterExitNear() || !it.IsAllowedToActionInteract() || (bool)RequestingField.GetValue(it)) return false;
-            RequestEnterMethod.Invoke(it, new[] { Nearby(pc) });
+            if (!it.IsActionEnterExitNear() || !it.IsAllowedToActionInteract() || StFields.Requesting(it)) return false;
+            StGame.RequestEnter(it, Nearby(pc));
             return true;
         }
 
@@ -175,7 +180,6 @@ namespace ToolkitSelfTest
             UnityEngine.Object.Destroy(shot);
         }
 
-        private static readonly FieldInfo ScanTimeField = AccessTools.Field(typeof(PlayerControllerInteractor), "updateActionsTime");
         private static readonly Type FeatureType = typeof(ModInteract).Assembly.GetType("ModdingToolkit.InteractFeature");
         private static readonly Color Green = new Color(0f, 1f, 0f);
 
@@ -318,9 +322,10 @@ namespace ToolkitSelfTest
             var c0 = ModCameras.All.FirstOrDefault();
             var pc = LocalPcs().FirstOrDefault();
             var p1 = Net.LocalPlayers.FirstOrDefault();
-            if (c0 == null || pc == null || p1 == null || NearbyField == null || RequestEnterMethod == null || RequestingField == null)
+            bool members = pc != null && InteractorMembers(pc);
+            if (c0 == null || pc == null || p1 == null || !members)
             {
-                Check("interact: a camera, player 1 and the interactor's members", false, $"camera {c0 != null}, controller {(bool)pc}, player {p1 != null}, fields {NearbyField != null}/{RequestingField != null}/{RequestEnterMethod != null}");
+                Check("interact: a camera, player 1 and the interactor's members", false, $"camera {c0 != null}, controller {(bool)pc}, player {p1 != null}, fields {members}");
                 yield break;
             }
             var cam = c0.Camera;
@@ -473,19 +478,19 @@ namespace ToolkitSelfTest
                 yield return Frames(2);
                 CheckStill(pc, boxAt, "interact: a use runs onUse once, with player 1", pressed && uses == 1 && user != null && user.Equals(p1) && user.IsLocal && user.LocalIndex == 0,
                     $"pressed {pressed}, uses {uses}, user {user}");
-                Check("interact: after a use the key isn't held (the game's pending request is cleared)", !(bool)RequestingField.GetValue(pc.GetPlayerControllerInteractor()));
+                Check("interact: after a use the key isn't held (the game's pending request is cleared)", !StFields.Requesting(pc.GetPlayerControllerInteractor()));
 
                 // two presses in one frame, CanUse turning false after the first: one use. Pressed in the frame of a fresh scan,
                 // so the game's cache (0.3 s) would hold the target through the next prompt update (0.1 s) without the toolkit's reset.
                 var it = pc.GetPlayerControllerInteractor();
-                yield return WaitFor(() => h.IsTargetedBy(p1) && (float)ScanTimeField.GetValue(it) == Time.time, 2f);
-                bool freshFrame = (float)ScanTimeField.GetValue(it) == Time.time;
+                yield return WaitFor(() => h.IsTargetedBy(p1) && StFields.ScanTime(it) == Time.time, 2f);
+                bool freshFrame = StFields.ScanTime(it) == Time.time;
                 mode = "once"; uses = 0;
                 var action = Nearby(pc);
                 if (NearbyIs(pc, box))
                 {
-                    RequestEnterMethod.Invoke(it, new[] { action });
-                    RequestEnterMethod.Invoke(it, new[] { action });
+                    StGame.RequestEnter(it, action);
+                    StGame.RequestEnter(it, action);
                 }
                 CheckStill(pc, boxAt, "interact: two presses on one scan, CanUse false after the first: onUse runs once", uses == 1, $"uses {uses}");
                 // the prompt doesn't come back on the stale scan
@@ -509,7 +514,7 @@ namespace ToolkitSelfTest
                     mode = "throw"; uses = 0;
                     PressOn(pc, box);
                     yield return Frames(2);
-                    bool held = (bool)RequestingField.GetValue(it);
+                    bool held = StFields.Requesting(it);
                     mode = "normal";
                     yield return WaitFor(() => h.IsTargetedBy(p1), 2f);
                     bool again = PressOn(pc, box);

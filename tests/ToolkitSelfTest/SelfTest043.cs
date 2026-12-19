@@ -14,14 +14,10 @@ namespace ToolkitSelfTest
 {
     public partial class SelfTest
     {
-        private static readonly FieldInfo RendererIcons = AccessTools.Field(typeof(MinimapIconRenderer), "icons");
-        private static readonly FieldInfo InfoTitle = AccessTools.Field(typeof(MinimapIconMapInfo), "title");
         private static ModMapIcon _menuIcon, _reloadIcon, _waitIcon;
         private static bool _waitHadMap;
         private static int _rendererBefore;
 
-        private static readonly FieldInfo IconInfoData = AccessTools.Field(typeof(MinimapIcon), "infoData");
-        private static readonly FieldInfo IconArea = AccessTools.Field(typeof(MinimapIcon), "areaHashCode");
 
         /// <summary>
         /// Every registered icon to map-icons-(label).tsv in the shots folder: what a mod listing the game's icons would see
@@ -47,13 +43,13 @@ namespace ToolkitSelfTest
                             if (!comps.Contains(n)) comps.Add(n);
                         }
                     string title = null; try { title = i.GetInfoData()?.GetTitle(); } catch (Exception) { }
-                    var asset = IconInfoData?.GetValue(i) as UnityEngine.Object;
+                    var asset = StFields.TryRef(() => StFields.InfoData(i));
                     var cat = i.GetMinimapCategory().ToString();
                     byCat[cat] = byCat.TryGetValue(cat, out var n0) ? n0 + 1 : 1;
                     var pos = i.GetIconTransform() ? i.GetIconTransform().position : go.transform.position;
                     rows.Add(string.Join("\t", go.scene.name + "/" + string.Join("/", path), cat, i.GetIconSprite() ? i.GetIconSprite().name : "-",
                         (title ?? "-").Replace("\t", " ").Replace("\n", " "), asset ? asset.name : "-", string.Join(",", comps),
-                        $"{pos.x:0},{pos.y:0},{pos.z:0}", i.GetPlayerVisibility().ToString(), i.IsGlobalVisible().ToString(), IconArea?.GetValue(i)?.ToString() ?? "?"));
+                        $"{pos.x:0},{pos.y:0},{pos.z:0}", i.GetPlayerVisibility().ToString(), i.IsGlobalVisible().ToString(), StFields.Try(() => StFields.Area(i))?.ToString() ?? "?"));
                 }
                 var dir = System.IO.Path.Combine(BepInEx.Paths.GameRootPath, GetType().Assembly.GetName().Name + "-shots");
                 System.IO.Directory.CreateDirectory(dir);
@@ -66,7 +62,10 @@ namespace ToolkitSelfTest
         private static MinimapIconRenderer MapRenderer() => UnityEngine.Object.FindObjectOfType<MinimapIconRenderer>();
 
         private static List<MinimapIcon> Registered() =>
-            MapRenderer() is MinimapIconRenderer r && r && RendererIcons != null ? (RendererIcons.GetValue(r) as List<MinimapIcon>) ?? new List<MinimapIcon>() : new List<MinimapIcon>();
+            MapRenderer() is MinimapIconRenderer r && r ? StFields.TryRef(() => StFields.Icons(r)) ?? new List<MinimapIcon>() : new List<MinimapIcon>();
+
+        /// <summary>The renderer's icon list can be read on this game version.</summary>
+        private static bool IconsReadable(MinimapIconRenderer r) => StFields.TryRef(() => StFields.Icons(r)) != null;
 
         /// <summary>The game's icon behind a handle: the registered one drawing this sprite (each test icon gets its own sprite).</summary>
         private static MinimapIcon GameIcon(Sprite s) => Registered().FirstOrDefault(i => i && i.GetIconSprite() == s);
@@ -140,9 +139,10 @@ namespace ToolkitSelfTest
             var pc = LocalPcs().FirstOrDefault();
             var p1 = Net.LocalPlayers.FirstOrDefault();
             var c0 = ModCameras.All.FirstOrDefault();
-            if (!renderer || pc == null || p1 == null || c0 == null || RendererIcons == null)
+            bool iconsField = renderer && IconsReadable(renderer);
+            if (!renderer || pc == null || p1 == null || c0 == null || !iconsField)
             {
-                Check("map: the renderer, player 1, its camera and the renderer's icon list", false, $"renderer {(bool)renderer}, controller {(bool)pc}, player {p1 != null}, camera {c0 != null}, field {RendererIcons != null}");
+                Check("map: the renderer, player 1, its camera and the renderer's icon list", false, $"renderer {(bool)renderer}, controller {(bool)pc}, player {p1 != null}, camera {c0 != null}, field {iconsField}");
                 yield break;
             }
             _rendererBefore = renderer.GetInstanceID();
@@ -194,8 +194,8 @@ namespace ToolkitSelfTest
             if (!icon) { h.Dispose(); yield break; }
             var info = icon.GetInfoData();
             Check("map: Gameplay category, the title for the full map's popup, shown to player 1",
-                icon.GetMinimapCategory() == MinimapCategory.Gameplay && info != null && InfoTitle?.GetValue(info) as string == "Self-test icon" && icon.IsVisible(pc) && h.IsShownTo(p1),
-                $"category {icon.GetMinimapCategory()}, title {(info != null ? InfoTitle?.GetValue(info) : "none")}, visible {icon.IsVisible(pc)}");
+                icon.GetMinimapCategory() == MinimapCategory.Gameplay && info != null && StFields.TryRef(() => StFields.Title(info)) == "Self-test icon" && icon.IsVisible(pc) && h.IsShownTo(p1),
+                $"category {icon.GetMinimapCategory()}, title {(info != null ? StFields.TryRef(() => StFields.Title(info)) : "none")}, visible {icon.IsVisible(pc)}");
             Check("map: Position reads where it was put", Flat(h.Position, at) < 0.01f, $"{h.Position} vs {at}");
             yield return new WaitForSecondsRealtime(1f);
             int[] shown = null;

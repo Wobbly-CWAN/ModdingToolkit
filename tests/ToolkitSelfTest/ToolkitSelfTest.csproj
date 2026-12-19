@@ -1,26 +1,26 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <!-- In-game self-test for ModdingToolkit. Uses only the toolkit's public API for its assertions. Never released.
-       Derives from the self-test kit (src/ModdingToolkit.Testing): build that first, without WobblyLifeDir
-       (dotnet build src/ModdingToolkit.Testing -c Release), and install it beside the test (tools/selftest/run.sh does).
-       Build: dotnet build tests/ToolkitSelfTest -c Release -p:WobblyLifeDir=<a game 1.2 copy with Wobbly Life_EOS_Data> (run-selftest.sh passes GAME_REF_COPY). -->
+<Project Sdk="WobblyCWAN.Sdk/0.2.0">
+  <!-- In-game self-test for ModdingToolkit, for both editions like the toolkit: net472 (Steam) and net6.0 (Game Pass).
+       Uses only the toolkit's public API for its assertions. Never released. Derives from the self-test kit
+       (src/ModdingToolkit.Testing): build the toolkit and the kit first (dotnet build src/ModdingToolkit.Testing -c Release),
+       then this (dotnet build tests/ToolkitSelfTest -c Release). Game references are WobblyLife.GameLibs (publicized) and
+       WobblyLife.Interop by default; -p:WobblyLifeDir=<a game 1.2 copy> compiles the Steam build against that copy instead.
+       Edition code lives in Mono/ and Il2Cpp/ (the SDK builds each folder for its edition only). -->
   <PropertyGroup>
-    <TargetFramework>net472</TargetFramework>
-    <LangVersion>latest</LangVersion>
     <AssemblyName>ToolkitSelfTest</AssemblyName>
     <RootNamespace>ToolkitSelfTest</RootNamespace>
     <Product>ToolkitSelfTest</Product>
     <Version>0.0.1</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Nullable>disable</Nullable>
+    <GenerateMyPluginInfo>false</GenerateMyPluginInfo>
     <NoWarn>$(NoWarn);BepInEx001</NoWarn>
-    <!-- Game files to compile against (read only): pass -p:WobblyLifeDir=<copy>. -->
-    <GameManaged>$(WobblyLifeDir)/Wobbly Life_EOS_Data/Managed</GameManaged>
-    <ToolkitDll Condition="'$(ToolkitDll)' == ''">$(MSBuildThisFileDirectory)../../src/ModdingToolkit/bin/Release/net472/ModdingToolkit.dll</ToolkitDll>
-    <KitDll Condition="'$(KitDll)' == ''">$(MSBuildThisFileDirectory)../../src/ModdingToolkit.Testing/bin/Release/net472/ModdingToolkit.Testing.dll</KitDll>
+    <!-- The toolkit and the kit this test runs against: this repo's builds for the edition by default. -->
+    <ToolkitDll Condition="'$(ToolkitDll)' == ''">$(MSBuildThisFileDirectory)../../src/ModdingToolkit/bin/Release/$(TargetFramework)/ModdingToolkit.dll</ToolkitDll>
+    <KitDll Condition="'$(KitDll)' == ''">$(MSBuildThisFileDirectory)../../src/ModdingToolkit.Testing/bin/Release/$(TargetFramework)/ModdingToolkit.Testing.dll</KitDll>
   </PropertyGroup>
 
-  <Target Name="NeedGameDir" BeforeTargets="ResolveAssemblyReferences" Condition="'$(WobblyLifeDir)' == ''">
-    <Error Text="Pass -p:WobblyLifeDir=&lt;game copy&gt; (a game 1.2 copy with Wobbly Life_EOS_Data)." />
+  <Target Name="NeedToolkitAndKit" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(ToolkitDll)')" Text="No toolkit for $(TargetFramework) at $(ToolkitDll): build src/ModdingToolkit in Release." />
+    <Error Condition="!Exists('$(KitDll)')" Text="No test kit for $(TargetFramework) at $(KitDll): build src/ModdingToolkit.Testing in Release." />
   </Target>
 
   <ItemGroup>
@@ -29,23 +29,14 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="BepInEx.Core" Version="5.4.21" />
-    <PackageReference Include="UnityEngine.Modules" Version="2022.3.62" IncludeAssets="compile" />
-    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
-    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" ExcludeAssets="runtime" />
     <Reference Include="ModdingToolkit" HintPath="$(ToolkitDll)" Private="false" />
     <Reference Include="ModdingToolkit.Testing" HintPath="$(KitDll)" Private="false" />
-    <Reference Include="Game" HintPath="$(GameManaged)/Game.dll" Private="false" Publicize="true" />
-    <Reference Include="Sandbox" HintPath="$(GameManaged)/Sandbox.dll" Private="false" Publicize="true" />
-    <Reference Include="Space" HintPath="$(GameManaged)/Space.dll" Private="false" Publicize="true" />
-    <Reference Include="Utils" HintPath="$(GameManaged)/Utils.dll" Private="false" Publicize="true" />
-    <Reference Include="HawkNetworking" HintPath="$(GameManaged)/HawkNetworking.dll" Private="false" Publicize="true" />
-    <Reference Include="Rewired_Core" HintPath="$(GameManaged)/Rewired_Core.dll" Private="false" />
-    <Reference Include="Unity.Postprocessing.Runtime" HintPath="$(GameManaged)/Unity.Postprocessing.Runtime.dll" Private="false" />
-    <Reference Include="IngameDebugConsole.Runtime" HintPath="$(GameManaged)/IngameDebugConsole.Runtime.dll" Private="false" Publicize="true" />
-    <Reference Include="UnityEngine.UI" HintPath="$(GameManaged)/UnityEngine.UI.dll" Private="false" />
-    <Reference Include="Unity.TextMeshPro" HintPath="$(GameManaged)/Unity.TextMeshPro.dll" Private="false" />
-    <Reference Include="Unity.Addressables" HintPath="$(GameManaged)/Unity.Addressables.dll" Private="false" />
-    <Reference Include="Unity.ResourceManager" HintPath="$(GameManaged)/Unity.ResourceManager.dll" Private="false" />
+    <GameReference Include="Game;Sandbox;Space;Utils;HawkNetworking;IngameDebugConsole.Runtime" />
+    <GameReference Include="Rewired_Core;Unity.Postprocessing.Runtime;UnityEngine.UI;Unity.TextMeshPro;Unity.Addressables;Unity.ResourceManager" />
+  </ItemGroup>
+
+  <!-- The kit derives from the toolkit's ToolkitMod; on Game Pass that's a UnityPlugin, which mods name BaseUnityPlugin. -->
+  <ItemGroup Condition="'$(WobblyEdition)' == 'GamePass'">
+    <Using Include="ModdingToolkit.UnityPlugin" Alias="BaseUnityPlugin" />
   </ItemGroup>
 </Project>

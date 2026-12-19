@@ -144,8 +144,7 @@ namespace ToolkitSelfTest
             Check("graphics: an apply raises QualityReset then Applied, once each", string.Join(" ", ev) == "reset:1 applied", string.Join(" ", ev));
             Check("graphics: a value set in QualityReset is there for the game's settings handlers", Mathf.Approximately(shadowSeen, 77.7f), shadowSeen.ToString("0.0"));
             var o = ModGraphics.Options;
-            var reflField = typeof(SaveGraphicsData).GetField("bReflections", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-            bool? reflGame = reflField == null ? (bool?)null : (bool)reflField.GetValue(data);
+            bool? reflGame = StFields.Try(() => StFields.Reflections(data));   // not on every game version
             Check("graphics: Options match the game's data after the apply", o != null && o.QualityLevel == data.qualityLevel && (int)o.Antialiasing == (int)data.antialiasingMode
                 && o.Shadows == data.shadows && Mathf.Approximately(o.RenderDistance, distNew) && o.Hdr == data.bAllowHDR && o.Reflections == reflGame,
                 $"{o}; game reflections {(reflGame.HasValue ? reflGame.ToString() : "n/a")}");
@@ -188,15 +187,17 @@ namespace ToolkitSelfTest
             cycle.SetTimeOfDay(t0);
 
             // ModPlayer.ShakeCamera.
-            var offField = AccessTools.Field(typeof(GameplayCamera), "shakeOffset");
+            bool offField = true;
             bool shook = c0.Player != null && c0.Player.ShakeCamera(1f, 0.3f, 0.1f);
             float maxOff = 0f;
             for (int i = 0; i < 40; i++)
             {
                 yield return null;
-                if (offField != null && c0.GameCamera != null) maxOff = Mathf.Max(maxOff, ((Vector3)offField.GetValue(c0.GameCamera)).magnitude);
+                var off = offField && c0.GameCamera is GameplayCamera gc ? StFields.Try(() => StFields.ShakeOffset(gc)) : null;
+                if (offField && c0.GameCamera != null && off == null) offField = false;
+                if (off != null) maxOff = Mathf.Max(maxOff, off.Value.magnitude);
             }
-            Check("players: ShakeCamera shakes a local player's camera", shook && maxOff > 0.01f, $"returned {shook}, largest offset {maxOff:0.000} (field {(offField != null)})");
+            Check("players: ShakeCamera shakes a local player's camera", shook && maxOff > 0.01f, $"returned {shook}, largest offset {maxOff:0.000} (field {offField})");
         }
 
         // ---- two players: A's join and leave, C ----
@@ -344,7 +345,7 @@ namespace ToolkitSelfTest
                 if (ModWorld.Kind != WorldKind.MainMenu) { Check("time on a reload: the main menu loads", false, "120 s"); yield break; }
                 Info($"time on a reload: main menu, cycle {ModTime.HasCycle}, time {ModTime.TimeOfDay:0.0}, day {ModTime.IsDay}");
                 yield return new WaitForSecondsRealtime(3f);
-                SaveGameManager.Instance.SetActiveSlot(slot => UnitySingleton<GameInstance>.Instance.Play(false, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), SaveSlot.Value);
+                StGame.SetActiveSlot(slot => UnitySingleton<GameInstance>.Instance.Play(false, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), SaveSlot.Value);
                 t0 = Time.realtimeSinceStartup;
                 while (dayAtLoaded == null && Time.realtimeSinceStartup - t0 < 180f) yield return null;
                 if (dayAtLoaded == null) { Check("time on a reload: the island loads again", false, "no ModWorld.Loaded(Island) in 180 s"); yield break; }
