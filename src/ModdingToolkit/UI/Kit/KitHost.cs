@@ -181,7 +181,7 @@ namespace ModdingToolkit
             return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
         }
         internal IReadOnlyList<string> InfoLines => infoLines;
-        internal string HelpText => help && band && band.gameObject.activeSelf ? help.text : "";
+        internal string HelpText => help && band && band.gameObject.activeSelf && help.gameObject.activeSelf ? help.text : "";
         internal string HintsText => hints && band && band.gameObject.activeSelf ? hints.text : "";
         /// <summary>The hints line shows whole (no ellipsis) in its band.</summary>
         internal bool HintsFit => !hints || string.IsNullOrEmpty(hints.text) || hints.GetPreferredValues(hints.text).x <= hints.rectTransform.rect.width + 0.5f;
@@ -717,8 +717,9 @@ namespace ModdingToolkit
         {
             if (!(s.View is KitRowView v) || !v.Root || s.Expired) return;
             float h = v.Root.rect.height;
+            bool reserved = HelpReserved;
             v.Bind(s);
-            if (Mathf.Abs(v.Height - h) > 0.5f) LayoutPage();
+            if (Mathf.Abs(v.Height - h) > 0.5f || (!reserved && !string.IsNullOrEmpty(s.Help))) LayoutPage();   // a help set later reserves its line
         }
 
         internal void Focus(RowSpec s) => pendingFocus = s;
@@ -789,6 +790,60 @@ namespace ModdingToolkit
             }
             return h;
         }
+
+        /// <summary>The text area's height as last laid out and what its whole text wants (0 and 0 with no text area).</summary>
+        protected float infoNeeded;
+        internal float InfoNeeded => infoNeeded;
+
+        /// <summary>The band reserves the help line on this page (some row can show help).</summary>
+        internal bool HelpReserved { get; private set; }
+
+        /// <summary>
+        /// The band's height for the page drawn: the help line and the hints line when any row on the page can show help (its
+        /// own, a list's, an input's error, a narrow list's columns), else the hints line alone, so the rows get the room. The
+        /// whole page decides, not the focused row, so moving between rows never makes the list jump.
+        /// </summary>
+        protected float BandNow()
+        {
+            bool any = false;
+            foreach (var s in specs)
+            {
+                if (s == null) continue;
+                if (!string.IsNullOrEmpty(s.Help) || !string.IsNullOrEmpty(s.ListSpec?.Help) || s.Kind == RowKind.Input
+                    || (s.Kind == RowKind.Item && Narrow && s.Columns != null && s.Columns.Count > 0)) { any = true; break; }
+            }
+            HelpReserved = any;
+            if (help && help.gameObject.activeSelf != any) help.gameObject.SetActive(any);
+            return any ? KitLayout.BandHeight : KitLayout.HintsBandHeight;
+        }
+
+        /// <summary>"height needed" of the text area in its own units ("0 0" without one), and the band's height: for the test seam.</summary>
+        internal static string InfoText(RectTransform infoRoot, KitHost h) =>
+            infoRoot ? $"{infoRoot.rect.height:0} {h.infoNeeded:0}" : "0 0";
+
+        /// <summary>The gap between the text area's bottom and the first row's top as drawn (a header's: its letters' top), for the test seam.</summary>
+        internal static string InfoGapText(RectTransform ir, KitHost kit)
+        {
+            if (!ir) return "-1";
+            KitRowView first = null;
+            foreach (var v in kit.views) if (v.Root && v.Root.gameObject.activeSelf) { first = v; break; }
+            if (first == null) return "-1";
+            var c = new Vector3[4];
+            ir.GetWorldCorners(c);
+            float scale = ir.lossyScale.y > 0f ? ir.lossyScale.y : 1f;
+            float infoBottom = c[0].y;
+            float top;
+            if (first is HeaderView && first.LabelText)
+            {
+                first.LabelText.ForceMeshUpdate();
+                var b = first.LabelText.textBounds;
+                top = first.LabelText.rectTransform.TransformPoint(new Vector3(0f, b.max.y, 0f)).y;
+            }
+            else { first.Root.GetWorldCorners(c); top = c[1].y; }
+            return ((infoBottom - top) / scale).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + (first is HeaderView ? " header" : " " + first.Drawer);
+        }
+
+        internal float BandShown => band && band.gameObject.activeSelf ? band.rect.height : 0f;
 
         /// <summary>The help and hints band: help on top, hints under it, on a dark strip.</summary>
         protected void MakeBand(Transform host, Color back)

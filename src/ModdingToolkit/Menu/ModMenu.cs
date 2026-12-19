@@ -102,9 +102,9 @@ namespace ModdingToolkit
         // ---- 0.4.6 ----
 
         /// <summary>
-        /// A line for the text area at the top of the page; each call adds a line. The area takes the space the rows leave (at
-        /// least 2 lines). When it's longer, the right stick scrolls it from any row (Back too), and so do Page Up/Down and
-        /// the mouse wheel over it.
+        /// A line for the text area at the top of the page; each call adds a line. The area is as tall as its lines (a page
+        /// without them has none), up to the space the rows leave or about a third of the page. When it's longer, the right
+        /// stick scrolls it from any row (Back too), and so do Page Up/Down and the mouse wheel over it.
         /// </summary>
         public void Info(string text) => Rows.Add(new RowSpec(this, RowKind.Info) { Label = text ?? "" });
 

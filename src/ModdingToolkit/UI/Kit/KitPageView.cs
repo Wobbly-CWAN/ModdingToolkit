@@ -44,9 +44,10 @@ namespace ModdingToolkit
 
             var host = menuArea ? (Transform)menuArea : scrollView;
             info = KitText.Block.Make("Kit text area (ModdingToolkit)", host, KitLayout.InfoSize, Style, KitLayout.LeftInset - 8f, 10f);
-            // Page info, not a row: smaller than notes, the notes' ink softened, italic, on its darker panel.
+            // Page info, not a row: smaller than notes, the notes' ink softened, italic, straight on the page.
             info.Text.color = KitLayout.InfoInk;
             info.Text.fontStyle = FontStyles.Italic;
+            info.Back.color = new Color(0f, 0f, 0f, 0f);   // no panel: the text sits on the page (owner); the clear back still takes the wheel
             info.Root.anchorMin = new Vector2(scrollView.anchorMin.x, scrollView.anchorMax.y);
             info.Root.anchorMax = scrollView.anchorMax;
             info.Root.pivot = new Vector2(0.5f, 1f);
@@ -163,7 +164,7 @@ namespace ModdingToolkit
             if (back && back.gameObject.activeInHierarchy && back.interactable) back.onClick.Invoke();
         }
 
-        /// <summary>Sizes the text area (the space the rows leave, at least 2 lines) and the help band; the rows' view takes the rest.</summary>
+        /// <summary>Sizes the text area (its lines, within the space the rows leave) and the help band; the rows' view takes the rest.</summary>
         protected override void LayoutPage()
         {
             if (!scrollView) return;
@@ -174,10 +175,11 @@ namespace ModdingToolkit
             float total = span + (svMax0.y - svMin0.y);
             float bottom = svMin0.y, top = svMax0.y;
 
+            float bandH = BandNow();
             band.gameObject.SetActive(true);
             band.offsetMin = new Vector2(svMin0.x, bottom);
-            band.offsetMax = new Vector2(svMax0.x, bottom + KitLayout.BandHeight);
-            float rowsBottom = bottom + KitLayout.BandHeight + KitLayout.InfoGap;
+            band.offsetMax = new Vector2(svMax0.x, bottom + bandH);
+            float rowsBottom = bottom + bandH + KitLayout.InfoGap;
 
             float rowsTop = top;
             if (infoLines.Count > 0)
@@ -186,13 +188,13 @@ namespace ModdingToolkit
                 float rightInset = rowsScroll && rowsScroll.viewport ? Mathf.Max(0f, scrollView.rect.width - rowsScroll.viewport.rect.width) : KitLayout.RightMargin;
                 info.Root.offsetMin = new Vector2(svMin0.x, top - 10f);
                 info.Root.offsetMax = new Vector2(svMax0.x - rightInset, top);
-                float h = KitText.FitInfo(info, infoLines, total - KitLayout.BandHeight - KitLayout.InfoGap - rows, total, FirstRowIsHeader(views), out float gap);
+                float h = KitText.FitInfo(info, infoLines, total - bandH - KitLayout.InfoGap - rows, total, FirstRowIsHeader(views), out float gap, out infoNeeded);
                 info.Root.offsetMin = new Vector2(svMin0.x, top - h);
                 info.Scroll.verticalNormalizedPosition = 1f;
                 rowsTop = top - h - gap;
                 InfoGapShown = gap;
             }
-            else info.Root.gameObject.SetActive(false);
+            else { info.Root.gameObject.SetActive(false); infoNeeded = 0f; }
             rowsTop = PinRows(scrollView, svMin0, svMax0, rowsTop);
             scrollView.offsetMin = new Vector2(svMin0.x, rowsBottom);
             scrollView.offsetMax = new Vector2(svMax0.x, rowsTop);

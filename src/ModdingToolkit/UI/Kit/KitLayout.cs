@@ -40,10 +40,11 @@ namespace ModdingToolkit
         internal const float HelpHeight = 32f;
         internal const float HintsHeight = 30f;
         internal const float BandHeight = HelpHeight + HintsHeight + 6f;
+        internal const float HintsBandHeight = HintsHeight + 6f;   // a page where no row has help: the band is the hints line alone
 
         internal const float LineFactor = 1.25f;     // a TMP line in the game font is about 1.25 times its size
         internal const float InfoGap = 6f;           // between the rows and the help band
-        internal const float InfoRowsGap = RowHeight / 2f;   // between the text area and the first row
+        internal const float InfoRowsGap = 10f;      // between the text area and the first row (owner, 0.4.6 hands-on: half a row was too much)
         internal const float HeaderTopSpace = 4f;    // the empty space a header's row has above its letters (bottom-aligned; measured in game)
 
         // ---- 0.4.7: checkboxes, sliders, inputs, lists, windows ----

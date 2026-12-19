@@ -181,6 +181,9 @@ namespace ModdingToolkit
                 }
                 case "editing": return KitField.Editing ? "true" : "false";
                 case "tabkeys": return w.TabKeysText;
+                case "infoheight": return KitHost.InfoText(w.InfoRoot, w);
+                case "infogap": return KitHost.InfoGapText(w.InfoRoot, w);
+                case "band": return w.BandShown.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
                 case "strip": return w.StripFolded;
                 case "hud": return w.HudOnScreen();
                 case "hudinset": return w.HudInset.ToString("0", System.Globalization.CultureInfo.InvariantCulture);

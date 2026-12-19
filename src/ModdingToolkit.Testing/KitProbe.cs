@@ -71,7 +71,7 @@ namespace ModdingToolkit.Testing
         /// The gap between the text area and the first row as drawn, in the menu's units, and that row's kind ("header" measures
         /// to its letters' top): e.g. "33 button". "-1" when the page has no text area.
         /// </summary>
-        public static string InfoGap(ModPlayer player) => MenuFeature.ProbeText(player, "infogap");
+        public static string InfoGap(ModPlayer player) => InWindow(player) ? KitWindowProbe.Text(player, "infogap") : MenuFeature.ProbeText(player, "infogap");
 
         /// <summary>True when nothing (a prompt, the pause menu, the Mods window, typing) is over the player's open menu.</summary>
         public static bool OnTop(ModPlayer player) => (InWindow(player) ? KitWindowProbe.Text(player, "ontop") : MenuFeature.ProbeText(player, "ontop")) == "true";
@@ -168,6 +168,16 @@ namespace ModdingToolkit.Testing
         }
 
         // ================================================================== 0.4.7 phase B
+
+        /// <summary>
+        /// The text area above the rows as laid out: its height and the height its whole text wants, in the menu's units
+        /// ("0 0" when the page has none). Tab menu or the top window.
+        /// </summary>
+        public static string InfoHeight(ModPlayer player) => InWindow(player) ? KitWindowProbe.Text(player, "infoheight") : MenuFeature.ProbeText(player, "infoheight");
+
+        /// <summary>The bottom band's height (help line and hints line, or the hints line alone on a page without help), in the menu's units.</summary>
+        public static float BandHeight(ModPlayer player) =>
+            float.TryParse(InWindow(player) ? KitWindowProbe.Text(player, "band") : MenuFeature.ProbeText(player, "band"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float f) ? f : -1f;
 
         /// <summary>
         /// The keys beside the top window's tab strip as shown: "pad glyphs" (the pad's LB/RB glyphs), "pad LB RB" (caps, for a
