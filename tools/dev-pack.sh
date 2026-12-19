@@ -3,8 +3,9 @@
 # Usage: tools/dev-pack.sh <version>     e.g. tools/dev-pack.sh 0.4.2
 # Writes:
 #   WobblyCWAN.ModdingToolkit.<version>-dev.<stamp>.nupkg   the package carries the -dev suffix
-#   ModdingToolkit-<commit>-game.dll (+ .xml)              the same DLL, to install in a game copy
+#   ModdingToolkit-<commit>-game.dll (+ .xml)              the same DLL (Steam, net472), to install in a game copy
 #   ModdingToolkit.Testing-<commit>.dll                     the self-test kit built against it
+#   ModdingToolkit-<commit>-il2cpp.dll, ModdingToolkit.Testing-<commit>-il2cpp.dll   the Game Pass (net6.0) builds
 # The DLL's own version (and so its [BepInPlugin] version) stays plain <version>: BepInEx 5 skips a plugin whose
 # version has a suffix ("Skipping type ... because its version is invalid"), so never pass a -dev version as Version.
 set -euo pipefail
@@ -18,10 +19,16 @@ commit=$(git -C "$tk" rev-parse --short HEAD)
 stamp=$(date +%Y%m%d%H%M%S)
 out=$(mktemp -d /tmp/dev-pack.XXXXXX)
 dotnet pack "$tk/src/ModdingToolkit" -c Release -p:Version="$ver" -p:PackageVersion="$ver-dev.$stamp" -o "$feed" | grep -E 'Successfully|error' || true
-dotnet build "$tk/src/ModdingToolkit.Testing" -c Release -p:Version="$ver" -o "$out" | grep -E ' error |Error\(s\)' || true
-for f in ModdingToolkit.dll ModdingToolkit.Testing.dll; do [ -f "$out/$f" ] || { echo "missing $out/$f" >&2; exit 1; }; done
-if grep -a -q IgnoresAccessChecksTo "$out/ModdingToolkit.dll"; then echo "ModdingToolkit.dll carries IgnoresAccessChecksTo (a WobblyLifeDir build); not staging it" >&2; exit 1; fi
-cp "$out/ModdingToolkit.dll" "$feed/ModdingToolkit-$commit-game.dll"
-[ -f "$out/ModdingToolkit.xml" ] && cp "$out/ModdingToolkit.xml" "$feed/ModdingToolkit-$commit-game.xml"
-cp "$out/ModdingToolkit.Testing.dll" "$feed/ModdingToolkit.Testing-$commit.dll"
+# One output folder per edition: -o with both target frameworks would mix them.
+dotnet build "$tk/src/ModdingToolkit.Testing" -c Release -f net472 -p:Version="$ver" -o "$out/net472" | grep -E ' error |Error\(s\)' || true
+dotnet build "$tk/src/ModdingToolkit.Testing" -c Release -f net6.0 -p:Version="$ver" -o "$out/net6.0" | grep -E ' error |Error\(s\)' || true
+for e in net472 net6.0; do
+  for f in ModdingToolkit.dll ModdingToolkit.Testing.dll; do [ -f "$out/$e/$f" ] || { echo "missing $out/$e/$f" >&2; exit 1; }; done
+  if grep -a -q IgnoresAccessChecksTo "$out/$e/ModdingToolkit.dll"; then echo "$e ModdingToolkit.dll carries IgnoresAccessChecksTo (a WobblyLifeDir build); not staging it" >&2; exit 1; fi
+done
+cp "$out/net472/ModdingToolkit.dll" "$feed/ModdingToolkit-$commit-game.dll"
+[ -f "$out/net472/ModdingToolkit.xml" ] && cp "$out/net472/ModdingToolkit.xml" "$feed/ModdingToolkit-$commit-game.xml"
+cp "$out/net472/ModdingToolkit.Testing.dll" "$feed/ModdingToolkit.Testing-$commit.dll"
+cp "$out/net6.0/ModdingToolkit.dll" "$feed/ModdingToolkit-$commit-il2cpp.dll"
+cp "$out/net6.0/ModdingToolkit.Testing.dll" "$feed/ModdingToolkit.Testing-$commit-il2cpp.dll"
 echo "packed $ver-dev.$stamp from $commit into $feed"

@@ -704,7 +704,7 @@ namespace ModdingToolkit.Testing
 
         private IEnumerator KeepRichPresenceOff()
         {
-            Action last = null;
+            object last = null;
             while (true)
             {
                 try { last = DirectIp.StripRichPresence(last); } catch { }
@@ -1110,6 +1110,9 @@ namespace ModdingToolkit.Testing
         /// <summary>Starts collecting; with <paramref name="ignoreSelfTest"/>, leaves out the self-tests' own "[selftest] " lines.</summary>
         public LogCapture(bool ignoreSelfTest) : this() { _ignoreSelfTest = ignoreSelfTest; }
 
+        /// <summary>Every level (BepInEx 6's member; unused on BepInEx 5).</summary>
+        public LogLevel LogLevelFilter => LogLevel.All;
+
         /// <summary>Called by BepInEx for each line.</summary>
         public void LogEvent(object sender, LogEventArgs e)
         {
@@ -1196,8 +1199,8 @@ namespace ModdingToolkit.Testing
         {
             bool hawkMade = HawkNetworkManager.InstanceExists, wobblyMade = WobblyNetworkManager.InstanceExists;
             if (hawkMade || wobblyMade) return $"too late: the network singletons already exist (hawk {hawkMade}, wobbly {wobblyMade})";
-            HawkNetworkManager.HawkNetworkManagerType = typeof(LiteNetworkManager);
-            WobblyNetworkManager.HawkNetworkManagerType = typeof(WobblyNetworkManager);
+            HawkNetworkManager.HawkNetworkManagerType = GameTypes.Of(typeof(LiteNetworkManager));
+            WobblyNetworkManager.HawkNetworkManagerType = GameTypes.Of(typeof(WobblyNetworkManager));
             return null;
         }
 
@@ -1207,17 +1210,12 @@ namespace ModdingToolkit.Testing
         /// Returns the delegate now in place, so the caller skips the work until it changes.
         /// </summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static Action StripRichPresence(Action last)
+        internal static object StripRichPresence(object last)
         {
             if (!HawkNetworkManager.InstanceExists) return null;
             var m = HawkNetworkManager.DefaultInstance;
             if (!(m is LiteNetworkManager)) return last;
-            var d = m.onConnect;
-            if (d == null || ReferenceEquals(d, last)) return d;
-            Action kept = null;
-            foreach (Action a in d.GetInvocationList()) if (!(a.Target is RichPresenceManager)) kept += a;
-            m.onConnect = kept;
-            return kept;
+            return KitGame.StripRichPresence(m, last);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1239,11 +1237,11 @@ namespace ModdingToolkit.Testing
             if (host)
             {
                 WobblyNetworkManager.Instance.SetPort((ushort)port);
-                SaveGameManager.Instance.SetActiveSlot(s => UnitySingleton<GameInstance>.Instance.Play(true, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), slot);
+                KitGame.SetActiveSlot(s => UnitySingleton<GameInstance>.Instance.Play(true, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), slot);
             }
             else
             {
-                SaveGameManager.Instance.SetActiveSlot(s =>
+                KitGame.SetActiveSlot(s =>
                 {
                     var wnm = WobblyNetworkManager.Instance;
                     wnm.SetIpAddress(ip);

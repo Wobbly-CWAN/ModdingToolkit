@@ -1,8 +1,10 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="WobblyCWAN.Sdk/0.2.0">
   <!-- In-game self-test kit: the SelfTestPlugin base class every mod's self-test derives from. Never installed for players.
        Not in the solution and not packed yet: built locally until its API settles (it isn't bound by the toolkit's rule
-       that public members never change). Game references work like the toolkit's: WobblyLife.GameLibs by default,
-       or the real DLLs (see below). -->
+       that public members never change). Built with WobblyCWAN.Sdk for both editions, like the toolkit: game references
+       are WobblyLife.GameLibs by default, -p:WobblyLifeDir=<install> for the real DLLs publicized at build time, or
+       -p:StrictGameDir=<install> for the real DLLs as they are (tools/strict-check.sh: an error is a private member
+       that would compile against GameLibs and then throw in game). -->
   <PropertyGroup>
     <AssemblyName>ModdingToolkit.Testing</AssemblyName>
     <RootNamespace>ModdingToolkit.Testing</RootNamespace>
@@ -14,47 +16,19 @@
     <PackageId>WobblyCWAN.ModdingToolkit.Testing</PackageId>
     <PackageLicenseExpression>LGPL-3.0-only</PackageLicenseExpression>
     <IsPackable>false</IsPackable>
+    <GenerateMyPluginInfo>false</GenerateMyPluginInfo>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="BepInEx.Core" Version="5.4.21" />
-    <PackageReference Include="UnityEngine.Modules" Version="2022.3.62" IncludeAssets="compile" />
-    <PackageReference Include="BepInEx.Analyzers" Version="1.0.8" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <ProjectReference Include="../ModdingToolkit/ModdingToolkit.csproj" Private="false" />
+    <GameReference Include="Game;HawkNetworking;Utils" />
+    <!-- Rewired: the split-screen helpers hand the game a Rewired player for the new local id. UnityEngine.UI: the
+         prompt-click helpers of the network mode. TextMeshPro: reading ModNotify feed lines. Public use only. -->
+    <GameReference Include="Rewired_Core;UnityEngine.UI;Unity.TextMeshPro" />
   </ItemGroup>
 
-  <!-- Game references, three ways:
-         default                       WobblyLife.GameLibs (publicized stubs), as the toolkit
-         -p:WobblyLifeDir=<install>    the real DLLs, publicized at build time
-         -p:StrictGameDir=<install>    the real DLLs as they are (tools/strict-check.sh): an error is a private member
-                                       that would compile against GameLibs and then throw in game -->
-  <PropertyGroup>
-    <GameMode Condition="'$(StrictGameDir)' != ''">strict</GameMode>
-    <GameMode Condition="'$(StrictGameDir)' == '' And '$(WobblyLifeDir)' != ''">real</GameMode>
-    <GameMode Condition="'$(StrictGameDir)' == '' And '$(WobblyLifeDir)' == ''">libs</GameMode>
-    <GameManagedDir Condition="'$(GameMode)' == 'strict'">$(StrictGameDir)/Wobbly Life_Data/Managed</GameManagedDir>
-    <GameManagedDir Condition="'$(GameMode)' == 'strict' And !Exists('$(GameManagedDir)')">$(StrictGameDir)/Wobbly Life_EOS_Data/Managed</GameManagedDir>
-    <GameManagedDir Condition="'$(GameMode)' == 'real'">$(WobblyLifeDir)/Wobbly Life_Data/Managed</GameManagedDir>
-    <GameManagedDir Condition="'$(GameMode)' == 'libs'">$(PkgWobblyLife_GameLibs)/lib</GameManagedDir>
-    <PublicizeGame>false</PublicizeGame>
-    <PublicizeGame Condition="'$(GameMode)' == 'real'">true</PublicizeGame>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(GameMode)' == 'libs'">
-    <PackageReference Include="WobblyLife.GameLibs" Version="1.2.0" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(GameMode)' == 'real'">
-    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" ExcludeAssets="runtime" />
-  </ItemGroup>
-  <ItemGroup>
-    <Reference Include="Game" HintPath="$(GameManagedDir)/Game.dll" Private="false" Publicize="$(PublicizeGame)" />
-    <Reference Include="HawkNetworking" HintPath="$(GameManagedDir)/HawkNetworking.dll" Private="false" Publicize="$(PublicizeGame)" />
-    <Reference Include="Utils" HintPath="$(GameManagedDir)/Utils.dll" Private="false" Publicize="$(PublicizeGame)" />
-    <!-- Rewired: the split-screen helpers hand the game a Rewired player for the new local id. Not publicized: public use only. -->
-    <Reference Include="Rewired_Core" HintPath="$(GameManagedDir)/Rewired_Core.dll" Private="false" />
-    <!-- UnityEngine.UI: the prompt-click helpers of the network mode (Button, public use only). -->
-    <Reference Include="UnityEngine.UI" HintPath="$(GameManagedDir)/UnityEngine.UI.dll" Private="false" />
-    <!-- TextMeshPro: reading ModNotify feed lines (TMP_Text, public use only). -->
-    <Reference Include="Unity.TextMeshPro" HintPath="$(GameManagedDir)/Unity.TextMeshPro.dll" Private="false" />
+  <!-- The kit derives from the toolkit's ToolkitMod; on Game Pass that's a UnityPlugin, which mods name BaseUnityPlugin. -->
+  <ItemGroup Condition="'$(WobblyEdition)' == 'GamePass'">
+    <Using Include="ModdingToolkit.UnityPlugin" Alias="BaseUnityPlugin" />
   </ItemGroup>
 </Project>

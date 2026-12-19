@@ -523,8 +523,9 @@ namespace ModdingToolkit.Testing
     }
 
     /// <summary>
-    /// The split-screen helpers' game calls. LocalPlayerManager's members are private on some builds (the join request on
-    /// 0.9.6.5), so they go through reflection; the rest is public on every build.
+    /// The split-screen helpers' game calls. LocalPlayerManager's methods are private on some builds (the join request on
+    /// 0.9.6.5), so they go through reflection (on Game Pass the interop has them by name too); its private profile table
+    /// is plain C# (the SDK's IgnoresAccessChecksTo); the rest is public on every build.
     /// </summary>
     internal static class SplitScreen
     {
@@ -533,14 +534,14 @@ namespace ModdingToolkit.Testing
         {
             if (!UnitySingleton<GameInstance>.InstanceExists) return new List<PlayerController>();
             var all = UnitySingleton<GameInstance>.Instance.GetPlayerControllers();
-            return all == null ? new List<PlayerController>() : all.Where(p => p && p.IsLocal()).ToList();
+            return KitGame.Items(all).Where(p => p && p.IsLocal()).ToList();
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static List<GameplayCamera> Cameras()
         {
             var m = UnitySingleton<GameplayCameraManager>.Instance;
-            return m ? m.GetCameras().Where(c => c).ToList() : new List<GameplayCamera>();
+            return m ? KitGame.Items(m.GetCameras()).Where(c => c).ToList() : new List<GameplayCamera>();
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -570,11 +571,10 @@ namespace ModdingToolkit.Testing
             var lpm = UnitySingleton<LocalPlayerManager>.Instance;
             var getId = AccessTools.Method(lpmType, "GetAvaliableLocalId");
             var join = AccessTools.Method(lpmType, "ClientRequestLocalPlayerJoin");
-            var select = AccessTools.Field(lpmType, "LocalPlayerPlayerSelect");
-            if (!lpm || getId == null || join == null || select == null)
+            if (!lpm || getId == null || join == null)
             {
                 failed = "split-screen: the game's join members exist";
-                detail = $"lpm {(bool)lpm}, id {getId != null}, join {join != null}, select {select != null}";
+                detail = $"lpm {(bool)lpm}, id {getId != null}, join {join != null}";
                 return;
             }
             int id = (int)getId.Invoke(lpm, null);
@@ -582,7 +582,7 @@ namespace ModdingToolkit.Testing
             if (id <= 0 || rp == null) { failed = "split-screen: a free local id and its Rewired player"; detail = $"id {id}"; return; }
             PlatformInstance.Instance.SetRewiredPlayerByLocalID(id, rp);
             int last = SaveGameManager.Instance.GetLastSelectedPlayerSlot();
-            ((Dictionary<int, int>)select.GetValue(null))[id] = last == 0 ? 1 : 0;   // another profile than player 1's
+            LocalPlayerManager.LocalPlayerPlayerSelect[id] = last == 0 ? 1 : 0;   // another profile than player 1's
             join.Invoke(lpm, new object[] { rp });
         }
 
@@ -605,7 +605,7 @@ namespace ModdingToolkit.Testing
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void LoadSlot(int slot) =>
-            SaveGameManager.Instance.SetActiveSlot(s => UnitySingleton<GameInstance>.Instance.Play(false, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), slot);
+            KitGame.SetActiveSlot(s => UnitySingleton<GameInstance>.Instance.Play(false, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), slot);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void LeaveToMenu()
@@ -640,25 +640,15 @@ namespace ModdingToolkit.Testing
             return true;
         }
 
-        // Pressing continue sets these two on a dialog; the picture pages end on their last page. All private.
-        private static AccessTools.FieldRef<UIPlayerBasedMissionDialog, bool> _finishedTyping, _nextRequested;
-        private static AccessTools.FieldRef<UIMissionCutscenePages, int> _pageIndex;
-        private static AccessTools.FieldRef<UIMissionCutscenePages, UIMissionCutscenePage[]> _pages;
-
+        // Pressing continue sets these two on a dialog; the picture pages end on their last page. All private: plain C#
+        // through the SDK's IgnoresAccessChecksTo on Steam, the interop's properties on Game Pass.
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static int PressContinue()
         {
-            if (_finishedTyping == null)
-            {
-                _finishedTyping = AccessTools.FieldRefAccess<UIPlayerBasedMissionDialog, bool>("bFinishedTyping");
-                _nextRequested = AccessTools.FieldRefAccess<UIPlayerBasedMissionDialog, bool>("bNextRequested");
-                _pageIndex = AccessTools.FieldRefAccess<UIMissionCutscenePages, int>("currentPageIndex");
-                _pages = AccessTools.FieldRefAccess<UIMissionCutscenePages, UIMissionCutscenePage[]>("pages");
-            }
             var open = UnityEngine.Object.FindObjectsOfType<UIPlayerBasedMissionDialog>().Where(d => d && d.gameObject.activeInHierarchy && d.IsShowing()).ToList();
             var pages = UnityEngine.Object.FindObjectsOfType<UIMissionCutscenePages>().Where(c => c && c.gameObject.activeInHierarchy && c.IsShowing()).ToList();
-            foreach (var d in open) { _finishedTyping(d) = true; _nextRequested(d) = true; }
-            foreach (var c in pages) { _pageIndex(c) = _pages(c)?.Length ?? 0; c.Hide(); }
+            foreach (var d in open) { d.bFinishedTyping = true; d.bNextRequested = true; }
+            foreach (var c in pages) { c.currentPageIndex = c.pages?.Length ?? 0; c.Hide(); }
             return open.Count + pages.Count;
         }
     }
