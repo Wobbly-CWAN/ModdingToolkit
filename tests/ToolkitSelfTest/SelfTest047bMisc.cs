@@ -130,6 +130,33 @@ namespace ToolkitSelfTest
             KitProbe.Press(null, ConfirmRow); yield return Frames(2);
             Check("main menu confirm: a press asks first (the window's own question, nothing done yet)", KitProbe.Confirm(null) == ConfirmQuestion && _cConfirmed == 0, $"question '{KitProbe.Confirm(null)}', done {_cConfirmed}");
             Check("main menu confirm: the cursor starts on Cancel", KitProbe.ConfirmFocus(null) == "cancel", KitProbe.ConfirmFocus(null));
+            string box = KitProbe.ConfirmBox(null);
+            Info($"main menu confirm: box {box}, art '{KitProbe.ConfirmArt(null)}'");
+            var bp = (box ?? "").Split(' ');
+            float bw = 0f, bh = 0f, fw = 0f, fh = 0f;
+            bool parsed = bp.Length == 5 && float.TryParse(bp[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out bw)
+                && float.TryParse(bp[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out bh)
+                && float.TryParse(bp[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fw)
+                && float.TryParse(bp[4], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fh);
+            Check("main menu confirm: the box is sized to its question (at least 720 wide, well under the window's height)",
+                parsed && bw >= 719f && bw <= fw + 1f && bh < fh * 0.6f, box);
+
+            // The window's canvas: above the main menu's other screen canvases, under the game's prompts, slot picker, constant overlay and loading screen.
+            string cv = KitProbe.Canvases(null) ?? "";
+            Info("main menu canvases: " + cv);
+            var cans = cv.Split(new[] { "; " }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split('|')).Where(x => x.Length == 3).ToList();
+            var ours = cans.FirstOrDefault(x => x[2].EndsWith(" ours"));
+            int Ord(string[] x) => int.TryParse(x[2].Split(' ')[0], out int o) ? o : 0;
+            Check("main menu canvases: the window is a screen overlay canvas", ours != null && ours[1] == "overlay", cv);
+            if (ours != null)
+            {
+                int o = Ord(ours);
+                var under = cans.Where(x => x != ours && x[1] == "overlay" && !x[2].EndsWith(" over") && !x[2].EndsWith(" kit") && Ord(x) >= o).ToList();
+                Check("main menu canvases: no other main-menu overlay canvas sorts at or above the window", under.Count == 0, string.Join("; ", under.Select(x => string.Join("|", x))));
+                var over = cans.Where(x => x[2].EndsWith(" over")).ToList();
+                Check("main menu canvases: the game's prompts, keyboard, slot picker, constant overlay and loading screen sort above the window", over.All(x => x[1] != "overlay" || Ord(x) > o),
+                    over.Count == 0 ? "none found" : string.Join("; ", over.Select(x => string.Join("|", x))));
+            }
             yield return Shot("047b-main-menu-confirm");
             KitProbe.Press(null, ConfirmRow); yield return Frames(2);
             Check("main menu confirm: a second press while asking does nothing", KitProbe.Confirm(null) == ConfirmQuestion && _cConfirmed == 0);
