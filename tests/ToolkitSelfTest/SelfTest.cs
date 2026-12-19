@@ -148,6 +148,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.6 tab menu, split-screen", TabMenuSplitChecks046(), 300f);
             yield return Guard("0.4.7 windows", WindowChecks047(), 240f);
             yield return Guard("0.4.7 windows, split-screen", WindowSplitChecks047(), 300f);
+            yield return Guard("0.4.7b list spike", ListSpike047b(), 420f);
             yield return Guard("pause menu", PauseChecks());
             yield return Guard("activation confirm", ConfirmChecks());
             yield return Guard("console", ConsoleChecks());
