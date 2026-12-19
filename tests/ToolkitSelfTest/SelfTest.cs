@@ -400,7 +400,7 @@ namespace ToolkitSelfTest
             var w = Win();
             Check("mods window: built at startup, hidden", w && !w.gameObject.activeSelf);
             var btn = FindButton(mm.transform.root, "Mods");
-            Check("main menu: a \"Mods\" button exists", btn != null,
+            CheckMenu("main menu: a \"Mods\" button exists", btn != null,
                 btn != null ? "" : "clones: " + string.Join("; ", mm.transform.root.GetComponentsInChildren<Button>(true).Where(b => b.name.EndsWith("(ModdingToolkit)"))
                     .Select(b => b.name + " active " + b.gameObject.activeInHierarchy + " text '" + (b.GetComponentInChildren<TMP_Text>(true)?.text ?? b.GetComponentInChildren<Text>(true)?.text) + "'")));
             if (btn == null)
@@ -1296,6 +1296,16 @@ namespace ToolkitSelfTest
         }
 
         // ================================================================== [SelfTest] Only
+
+        /// <summary>
+        /// A main-menu check that the Game Pass sign-in prompt can stop: with no Xbox user signed in the game keeps the prompt
+        /// over the menu and the main page's content off, so a failure then is a SKIP with that reason. A pass is a pass.
+        /// </summary>
+        private static void CheckMenu(string what, bool ok, string detail = "")
+        {
+            if (!ok && StGame.SignInPromptUp()) { Skip(what, "Game Pass: the game's sign-in prompt is over the main menu (no Xbox user signed in); " + detail); return; }
+            Check(what, ok, detail);
+        }
 
         /// <summary>A transform's path from the root, each step marked when it's inactive itself.</summary>
         private static string ActivePath(Transform t)

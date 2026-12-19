@@ -423,7 +423,7 @@ namespace ToolkitSelfTest
 
             // The Mods window from the main page, cancelled.
             yield return OpenFromMainMenu(mm, mods);
-            Check("input: the Mods window opens from the main page", WinOpen(mods), WinOpen(mods) ? "" : $"Mods button {(FindButton(mm.transform.root, "Mods") ? "found" : "not on screen")}, main page {Shown047(mm)}");
+            CheckMenu("input: the Mods window opens from the main page", WinOpen(mods), WinOpen(mods) ? "" : $"Mods button {(FindButton(mm.transform.root, "Mods") ? "found" : "not on screen")}, main page {Shown047(mm)}");
             yield return Press(mods, "Discard Button");
             yield return WaitFor(() => !WinOpen(mods), 3f);
             yield return Frames(3);
@@ -508,7 +508,7 @@ namespace ToolkitSelfTest
             var ces = UnitySingleton<ConstantEventSystem>.GetRawInstance();
             int locks = -1;
             try { locks = ces ? CesLockCount047(ces) : -1; } catch { }
-            Check("input: the game's main-menu event system has no input lock", locks == 0, locks.ToString());
+            CheckMenu("input: the game's main-menu event system has no input lock", locks == 0, locks.ToString());
             var es = EventSystem.current;
             Check("input: the current event system is the game's, enabled", es && ces && es.gameObject == ces.gameObject && es.isActiveAndEnabled, es ? es.name : "none");
             Check("input: no kit window's objects are left", !UnityEngine.Object.FindObjectsOfType<Canvas>(true).Any(c => c && c.name.StartsWith("Kit window:")),
@@ -581,7 +581,7 @@ namespace ToolkitSelfTest
             var point = RectTransformUtility.WorldToScreenPoint(cam, (corners[0] + corners[2]) / 2f);
             var hits = Raycast047(point);
             var top = hits != null && hits.Count > 0 ? hits[0].gameObject : null;
-            Check($"input: a click on {what} reaches it (nothing over it)", top && top.transform.IsChildOf(b.transform), $"at {point}: {Hits047(point, 4)}");
+            CheckMenu($"input: a click on {what} reaches it (nothing over it)", top && top.transform.IsChildOf(b.transform), $"at {point}: {Hits047(point, 4)}");
         }
 
         private static string InputSummary047()

@@ -222,7 +222,7 @@ namespace ToolkitSelfTest
             var picker = UnitySingleton<UISaveSystemCanvas>.Instance;
             var load = picker ? picker.saveSystemLoad : null;
             yield return WaitFor(() => load && load.IsShowing(), 8f);
-            Check("custom game: Start closes the window and opens the game's save slot picker", KitProbe.Window(null) == null && KitProbe.HostSetupPickerOpened == picker0 + 1 && load && load.IsShowing(),
+            CheckMenu("custom game: Start closes the window and opens the game's save slot picker", KitProbe.Window(null) == null && KitProbe.HostSetupPickerOpened == picker0 + 1 && load && load.IsShowing(),
                 $"window {KitProbe.Window(null) != null}, picker calls {KitProbe.HostSetupPickerOpened - picker0}, showing {load && load.IsShowing()}");
             Check("custom game: BeforeHost hasn't run while the picker shows", _bhCalls == 0 && ModHostSetup.Current == null);
             yield return Shot("047-slot-picker");

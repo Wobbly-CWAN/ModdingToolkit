@@ -66,6 +66,13 @@ namespace ToolkitSelfTest
             return new[] { a[0], a[1], a[2], a[3] };
         }
 
+        /// <summary>The game's Xbox sign-in prompt ("Press any key to continue") is up.</summary>
+        internal static bool SignInPromptUp()
+        {
+            var c = UnitySingleton<UIPromptsCanvas>.GetRawInstance();
+            return c && c.IsShowingSignInPrompt();
+        }
+
         internal static GameObject NewObject(string name, params Type[] components)
             => new GameObject(name, new Il2CppReferenceArray<Il2CppSystem.Type>(components.Select(Il2CppType.From).ToArray()));
 

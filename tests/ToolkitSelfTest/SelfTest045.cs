@@ -113,7 +113,7 @@ namespace ToolkitSelfTest
         {
             var mm = UnityEngine.Object.FindObjectsOfType<UIMainMenu>(true).FirstOrDefault(m => m);
             var mods = mm ? FindButton(mm.transform.root, "Mods") : null;
-            if (!mods) { Check("clone button: the main menu's Mods button is there to work beside", false); yield break; }
+            if (!mods) { CheckMenu("clone button: the main menu's Mods button is there to work beside", false); yield break; }
             // The cloner's rule: a button alone in a holder that sits in a layout is cloned with its holder.
             Transform UnitOf(Transform b)
             {

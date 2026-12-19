@@ -27,6 +27,9 @@ namespace ToolkitSelfTest
         /// <summary>A transform's children, in order.</summary>
         internal static IEnumerable<Transform> Children(Transform t) => t.Cast<Transform>();
 
+        /// <summary>Game Pass only: the game's Xbox sign-in prompt is up.</summary>
+        internal static bool SignInPromptUp() => false;
+
         /// <summary>A rect's four world corners (Game Pass reads them through an IL2CPP array).</summary>
         internal static Vector3[] Corners(RectTransform rt) { var a = new Vector3[4]; rt.GetWorldCorners(a); return a; }
 

@@ -41,12 +41,6 @@ namespace ToolkitSelfTest
             return false;
         }
 
-        private static bool SignInPromptUp()
-        {
-            var c = UnitySingleton<UIPromptsCanvas>.GetRawInstance();
-            return c && c.IsShowingSignInPrompt();
-        }
-
         private static bool SaveListKnown() => SaveGameManager.Instance != null && SaveGameManager.Instance.GetSaveInfoData() != null;
 
         private static bool SignedIn() => GameCoreUserManager.SystemUser != null;
@@ -66,7 +60,7 @@ namespace ToolkitSelfTest
                 string state = null;
                 while (Time.realtimeSinceStartup - t0 < limit)
                 {
-                    string now = SignInPromptUp() ? "waiting at the title screen (Game Pass: press a key, then the Xbox window's Let's go)"
+                    string now = StGame.SignInPromptUp() ? "waiting at the title screen (Game Pass: press a key, then the Xbox window's Let's go)"
                         : !SignedIn() ? "waiting for the Xbox user"
                         : !SaveListKnown() ? "waiting for the save list"
                         : null;
@@ -78,12 +72,12 @@ namespace ToolkitSelfTest
                     }
                     yield return Wait(0.5f);
                 }
-                bool ok = SignedIn() && SaveListKnown() && !SignInPromptUp();
+                bool ok = SignedIn() && SaveListKnown() && !StGame.SignInPromptUp();
                 Check("Game Pass: signed in to Xbox and the save list loaded", ok, ok ? "" : $"not in {limit} s; last state: {state}");
                 if (!ok) { Finish(); yield break; }
                 Info("sign-in: done");
             }
-            Info($"Game Pass: Xbox user signed in {SignedIn()}, sign-in prompt up {SignInPromptUp()}");
+            Info($"Game Pass: Xbox user signed in {SignedIn()}, sign-in prompt up {StGame.SignInPromptUp()}");
             yield return MenuChecks();   // each of its sections is guarded
             if (!SignedIn() || !SaveListKnown())
             {
