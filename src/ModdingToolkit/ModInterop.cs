@@ -58,8 +58,8 @@ namespace ModdingToolkit
         /// <summary>
         /// Adds the mod's own component T to <paramref name="go"/>, on both editions. Game Pass: T is registered with IL2CPP
         /// first, once, with its mod-made base classes. T needs no (IntPtr) constructor. Steam: go.AddComponent&lt;T&gt;().
-        /// If T derives from a game class, on Game Pass that class's own field initialisers and constructor don't run on the new
-        /// object (its fields start as null or 0); set what you need in Awake. Null when <paramref name="go"/> is null or T can't
+        /// If T derives from a game class, that class's own field initialisers run on both editions (Game Pass: through the
+        /// interop's constructor). Null when <paramref name="go"/> is null or T can't
         /// be registered (logged once). Main thread only.
         /// </summary>
         public static T AddComponent<T>(GameObject go) where T : Component => GameComponents.Add<T>(go);

@@ -173,8 +173,9 @@ namespace ToolkitSelfTest
                     if (StGame.GamePass)
                     {
                         var rawRefs = StGame.HasReferences(typeof(St5RawSeat));
-                        Check("hooks: Game Pass: a class registered without the repair lacks has_references (the fault the repair fixes)", rawRefs == false, rawRefs?.ToString());
-                        Check("hooks: Game Pass: Hook refuses an owner IL2CPP doesn't scan, with the reason", !rh.Active && (rh.Error ?? "").Contains("doesn't scan"), rh.Error);
+                        // The fixed loader (fork-d96) marks every injected class, so Hook has nothing to refuse there.
+                        if (rawRefs == true) Check("hooks: Game Pass, fixed loader: the class is marked, so Hook takes it", rh.Active, rh.ToString());
+                        else Check("hooks: Game Pass, released loader: Hook refuses an owner IL2CPP doesn't scan, with the reason", !rh.Active && (rh.Error ?? "").Contains("doesn't scan"), rh.Error);
                     }
                     else Check("hooks: Steam: no owner check, the hook is on", rh.Active, rh.ToString());
                     rh.Dispose();
@@ -341,8 +342,7 @@ namespace ToolkitSelfTest
                 if (act != null)
                 {
                     var allowed = StFields.TryRef(() => StFields.AllowedToInteract(act));
-                    if (StGame.GamePass) Check("components: Game Pass: the game base class's field initialiser didn't run (isAllowedToInteract is null)", allowed == null, allowed == null ? "" : "set");
-                    else Check("components: Steam: the game base class's field initialiser ran (isAllowedToInteract is set)", allowed != null);
+                    Check("components: the game base class's field initialiser ran (isAllowedToInteract is set)", allowed != null);
                 }
 
                 // ---- AddComponent(go, type): a game type found by name, and the mod's own ----

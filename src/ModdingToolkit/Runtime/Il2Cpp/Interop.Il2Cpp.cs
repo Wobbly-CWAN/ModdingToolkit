@@ -342,6 +342,18 @@ namespace ModdingToolkit
             if (c is Il2CppObjectBase b)
             {
                 if (b.Pointer == IntPtr.Zero) return r;
+                // The collection's own GetEnumerator first. Through the IEnumerable interface, List<T>'s struct enumerator
+                // comes back boxed, and its MoveNext threw "Collection was modified" on a list nothing touched (Game Pass,
+                // 2026-12-19); the concrete wrapper's enumerator is the struct's own wrapper.
+                var ge = c.GetType().GetMethod("GetEnumerator", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
+                var own = ge?.Invoke(c, null);
+                var moveNext = own?.GetType().GetMethod("MoveNext", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
+                var current = own?.GetType().GetProperty("Current", BindingFlags.Public | BindingFlags.Instance);
+                if (moveNext != null && current != null)
+                {
+                    while ((bool)moveNext.Invoke(own, null)) r.Add(Element<T>(current.GetValue(own)));
+                    return r;
+                }
                 var en = b.TryCast<Il2CppSystem.Collections.IEnumerable>();
                 if (en == null) return r;
                 var it = en.GetEnumerator();
