@@ -412,26 +412,22 @@ namespace ToolkitSelfTest
             var mods = Win();
             if (!mm || !wc || !mods || !ModHostSetup.Available) { Skip("input after the main-menu windows", "not on this game"); yield break; }
             yield return WaitFor(() => !LoadingUp(), 60f);
-            if (!mm.IsShowing())
-            {
-                if (wc.IsShowing()) wc.OnBackButtonClicked(); else mm.Show();
-                yield return WaitFor(() => mm.IsShowing(), 8f);
-                yield return Wait(1.5f);
-            }
+            yield return BackToMainPage047(mm, wc);
+            Check("input: the main page is on screen to start from", Shown047(mm) && !Shown047(wc), $"main {Shown047(mm)}, world {Shown047(wc)}");
             bool vis0 = Cursor.visible; var lock0 = Cursor.lockState;
             Info("input before the windows: " + InputSummary047());
             Info("input: Rewired's UI maps:\n    " + UiMaps047());
 
             // The Mods window from the main page, cancelled.
             yield return OpenFromMainMenu(mm, mods);
-            Check("input: the Mods window opens from the main page", WinOpen(mods));
+            Check("input: the Mods window opens from the main page", WinOpen(mods), WinOpen(mods) ? "" : $"Mods button {(FindButton(mm.transform.root, "Mods") ? "found" : "not on screen")}, main page {Shown047(mm)}");
             yield return Press(mods, "Discard Button");
             yield return WaitFor(() => !WinOpen(mods), 3f);
             yield return Frames(3);
 
             // Play: the camera moves to the World page, which the game shows from its animator's state callback.
             mm.OnPlayButtonClicked();
-            yield return WaitFor(() => wc.IsShowing(), 8f);
+            yield return WaitFor(() => Shown047(wc), 8f);
             yield return Wait(2f);
             var clone = wc.GetComponentsInChildren<Button>(true).FirstOrDefault(b => b.name.EndsWith("(ModdingToolkit)"));
             Transform unit = clone ? clone.transform : null;
@@ -464,7 +460,7 @@ namespace ToolkitSelfTest
             Check("input: the window's question is down", KitProbe.Confirm(null) == null);
             Info("input with the custom game window open: " + InputSummary047());
             KitProbe.FeedKeys("", KeyCode.Escape); yield return Frames(4);
-            Check("input: Esc at the window's top page closes it and the World page shows", KitProbe.Window(null) == null && wc.IsShowing(), KitProbe.OpenWindows);
+            Check("input: Esc at the window's top page closes it and the World page shows", KitProbe.Window(null) == null && Shown047(wc), KitProbe.OpenWindows);
             yield return Frames(3);
             if (!ClickedByHand047("input (after Esc): the World page takes input")) WorldPageTakesInput047(wc, "after Esc");
 
@@ -473,32 +469,28 @@ namespace ToolkitSelfTest
             yield return WaitFor(() => KitProbe.Window(null) != null, 5f);
             yield return Frames(3);
             KitProbe.ClickClose(null); yield return Frames(4);
-            Check("input: the Close button closes the window", KitProbe.Window(null) == null && wc.IsShowing(), KitProbe.OpenWindows);
+            Check("input: the Close button closes the window", KitProbe.Window(null) == null && Shown047(wc), KitProbe.OpenWindows);
             KitProbe.PressHostSetupButton();
             yield return WaitFor(() => KitProbe.Window(null) != null, 5f);
             yield return Frames(3);
             KitProbe.FeedPad(null, "B"); yield return Frames(4);
-            Check("input: a pad's B closes the window", KitProbe.Window(null) == null && wc.IsShowing(), KitProbe.OpenWindows);
+            Check("input: a pad's B closes the window", KitProbe.Window(null) == null && Shown047(wc), KitProbe.OpenWindows);
             yield return Frames(3);
             if (!ClickedByHand047("input (after B): the World page takes input")) WorldPageTakesInput047(wc, "after B");
 
             // Back to the main page, the Mods window again, Play and Back once more.
             if (!mm || !wc) { Skip("input: the rest of the section", "the main menu went away (a game started)"); yield break; }
-            wc.OnBackButtonClicked();
-            yield return WaitFor(() => !mm || mm.IsShowing(), 8f);
-            yield return Wait(1.5f);
+            yield return BackToMainPage047(mm, wc);
             if (!mm) { Skip("input: the rest of the section", "the main menu went away (a game started)"); yield break; }
             yield return OpenFromMainMenu(mm, mods);
             yield return Press(mods, "Discard Button");
             yield return WaitFor(() => !WinOpen(mods), 3f);
             if (!mm || !wc) { Skip("input: the rest of the section", "the main menu went away (a game started)"); yield break; }
             mm.OnPlayButtonClicked();
-            yield return WaitFor(() => !wc || wc.IsShowing(), 8f);
+            yield return WaitFor(() => !wc || Shown047(wc), 8f);
             yield return Wait(2f);
             if (!mm || !wc) { Skip("input: the rest of the section", "the main menu went away (a game started)"); yield break; }
-            wc.OnBackButtonClicked();
-            yield return WaitFor(() => !mm || mm.IsShowing(), 8f);
-            yield return Wait(1.5f);
+            yield return BackToMainPage047(mm, wc);
             yield return Frames(10);
             if (!mm) { Skip("input: the checks after the windows", "the main menu went away (a game started)"); yield break; }
 
@@ -520,7 +512,7 @@ namespace ToolkitSelfTest
                 string.Join(", ", FindObjectsOfType<Canvas>(true).Where(c => c && c.name.StartsWith("Kit window:")).Select(c => c.name)));
             var play = mm.GetComponentsInChildren<Button>(false).FirstOrDefault(b => Enumerable.Range(0, b.onClick.GetPersistentEventCount()).Any(i => b.onClick.GetPersistentMethodName(i) == "OnPlayButtonClicked"));
             if (!ClickedByHand047("input: the main page shows and takes input"))
-                Check("input: the main page shows and takes input (no group muted)", mm.IsShowing() && Group047(mm.gameObject) == "", Group047(mm.gameObject));
+                Check("input: the main page shows and takes input (no group muted)", Shown047(mm) && Group047(mm.gameObject) == "", Group047(mm.gameObject));
             if (ClickedByHand047("input: a click on the main page's Play reaches it")) { }
             else if (play) ClickReaches047(play, "the main page's Play");
             else Info("input: the main page's Play button wasn't found; the click check is skipped");
@@ -535,10 +527,39 @@ namespace ToolkitSelfTest
             Check("input: the hands-on watcher reads everything and dumps it (F12)", failed.Count == 0 && dumped && state.Count >= 10, string.Join(" | ", failed));
         }
 
+        /// <summary>
+        /// On screen: the object and its parents are active. The game's IsShowing is only the object's own flag, and the main
+        /// menu's pages sit under canvases its camera animator shows and hides (MainMenuAnimationStateMachine).
+        /// </summary>
+        internal static bool Shown047(UIElement e) => e && e.gameObject.activeInHierarchy;
+
+        /// <summary>
+        /// The main page as a player gets there: the World page's Back (MainMenuCamera.GoToMain; the game's animator then shows
+        /// the main page and hides the World page). If a section showed a page by hand while the camera was already on the main
+        /// page, Back moves nothing, and the pages are swapped by hand instead (logged).
+        /// </summary>
+        internal static IEnumerator BackToMainPage047(UIMainMenu mm, UIMainMenuWorldCanvas wc)
+        {
+            bool Done() => !mm || (Shown047(mm) && !Shown047(wc));
+            if (!mm || Done()) yield break;
+            if (wc) wc.OnBackButtonClicked();
+            yield return WaitFor(Done, 8f);
+            if (!Done())
+            {
+                Info($"main page: the World page's Back didn't bring it (main {Shown047(mm)}, world {Shown047(wc)}); swapping the pages by hand");
+                if (wc) wc.Hide();
+                var canvas = FindObjectsOfType<UIMainMenuCanvas>(true).FirstOrDefault(c => c);
+                if (canvas) canvas.Show();
+                if (mm) mm.Show();
+                yield return WaitFor(Done, 3f);
+            }
+            yield return Wait(1f);   // the fades
+        }
+
         /// <summary>After a window closed: the World page shows with input, its cursor on an active button, and a click on it reaches it.</summary>
         private static void WorldPageTakesInput047(UIMainMenuWorldCanvas wc, string when)
         {
-            Check($"input ({when}): the World page takes input (no group muted)", wc.IsShowing() && Group047(wc.gameObject) == "", Group047(wc.gameObject));
+            Check($"input ({when}): the World page takes input (no group muted)", Shown047(wc) && Group047(wc.gameObject) == "", Group047(wc.gameObject));
             var ces = UnitySingleton<ConstantEventSystem>.GetRawInstance();
             var sel = ces ? ces.GetSelected() : null;
             Check($"input ({when}): the main menu's cursor is on an active button of the World page", sel && sel.activeInHierarchy && sel.transform.IsChildOf(wc.transform), Path047(sel));

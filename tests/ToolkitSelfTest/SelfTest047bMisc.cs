@@ -207,9 +207,7 @@ namespace ToolkitSelfTest
             w.Close(); yield return Frames(3);
             Check("main menu confirm: closing the window with the question up does nothing", _cConfirmed == 2 && !w.Active);
 
-            wc.Hide();
-            if (mm) mm.Show();
-            yield return Frames(3);
+            yield return BackToMainPage047(mm, wc);   // as a player: the World page's Back
         }
 
         // ================================================================== in a world

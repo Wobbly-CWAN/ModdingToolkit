@@ -252,10 +252,7 @@ namespace ToolkitSelfTest
             Check("custom game: the World page showing again before the main menu was left clears Current", ModHostSetup.Current == null && !ModHostSetup.IsCustomSession);
             KitProbe.HostSetupSlotChosenNoPlay();   // set again, for the world check that the kit's own Play clears it
 
-            wc.Hide();
-            if (mmShown && mm && !mm.gameObject.activeInHierarchy) mm.Show();
-            else if (navigated && mm) mm.Show();   // back to the main page (camera too)
-            yield return Frames(3);
+            yield return BackToMainPage047(mm, wc);   // as a player: the World page's Back
             Info("custom game: the kit's own offline Play next must clear Current (checked in the world)");
         }
 
