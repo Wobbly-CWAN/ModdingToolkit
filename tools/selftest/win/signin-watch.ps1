@@ -209,15 +209,21 @@ function PressLetsGoByUia {
   $false
 }
 
-# The copy's log is the previous run's until the game starts and BepInEx rewrites it. Trust it only once it got
-# shorter than at the start, or appeared.
+# The copy's log is the previous run's until the game starts and BepInEx rewrites it. Trust it once it was written
+# after the running game started (the watcher usually starts after the game, so the log is already this run's), or once
+# it got shorter than at the start, or appeared.
 $script:fresh = -not (Test-Path -LiteralPath $BepLog)
 $script:lastLen = if ($script:fresh) { 0 } else { (Get-Item -LiteralPath $BepLog).Length }
 function GameState {
   if (-not (Test-Path -LiteralPath $BepLog)) { $script:fresh = $true; $script:lastLen = 0; return 'nolog' }
-  $len = (Get-Item -LiteralPath $BepLog).Length
+  $item = Get-Item -LiteralPath $BepLog
+  $len = $item.Length
   if ($len -lt $script:lastLen) { $script:fresh = $true }
   $script:lastLen = $len
+  if (-not $script:fresh) {
+    $g = Get-Process -Name 'Wobbly Life*' -ErrorAction SilentlyContinue | Select-Object -First 1
+    try { if ($g -and $item.LastWriteTime -ge $g.StartTime) { $script:fresh = $true } } catch { }
+  }
   if (-not $script:fresh) { return 'oldlog' }
   # the kit's lines: "sign-in: waiting at the title screen (...)", "sign-in: loading the save data", ..., "sign-in: done"
   $p = @(Get-Content -LiteralPath $BepLog -Tail 400 -ErrorAction SilentlyContinue | Where-Object { $_ -match '\] sign-in: ' }) | Select-Object -Last 1
