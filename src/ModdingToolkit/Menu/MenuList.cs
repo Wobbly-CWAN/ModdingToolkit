@@ -65,8 +65,8 @@ namespace ModdingToolkit
         public List<string> Columns { get; } = new List<string>();
 
         /// <summary>
-        /// Built-in search over label, columns and value. Null: on from about 30 items. Not drawn yet in this toolkit: the
-        /// list shows every item (search and recycled rows for long lists come in a later 0.4.x).
+        /// Built-in search over label, columns and value: a field above the list that filters it as the player types (every
+        /// word must match somewhere), with no rebuild of the page. Y on a pad opens it. Null: on from 30 items.
         /// </summary>
         public bool? Search { get; set; }
 

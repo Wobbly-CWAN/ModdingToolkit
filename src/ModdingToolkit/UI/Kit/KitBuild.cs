@@ -32,6 +32,7 @@ namespace ModdingToolkit
         {
             var rows = new List<RowSpec>();
             bool leading = true;
+            int lists = 0;
             foreach (var r in asked)
             {
                 if (r == null) continue;
@@ -42,35 +43,54 @@ namespace ModdingToolkit
                     r.Kind = RowKind.Note;
                 }
                 leading = false;
-                if (r.Kind == RowKind.List) { Expand(r, rows); continue; }
+                if (r.Kind == RowKind.List || r.Kind == RowKind.Grid) { Expand(r, rows, lists++); continue; }
+                if (r.Kind == RowKind.Search) r.Pinned = rows.Count == 0;
                 rows.Add(r);
             }
             if (rows.Count == 0 && info.Count == 0) info.Add(ToolkitMenuPageText.NothingHere);
             return rows;
         }
 
-        /// <summary>A list's rows: its column header (when it has columns and items), each item, or its Empty line. The list's own spec isn't drawn; its handle reaches the items.</summary>
-        private static void Expand(RowSpec list, List<RowSpec> rows)
+        /// <summary>
+        /// A list's rows: its search field (when on), its column header (when it has columns and items), and one body that
+        /// draws the items (KitList.cs: all of them up to <see cref="KitList.RealAll"/>, else the ones in view, reused as it
+        /// scrolls); or its Empty line. A grid is a body of cells. The list's own spec isn't drawn; its handle reaches the items.
+        /// </summary>
+        private static void Expand(RowSpec list, List<RowSpec> rows, int ordinal)
         {
-            var items = list.Items ?? new List<MenuListItem>();
-            var cols = list.ListOptions?.Columns;
+            var items = list.Items ?? (list.Items = new List<MenuListItem>());
+            items.RemoveAll(it => it == null);
+            bool grid = list.Kind == RowKind.Grid;
+            var cols = grid ? null : list.ListOptions?.Columns;
             if (items.Count == 0)
             {
                 rows.Add(new RowSpec(list.Owner, RowKind.Note) { Label = list.ListOptions?.Empty ?? "Nothing here.", ListSpec = list });
                 return;
             }
+            var state = new KitListState(list, ordinal);
+            list.ListState = state;
+            if (!grid && (list.ListOptions?.Search ?? items.Count >= KitList.SearchFrom))
+                rows.Add(new RowSpec(list.Owner, RowKind.Search)
+                {
+                    Label = KitList.SearchLabel, ListSpec = list, ListState = state, Pinned = rows.Count == 0, Enabled = list.Enabled,
+                    Help = "Filters the list as you type: label, columns and value.",
+                    GetString = () => state.Query ?? "", SetString = state.SetQuery, Live = state.SetQuery,
+                    InputOptions = new MenuInputOptions { Placeholder = KitList.SearchLabel, MaxLength = 60 },
+                });
             if (cols != null && cols.Count > 0)
                 rows.Add(new RowSpec(list.Owner, RowKind.ListHeader) { Label = "", Columns = new List<string>(cols), ListSpec = list });
-            foreach (var it in items)
+            rows.Add(new RowSpec(list.Owner, RowKind.ListBody) { Label = "\u0002list " + ordinal, ListSpec = list, ListState = state });
+        }
+
+        /// <summary>The row an item draws as, made when the list's body first shows it.</summary>
+        internal static RowSpec ItemSpec(RowSpec list, MenuListItem it)
+        {
+            return new RowSpec(list.Owner, list.Kind == RowKind.Grid ? RowKind.Cell : RowKind.Item)
             {
-                if (it == null) continue;
-                rows.Add(new RowSpec(list.Owner, RowKind.Item)
-                {
-                    Label = it.Label, Value = string.IsNullOrEmpty(it.Value) && it.Owned ? "Owned" : it.Value, Icon = it.Icon, Badge = it.Locked && string.IsNullOrEmpty(it.Badge) ? "Locked" : it.Badge,
-                    BadgeColor = it.BadgeColor, Help = it.Help, Item = it, ListSpec = list, Columns = new List<string>(it.Columns),
-                    Enabled = list.Enabled && !it.Locked,
-                });
-            }
+                Label = it.Label, Value = string.IsNullOrEmpty(it.Value) && it.Owned ? "Owned" : it.Value, Icon = it.Icon, Badge = it.Locked && string.IsNullOrEmpty(it.Badge) ? "Locked" : it.Badge,
+                BadgeColor = it.BadgeColor, Help = it.Help, Item = it, ListSpec = list, Columns = new List<string>(it.Columns),
+                Enabled = list.Enabled && !it.Locked,
+            };
         }
     }
 

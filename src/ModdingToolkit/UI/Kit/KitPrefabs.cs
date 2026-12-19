@@ -174,6 +174,38 @@ namespace ModdingToolkit
             return sandboxButton;
         }
 
+        private static UIPlayerBasedSandBoxIconMenuButton iconButton;
+        private static AccessTools.FieldRef<UIPlayerBasedSandBoxMenuCanvas, UIPlayerBasedSandBoxIconMenu> canvasIconMenu;
+        private static AccessTools.FieldRef<UIPlayerBasedSandBoxIconMenu, UIPlayerBasedSandBoxIconMenuButton> iconButtonPrefab;
+        private static bool iconFieldsLooked;
+
+        /// <summary>The Sandbox icon grid's button prefab (a grid cell), from the same Sandbox screen prefab; null until it's loaded or when it isn't there.</summary>
+        internal static UIPlayerBasedSandBoxIconMenuButton IconButton()
+        {
+            if (iconButton) return iconButton;
+            if (!iconFieldsLooked)
+            {
+                iconFieldsLooked = true;
+                try
+                {
+                    canvasIconMenu = Field<UIPlayerBasedSandBoxMenuCanvas, UIPlayerBasedSandBoxIconMenu>("iconMenu");
+                    iconButtonPrefab = Field<UIPlayerBasedSandBoxIconMenu, UIPlayerBasedSandBoxIconMenuButton>("iconButtonPrefab");
+                }
+                catch (Exception e) { canvasIconMenu = null; Once("icon button fields", "Kit: the Sandbox icon button can't be read on this game version (" + e.Message + "); grid cells are text buttons"); }
+            }
+            if (sandboxUIPrefab == null || canvasIconMenu == null || iconButtonPrefab == null) return null;
+            try
+            {
+                var pcm = UnitySingleton<PersistentContentManager>.GetRawInstance();
+                var mpc = pcm ? pcm.GetModdablePlayerControllerPrefab() : null;
+                var ui = mpc ? sandboxUIPrefab(mpc) as UIPlayerBasedSandBoxMenuCanvas : null;
+                var menu = ui ? canvasIconMenu(ui) : null;
+                iconButton = menu ? iconButtonPrefab(menu) : null;
+            }
+            catch (Exception e) { Once("icon button", "Kit: reading the Sandbox icon button failed: " + e.Message); }
+            return iconButton;
+        }
+
         /// <summary>The Options screen's arrow row prefab, or null.</summary>
         internal static UIOptionsMenuSettingSelection Selection()
         {

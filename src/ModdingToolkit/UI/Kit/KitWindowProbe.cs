@@ -31,7 +31,7 @@ namespace ModdingToolkit
             foreach (var line in w.InfoLines)
                 list.Add(new KitProbeInfo { Index = list.Count, Kind = "info", Label = GameFont.Clean(line), Value = "", Enabled = true });
             var selected = w.Selected;
-            foreach (var v in w.Views)
+            foreach (var v in w.AllViews())
             {
                 var info = MenuCanvases.RowInfo(v, selected, list.Count);
                 if (info != null) list.Add(info);
@@ -39,11 +39,24 @@ namespace ModdingToolkit
             return list;
         }
 
-        private static KitRowView Named(KitWindowView w, string label)
+        private static KitRowView Named(KitWindowView w, string label) => w.ViewLabelled(label);
+
+        /// <summary>The kit UI the test seam reads for <paramref name="p"/>: their top window, else their open Tab menu (null player: the main menu's window).</summary>
+        internal static KitHost Host(ModPlayer p)
         {
-            string want = GameFont.Clean(label ?? "");
-            foreach (var v in w.Views)
-                if (v.Spec != null && v.Root && v.Root.gameObject.activeSelf && GameFont.Clean(v.Spec.Label ?? "") == want) return v;
+            var w = Top(p);
+            if (w != null) return w;
+            var pc = p?.GameController as PlayerController;
+            return pc ? MenuCanvases.OpenKitOf(pc) : null;
+        }
+
+        /// <summary>The page's list or grid number <paramref name="index"/> (0: the first) as drawn: "total shown drawn recycles columns query", or null.</summary>
+        internal static ListBodyView Body(ModPlayer p, int index)
+        {
+            var h = Host(p);
+            if (h == null) return null;
+            int k = 0;
+            foreach (var b in h.Bodies()) if (k++ == index) return b;
             return null;
         }
 

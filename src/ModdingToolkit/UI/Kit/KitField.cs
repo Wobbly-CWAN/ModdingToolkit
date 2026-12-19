@@ -24,6 +24,7 @@ namespace ModdingToolkit
         private static int padToken;              // which edit the keyboard's answer is for
         private static RowSpec refusedSpec;       // a pad keyboard's text Validate refused: the next edit of that row starts from it
         private static string refusedText;
+        private static string liveStart, liveShown;   // a live search: its text when the field opened, and the last text it was given
         /// <summary>The test seam: fields open on the keys even when the last input was a pad.</summary>
         internal static bool TestKeys;
 
@@ -52,6 +53,7 @@ namespace ModdingToolkit
             startedFrame = Time.frameCount;
             padKeyboard = false; padPrompt = null;
             if (refusedSpec != null && (refusedSpec == s || (refusedSpec.Label == s.Label && refusedSpec.Owner == s.Owner))) SetBuffer(refusedText, s.InputOptions);
+            liveStart = liveShown = buffer.ToString();
             refusedSpec = null; refusedText = null;
             if (host.PadActive() && !TestKeys)
             {
@@ -88,12 +90,15 @@ namespace ModdingToolkit
                 }
                 Callbacks.Guard(s.Owner, s.What, () => s.SetString(text));
             }
+            else if (!keep && !s.Expired && s.Live != null && liveShown != liveStart) Live(s, liveStart);   // Esc or B: the search as it was
             s.Error = null;
             var host = EditingHost;
             var view = EditingView;
             Stop();
             try { view?.Relabel(); } catch { }
             host?.RelabelAll();
+            // A search the mod filters itself: the page builds again with the new text.
+            if (keep && s.Kind == RowKind.Search && s.Live == null && host != null) host.Dirty = true;
             return true;
         }
 
@@ -114,7 +119,21 @@ namespace ModdingToolkit
             if (s.Expired || EditingView == null || !EditingView.Root || !EditingView.Root.gameObject.activeInHierarchy) { Stop(); return; }
             if (padKeyboard)
             {
-                if (!PadKeyboardShowing()) { Stop(); EditingView?.Relabel(); }   // closed with B: nothing changes
+                if (!PadKeyboardShowing())
+                {
+                    // Closed with B: nothing changes (a live search goes back to what it was).
+                    if (s.Live != null && liveShown != liveStart) Live(s, liveStart);
+                    var v = EditingView;
+                    Stop();
+                    v?.Relabel();
+                    return;
+                }
+                if (s.Live != null && padPrompt != null)
+                {
+                    // A live search follows the on-screen keyboard's text as it's typed.
+                    string t = PadText();
+                    if (t != null && t != liveShown) Live(s, t);
+                }
                 return;
             }
             KeyboardHold.Take(Hold, mouse: false);
@@ -128,7 +147,7 @@ namespace ModdingToolkit
                 changed |= Add(c, s.InputOptions);
             }
             if (KitInput.Down(KeyCode.Return) || KitInput.Down(KeyCode.KeypadEnter)) { KeyEndedFrame = Time.frameCount; End(true); return; }
-            if (changed) s.Error = null;
+            if (changed) { s.Error = null; if (s.Live != null) Live(s, buffer.ToString()); }
             EditingView.Relabel();   // the caret blinks
         }
 
@@ -175,6 +194,28 @@ namespace ModdingToolkit
             }
             catch { }
             return false;
+        }
+
+        /// <summary>Gives a live search field's text to its list (the list filters at once).</summary>
+        private static void Live(RowSpec s, string text)
+        {
+            liveShown = text;
+            try { s.Live?.Invoke(text); }
+            catch (Exception e) { Log("live", "Kit search: filtering failed: " + e); }
+        }
+
+        private static MethodInfo playerGetText;
+
+        /// <summary>The per-player on-screen keyboard's text now, or null.</summary>
+        private static string PadText()
+        {
+            try
+            {
+                if (!(padPrompt is UnityEngine.Object o) || !o) return null;
+                if (playerGetText == null) playerGetText = AccessTools.Method(padPrompt.GetType(), "GetText", Type.EmptyTypes);
+                return playerGetText?.Invoke(padPrompt, null) as string;
+            }
+            catch { return null; }
         }
 
         private static string Limit(string s, MenuInputOptions opt)

@@ -36,5 +36,45 @@ namespace ModdingToolkit
 
         internal static bool PadFed(PlayerController pc, string button) =>
             padFrame == Time.frameCount && padButton == button && (pc == null || !padPc || padPc == pc);
+
+        private static readonly Dictionary<int, int> topButton = new Dictionary<int, int>();   // joystick id → its top face button's element id, or -1
+
+        /// <summary>
+        /// The pad's top face button (Y on an Xbox pad, Triangle on a PlayStation one) pressed this frame on <paramref name="pc"/>'s
+        /// pads (null: any player's). Read from the pad itself: the game's UI maps have no action of their own for it.
+        /// </summary>
+        internal static bool PadY(PlayerController pc)
+        {
+            if (PadFed(pc, "Y")) return true;
+            try
+            {
+                if (!Rewired.ReInput.isReady) return false;
+                if (pc)
+                {
+                    var rp = pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
+                    return rp != null && YDown(rp);
+                }
+                foreach (var p in Rewired.ReInput.players.Players) if (p != null && YDown(p)) return true;
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool YDown(Rewired.Player p)
+        {
+            foreach (var j in p.controllers.Joysticks)
+            {
+                if (j == null) continue;
+                if (!topButton.TryGetValue(j.id, out int id))
+                {
+                    id = -1;
+                    foreach (var e in j.ButtonElementIdentifiers)
+                        if (e != null && (e.name == "Y" || e.name == "Triangle" || e.name == "Y Button")) { id = e.id; break; }
+                    topButton[j.id] = id;
+                }
+                if (id >= 0 && j.GetButtonDownById(id)) return true;
+            }
+            return false;
+        }
     }
 }

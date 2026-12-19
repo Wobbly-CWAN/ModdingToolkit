@@ -1,0 +1,658 @@
+using System;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace ModdingToolkit
+{
+    /// <summary>
+    /// Lists and grids (knowledge/ui-kit.md, KitList.cs). A list draws as its search field (KitBuild), its column header and
+    /// one <see cref="ListBodyView"/>: a spacer as tall as all the items it shows, with the item rows inside it. Up to
+    /// <see cref="RealAll"/> items every row is real; above that only the rows in view (plus <see cref="Spare"/> each side,
+    /// the cursor's row and its neighbours, and the first and last items) are drawn, and they're rebound to other items as
+    /// the rows scroll. The built-in search filters the items in the kit, with no rebuild of the page.
+    /// </summary>
+    internal static class KitList
+    {
+        /// <summary>
+        /// Up to this many items (after the search) every row is drawn; above it they recycle. From the 0.4.7 spike on the
+        /// laptop (1.2): each real item row costs about 1.7 ms to make, 0.15 ms per rebuild, 0.05 ms per frame while the
+        /// rows move, and 70 KB; a recycled list costs about what 25 rows do at any length.
+        /// </summary>
+        internal const int RealAll = 60;
+        /// <summary>A list's search is on from this many items when the mod didn't say (MenuListOptions.Search null).</summary>
+        internal const int SearchFrom = 30;
+        /// <summary>Rows drawn beyond the view on each side.</summary>
+        internal const int Spare = 2;
+        /// <summary>A recycled list never draws more lines than this at once (a huge view, a layout not settled yet).</summary>
+        internal const int MaxLines = 60;
+        /// <summary>A Choice with more options than this opens a picker page (a list with search) on a press.</summary>
+        internal const int PickerFrom = 8;
+        internal const string SearchLabel = "Search";
+        internal const string NoMatches = "No matches.";
+        internal const float CellSize = 150f, CellGap = 10f, GridPad = 8f;
+
+        /// <summary>The words of a search, or null for none.</summary>
+        internal static string[] Terms(string query)
+        {
+            if (string.IsNullOrEmpty(query)) return null;
+            var t = query.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            return t.Length == 0 ? null : t;
+        }
+
+        /// <summary>Every word is in the item's label, a column or its value (case ignored).</summary>
+        internal static bool Matches(MenuListItem it, string[] terms)
+        {
+            foreach (var term in terms)
+            {
+                if (Has(it.Label, term) || Has(it.Value, term)) continue;
+                bool found = false;
+                foreach (var c in it.Columns) if (Has(c, term)) { found = true; break; }
+                if (!found) return false;
+            }
+            return true;
+        }
+
+        private static bool Has(string s, string term) => !string.IsNullOrEmpty(s) && s.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    /// <summary>One list's search text on its page, shared by its search field and its body. Made per build (KitBuild).</summary>
+    internal sealed class KitListState
+    {
+        internal readonly RowSpec List;
+        /// <summary>Which list of the page this is (its search is kept per page and per list, across builds and sub-pages).</summary>
+        internal readonly int Ordinal;
+        /// <summary>The search; null until the body read the page's saved one.</summary>
+        internal string Query;
+        internal ListBodyView Body;
+        /// <summary>The items' value slot width (ItemRowView.ValueSlot), worked out once per build; -1 until then.</summary>
+        internal float Slot = -1f;
+
+        internal KitListState(RowSpec list, int ordinal) { List = list; Ordinal = ordinal; }
+
+        /// <summary>The search field's text (every key while typing, and on Enter): the body filters at once.</summary>
+        internal void SetQuery(string q)
+        {
+            q = q ?? "";
+            if (q == (Query ?? "")) return;
+            Query = q;
+            Body?.QueryChanged();
+        }
+    }
+
+    /// <summary>
+    /// The items of one list or grid: a spacer in the page's rows, sized for every item the search lets through, holding
+    /// item rows (or grid cells) placed at their item's position. Which items have a drawn row is worked out by
+    /// <see cref="Sync"/>: from the scroll position, the cursor and the item asked for, each time any of them changes.
+    /// The cursor's row is never handed to another item while it has the cursor.
+    /// </summary>
+    internal sealed class ListBodyView : KitRowView
+    {
+        private RowSpec list;
+        private KitListState state;
+        private bool grid;
+        private int cols = 1;
+        private float height;
+        private RowSpec[] itemSpecs = new RowSpec[0];
+        private readonly Dictionary<string, int> keyIndex = new Dictionary<string, int>();
+        private readonly List<int> shown = new List<int>();          // item indices the search lets through, in order
+        private int[] posOf = new int[0];                              // item index → its place in shown, or -1
+        private readonly Dictionary<int, KitRowView> realized = new Dictionary<int, KitRowView>();   // item index → its row
+        private readonly List<KitRowView> ordered = new List<KitRowView>();   // the drawn rows, in item order
+        private readonly List<KitRowView> free = new List<KitRowView>();
+        private readonly HashSet<int> need = new HashSet<int>();
+        private readonly List<int> drop = new List<int>();
+        private readonly HashSet<int> bound = new HashSet<int>();
+        private NoteView none;
+        private int want = -1;                                          // an item asked for: drawn even out of view
+        private float lastPos = float.NaN, lastView = -1f, lastWidth = -1f;
+        private GameObject lastSel;
+        private bool lastNarrow;
+
+        internal override string Drawer => "listbody";
+        internal override float Height => height;
+
+        internal int Total => list?.Items?.Count ?? 0;
+        internal int ShownCount => shown.Count;
+        internal int Drawn => ordered.Count;
+        internal bool Recycles => shown.Count > KitList.RealAll;
+        internal bool IsGrid => grid;
+        internal int Columns => cols;
+        internal string Query => state?.Query ?? "";
+        internal int Ordinal => state?.Ordinal ?? -1;
+
+        internal static ListBodyView Make(KitHost host)
+        {
+            var v = new ListBodyView { Host = host };
+            v.Root = KitText.NewUI("Kit list (ModdingToolkit)", host.Content);
+            return v;
+        }
+
+        internal override void Bind(RowSpec s)
+        {
+            Spec = s;
+            list = s.ListSpec;
+            state = s.ListState;
+            bool wasGrid = grid;
+            grid = list != null && list.Kind == RowKind.Grid;
+            if (grid != wasGrid)
+            {
+                // A list's rows can't be a grid's cells (this body drew the other kind before): they go.
+                foreach (var v in realized.Values) v.Destroy();
+                foreach (var v in free) v.Destroy();
+                realized.Clear(); free.Clear(); ordered.Clear();
+            }
+            var items = list?.Items ?? new List<MenuListItem>();
+            if (state != null)
+            {
+                state.Body = this;
+                if (state.Query == null) state.Query = Host.SavedQuery(state.Ordinal) ?? "";
+            }
+            // The rows drawn now stay on their items (by key) where those are still there: the cursor and the view don't jump.
+            var carry = new List<KeyValuePair<string, KitRowView>>(realized.Count);
+            foreach (var kv in realized) if (kv.Value.Spec?.Item != null) carry.Add(new KeyValuePair<string, KitRowView>(kv.Value.Spec.Item.Key, kv.Value));
+            realized.Clear();
+            itemSpecs = new RowSpec[items.Count];
+            keyIndex.Clear();
+            for (int i = 0; i < items.Count; i++)
+            {
+                string k = items[i].Key ?? "";
+                if (!keyIndex.ContainsKey(k)) keyIndex[k] = i;
+            }
+            Filter();
+            want = -1;
+            foreach (var kv in carry)
+            {
+                var v = kv.Value;
+                if (v.Root && keyIndex.TryGetValue(kv.Key ?? "", out int i) && posOf[i] >= 0 && !realized.ContainsKey(i))
+                {
+                    realized[i] = v;
+                    BindRow(v, i);
+                }
+                else Free(v);
+            }
+            Root.name = "Kit list: " + (list?.Items?.Count ?? 0) + " items (ModdingToolkit)";
+            Resize();
+            Sync(true, false);   // the host links the navigation once every row is bound
+        }
+
+        private void Filter()
+        {
+            var items = list?.Items;
+            int n = items?.Count ?? 0;
+            shown.Clear();
+            if (posOf.Length != n) posOf = new int[n];
+            var terms = KitList.Terms(state?.Query);
+            for (int i = 0; i < n; i++)
+            {
+                if (terms == null || KitList.Matches(items[i], terms)) { posOf[i] = shown.Count; shown.Add(i); }
+                else posOf[i] = -1;
+            }
+        }
+
+        /// <summary>The search changed: filter, drop the rows of items it hides, size the spacer, back to the top, draw.</summary>
+        internal void QueryChanged()
+        {
+            if (!Root || Spec == null || Spec.Expired || state == null || state.Body != this) return;
+            Host.SaveQuery(state.Ordinal, state.Query);
+            Filter();
+            drop.Clear();
+            foreach (var kv in realized) drop.Add(kv.Key);
+            foreach (int i in drop)
+            {
+                if (posOf[i] >= 0) continue;
+                Free(realized[i]);
+                realized.Remove(i);
+            }
+            want = -1;
+            Resize();
+            var content = Host.Content;
+            if (content) content.anchoredPosition = new Vector2(content.anchoredPosition.x, 0f);
+            Host.Relayout();
+            Sync(true);
+            Host.Relink();
+        }
+
+        private float Width => Root && Root.rect.width > 10f ? Root.rect.width : Host.ColumnWidth;
+
+        private int FitColumns()
+        {
+            if (!grid) return 1;
+            int fit = Mathf.Max(1, Mathf.FloorToInt((Width - KitLayout.LeftInset - KitLayout.RightMargin + KitList.CellGap) / (KitList.CellSize + KitList.CellGap)));
+            return list.GridColumns > 0 ? Mathf.Min(list.GridColumns, fit) : fit;
+        }
+
+        private float LineHeight => grid ? KitList.CellSize + KitList.CellGap : KitLayout.ItemHeight;
+        private int Lines => grid ? (shown.Count + cols - 1) / cols : shown.Count;
+
+        /// <summary>The spacer's height for the items shown, or the "No matches." line.</summary>
+        private void Resize()
+        {
+            cols = FitColumns();
+            int lines = Lines;
+            float h = lines == 0 ? 0f : grid ? lines * LineHeight - KitList.CellGap + 2f * KitList.GridPad : lines * LineHeight;
+            bool noneShows = shown.Count == 0 && Total > 0;
+            if (noneShows && none == null)
+            {
+                none = NoteView.Make(Host);
+                if (none != null) none.Root.SetParent(Root, false);
+            }
+            if (none != null && none.Root)
+            {
+                none.Root.gameObject.SetActive(noneShows);
+                if (noneShows)
+                {
+                    none.Bind(new RowSpec(list.Owner, RowKind.Note) { Label = KitList.NoMatches });
+                    var rt = none.Root;
+                    rt.anchorMin = new Vector2(0f, 1f); rt.anchorMax = new Vector2(1f, 1f); rt.pivot = new Vector2(0.5f, 1f);
+                    rt.anchoredPosition = Vector2.zero;
+                    rt.sizeDelta = new Vector2(0f, none.Height);
+                    h = none.Height;
+                }
+            }
+            height = h;
+            SetHeight(h);
+        }
+
+        /// <summary>The spacer's top, from the top of the rows' content.</summary>
+        private float SpacerTop(RectTransform content)
+        {
+            var world = Root.TransformPoint(new Vector3(Root.rect.xMin, Root.rect.yMax, 0f));
+            var local = content.InverseTransformPoint(world);
+            return content.rect.yMax - local.y;
+        }
+
+        /// <summary>
+        /// Works out which items get a drawn row and binds them; true when that changed (the navigation is linked again). Only
+        /// does work when the scroll, the view's size or width, or the cursor moved since the last time, or <paramref name="force"/>.
+        /// </summary>
+        internal bool Sync(bool force) => Sync(force, true);
+
+        private bool Sync(bool force, bool relink)
+        {
+            if (!Root || list == null || Spec == null || Spec.Expired) return false;
+            var sel = Host.Selected;
+            var content = Host.Content;
+            var scroll = Host.RowsScroll;
+            float pos = content ? content.anchoredPosition.y : 0f;
+            float viewH = scroll && scroll.viewport ? scroll.viewport.rect.height : 0f;
+            float width = Root.rect.width;
+            bool narrow = Host.Narrow;
+            if (!force && pos == lastPos && viewH == lastView && sel == lastSel && Mathf.Abs(width - lastWidth) < 0.5f && narrow == lastNarrow) return false;
+            bool widthChanged = Mathf.Abs(width - lastWidth) >= 0.5f || narrow != lastNarrow;
+            lastPos = pos; lastView = viewH; lastSel = sel; lastWidth = width; lastNarrow = narrow;
+            bool colsChanged = grid && FitColumns() != cols;
+            if (colsChanged) { Resize(); Host.Relayout(); }
+            int count = shown.Count;
+            need.Clear();
+            int selPos = -1;
+            foreach (var kv in realized) if (kv.Value.Go && kv.Value.Go == sel) { selPos = posOf[kv.Key]; break; }
+            if (count <= KitList.RealAll)
+            {
+                for (int p = 0; p < count; p++) need.Add(p);
+            }
+            else
+            {
+                float rowH = LineHeight;
+                float top = content ? SpacerTop(content) : 0f;
+                if (viewH < 1f) viewH = 1200f;
+                int lines = Lines;
+                int a = Mathf.FloorToInt((pos - top - (grid ? KitList.GridPad : 0f)) / rowH) - KitList.Spare;
+                int b = Mathf.FloorToInt((pos - top + viewH) / rowH) + KitList.Spare;
+                a = Mathf.Clamp(a, 0, lines - 1); b = Mathf.Clamp(b, 0, lines - 1);
+                if (b - a > KitList.MaxLines) b = a + KitList.MaxLines;
+                for (int line = a; line <= b; line++)
+                    for (int c = 0; c < cols; c++)
+                    {
+                        int p = grid ? line * cols + c : line;
+                        if (p < count) need.Add(p);
+                        if (!grid) break;
+                    }
+                // The edges (where the cursor comes in from the rows around the list), the cursor's neighbours, the item asked for.
+                need.Add(0); need.Add(count - 1);
+                if (grid && count > 0) need.Add(Math.Min(count - 1, cols - 1));
+                Around(selPos, count);
+                if (want >= 0 && want < posOf.Length && posOf[want] >= 0) { need.Add(posOf[want]); Around(posOf[want], count); }
+            }
+            bool changed = false;
+            bound.Clear();
+            drop.Clear();
+            foreach (var kv in realized)
+            {
+                int p = posOf[kv.Key];
+                if (p < 0 || (!need.Contains(p) && !(kv.Value.Go && kv.Value.Go == sel))) drop.Add(kv.Key);
+            }
+            foreach (int i in drop) { Free(realized[i]); realized.Remove(i); changed = true; }
+            foreach (int p in need)
+            {
+                int i = shown[p];
+                if (realized.ContainsKey(i)) continue;
+                var v = Take();
+                if (v == null) break;
+                realized[i] = v;
+                BindRow(v, i);
+                bound.Add(i);
+                changed = true;
+            }
+            if (widthChanged) foreach (var kv in realized) if (!bound.Contains(kv.Key)) BindRow(kv.Value, kv.Key);   // columns come or go with the width
+            if (changed || widthChanged || force)
+            {
+                ordered.Clear();
+                foreach (var kv in realized) { Place(kv.Value, posOf[kv.Key]); ordered.Add(kv.Value); }
+                ordered.Sort((x, y) => Pos(x).CompareTo(Pos(y)));
+            }
+            if ((changed || colsChanged) && relink) Host.Relink();   // a grid's neighbours change with its columns
+            return changed || colsChanged;
+        }
+
+        private void Around(int p, int count)
+        {
+            if (p < 0) return;
+            if (p > 0) need.Add(p - 1);
+            if (p < count - 1) need.Add(p + 1);
+            if (grid)
+            {
+                if (p - cols >= 0) need.Add(p - cols);
+                if (p + cols < count) need.Add(p + cols);
+                else if (p / cols < (count - 1) / cols) need.Add(count - 1);
+            }
+        }
+
+        private int Pos(KitRowView v)
+        {
+            var it = v.Spec?.Item;
+            if (it == null || !keyIndex.TryGetValue(it.Key ?? "", out int i)) return int.MaxValue;
+            // Two items may share a key: find this row's own index.
+            if (!realized.TryGetValue(i, out var at) || at != v)
+                foreach (var kv in realized) if (kv.Value == v) { i = kv.Key; break; }
+            return i < posOf.Length ? posOf[i] : int.MaxValue;
+        }
+
+        private KitRowView Take()
+        {
+            if (free.Count > 0)
+            {
+                var v = free[free.Count - 1];
+                free.RemoveAt(free.Count - 1);
+                if (v.Root) return v;
+            }
+            KitRowView made = null;
+            try { made = grid ? (KitRowView)GridCellView.Make(Host) : ItemRowView.Make(Host); }
+            catch (Exception e) { KitPrefabs.Once("make list row", "Kit list: making a row failed: " + e); }
+            if (made == null || !made.Root) return null;
+            made.Root.SetParent(Root, false);
+            var le = made.Root.GetComponent<LayoutElement>();
+            if (le) le.ignoreLayout = true;
+            return made;
+        }
+
+        private void Free(KitRowView v)
+        {
+            if (v.Spec != null && ReferenceEquals(v.Spec.View, v)) v.Spec.View = null;
+            if (Host.Hovered == v) Host.Hovered = null;
+            if (v.Root) v.Root.gameObject.SetActive(false);
+            free.Add(v);
+        }
+
+        private void BindRow(KitRowView v, int i)
+        {
+            var spec = itemSpecs[i] ?? (itemSpecs[i] = KitBuild.ItemSpec(list, list.Items[i]));
+            if (!v.Root.gameObject.activeSelf) v.Root.gameObject.SetActive(true);
+            try { v.Bind(spec); }
+            catch (Exception e) { KitPrefabs.Once("bind list row", $"Kit list: drawing the item '{spec.Label}' failed: {e}"); }
+            spec.View = v;
+        }
+
+        private void Place(KitRowView v, int p)
+        {
+            var rt = v.Root;
+            if (!rt || p < 0) return;
+            if (grid)
+            {
+                int line = p / cols, c = p % cols;
+                float span = cols * KitList.CellSize + (cols - 1) * KitList.CellGap;
+                float left = Mathf.Max(KitLayout.LeftInset, (Width - span) / 2f);
+                rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
+                rt.pivot = new Vector2(0f, 1f);
+                rt.sizeDelta = new Vector2(KitList.CellSize, KitList.CellSize);
+                rt.anchoredPosition = new Vector2(left + c * (KitList.CellSize + KitList.CellGap), -(KitList.GridPad + line * LineHeight));
+            }
+            else
+            {
+                rt.anchorMin = new Vector2(0f, 1f); rt.anchorMax = new Vector2(1f, 1f);
+                rt.pivot = new Vector2(0.5f, 1f);
+                rt.sizeDelta = new Vector2(0f, KitLayout.ItemHeight);
+                rt.anchoredPosition = new Vector2(0f, -p * KitLayout.ItemHeight);
+            }
+        }
+
+        // ---- what the host reads ----
+
+        /// <summary>The drawn rows that take the cursor, in item order.</summary>
+        internal void AddSelectables(List<KitRowView> into)
+        {
+            foreach (var v in ordered) if (v.Sel && v.Root && v.Root.gameObject.activeSelf) into.Add(v);
+        }
+
+        /// <summary>The drawn rows in item order, or the "No matches." line.</summary>
+        internal void AddDrawn(List<KitRowView> into)
+        {
+            if (none != null && none.Root && none.Root.gameObject.activeSelf) into.Add(none);
+            foreach (var v in ordered) if (v.Root && v.Root.gameObject.activeSelf) into.Add(v);
+        }
+
+        internal KitRowView ViewOf(GameObject go)
+        {
+            if (!go) return null;
+            foreach (var v in ordered) if (v.Root && v.Root.gameObject == go) return v;
+            return null;
+        }
+
+        internal void RelabelRows()
+        {
+            foreach (var v in ordered) v.Relabel();
+        }
+
+        /// <summary>Draws the item with this cursor key (drawer, then the item's key) and returns its row, or null.</summary>
+        internal KitRowView Realize(string cursorKey)
+        {
+            if (string.IsNullOrEmpty(cursorKey)) return null;
+            int nl = cursorKey.IndexOf('\n');
+            if (nl < 0 || cursorKey.Substring(0, nl) != (grid ? "cell" : "item")) return null;
+            string reuse = cursorKey.Substring(nl + 1);
+            if (reuse.Length == 0 || reuse[0] != '\u0001') return null;
+            return keyIndex.TryGetValue(reuse.Substring(1), out int i) ? RealizeIndex(i) : null;
+        }
+
+        /// <summary>Draws the first item the search shows with this label and returns its row, or null (the test seam).</summary>
+        internal KitRowView RealizeLabel(string label)
+        {
+            var items = list?.Items;
+            if (items == null) return null;
+            foreach (int i in shown) if (GameFont.Clean(items[i].Label ?? "") == label) return RealizeIndex(i);
+            return null;
+        }
+
+        private KitRowView RealizeIndex(int i)
+        {
+            if (i < 0 || i >= posOf.Length || posOf[i] < 0) return null;
+            want = i;
+            Sync(true);
+            return realized.TryGetValue(i, out var v) ? v : null;
+        }
+
+        /// <summary>
+        /// A grid's two-way navigation, after the host linked every row in one chain: left and right along a line, up and down
+        /// a column; above the first line and below the last, where the chain led (the rows around the grid).
+        /// </summary>
+        internal void LinkGrid()
+        {
+            if (!grid || ordered.Count == 0) return;
+            int count = shown.Count;
+            KitRowView first = null, last = null;
+            foreach (var v in ordered) { int p = Pos(v); if (p == 0) first = v; if (p == count - 1) last = v; }
+            Selectable before = first?.Sel ? first.Sel.navigation.selectOnUp : null;
+            Selectable after = last?.Sel ? last.Sel.navigation.selectOnDown : null;
+            var byPos = new Dictionary<int, KitRowView>();
+            foreach (var v in ordered) byPos[Pos(v)] = v;
+            Selectable At(int p) => byPos.TryGetValue(p, out var v) && v.Sel ? v.Sel : null;
+            foreach (var kv in byPos)
+            {
+                int p = kv.Key;
+                var s = kv.Value.Sel;
+                if (!s) continue;
+                int c = p % cols, lastLine = (count - 1) / cols;
+                var nav = new Navigation { mode = Navigation.Mode.Explicit };
+                nav.selectOnLeft = c > 0 ? At(p - 1) : null;
+                nav.selectOnRight = c < cols - 1 && p + 1 < count ? At(p + 1) : null;
+                nav.selectOnUp = p - cols >= 0 ? At(p - cols) ?? At(p - 1) : before;
+                nav.selectOnDown = p + cols < count ? At(p + cols) ?? At(p + 1) : p / cols < lastLine ? At(count - 1) : after;
+                s.navigation = nav;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A grid cell, 150x150: a copy of the Sandbox menu's icon button (the text button when that isn't there) with the item's
+    /// icon, its label under it on a dark strip, its value as a price band at the top ("Owned" for an owned item with no
+    /// value), its badge in the top corner, a checkbox in the other one when the item has one, and the Selected tint.
+    /// The press is the button's own.
+    /// </summary>
+    internal sealed class GridCellView : KitRowView
+    {
+        private TextMeshProUGUI band;
+        private Image bandBack, tint;
+        private KitText.Badge badge;
+        private UIButtonCheckbox box;
+
+        internal override string Drawer => "cell";
+        internal override float Height => KitList.CellSize;
+
+        internal static GridCellView Make(KitHost host)
+        {
+            var v = new GridCellView { Host = host };
+            var iconButton = KitPrefabs.IconButton();
+            Button btn;
+            if (iconButton)
+            {
+                var c = KitPrefabs.Clone(iconButton, host.Content, "Kit grid cell (ModdingToolkit)");
+                v.Root = (RectTransform)c.transform;
+                btn = c.GetComponent<Button>();
+                // Its own picture slots stay empty (the kit draws the item's icon); the button's highlight graphic stays.
+                var keep = btn ? btn.targetGraphic : null;
+                foreach (Transform ch in v.Root)
+                    if (!keep || (keep.transform != ch && !keep.transform.IsChildOf(ch))) ch.gameObject.SetActive(false);
+                if (btn) btn.onClick.AddListener(() => host.Press(v));
+            }
+            else
+            {
+                if (!host.ButtonPrefab) return null;
+                var b = KitPrefabs.Clone(host.ButtonPrefab, host.Content, "Kit grid cell (ModdingToolkit)");
+                v.Root = (RectTransform)b.transform;
+                btn = b.GetComponent<Button>();
+                var title = KitPrefabs.ButtonTitle(b);
+                if (title) title.gameObject.SetActive(false);
+                if (host.Pc) b.Set("", pc => host.Press(v), host.Pc);
+                else { b.Set("", null, null); if (btn) btn.onClick.AddListener(() => host.Press(v)); }
+            }
+            v.Sel = btn ? (Selectable)btn : v.Root.GetComponent<Selectable>();
+            foreach (var f in v.Root.GetComponents<ContentSizeFitter>()) UnityEngine.Object.DestroyImmediate(f);
+            var le = v.Root.GetComponent<LayoutElement>() ?? v.Root.gameObject.AddComponent<LayoutElement>();
+            le.ignoreLayout = true;
+            v.Root.sizeDelta = new Vector2(KitList.CellSize, KitList.CellSize);
+            var style = host.Style;
+
+            v.tint = Part(v.Root, "Selected").gameObject.AddComponent<Image>();
+            KitText.Stretch(v.tint.rectTransform, 4f, 4f, 4f, 4f);
+            v.tint.color = KitLayout.SelectedTint;
+            v.tint.raycastTarget = false;
+
+            v.IconImage = v.MakeIcon(v.Root);
+            v.IconImage.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+            var irt = v.IconImage.rectTransform;
+            irt.anchorMin = irt.anchorMax = new Vector2(0.5f, 0.5f); irt.pivot = new Vector2(0.5f, 0.5f);
+            irt.sizeDelta = new Vector2(96f, 96f);
+            irt.anchoredPosition = new Vector2(0f, 10f);
+
+            // The label on a dark strip along the bottom.
+            var strip = Part(v.Root, "Label strip");
+            strip.anchorMin = new Vector2(0f, 0f); strip.anchorMax = new Vector2(1f, 0f); strip.pivot = new Vector2(0.5f, 0f);
+            strip.sizeDelta = new Vector2(-10f, 34f); strip.anchoredPosition = new Vector2(0f, 5f);
+            var sb = strip.gameObject.AddComponent<Image>(); sb.color = new Color(0f, 0f, 0f, 0.55f); sb.raycastTarget = false;
+            v.LabelText = KitText.NewText("Label", strip, "", 21f, KitLayout.Paper, TextAlignmentOptions.Center, style);
+            v.LabelText.enableWordWrapping = false; v.LabelText.overflowMode = TextOverflowModes.Ellipsis;
+            KitText.Stretch(v.LabelText.rectTransform, 4f, 0f, 4f, 0f);
+
+            // The price band along the top.
+            var top = Part(v.Root, "Value band");
+            top.anchorMin = new Vector2(0f, 1f); top.anchorMax = new Vector2(1f, 1f); top.pivot = new Vector2(0.5f, 1f);
+            top.sizeDelta = new Vector2(-10f, 30f); top.anchoredPosition = new Vector2(0f, -5f);
+            v.bandBack = top.gameObject.AddComponent<Image>(); v.bandBack.color = new Color(0.08f, 0.32f, 0.12f, 0.85f); v.bandBack.raycastTarget = false;
+            v.band = KitText.NewText("Value", top, "", 21f, KitLayout.Paper, TextAlignmentOptions.Center, style);
+            v.band.enableWordWrapping = false; v.band.overflowMode = TextOverflowModes.Ellipsis; v.band.fontStyle = FontStyles.Bold;
+            KitText.Stretch(v.band.rectTransform, 4f, 0f, 4f, 0f);
+
+            v.badge = KitText.Badge.Make(v.Root, style);
+            var prefab = KitPrefabs.CheckboxPrefab();
+            if (prefab)
+            {
+                v.box = KitPrefabs.Clone(prefab, v.Root, "Checkbox");
+                var brt = (RectTransform)v.box.transform;
+                brt.anchorMin = brt.anchorMax = new Vector2(0f, 1f); brt.pivot = new Vector2(0f, 1f);
+                brt.sizeDelta = new Vector2(34f, 34f);
+                v.box.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+                var bb = v.box.GetComponent<Button>();
+                if (bb) { bb.navigation = new Navigation { mode = Navigation.Mode.None }; bb.onClick = new Button.ButtonClickedEvent(); }
+                foreach (var g in v.box.GetComponentsInChildren<Graphic>(true)) g.raycastTarget = false;
+            }
+            v.Root.gameObject.AddComponent<KitRowHover>().View = v;
+            return v;
+        }
+
+        private static RectTransform Part(RectTransform parent, string name)
+        {
+            var rt = KitText.NewUI(name, parent);
+            rt.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+            return rt;
+        }
+
+        internal override void Bind(RowSpec s)
+        {
+            Spec = s;
+            Root.name = "Kit grid cell: " + s.Label + " (ModdingToolkit)";
+            ShowIcon(s);
+            if (LabelText) LabelText.text = Clean(s.Label);
+            Root.sizeDelta = new Vector2(KitList.CellSize, KitList.CellSize);
+            Grey(s.Enabled);
+            Relabel();
+        }
+
+        internal override void Relabel()
+        {
+            var it = Spec?.Item;
+            if (it == null) return;
+            string v = Clean(string.IsNullOrEmpty(it.Value) && it.Owned ? "Owned" : it.Value);
+            bandBack.gameObject.SetActive(v.Length > 0);
+            band.text = v;
+            float bw = badge.Set(Spec.Badge, Spec.BadgeColor, 0f);
+            if (bw > 0f)
+            {
+                badge.Root.anchorMin = badge.Root.anchorMax = new Vector2(1f, 1f);
+                badge.Root.pivot = new Vector2(1f, 1f);
+                badge.Root.sizeDelta = new Vector2(Mathf.Min(bw, KitList.CellSize - 12f), 30f);
+                badge.Root.anchoredPosition = new Vector2(-6f, v.Length > 0 ? -38f : -6f);
+            }
+            bool check = it.Checked.HasValue && box;
+            if (box)
+            {
+                box.gameObject.SetActive(check);
+                ((RectTransform)box.transform).anchoredPosition = new Vector2(6f, v.Length > 0 ? -38f : -6f);
+                if (check) box.SetChecked(it.Checked.Value);
+            }
+            if (tint) tint.gameObject.SetActive(it.Selected);
+        }
+
+        internal override string ShownValue => Spec?.Item == null ? "" : Clean(string.IsNullOrEmpty(Spec.Item.Value) && Spec.Item.Owned ? "Owned" : Spec.Item.Value);
+    }
+}

@@ -24,6 +24,7 @@ namespace ModdingToolkit
             internal string Title;
             internal Action<MenuPage> Build;
             internal string SavedCursor;
+            internal readonly Dictionary<int, string> Queries = new Dictionary<int, string>();   // its lists' searches
         }
 
         internal readonly ModWindow Window;
@@ -465,6 +466,7 @@ namespace ModdingToolkit
             }
             bool samePage = shown == page;
             shown = page;
+            PageQueries = page.Queries;
             var player = Pc ? Players.For(Pc) : null;
             BuildAndDraw(lines =>
             {
@@ -689,6 +691,7 @@ namespace ModdingToolkit
                 rowsTop = top - h - gap;
             }
             else info.Root.gameObject.SetActive(false);
+            rowsTop = PinRows(scrollView, svMin0, svMax0, rowsTop);
             scrollView.offsetMin = new Vector2(svMin0.x, rowsBottom);
             scrollView.offsetMax = new Vector2(svMax0.x, rowsTop);
             hintsKey = null;

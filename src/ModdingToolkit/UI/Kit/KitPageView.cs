@@ -101,6 +101,7 @@ namespace ModdingToolkit
             }
             bool samePage = Shown == page;
             Shown = page;
+            PageQueries = page.Queries;
             BuildAndDraw(page.BuildRows, samePage);
             if (!keepCursor) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
             var first = FirstSelectable() ?? Back.gameObject;
@@ -192,6 +193,7 @@ namespace ModdingToolkit
                 InfoGapShown = gap;
             }
             else info.Root.gameObject.SetActive(false);
+            rowsTop = PinRows(scrollView, svMin0, svMax0, rowsTop);
             scrollView.offsetMin = new Vector2(svMin0.x, rowsBottom);
             scrollView.offsetMax = new Vector2(svMax0.x, rowsTop);
             laidOut = true;

@@ -201,12 +201,42 @@ namespace ModdingToolkit
         /// a locked item does nothing; a checkbox item flips <see cref="MenuListItem.Checked"/> first; an item with a
         /// <see cref="MenuListItem.SubPage"/> opens it; then <paramref name="onPick"/> runs (null: a read-only list, presses
         /// only open sub-pages). The handle's <see cref="MenuRow.Help"/> is the help of items without their own, and
-        /// <see cref="MenuRow.Enabled"/> false greys every item.
+        /// <see cref="MenuRow.Enabled"/> false greys every item. Long lists are shown in full: over 60 items only the rows
+        /// in view are drawn and they're reused as the list scrolls, with the cursor kept on its item (by
+        /// <see cref="MenuListItem.Key"/>) across scrolling and refreshes.
         /// </summary>
         public MenuRow AddList(IList<MenuListItem> items, Action<MenuListItem> onPick, MenuListOptions options = null)
             => Add(new RowSpec(this, RowKind.List)
             {
                 Label = "", Items = items != null ? new List<MenuListItem>(items) : new List<MenuListItem>(), OnPick = onPick, ListOptions = options ?? new MenuListOptions(),
+            });
+
+        /// <summary>
+        /// A search field the mod filters with itself, in its build (for example over data the host keeps). A press starts
+        /// typing as in <see cref="AddInput"/>; <paramref name="set"/> runs with the text on Enter (or when the pad's
+        /// on-screen keyboard completes), then the page rebuilds. A search that is the page's first row stays above the
+        /// scrolling rows. Lists have their own built-in search (<see cref="MenuListOptions.Search"/>), which filters as
+        /// the player types without a rebuild.
+        /// </summary>
+        public MenuRow AddSearch(Func<string> get, Action<string> set, string placeholder = "Search")
+            => Add(new RowSpec(this, RowKind.Search)
+            {
+                Label = string.IsNullOrEmpty(placeholder) ? "Search" : placeholder, GetString = get, SetString = set,
+                InputOptions = new MenuInputOptions { Placeholder = string.IsNullOrEmpty(placeholder) ? "Search" : placeholder, MaxLength = 60 },
+            });
+
+        /// <summary>
+        /// Icon cells, 150x150 with 10 between them (the Sandbox menu's icon grid): the icon, the label under it,
+        /// <see cref="MenuListItem.Value"/> as a price band at the top (or "Owned" for an owned item with no value), the
+        /// badge in the top corner. <paramref name="columns"/> 0 fits as many as the width takes. Arrows and the pad move in
+        /// two directions. A press works as on a list item (Locked does nothing, Checked flips, SubPage opens, then
+        /// <paramref name="onPick"/>). Long grids recycle their lines as lists do.
+        /// </summary>
+        public MenuRow AddGrid(IList<MenuListItem> items, Action<MenuListItem> onPick, int columns = 0)
+            => Add(new RowSpec(this, RowKind.Grid)
+            {
+                Label = "", Items = items != null ? new List<MenuListItem>(items) : new List<MenuListItem>(), OnPick = onPick, ListOptions = new MenuListOptions { Search = false },
+                GridColumns = Math.Max(0, columns),
             });
 
         private MenuRow Add(RowSpec spec)
@@ -216,7 +246,8 @@ namespace ModdingToolkit
         }
     }
 
-    internal enum RowKind { Button, Toggle, Choice, Stepper, Text, SubMenu, GamePage, Header, Note, Separator, TextView, Root, Info, Checkbox, Slider, Input, List, Item, ListHeader }
+    internal enum RowKind { Button, Toggle, Choice, Stepper, Text, SubMenu, GamePage, Header, Note, Separator, TextView, Root, Info, Checkbox, Slider, Input, List, Item, ListHeader,
+        Search, Grid, Cell, ListBody }
 
     /// <summary>What a build asked for, one per row. The public handle (<see cref="MenuRow"/>) reads and writes it.</summary>
     internal sealed class RowSpec
@@ -253,6 +284,11 @@ namespace ModdingToolkit
         internal MenuListItem Item; internal RowSpec ListSpec;   // an item, and the list it came from
         internal List<string> Columns;             // a list's header row, or an item's columns
         internal string Error;                     // an input's last validation error (the help line shows it)
+        // ---- 0.4.7 phase B ----
+        internal int GridColumns;                  // a grid: its columns, 0 to fit the width
+        internal KitListState ListState;           // a list's or grid's body and its built-in search (KitList.cs)
+        internal Action<string> Live;              // a search field: runs on every change while typing (the built-in search)
+        internal bool Pinned;                      // a search field that's the page's first row: drawn above the scrolling rows
 
         /// <summary>Set while drawn: the row view (KitRowView) that shows this spec. Typed object so this class needs no kit types.</summary>
         internal object View;
@@ -262,6 +298,6 @@ namespace ModdingToolkit
         internal string What => $"menu row '{Label}'";
 
         /// <summary>The key rows are matched by between builds and the cursor is kept on: the label, or an item's Key.</summary>
-        internal string ReuseLabel => Kind == RowKind.Item && Item != null ? "\u0001" + Item.Key : Label;
+        internal string ReuseLabel => (Kind == RowKind.Item || Kind == RowKind.Cell) && Item != null ? "\u0001" + Item.Key : Label;
     }
 }

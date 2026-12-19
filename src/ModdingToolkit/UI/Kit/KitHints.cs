@@ -43,6 +43,9 @@ namespace ModdingToolkit
             catch (Exception) { asset = null; return plain; }
         }
 
+        /// <summary>One more group for the end of a line: a key cap and what it does (a list's search: "Y Search").</summary>
+        internal static string More(string key, string what) => Gap + Key(key) + " " + what;
+
         internal static string Line(PlayerController pc, bool pad, bool arrows, out TMP_SpriteAsset asset)
         {
             asset = null;

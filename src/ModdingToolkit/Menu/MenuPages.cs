@@ -27,6 +27,8 @@ namespace ModdingToolkit
         internal BaseUnityPlugin Owner => owner;
         /// <summary>The cursor's row (drawer and label) when another page was pushed over this one; Back puts it there again.</summary>
         internal string SavedCursor;
+        /// <summary>Its lists' built-in searches, by list (kept while the page is on the menu's stack).</summary>
+        internal readonly Dictionary<int, string> Queries = new Dictionary<int, string>();
         internal bool Building => building;
 
         internal ToolkitMenuPage(UIPlayerBasedSandBoxMenuCanvas canvas, string title, BaseUnityPlugin owner, PlayerController pc, Action<MenuPage> build)

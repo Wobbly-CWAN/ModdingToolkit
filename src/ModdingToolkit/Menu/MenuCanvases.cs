@@ -187,7 +187,7 @@ namespace ModdingToolkit
             foreach (var line in kit.InfoLines)
                 list.Add(new KitProbeInfo { Index = list.Count, Kind = "info", Label = GameFont.Clean(line), Value = "", Enabled = true });
             var selected = kit.Canvas.GetSelected();
-            foreach (var v in kit.Views)
+            foreach (var v in kit.AllViews())
             {
                 var info = RowInfo(v, selected, list.Count);
                 if (info != null) list.Add(info);
@@ -210,7 +210,7 @@ namespace ModdingToolkit
                 HasIcon = v.IconImage && v.IconImage.gameObject.activeSelf, Object = v.Root.gameObject,
             };
             if (s.Kind == RowKind.Toggle || s.Kind == RowKind.Checkbox) info.Checked = KitValues.GetBool(s);
-            if (s.Kind == RowKind.Item) info.Checked = s.Item?.Checked;
+            if (s.Kind == RowKind.Item || s.Kind == RowKind.Cell) info.Checked = s.Item?.Checked;
             if (v.LabelText)
             {
                 var corners = new Vector3[4];
@@ -243,16 +243,12 @@ namespace ModdingToolkit
                 case RowKind.TextView: return "textview";
                 case RowKind.Text: return "note";
                 case RowKind.ListHeader: return "columns";
+                case RowKind.Search: return "search";
                 default: return k.ToString().ToLowerInvariant();
             }
         }
 
-        private static KitRowView ViewNamed(KitPageView kit, string label)
-        {
-            foreach (var v in kit.Views)
-                if (v.Spec != null && v.Root && v.Root.gameObject.activeSelf && GameFont.Clean(v.Spec.Label ?? "") == GameFont.Clean(label ?? "")) return v;
-            return null;
-        }
+        private static KitRowView ViewNamed(KitPageView kit, string label) => kit.ViewLabelled(label);
 
         /// <summary>The seam's actions, through the same objects a player's input reaches: open (a root entry), press, move, back, focus.</summary>
         internal static bool Probe(ModPlayer p, string action, string label, int dir)
@@ -316,7 +312,7 @@ namespace ModdingToolkit
         internal static void PressView(KitHost kit, KitRowView v)
         {
             var b = v.Go ? v.Go.GetComponent<UnityEngine.UI.Button>() : null;
-            if (b && (v is ButtonRowView || v is CheckboxRowView || v is InputRowView || v is ItemRowView)) b.onClick.Invoke();   // the game's button: its Set callback (or the kit's listener)
+            if (b && (v is ButtonRowView || v is CheckboxRowView || v is InputRowView || v is ItemRowView || v is GridCellView)) b.onClick.Invoke();   // the game's button: its Set callback (or the kit's listener)
             else if (v.Go) ExecuteEvents.Execute(v.Go, new BaseEventData(EventSystem.current), ExecuteEvents.submitHandler);
         }
 

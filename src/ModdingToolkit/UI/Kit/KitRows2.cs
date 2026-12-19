@@ -351,10 +351,13 @@ namespace ModdingToolkit
             Spec = s;
             Root.name = "Kit input row: " + s.Label + " (ModdingToolkit)";
             bool icon = ShowIcon(s);
-            if (LabelText) LabelText.text = Clean(s.Label);
+            // A search row is all field: its label is only the placeholder.
+            bool wide = s.Kind == RowKind.Search;
+            if (LabelText) LabelText.text = wide ? "" : Clean(s.Label);
             Grey(s.Enabled);
             SetHeight(Height);
-            float w = Mathf.Max(KitLayout.InputMinWidth, Host.ColumnWidth * KitLayout.InputShare);
+            float w = wide ? Mathf.Max(KitLayout.InputMinWidth, Host.ColumnWidth - KitLayout.LabelLeft(icon) - KitLayout.ValueRight + 8f)
+                : Mathf.Max(KitLayout.InputMinWidth, Host.ColumnWidth * KitLayout.InputShare);
             var brt = box.rectTransform;
             brt.anchorMin = new Vector2(1f, 0.5f); brt.anchorMax = new Vector2(1f, 0.5f); brt.pivot = new Vector2(1f, 0.5f);
             brt.sizeDelta = new Vector2(w, Height - 16f);
@@ -457,9 +460,13 @@ namespace ModdingToolkit
         internal static float ValueSlot(RowSpec list)
         {
             if (list?.Items == null) return 0f;
+            var st = list.ListState;
+            if (st != null && st.Slot >= 0f) return st.Slot;   // once per build, not once per row
+            float slot = 0f;
             foreach (var it in list.Items)
-                if (it != null && (!string.IsNullOrEmpty(it.Value) || it.Owned || it.SubPage != null)) return KitLayout.ValueMinWidth;
-            return 0f;
+                if (it != null && (!string.IsNullOrEmpty(it.Value) || it.Owned || it.SubPage != null)) { slot = KitLayout.ValueMinWidth; break; }
+            if (st != null) st.Slot = slot;
+            return slot;
         }
 
         private static string SlotText(MenuListItem it)

@@ -135,7 +135,7 @@ namespace ModdingToolkit.Testing
         /// </summary>
         public static void FeedKeys(string typed, params KeyCode[] keys) => KitWindowProbe.FeedKeys(typed, keys);
 
-        /// <summary>Feeds a pad button for this frame ("B", "LB" or "RB") on <paramref name="player"/>'s pad (null: the main menu's), read where the real pad is.</summary>
+        /// <summary>Feeds a pad button for this frame ("B", "LB", "RB", or "Y": a list's search) on <paramref name="player"/>'s pad (null: the main menu's), read where the real pad is.</summary>
         public static void FeedPad(ModPlayer player, string button) => KitWindowProbe.FeedPad(player, button);
 
         /// <summary>True while the input row labelled <paramref name="label"/> is open for typing.</summary>
@@ -149,6 +149,20 @@ namespace ModdingToolkit.Testing
 
         /// <summary>The top window's frame on screen in pixels: "x y width height", or null.</summary>
         public static string Frame(ModPlayer player) => KitWindowProbe.Text(player, "frame");
+
+        /// <summary>
+        /// The page's list or grid number <paramref name="index"/> (0: the first) in the player's top kit UI (window, else
+        /// Tab menu), as drawn (0.4.7): its items, how many its search shows, how many rows are drawn now, whether they
+        /// recycle, and the search text. Null when there's no such list.
+        /// </summary>
+        public static KitProbeList List(ModPlayer player, int index = 0)
+        {
+            var b = KitWindowProbe.Body(player, index);
+            return b == null ? null : new KitProbeList
+            {
+                Items = b.Total, Shown = b.ShownCount, Drawn = b.Drawn, Recycles = b.Recycles, Grid = b.IsGrid, Columns = b.Columns, Query = b.Query,
+            };
+        }
 
         /// <summary>True when the World page shows the "Custom Game" button (some mod added a ModHostSetup section).</summary>
         public static bool HostSetupButtonShown => KitWindowProbe.HostButtonShown;
@@ -166,11 +180,26 @@ namespace ModdingToolkit.Testing
         public static bool HostSetupSlotChosenNoPlay() => KitWindowProbe.SlotChosenNoPlay();
     }
 
+    /// <summary>A list or grid as <see cref="KitProbe.List"/> reads it.</summary>
+    public sealed class KitProbeList
+    {
+        /// <summary>The list's items, and how many of them its search shows.</summary>
+        public int Items, Shown;
+        /// <summary>The item rows (or cells) drawn now: all the shown ones up to the recycling threshold, else those in view and a few more.</summary>
+        public int Drawn;
+        public bool Recycles, Grid;
+        /// <summary>A grid's columns (1 for a list).</summary>
+        public int Columns;
+        public string Query;
+
+        public override string ToString() => $"{Items} items, {Shown} shown, {Drawn} drawn{(Recycles ? ", recycling" : "")}{(Grid ? ", grid of " + Columns : "")}, search '{Query}'";
+    }
+
     /// <summary>One row of <see cref="KitProbe.Rows"/>.</summary>
     public sealed class KitProbeRow
     {
         public int Index;
-        /// <summary>info, header, note, separator, textview, button, submenu, gamepage, toggle, choice, stepper, root, back; in 0.4.7 also checkbox, slider, input, item, columns.</summary>
+        /// <summary>info, header, note, separator, textview, button, submenu, gamepage, toggle, choice, stepper, root, back; in 0.4.7 also checkbox, slider, input, item, columns, search, cell.</summary>
         public string Kind;
         public string Label, Value, Help, Badge;
         /// <summary>False for a read-only row (drawn greyed, still takes the cursor).</summary>
