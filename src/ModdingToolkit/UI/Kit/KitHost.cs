@@ -811,6 +811,13 @@ namespace ModdingToolkit
                 if (s == null) continue;
                 if (!string.IsNullOrEmpty(s.Help) || !string.IsNullOrEmpty(s.ListSpec?.Help) || s.Kind == RowKind.Input
                     || (s.Kind == RowKind.Item && Narrow && s.Columns != null && s.Columns.Count > 0)) { any = true; break; }
+                if ((s.Kind == RowKind.List || s.Kind == RowKind.Grid) && s.Items != null)
+                {
+                    // A recycling list's items aren't rows here: one with help, or columns a narrow list shows on the help line.
+                    bool cols = Narrow && s.ListOptions?.Columns != null && s.ListOptions.Columns.Count > 0;
+                    foreach (var it in s.Items) if (it != null && (cols || !string.IsNullOrEmpty(it.Help))) { any = true; break; }
+                    if (any) break;
+                }
             }
             HelpReserved = any;
             if (help && help.gameObject.activeSelf != any) help.gameObject.SetActive(any);
