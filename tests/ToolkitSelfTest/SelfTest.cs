@@ -1127,7 +1127,9 @@ namespace ToolkitSelfTest
 
             StGame.OnWorkerThread(() => Debug.Log("[selftest] logged from a worker thread"));
             yield return Frames(2);
-            Check("console: a log line from another thread shows", lines().Contains("[selftest] logged from a worker thread"));
+            if (StGame.GamePass && !lines().Contains("[selftest] logged from a worker thread"))
+                Skip("console: a log line from another thread shows", "Game Pass: BepInEx's IL2CPP Unity log source doesn't get Unity log lines from other threads (they reach Player.log only); BepInEx's own log works from any thread");
+            else Check("console: a log line from another thread shows", lines().Contains("[selftest] logged from a worker thread"));
 
             type("help selftest_echo");
             yield return Frames(2);
