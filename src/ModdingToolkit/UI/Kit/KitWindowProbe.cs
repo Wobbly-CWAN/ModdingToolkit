@@ -36,6 +36,14 @@ namespace ModdingToolkit
                 var info = MenuCanvases.RowInfo(v, selected, list.Count);
                 if (info != null) list.Add(info);
             }
+            // The footer's main action (the custom game's Start), after the rows, as the Tab menu's Back is.
+            var fb = w.FooterButton;
+            if (fb && fb.gameObject.activeInHierarchy)
+                list.Add(new KitProbeInfo
+                {
+                    Index = list.Count, Kind = "footer", Label = GameFont.Clean(w.FooterLabel ?? ""), Value = "", Enabled = w.FooterEnabled, Greyed = !w.FooterEnabled,
+                    Focused = selected && selected == fb.gameObject, Object = fb.gameObject,
+                });
             return list;
         }
 
@@ -99,6 +107,13 @@ namespace ModdingToolkit
                 }
             }
             var view = Named(w, label);
+            if (view == null && w.FooterButton && w.FooterLabel != null && GameFont.Clean(w.FooterLabel) == GameFont.Clean(label ?? ""))
+            {
+                // The footer's action: a press is a click on it, a focus puts the cursor there.
+                if (action == "press") { w.FooterButton.onClick.Invoke(); return true; }
+                if (action == "focus") { w.Select(w.FooterButton.gameObject); return w.Selected == w.FooterButton.gameObject; }
+                return false;
+            }
             if (view == null) return false;
             switch (action)
             {
@@ -201,6 +216,8 @@ namespace ModdingToolkit
                     var b = w.TabBar;
                     return b && b.gameObject.activeInHierarchy ? "shown" : "hidden";
                 }
+                case "closelabel": { var t = w.CloseButton ? w.CloseButton.GetComponentInChildren<TMPro.TMP_Text>(true) : null; return t ? t.text : null; }
+                case "titlecentre": return w.TitleTextCentre().ToString("0", System.Globalization.CultureInfo.InvariantCulture);
                 case "pagetop":
                 {
                     // The rows' scroll view's top and the frame's top on screen, in pixels (the strip's height shows between them).
@@ -210,6 +227,9 @@ namespace ModdingToolkit
             }
             if (what.StartsWith("rect:", System.StringComparison.Ordinal))
             {
+                if (w.FooterButton && w.FooterLabel == what.Substring(5)) { var fr = KitHost.OnScreen((RectTransform)w.FooterButton.transform); return $"{fr.xMin:0} {fr.yMin:0} {fr.width:0} {fr.height:0}"; }
+                if (what == "rect:#close" && w.CloseButton) { var cr = KitHost.OnScreen((RectTransform)w.CloseButton.transform); return $"{cr.xMin:0} {cr.yMin:0} {cr.width:0} {cr.height:0}"; }
+                if (what == "rect:#title" && w.TitleRect) { var tr = KitHost.OnScreen(w.TitleRect); return $"{tr.xMin:0} {tr.yMin:0} {tr.width:0} {tr.height:0}"; }
                 var v = w.ViewLabelled(what.Substring(5));
                 if (v == null || !v.Root) return null;
                 var r = KitHost.OnScreen(v.Root);

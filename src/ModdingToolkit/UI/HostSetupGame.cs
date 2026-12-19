@@ -150,7 +150,7 @@ namespace ModdingToolkit
             if (HostSetupFeature.Sections.Count == 0) return null;
             lastReason = HostSetupFeature.Reason();
             var w = KitWindows.OpenWindow(plugin, null, HostSetupFeature.WindowTitle, new[] { new ModWindowTab(HostSetupFeature.WindowTitle, Build) }, OnWindowDone,
-                                          new ModWindowOptions { Size = ModWindowSize.Large }, true);   // Large: the sections, the reason and Start fit without scrolling
+                                          new ModWindowOptions { Size = ModWindowSize.Large, Footer = Footer() }, true);   // Large: the sections and the reason fit without scrolling
             if (!w.Active) return w;
             window = w;
             if (world) world.Hide();
@@ -196,14 +196,19 @@ namespace ModdingToolkit
                     p.Rows.Add(r);
                 }
             }
-            p.AddSeparator();
             string reason = HostSetupFeature.Reason();
             lastReason = reason;
-            if (reason != null) p.AddNote(reason);
-            var start = p.AddButton("Start", OnStart);
-            start.Enabled = reason == null;
-            start.Help = reason ?? "Pick a save slot next, then the game hosts with these settings.";
+            if (reason != null) { p.AddSeparator(); p.AddNote(reason); }
         }
+
+        /// <summary>Start, in the window's footer beside Cancel (owner): greyed with the reason as its help while a section says no.</summary>
+        private static KitFooterAction Footer() => new KitFooterAction
+        {
+            Label = "Start",
+            Press = OnStart,
+            Reason = HostSetupFeature.Reason,
+            Help = "Pick a save slot next, then the game hosts with these settings.",
+        };
 
         private static void OnStart()
         {

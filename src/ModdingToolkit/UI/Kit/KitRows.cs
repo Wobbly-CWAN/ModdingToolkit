@@ -91,9 +91,11 @@ namespace ModdingToolkit
         /// <summary>
         /// A clone of the host's Sandbox text button as this row's root: the press wired to the host (the game's Set callback,
         /// or a listener on the main menu, which has no player), the title restyled at the label size and an icon slot. Null
-        /// when the host has no button prefab.
+        /// when the host has no button prefab. <paramref name="plain"/>: a row that isn't a button (checkbox, input) keeps the
+        /// button's press, sound and navigation but not its look: no background, and the label in the Options rows' colours
+        /// (ink, white with the cursor on it), driven by the game's own selection states.
         /// </summary>
-        internal static UIPlayerBasedSandBoxTextMenuButton SandboxRow(KitHost host, KitRowView v, string name)
+        internal static UIPlayerBasedSandBoxTextMenuButton SandboxRow(KitHost host, KitRowView v, string name, bool plain = false)
         {
             var prefab = host.ButtonPrefab;
             if (!prefab) return null;
@@ -127,7 +129,31 @@ namespace ModdingToolkit
             irt.anchoredPosition = new Vector2(KitLayout.LeftInset, 0f);
             v.IconImage.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
             v.Root.gameObject.AddComponent<KitRowHover>().View = v;
+            if (plain)
+            {
+                if (title) KitText.Style(title, title, KitLayout.ArrowLabelSize);   // the arrow and slider rows' label size
+                Plain(v.Sel, title);
+            }
             return b;
+        }
+
+        /// <summary>A Sandbox button drawn as a plain row: its background clear (it still takes clicks), its label tinted by the selection state.</summary>
+        private static void Plain(Selectable sel, TMP_Text title)
+        {
+            if (!sel) return;
+            var img = sel.targetGraphic as Image ?? sel.GetComponent<Image>();
+            if (img) { img.sprite = null; img.color = new Color(1f, 1f, 1f, 0f); img.raycastTarget = true; }
+            if (!title) { sel.transition = Selectable.Transition.None; return; }
+            title.color = Color.white;   // the tint below is the colour shown
+            sel.transition = Selectable.Transition.ColorTint;
+            sel.targetGraphic = title;
+            var cb = sel.colors;
+            cb.normalColor = KitLayout.Ink;
+            cb.highlightedColor = cb.selectedColor = KitLayout.LabelSelected;
+            cb.pressedColor = KitLayout.LabelPressed;
+            cb.disabledColor = KitLayout.LabelDisabled;
+            cb.colorMultiplier = 1f; cb.fadeDuration = 0.1f;   // the Options rows' fade
+            sel.colors = cb;
         }
 
         protected static string Clean(string s) => GameFont.Clean(s ?? "");
@@ -189,7 +215,7 @@ namespace ModdingToolkit
         private KitText.Badge badge;
 
         internal override string Drawer => "button";
-        internal override float Height => KitLayout.RowHeight;
+        internal override float Height => KitLayout.ButtonRowHeight;
 
         internal static ButtonRowView Make(KitHost host)
         {
@@ -236,6 +262,18 @@ namespace ModdingToolkit
         }
 
         internal override string ShownValue => Spec == null ? "" : KitValues.IsArrow(Spec.Kind) ? KitValues.Shown(Spec) : Clean(Spec.Value);
+
+        /// <summary>The width the row needs for its icon, label, badge and value (a window sizes its button rows to this).</summary>
+        internal float NaturalWidth()
+        {
+            bool icon = IconImage && IconImage.gameObject.activeSelf;
+            float w = KitLayout.LabelLeft(icon) + KitLayout.ValueRight + KitLayout.LeftInset;
+            if (LabelText && !string.IsNullOrEmpty(LabelText.text)) w += LabelText.GetPreferredValues(LabelText.text).x;
+            if (value && !string.IsNullOrEmpty(value.text)) w += value.rectTransform.sizeDelta.x + KitLayout.LabelValueGap;
+            float bw = badge.Width;
+            if (bw > 0f) w += bw + KitLayout.LabelValueGap;
+            return w;
+        }
 
         private void Layout(bool icon)
         {

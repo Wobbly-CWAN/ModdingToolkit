@@ -153,6 +153,15 @@ namespace ModdingToolkit.Testing
         /// <summary>The row <paramref name="label"/> of the top window on screen in pixels: "x y width height", or null (0.4.7).</summary>
         public static string RowRect(ModPlayer player, string label) => KitWindowProbe.Text(player, "rect:" + label);
 
+        /// <summary>The top window's title letters' centre on screen, in pixels (x), or -1 without a window.</summary>
+        public static float TitleCentre(ModPlayer player) => float.TryParse(KitWindowProbe.Text(player, "titlecentre"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float f) ? f : -1f;
+
+        /// <summary>The top window's close button's label ("Close", or "Cancel" beside a footer action), or null.</summary>
+        public static string CloseLabel(ModPlayer player) => KitWindowProbe.Text(player, "closelabel");
+
+        /// <summary>How many times a pad's left/right on a kit row had its scroll put back (the game centres the row on every move).</summary>
+        public static int MovesKept => KitHost.MovesKept;
+
         /// <summary>
         /// The page's list or grid number <paramref name="index"/> (0: the first) in the player's top kit UI (window, else
         /// Tab menu), as drawn (0.4.7): its items, how many its search shows, how many rows are drawn now, whether they

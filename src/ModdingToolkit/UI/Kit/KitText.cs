@@ -162,6 +162,9 @@ namespace ModdingToolkit
                 return b;
             }
 
+            /// <summary>Its width as shown, or 0 when hidden.</summary>
+            internal float Width => Root && Root.gameObject.activeSelf ? Root.sizeDelta.x : 0f;
+
             /// <summary>Shows <paramref name="text"/> (null hides it) with its right edge at <paramref name="right"/> from the parent's right; returns its width (0 when hidden).</summary>
             internal float Set(string text, Color? color, float right)
             {

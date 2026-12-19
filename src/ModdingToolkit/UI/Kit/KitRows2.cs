@@ -10,7 +10,7 @@ namespace ModdingToolkit
     // The 0.4.7 row views: checkbox, slider, input, list item and a list's column header. Same rules as KitRows.cs: plain
     // classes over the objects they made, one owner per event (knowledge/ui-kit.md, "One owner per event").
 
-    /// <summary>A Sandbox text button with the Multiplayer menu's checkbox at the right: [icon] [label] … [badge] [x]. The press is the button's.</summary>
+    /// <summary>A plain row (a Sandbox text button without its look) with the Multiplayer menu's checkbox at the right: [icon] [label] … [badge] [x]. The press is the button's.</summary>
     internal sealed class CheckboxRowView : KitRowView
     {
         private UIButtonCheckbox box;
@@ -23,7 +23,7 @@ namespace ModdingToolkit
         internal static CheckboxRowView Make(KitHost host)
         {
             var v = new CheckboxRowView { Host = host };
-            var b = SandboxRow(host, v, "Kit checkbox row (ModdingToolkit)");
+            var b = SandboxRow(host, v, "Kit checkbox row (ModdingToolkit)", plain: true);
             if (!b) return null;
             var prefab = KitPrefabs.CheckboxPrefab();
             if (prefab)
@@ -42,7 +42,7 @@ namespace ModdingToolkit
             }
             else
             {
-                v.value = KitText.NewText("Value", v.Root, "", KitLayout.ValueSize, v.LabelText ? v.LabelText.color : KitLayout.Paper, TextAlignmentOptions.MidlineRight, v.LabelText);
+                v.value = KitText.NewText("Value", v.Root, "", KitLayout.ArrowValueSize, KitLayout.Ink, TextAlignmentOptions.MidlineRight, v.LabelText);
                 var vrt = v.value.rectTransform;
                 vrt.anchorMin = new Vector2(1f, 0f); vrt.anchorMax = new Vector2(1f, 1f); vrt.pivot = new Vector2(1f, 0.5f);
                 vrt.sizeDelta = new Vector2(KitLayout.ValueMinWidth, 0f);
@@ -312,8 +312,9 @@ namespace ModdingToolkit
     }
 
     /// <summary>
-    /// A one-line field: [icon] [label] … [text box]. A press starts typing (<see cref="KitField"/>): the box shows the text
-    /// being typed with a caret, or the placeholder in grey when it's empty.
+    /// A one-line field, a plain row: [icon] [label] … [text box]. A press starts typing (<see cref="KitField"/>): the box shows
+    /// the text being typed with a caret, or the placeholder, faint, when it's empty. The box is the game's own text box (the
+    /// on-screen keyboard's, rounded, amber with a darker rim), or its fill colour on a build without that sprite loaded.
     /// </summary>
     internal sealed class InputRowView : KitRowView
     {
@@ -327,17 +328,19 @@ namespace ModdingToolkit
         internal static InputRowView Make(KitHost host)
         {
             var v = new InputRowView { Host = host };
-            var b = SandboxRow(host, v, "Kit input row (ModdingToolkit)");
+            var b = SandboxRow(host, v, "Kit input row (ModdingToolkit)", plain: true);
             if (!b) return null;
             var brt = KitText.NewUI("Field", v.Root);
             brt.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
             v.box = brt.gameObject.AddComponent<Image>();
-            v.box.color = KitLayout.FieldBack;
+            var sprite = KitPrefabs.FieldSprite();
+            if (sprite) { v.box.sprite = sprite; v.box.type = Image.Type.Sliced; v.box.color = KitLayout.FieldIdle; }
+            else v.box.color = KitLayout.FieldFill;
             v.box.raycastTarget = false;   // a click goes to the row's button, which starts typing
             var area = KitText.NewUI("Text Area", brt);
-            KitText.Stretch(area, 12f, 4f, 12f, 4f);
+            KitText.Stretch(area, 14f, 4f, 14f, 4f);
             area.gameObject.AddComponent<RectMask2D>();
-            v.text = KitText.NewText("Text", area, "", KitLayout.InputSize, KitLayout.Ink, TextAlignmentOptions.MidlineLeft, v.LabelText);
+            v.text = KitText.NewText("Text", area, "", KitLayout.InputSize, KitLayout.FieldText, TextAlignmentOptions.MidlineLeft, v.LabelText);
             v.text.enableWordWrapping = false;
             v.text.richText = false;
             v.text.overflowMode = TextOverflowModes.Overflow;
@@ -356,11 +359,21 @@ namespace ModdingToolkit
             if (LabelText) LabelText.text = wide ? "" : Clean(s.Label);
             Grey(s.Enabled);
             SetHeight(Height);
-            float w = wide ? Mathf.Max(KitLayout.InputMinWidth, Host.ColumnWidth - KitLayout.LabelLeft(icon) - KitLayout.ValueRight + 8f)
+            float w = wide ? Mathf.Max(KitLayout.InputMinWidth, Host.ColumnWidth - KitLayout.LabelLeft(icon) - KitLayout.ValueRight + 16f)
                 : Mathf.Max(KitLayout.InputMinWidth, Host.ColumnWidth * KitLayout.InputShare);
             var brt = box.rectTransform;
-            brt.anchorMin = new Vector2(1f, 0.5f); brt.anchorMax = new Vector2(1f, 0.5f); brt.pivot = new Vector2(1f, 0.5f);
-            brt.sizeDelta = new Vector2(w, Height - 16f);
+            brt.pivot = new Vector2(1f, 0.5f);
+            if (wide)
+            {
+                // A search is all field, from the labels' edge to the values' on the row as it is (a pinned one is narrower than the column).
+                brt.anchorMin = new Vector2(0f, 0.5f); brt.anchorMax = new Vector2(1f, 0.5f);
+                brt.sizeDelta = new Vector2(-(KitLayout.LabelLeft(icon) - 8f) - (KitLayout.ValueRight - 8f), Height - 16f);
+            }
+            else
+            {
+                brt.anchorMin = new Vector2(1f, 0.5f); brt.anchorMax = new Vector2(1f, 0.5f);
+                brt.sizeDelta = new Vector2(w, Height - 16f);
+            }
             brt.anchoredPosition = new Vector2(-KitLayout.ValueRight + 8f, 0f);
             float right = KitLayout.ValueRight + w + KitLayout.LabelValueGap;
             float bw = badge.Set(s.Badge, s.BadgeColor, right);
@@ -379,7 +392,7 @@ namespace ModdingToolkit
             if (Spec == null || !text) return;
             bool editing = KitField.EditingSpec == Spec;
             string t = editing ? KitField.Buffer : KitValues.GetString(Spec);
-            box.color = editing ? KitLayout.FieldEditing : KitLayout.FieldBack;
+            box.color = !box.sprite ? KitLayout.FieldFill : editing ? KitLayout.FieldBack : KitLayout.FieldIdle;
             if (string.IsNullOrEmpty(t) && !editing)
             {
                 text.text = GameFont.Clean(Spec.InputOptions?.Placeholder ?? "", false);
@@ -389,7 +402,7 @@ namespace ModdingToolkit
             else
             {
                 text.text = GameFont.Clean(t ?? "", false) + (editing && KitField.CaretOn ? "|" : editing ? " " : "");
-                text.color = KitLayout.Ink;
+                text.color = KitLayout.FieldText;
                 text.fontStyle = FontStyles.Normal;
             }
             // Keep the end in view while typing a long text.
@@ -416,6 +429,7 @@ namespace ModdingToolkit
         private readonly List<TextMeshProUGUI> cols = new List<TextMeshProUGUI>();
         private KitText.Badge badge;
         private Image tint;
+        private Color ink;   // the value's and columns' colour: the label's on a button, ink on a plain row
 
         internal override string Drawer => "item";
         internal override float Height => KitLayout.ItemHeight;
@@ -423,8 +437,11 @@ namespace ModdingToolkit
         internal static ItemRowView Make(KitHost host)
         {
             var v = new ItemRowView { Host = host };
-            var b = SandboxRow(host, v, "Kit list item (ModdingToolkit)");
+            // In a window an item is a plain row, as the Options screen's (no window-wide buttons, owner 2026-12-19); on the Tab menu a button like its other rows.
+            bool plain = host is KitWindowView;
+            var b = SandboxRow(host, v, "Kit list item (ModdingToolkit)", plain);
             if (!b) return null;
+            v.ink = plain ? KitLayout.Ink : v.LabelText ? v.LabelText.color : KitLayout.Paper;
             if (v.LabelText) KitText.Style(v.LabelText, v.LabelText, KitLayout.ListSize);
             var trt = KitText.NewUI("Selected", v.Root);
             trt.SetAsFirstSibling();
@@ -446,7 +463,7 @@ namespace ModdingToolkit
                 if (bb) { bb.navigation = new Navigation { mode = Navigation.Mode.None }; bb.onClick = new Button.ButtonClickedEvent(); }
                 foreach (var g in v.box.GetComponentsInChildren<Graphic>(true)) g.raycastTarget = false;
             }
-            v.value = KitText.NewText("Value", v.Root, "", KitLayout.ColumnSize + 2f, v.LabelText ? v.LabelText.color : KitLayout.Paper, TextAlignmentOptions.MidlineRight, v.LabelText);
+            v.value = KitText.NewText("Value", v.Root, "", KitLayout.ColumnSize + 2f, v.ink, TextAlignmentOptions.MidlineRight, v.LabelText);
             v.value.enableWordWrapping = false;
             var vrt = v.value.rectTransform;
             vrt.anchorMin = new Vector2(1f, 0f); vrt.anchorMax = new Vector2(1f, 1f); vrt.pivot = new Vector2(1f, 0.5f);
@@ -496,7 +513,7 @@ namespace ModdingToolkit
             int n = Host.Narrow || s.Columns == null ? 0 : s.Columns.Count;
             while (cols.Count < n)
             {
-                var c = KitText.NewText("Column", Root, "", KitLayout.ColumnSize, LabelText ? LabelText.color : KitLayout.Paper, TextAlignmentOptions.MidlineLeft, LabelText);
+                var c = KitText.NewText("Column", Root, "", KitLayout.ColumnSize, ink, TextAlignmentOptions.MidlineLeft, LabelText);
                 c.enableWordWrapping = false; c.overflowMode = TextOverflowModes.Ellipsis;
                 var crt = c.rectTransform;
                 crt.anchorMin = new Vector2(1f, 0f); crt.anchorMax = new Vector2(1f, 1f); crt.pivot = new Vector2(1f, 0.5f);

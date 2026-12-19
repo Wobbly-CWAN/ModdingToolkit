@@ -265,8 +265,12 @@ namespace ModdingToolkit
             pendingFocus = null;
         }
 
-        /// <summary>Puts the cursor on a row asked for in the build, else the same row (key), else the same position, else the first row, else the Back button.</summary>
-        protected void PlaceCursor(string cursor, int cursorIndex, bool onBack)
+        /// <summary>
+        /// Puts the cursor on a row asked for in the build, else the same row (key), else the same position, else the first row,
+        /// else the Back button. <paramref name="keep"/>: a rebuild of the page showing (a value changed): the rows stay where
+        /// they are, scrolled only as far as the cursor's row needs to be in view.
+        /// </summary>
+        protected void PlaceCursor(string cursor, int cursorIndex, bool onBack, bool keep = false)
         {
             KitRowView target = null;
             var asked = FocusNext; FocusNext = null;
@@ -278,9 +282,9 @@ namespace ModdingToolkit
             if (target == null && cursorIndex >= 0 && sels.Count > 0) target = sels[Mathf.Clamp(cursorIndex, 0, sels.Count - 1)];
             if (target == null && !onBack && sels.Count > 0) target = sels[0];
             var was = Selected;
-            if (target is CustomRowView && was && was.activeInHierarchy && was.transform.IsChildOf(target.Root)) Select(was);   // the same control in the block
-            else if (target != null) Select(target.Go);
-            else if (BackButton) Select(BackButton.gameObject);
+            if (target is CustomRowView && was && was.activeInHierarchy && was.transform.IsChildOf(target.Root)) Select(was, !keep);   // the same control in the block
+            else if (target != null) Select(target.Go, !keep);
+            else if (BackButton) Select(BackButton.gameObject, !keep);
         }
 
         protected void Expire()
@@ -411,6 +415,7 @@ namespace ModdingToolkit
                 catch (Exception e) { Once("bind " + v.Drawer, $"Mods menu: drawing the row '{s.Label}' failed: {e}"); }
                 s.View = v;
                 v.Root.SetAsLastSibling();
+                SizeRow(v);
                 views.Add(v);
             }
             LayoutPage();
@@ -419,6 +424,9 @@ namespace ModdingToolkit
             LinkNavigation();   // after the layout and the lists: a custom block's controls are wired by where they sit
             hintsKey = null;
         }
+
+        /// <summary>A row's width in the host's column, after it was drawn (a window sizes its button rows to their text).</summary>
+        protected virtual void SizeRow(KitRowView v) { }
 
         /// <summary>Explicit up/down through the rows, wrapping through the Back button where the host has one (the Tab menu), else round.</summary>
         protected void LinkNavigation()
@@ -482,15 +490,19 @@ namespace ModdingToolkit
         // the cursor
         // =====================================================================================================
 
-        /// <summary>Moves the cursor to <paramref name="go"/> and scrolls it into view. Keyboard players get the highlight a pad would get.</summary>
-        internal void Select(GameObject go)
+        /// <summary>
+        /// Moves the cursor to <paramref name="go"/> and scrolls it into view: centred when it was out of view (as the game's own
+        /// navigation does), or with <paramref name="centre"/> false only as far as it needs. Keyboard players get the highlight a
+        /// pad would get.
+        /// </summary>
+        internal void Select(GameObject go, bool centre = true)
         {
             if (!go) return;
             SetSelected(go);
             if (Selected != go) return;
             if (KeyboardNav && !PadActive())
                 ExecuteEvents.Execute(go, new BaseEventData(EventSystem.current), ExecuteEvents.selectHandler);
-            ScrollIntoView(go.transform as RectTransform);
+            ScrollIntoView(go.transform as RectTransform, centre);
             SyncLists(false);
         }
 
@@ -524,19 +536,65 @@ namespace ModdingToolkit
             Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, pos);
         }
 
-        protected void ScrollIntoView(RectTransform row)
+        protected void ScrollIntoView(RectTransform row, bool centre = true)
         {
             if (!row || !rowsScroll || !rowsScroll.viewport || !row.IsChildOf(Content)) return;
             float viewH = rowsScroll.viewport.rect.height, contentH = Content.rect.height;
             if (contentH <= viewH) return;
-            var centre = Content.InverseTransformPoint(row.TransformPoint(row.rect.center));
-            float y = -centre.y;   // from the content's top (its pivot is at the top)
+            var mid = Content.InverseTransformPoint(row.TransformPoint(row.rect.center));
+            float y = -mid.y;   // from the content's top (its pivot is at the top)
             float pos = Content.anchoredPosition.y;
             float half = row.rect.height / 2f;
-            if (y - half >= pos && y + half <= pos + viewH) return;
-            float target = Mathf.Clamp(y - viewH / 2f, 0f, contentH - viewH);
-            Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, target);
+            if (y - half >= pos - 0.5f && y + half <= pos + viewH + 0.5f) return;
+            float target = centre ? y - viewH / 2f : y - half < pos ? y - half : y + half - viewH;
+            Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, Mathf.Clamp(target, 0f, contentH - viewH));
         }
+
+        /// <summary>
+        /// The game's event system centres the cursor's row on every move of a pad's stick, left and right too
+        /// (PlayerEventSystem.OnMove calls ScrollRect.ScrollToCenter before the row's own OnUIMove), so changing a value on a
+        /// row near the edge jumped the page. For a kit row, a left/right move keeps the rows where they were (scrolled only
+        /// as far as the row needs to show whole). Called around OnMove by a Harmony patch (<see cref="MenuCanvases"/>).
+        /// </summary>
+        internal static RectTransform MoveScrollBefore(Selectable sel, AxisEventData e, out float y)
+        {
+            y = 0f;
+            try
+            {
+                if (!sel || e == null || (e.moveDir != MoveDirection.Left && e.moveDir != MoveDirection.Right)) return null;
+                var sr = sel.GetComponentInParent<ScrollRect>();
+                var content = sr ? sr.content : null;
+                if (!content) return null;
+                var ks = content.GetComponent<KitScroll>();
+                if (!ks || ks.Host == null || ks.Host.Content != content) return null;
+                y = content.anchoredPosition.y;
+                return content;
+            }
+            catch { return null; }
+        }
+
+        internal static void MoveScrollAfter(Selectable sel, RectTransform content, float y)
+        {
+            try
+            {
+                if (!content) return;
+                var ks = content.GetComponent<KitScroll>();
+                var host = ks ? ks.Host : null;
+                if (host == null) return;
+                if (Mathf.Abs(content.anchoredPosition.y - y) > 0.01f)
+                {
+                    content.anchoredPosition = new Vector2(content.anchoredPosition.x, y);
+                    var sr = host.rowsScroll;
+                    if (sr) sr.velocity = Vector2.zero;
+                    MovesKept++;
+                }
+                if (sel && host.Selected == sel.gameObject) host.ScrollIntoView(sel.transform as RectTransform, false);
+            }
+            catch { }
+        }
+
+        /// <summary>How many times a left/right move's scroll was put back (the test seam).</summary>
+        internal static int MovesKept;
 
         // =====================================================================================================
         // presses, moves, the queue (from the rows' events, the keys and the test seam)
@@ -796,7 +854,7 @@ namespace ModdingToolkit
                 }
             if (!help) return;
             var hv = Hovered != null && Hovered.Root && Hovered.Root.gameObject.activeInHierarchy ? Hovered : sel;
-            string h = GameFont.Clean(HelpOf(hv), false);
+            string h = GameFont.Clean(hv == null ? OtherHelp() ?? "" : HelpOf(hv), false);
             if (help.text != h) help.text = h;
             bool pad = PadActive();
             bool search = pad && HasSearch();
@@ -810,6 +868,11 @@ namespace ModdingToolkit
         }
 
         protected virtual string HintsLine(bool pad, bool arrows, out TMP_SpriteAsset asset) => KitHints.Line(Pc, pad, arrows, out asset);
+
+        /// <summary>The help line with the cursor (or the mouse) on something that isn't a row (a window's footer action), or null.</summary>
+        protected virtual string OtherHelp() => null;
+        /// <summary>Something besides the rows can show help (a window's footer action): the band keeps the help line.</summary>
+        protected virtual bool OtherHasHelp => false;
 
         /// <summary>The help line for a row: an input's error, the row's help (a list item: the list's help), and in a narrow view an item's columns.</summary>
         private string HelpOf(KitRowView v)
@@ -861,6 +924,7 @@ namespace ModdingToolkit
                     if (any) break;
                 }
             }
+            if (OtherHasHelp) any = true;
             HelpReserved = any;
             if (help && help.gameObject.activeSelf != any) help.gameObject.SetActive(any);
             return any ? KitLayout.BandHeight : KitLayout.HintsBandHeight;
@@ -894,19 +958,23 @@ namespace ModdingToolkit
 
         internal float BandShown => band && band.gameObject.activeSelf ? band.rect.height : 0f;
 
-        /// <summary>The help and hints band: help on top, hints under it, on a dark strip.</summary>
-        protected void MakeBand(Transform host, Color back)
+        /// <summary>The help and hints band: help on top, hints under it, straight on the page under a thin rule (no dark strip).</summary>
+        protected void MakeBand(Transform host)
         {
             band = KitText.NewUI("Kit help and hints (ModdingToolkit)", host);
             var bandBack = band.gameObject.AddComponent<Image>();
-            bandBack.color = back;
+            bandBack.color = KitLayout.BandBack;
             bandBack.raycastTarget = false;
-            help = KitText.NewText("Help", band, "", KitLayout.HelpSize, KitLayout.Paper, TextAlignmentOptions.MidlineLeft, Style);
+            var rule = KitText.Rule(band, KitLayout.LeftInset, KitLayout.RightMargin, 0f, 2f, KitLayout.BandRule);
+            var rrt = rule.rectTransform;
+            rrt.anchorMin = new Vector2(0f, 1f); rrt.anchorMax = new Vector2(1f, 1f); rrt.pivot = new Vector2(0.5f, 1f);
+            rrt.offsetMin = new Vector2(KitLayout.LeftInset, -2f); rrt.offsetMax = new Vector2(-KitLayout.RightMargin, 0f);
+            help = KitText.NewText("Help", band, "", KitLayout.HelpSize, KitLayout.HelpInk, TextAlignmentOptions.MidlineLeft, Style);
             help.enableWordWrapping = false; help.overflowMode = TextOverflowModes.Ellipsis;
             help.rectTransform.anchorMin = new Vector2(0f, 1f); help.rectTransform.anchorMax = new Vector2(1f, 1f); help.rectTransform.pivot = new Vector2(0.5f, 1f);
             help.rectTransform.offsetMin = new Vector2(KitLayout.LeftInset, -KitLayout.HelpHeight - 3f);
             help.rectTransform.offsetMax = new Vector2(-KitLayout.RightMargin, -3f);
-            hints = KitText.NewText("Hints", band, "", KitLayout.HintsSize, KitLayout.Paper, TextAlignmentOptions.Midline, Style);
+            hints = KitText.NewText("Hints", band, "", KitLayout.HintsSize, KitLayout.HintsInk, TextAlignmentOptions.Midline, Style);
             hints.enableWordWrapping = false; hints.overflowMode = TextOverflowModes.Ellipsis;
             hints.rectTransform.anchorMin = new Vector2(0f, 0f); hints.rectTransform.anchorMax = new Vector2(1f, 0f); hints.rectTransform.pivot = new Vector2(0.5f, 0f);
             hints.rectTransform.offsetMin = new Vector2(12f, 3f);

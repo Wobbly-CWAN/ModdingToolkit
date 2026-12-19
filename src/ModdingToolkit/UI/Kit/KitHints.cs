@@ -9,11 +9,11 @@ namespace ModdingToolkit
     /// </summary>
     internal static class KitHints
     {
-        // One gap between groups, pad and keyboard alike; a key name sits on a small dark cap, its action plain after it.
+        // One gap between groups, pad and keyboard alike; a key name sits on a small faint cap in the page's ink, its action plain after it.
         private const string Gap = "\u00A0\u00A0";
         private const string PadText = "<action=UISubmit> Select" + Gap + "<action=UICancel> Back" + Gap + "<action=SandboxMenu> Close";
 
-        private static string Key(string name) => "<mark=" + KitLayout.KeyCapFill + "><b><color=#FFFFFF>\u00A0" + name + "\u00A0</color></b></mark>";
+        private static string Key(string name) => "<mark=" + KitLayout.KeyCapFill + "><b><color=" + KitLayout.KeyCapInk + ">\u00A0" + name + "\u00A0</color></b></mark>";
         private static string PadPlain => Key("A") + " Select" + Gap + Key("B") + " Back" + Gap + Key("R3") + " Close";
 
         /// <summary>A window's line: Back or Close for B, and the tab keys when it has tabs.</summary>

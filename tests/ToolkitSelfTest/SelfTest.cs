@@ -163,6 +163,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.7b review fixes", ReviewChecks047b(), 120f);
             yield return Guard("0.4.7b text area and band", TextAreaChecks047b(), 90f);
             yield return Guard("0.4.7b money HUD, split-screen", HudChecks047b(), 300f);
+            yield return Guard("0.4.7c restyle", RestyleChecks047c(), 300f);
             yield return Guard("pause menu", PauseChecks());
             yield return Guard("activation confirm", ConfirmChecks());
             yield return Guard("console", ConsoleChecks());

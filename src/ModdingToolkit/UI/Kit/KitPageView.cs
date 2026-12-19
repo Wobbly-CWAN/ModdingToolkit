@@ -53,7 +53,7 @@ namespace ModdingToolkit
             info.Root.pivot = new Vector2(0.5f, 1f);
             info.Root.gameObject.SetActive(false);
 
-            MakeBand(host, KitLayout.AreaBack);
+            MakeBand(host);
             band.anchorMin = scrollView.anchorMin;
             band.anchorMax = new Vector2(scrollView.anchorMax.x, scrollView.anchorMin.y);
             band.pivot = new Vector2(0.5f, 0f);
@@ -107,7 +107,7 @@ namespace ModdingToolkit
             if (!keepCursor) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
             var first = FirstSelectable() ?? Back.gameObject;
             try { TextMenu.SetFirstSelected(first, false); } catch { }
-            PlaceCursor(cursor, cursorIndex, onBack);
+            PlaceCursor(cursor, cursorIndex, onBack, keepCursor && samePage);
         }
 
         /// <summary>Hides the kit (one of the game's menus is shown, or the menu closed). The page's handles end.</summary>

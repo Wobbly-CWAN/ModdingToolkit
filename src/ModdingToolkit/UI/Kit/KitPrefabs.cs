@@ -258,6 +258,38 @@ namespace ModdingToolkit
             return c;
         }
 
+        private static Sprite fieldSprite;
+        private static int fieldLookedFrame = -1000;
+
+        /// <summary>
+        /// The game's on-screen keyboard's text box ("Keyboard_Text", 846x120 on every build from 0.9.6.5 to 1.2: amber, a darker
+        /// rounded rim), made nine-sliced (it has no borders of its own) at half size, so its rim and corners stay thin on a
+        /// short field. Null when it isn't loaded (looked up again at most every 10 seconds): the field is then a plain fill.
+        /// </summary>
+        internal static Sprite FieldSprite()
+        {
+            if (fieldSprite) return fieldSprite;
+            if (Time.frameCount - fieldLookedFrame < 600) return null;
+            fieldLookedFrame = Time.frameCount;
+            try
+            {
+                Sprite src = null;
+                foreach (var sp in Resources.FindObjectsOfTypeAll<Sprite>())
+                    if (sp && sp.name == "Keyboard_Text" && sp.texture) { src = sp; break; }
+                if (!src) { Once("field sprite", "Kit: the game's text box sprite (Keyboard_Text) isn't loaded; text fields draw as a plain fill"); return null; }
+                if (src.packed && (src.packingMode == SpritePackingMode.Tight || src.packingRotation != SpritePackingRotation.None)) return null;
+                var r = src.packed ? src.textureRect : src.rect;
+                const float border = 26f;   // the rim (14) and its rounded corners, in the sprite's pixels
+                if (r.width <= 2f * border || r.height <= 2f * border) return null;
+                fieldSprite = Sprite.Create(src.texture, r, new Vector2(0.5f, 0.5f), src.pixelsPerUnit * 2f, 0, SpriteMeshType.FullRect,
+                                            new Vector4(border, border, border, border));
+                fieldSprite.name = src.name + ButtonCloner.Suffix;
+                UnityEngine.Object.DontDestroyOnLoad(fieldSprite);
+            }
+            catch (Exception e) { Once("field sprite error", "Kit: making the text box sprite failed (" + e.Message + "); text fields draw as a plain fill"); fieldSprite = null; }
+            return fieldSprite;
+        }
+
         /// <summary>The game's UI font, "Lavi SDF".</summary>
         internal static TMP_FontAsset Font(TMP_Text style)
         {

@@ -171,10 +171,11 @@ namespace ToolkitSelfTest
             Check("custom game: the World page hides while the window shows", !wc.gameObject.activeInHierarchy || !wc.IsShowing());
             var rows = KitProbe.Rows(null);
             Check("custom game: the section's header and rows are drawn, then Start", rows.Any(r => r.Kind == "header" && r.Label == HostTitle) && rows.Any(r => r.Kind == "checkbox" && r.Label == "ST Friendly fire")
-                && rows.Any(r => r.Kind == "slider" && r.Label == "ST Max players") && rows.Any(r => r.Kind == "input" && r.Label == "ST Server name") && rows.Any(r => r.Kind == "button" && r.Label == "Start"),
+                && rows.Any(r => r.Kind == "slider" && r.Label == "ST Max players") && rows.Any(r => r.Kind == "input" && r.Label == "ST Server name") && rows.Any(r => r.Kind == "footer" && r.Label == "Start"),
                 string.Join(" | ", rows.Select(r => r.ToString())));
             Check("custom game: the section's build ran with no player (the main menu)", _hSectionBuilds > builds0);
             Check("custom game: Start is enabled while the sections are valid", rows.FirstOrDefault(r => r.Label == "Start")?.Enabled == true);
+            yield return FooterChecks047c(rows);
             yield return Shot("047-host-window");
 
             // Rows on the main menu (no player): checkbox, input, slider.

@@ -108,6 +108,20 @@ namespace ModdingToolkit
         public int Tab { get; set; }
         /// <summary>Rebuilds the page showing this often, in seconds; 0 (the default): only on <see cref="ModWindow.Refresh"/> and the rows' own changes.</summary>
         public float RefreshSeconds { get; set; }
+
+        /// <summary>The window's main action, in the footer beside the close button (which then reads "Cancel"). Toolkit-only for now (the custom game's Start).</summary>
+        internal KitFooterAction Footer;
+    }
+
+    /// <summary>A window's main action in its footer: a button sized to its label, left of Cancel, at the end of the cursor's round through the rows.</summary>
+    internal sealed class KitFooterAction
+    {
+        internal string Label;
+        internal Action Press;
+        /// <summary>Why it can't act now (it shows greyed, its help is the reason, a press does nothing), or null.</summary>
+        internal Func<string> Reason;
+        /// <summary>Its help line while it can act.</summary>
+        internal string Help;
     }
 
     /// <summary>Where a window sits in the player's view. This enum may gain values.</summary>

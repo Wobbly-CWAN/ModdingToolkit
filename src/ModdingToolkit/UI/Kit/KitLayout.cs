@@ -18,7 +18,8 @@ namespace ModdingToolkit
         // ---- row heights ----
         /// <summary>An arrow row's value slot (sized to its longest value between these) and arrows. The Options screen has 166 and 50.</summary>
         internal const float ArrowValueMin = 56f, ArrowValueMax = 140f, ArrowSize = 28f;
-        internal const float RowHeight = 66f;        // tighter than the game's Sandbox button (93): about 8 rows show; arrow rows match it
+        internal const float RowHeight = 66f;        // tighter than the game's Sandbox button (93): arrow, slider, checkbox and input rows
+        internal const float ButtonRowHeight = 76f;  // a button row: an icon fits inside the button's outline with room (owner, 0.4.7 hands-on)
         internal const float HeaderHeight = 50f;
         internal const float SeparatorHeight = 20f;
         internal const float NoteMinHeight = 40f;
@@ -60,10 +61,23 @@ namespace ModdingToolkit
         internal const float ColumnWidth = 170f;     // one list column
         internal const float ColumnsMinWidth = 760f; // narrower than this, columns move to the help line
         internal const float WindowTitleSize = 56f;
-        internal static readonly Color WindowBand = new Color(0f, 0f, 0f, 0.55f);   // the help band on a window's light page
-        internal static readonly Color FieldBack = new Color(1f, 1f, 1f, 0.92f);
-        internal static readonly Color FieldEditing = new Color(1f, 0.97f, 0.78f, 1f);
-        internal static readonly Color Placeholder = new Color(0.35f, 0.35f, 0.35f, 0.8f);
+        internal const float WindowButtonMin = 300f, WindowButtonMax = 640f;   // a button row in a window: sized to its text between these, never window-wide
+        internal const float FooterButtonMin = 200f;  // a window's footer buttons (the Options screen's own are 200 wide): wider only for a longer label
+        // A text field: the game's on-screen keyboard's text box (Keyboard_Text), amber with a darker rounded rim, white text.
+        internal static readonly Color FieldBack = Color.white;                              // the sprite as it is
+        internal static readonly Color FieldIdle = new Color(0.86f, 0.86f, 0.86f, 1f);      // a field not being typed in: a shade darker (typing lights it up)
+        internal static readonly Color FieldFill = new Color32(0xBD, 0x7D, 0x31, 0xFF);     // the sprite's fill, when the sprite isn't loaded
+        internal static readonly Color FieldText = Color.white;
+        internal static readonly Color Placeholder = new Color(1f, 1f, 1f, 0.6f);
+        // Plain rows (checkbox, input): the label in the Options rows' colours, white with the cursor on it.
+        internal static readonly Color LabelSelected = Color.white;
+        internal static readonly Color LabelPressed = new Color(0.9f, 0.9f, 0.9f, 1f);
+        internal static readonly Color LabelDisabled = new Color32(0x76, 0x76, 0x76, 0xFF);
+        // The help and hints band: no strip, a thin rule over it, the text in the page's ink (owner: the dark strip was too heavy).
+        internal static readonly Color BandBack = new Color(0f, 0f, 0f, 0f);
+        internal static readonly Color BandRule = new Color32(0x16, 0x16, 0x16, 0x40);
+        internal static readonly Color HelpInk = new Color32(0x16, 0x16, 0x16, 0xE0);
+        internal static readonly Color HintsInk = new Color32(0x16, 0x16, 0x16, 0xA8);
         internal static readonly Color SelectedTint = new Color(1f, 1f, 1f, 0.22f);
 
         internal static float LabelLeft(bool icon) => icon ? LeftInset + IconSize + IconGap : LeftInset;
@@ -74,7 +88,8 @@ namespace ModdingToolkit
         internal static readonly Color Paper = Color.white;                                  // text on the panel's dark areas and buttons
         internal static readonly Color AreaBack = new Color(0f, 0f, 0f, 0.18f);              // text area and text view
         internal static readonly Color InfoInk = new Color32(0x16, 0x16, 0x16, 0xC0);        // the text area: the notes' ink, softer
-        internal const string KeyCapFill = "#0000005C";                                      // a key name's cap in the hints line (TMP draws a mark over its text: keep it light)
+        internal const string KeyCapFill = "#0000002A";                                      // a key name's cap in the hints line (TMP draws a mark over its text: keep it light)
+        internal const string KeyCapInk = "#161616";                                         // a key name's letters: the page's ink
         internal static readonly Color BadgeBack = new Color(0.12f, 0.12f, 0.14f, 0.92f);
         internal const float GreyAlpha = 0.45f;                                              // a read-only row
     }

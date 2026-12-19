@@ -178,7 +178,8 @@ namespace ModdingToolkit
                 Content = rowsScroll.content;
                 var vl = Content.GetComponent<VerticalLayoutGroup>() ?? Content.gameObject.AddComponent<VerticalLayoutGroup>();
                 vl.padding = new RectOffset(0, 0, 0, 0); vl.spacing = 0f;
-                vl.childControlWidth = true; vl.childForceExpandWidth = true;
+                // Rows fill the width, except button rows: sized to their text (SizeRow), never window-wide (owner).
+                vl.childControlWidth = true; vl.childForceExpandWidth = false;
                 vl.childControlHeight = false; vl.childForceExpandHeight = false;   // rows set their own heights, as in the Tab menu
                 vl.childAlignment = TextAnchor.UpperLeft;
                 var fit = Content.GetComponent<ContentSizeFitter>() ?? Content.gameObject.AddComponent<ContentSizeFitter>();
@@ -237,7 +238,9 @@ namespace ModdingToolkit
                     cancelB.onClick.AddListener(() => Window.End(ModWindowEnd.ClosedByPlayer, null));
                     cancelB.navigation = new Navigation { mode = Navigation.Mode.None };
                     var ct = cancelB.GetComponentInChildren<TMP_Text>(true);
-                    if (ct) ct.text = "Close";
+                    if (ct) ct.text = Window.Options.Footer != null ? "Cancel" : "Close";
+                    PinGlyph(closeRT, close0.width);
+                    if (Window.Options.Footer != null) MakeFooter(cancelB, Window.Options.Footer);
                 }
 
                 Style = KitPrefabs.ButtonTitle(ButtonPrefab);
@@ -250,7 +253,7 @@ namespace ModdingToolkit
                 info.Root.anchorMax = scrollView.anchorMax;
                 info.Root.pivot = new Vector2(0.5f, 1f);
                 info.Root.gameObject.SetActive(false);
-                MakeBand(area, KitLayout.WindowBand);
+                MakeBand(area);
                 band.anchorMin = scrollView.anchorMin;
                 band.anchorMax = new Vector2(scrollView.anchorMax.x, scrollView.anchorMin.y);
                 band.pivot = new Vector2(0.5f, 0f);
@@ -488,7 +491,8 @@ namespace ModdingToolkit
                 return specs;
             }, samePage);
             if (!keepCursor && Content) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
-            PlaceCursor(cursor, cursorIndex, false);
+            UpdateFooter();
+            PlaceCursor(cursor, cursorIndex, false, keepCursor && samePage);
         }
 
         private int rememberedFrame = -1;
@@ -661,13 +665,11 @@ namespace ModdingToolkit
             var p = new Rect(f.xMin + padL, f.yMin + padB, Mathf.Max(100f, f.width - padL - padR), Mathf.Max(100f, f.height - padT - padB));
             KitLayoutMath.Place(frame, f);
             KitLayoutMath.Place(pages, p);
-            var tc = new Vector2(p.center.x + (title0.center.x - pages0.center.x), f.yMax - (frame0.yMax - title0.center.y));
-            KitLayoutMath.Place(titleRT, new Rect(tc - title0.size / 2f, new Vector2(Mathf.Min(title0.width * 1.6f, p.width), title0.height)));
-            if (closeRT)
-            {
-                var cc = new Vector2(p.center.x, f.yMin + (close0.center.y - frame0.yMin));
-                KitLayoutMath.Place(closeRT, new Rect(cc - close0.size / 2f, close0.size));
-            }
+            // The title on the frame's middle, where its header plate is (the Options screen's sits right of its mascot).
+            var tsize = new Vector2(Mathf.Min(title0.width * 1.6f, p.width), title0.height);
+            var tc = new Vector2(f.center.x, f.yMax - (frame0.yMax - title0.center.y));
+            KitLayoutMath.Place(titleRT, new Rect(tc - tsize / 2f, tsize));
+            if (closeRT) PlaceFooter(p, f);
             if (bar && tabButtons.Count > 0)
             {
                 float each = Mathf.Min(tabWidth0 > 0f ? tabWidth0 : 157f, (p.width - 12f - TabKeysWidth) / tabButtons.Count - 6f);
@@ -724,7 +726,152 @@ namespace ModdingToolkit
             return Rect.MinMaxRect(a.x, a.y, b.x, b.y);
         }
 
+        // =====================================================================================================
+        // row widths and the footer
+        // =====================================================================================================
+
+        /// <summary>Button rows (actions, sub-pages) as wide as their text, between a minimum and a maximum; every other row fills the width.</summary>
+        protected override void SizeRow(KitRowView v)
+        {
+            if (!v.Root) return;
+            var le = v.Root.GetComponent<LayoutElement>() ?? v.Root.gameObject.AddComponent<LayoutElement>();
+            if (le.ignoreLayout) return;
+            var k = v.Spec?.Kind;
+            if (v is ButtonRowView b && (k == RowKind.Button || k == RowKind.SubMenu || k == RowKind.GamePage || k == RowKind.Root))
+            {
+                float most = Mathf.Max(KitLayout.WindowButtonMin, Mathf.Min(KitLayout.WindowButtonMax, ColumnWidth - KitLayout.RightMargin));
+                le.preferredWidth = Mathf.Clamp(b.NaturalWidth(), KitLayout.WindowButtonMin, most);
+                le.flexibleWidth = 0f;
+            }
+            else { le.preferredWidth = -1f; le.flexibleWidth = 1f; }
+        }
+
+        private Button footerButton;
+        private RectTransform footerRT;
+        private CanvasGroup footerGroup;
+        private const float FooterGap = 40f;
+
+        /// <summary>The footer action is the end of the cursor's round through the rows (as the Tab menu's Back is).</summary>
+        internal override Selectable BackButton => footerButton && footerButton.gameObject.activeInHierarchy ? footerButton : null;
+
+        /// <summary>A copy of the Close button (the Options screen's art) without its controller glyph: the window's main action.</summary>
+        private void MakeFooter(Button close, KitFooterAction a)
+        {
+            var go = UnityEngine.Object.Instantiate(close.gameObject, close.transform.parent, false);
+            foreach (var anim in go.GetComponentsInChildren<Animation>(true)) if (anim && anim.gameObject != go) UnityEngine.Object.DestroyImmediate(anim.gameObject);
+            foreach (var c in go.GetComponentsInChildren<Component>(true))
+                if (c && c.gameObject != go && c.GetType().Name.IndexOf("Glyph", StringComparison.OrdinalIgnoreCase) >= 0) UnityEngine.Object.DestroyImmediate(c.gameObject);
+            foreach (Transform c in go.transform)
+                if (c && c.name.IndexOf("Glyp", StringComparison.OrdinalIgnoreCase) >= 0) UnityEngine.Object.DestroyImmediate(c.gameObject);
+            ButtonCloner.StripLocalizers(go);
+            ButtonCloner.SetLabel(go, GameFont.Clean(a.Label ?? ""), false);
+            go.name = "Footer: " + a.Label + ButtonCloner.Suffix;
+            footerButton = go.GetComponent<Button>();
+            footerButton.onClick = new Button.ButtonClickedEvent();
+            footerButton.onClick.AddListener(PressFooter);
+            footerButton.interactable = true;
+            footerRT = (RectTransform)go.transform;
+            footerGroup = go.GetComponent<CanvasGroup>() ?? go.AddComponent<CanvasGroup>();
+            go.AddComponent<KitScroll>().Host = this;   // the right stick still scrolls the text with the cursor here
+            UpdateFooter();
+        }
+
+        /// <summary>The footer action's reason not to act now, or null.</summary>
+        private string FooterReason()
+        {
+            var a = Window.Options.Footer;
+            if (a?.Reason == null) return null;
+            try { return a.Reason(); } catch (Exception e) { Once("footer reason", "Kit window: the footer action's check failed: " + e.Message); return null; }
+        }
+
+        /// <summary>Greyed while it can't act (still focusable: its help says why).</summary>
+        private void UpdateFooter()
+        {
+            if (!footerButton) return;
+            FooterEnabled = FooterReason() == null;
+            if (footerGroup) { footerGroup.alpha = FooterEnabled ? 1f : KitLayout.GreyAlpha; footerGroup.interactable = true; footerGroup.blocksRaycasts = true; }
+        }
+
+        internal bool FooterEnabled { get; private set; }
+        internal string FooterLabel => footerButton ? Window.Options.Footer?.Label : null;
+        internal Button FooterButton => footerButton;
+
+        /// <summary>A press on the footer action (A or Enter on it, a click): acts when it can.</summary>
+        internal void PressFooter()
+        {
+            if (!KitWindows.IsTop(this) || !KitStack.OnTop(this) || ConfirmBusy || KitField.Editing) return;
+            UpdateFooter();
+            if (!FooterEnabled) return;
+            try { Window.Options.Footer?.Press?.Invoke(); }
+            catch (Exception e) { Once("footer press", "Kit window: the footer action failed: " + e); }
+        }
+
+        protected override string OtherHelp()
+        {
+            if (!footerButton || Selected != footerButton.gameObject) return null;
+            return FooterReason() ?? Window.Options.Footer?.Help;
+        }
+
+        protected override bool OtherHasHelp => footerButton && Window.Options.Footer != null;
+
+        /// <summary>The controller glyph of a footer button kept at its place from the button's left edge when the button widens.</summary>
+        private static void PinGlyph(RectTransform button, float width)
+        {
+            if (!button) return;
+            foreach (Transform c in button)
+            {
+                if (!c || c.name.IndexOf("Glyp", StringComparison.OrdinalIgnoreCase) < 0 || !(c is RectTransform rt)) continue;
+                if (Mathf.Abs(rt.anchorMin.x - 0.5f) > 0.01f || Mathf.Abs(rt.anchorMax.x - 0.5f) > 0.01f) continue;
+                var pos = rt.anchoredPosition;
+                rt.anchorMin = new Vector2(0f, rt.anchorMin.y); rt.anchorMax = new Vector2(0f, rt.anchorMax.y);
+                rt.anchoredPosition = new Vector2(pos.x + width / 2f, pos.y);
+            }
+        }
+
+        /// <summary>A footer button's width: the game's 200, or wider for a longer label.</summary>
+        private float FooterWidth(Button b)
+        {
+            var t = b ? b.GetComponentInChildren<TMP_Text>(true) : null;
+            if (!t || string.IsNullOrEmpty(t.text)) return Mathf.Max(close0.width, KitLayout.FooterButtonMin);
+            float size = t.enableAutoSizing ? t.fontSizeMax : t.fontSize;
+            float was = t.fontSize; bool auto = t.enableAutoSizing;
+            t.enableAutoSizing = false; t.fontSize = size;
+            float w = t.GetPreferredValues(t.text).x;
+            t.fontSize = was; t.enableAutoSizing = auto;
+            var trt = t.rectTransform;
+            float inset = Mathf.Max(0f, -trt.sizeDelta.x) + t.margin.x + t.margin.z;   // the label's own inset in the button (76 on 1.2)
+            return Mathf.Max(Mathf.Max(close0.width, KitLayout.FooterButtonMin), w + inset + 24f);
+        }
+
+        /// <summary>The footer: [main action] [Close or Cancel], each sized to its label, centred under the page.</summary>
+        private void PlaceFooter(Rect p, Rect f)
+        {
+            float cy = f.yMin + (close0.center.y - frame0.yMin), h = close0.height;
+            float cw = FooterWidth(closeButton);
+            float fw = footerButton ? FooterWidth(footerButton) : 0f;
+            float total = cw + (footerButton ? fw + FooterGap : 0f);
+            float x = p.center.x - total / 2f;
+            if (footerRT)
+            {
+                KitLayoutMath.Place(footerRT, new Rect(x, cy - h / 2f, fw, h));
+                x += fw + FooterGap;
+            }
+            KitLayoutMath.Place(closeRT, new Rect(x, cy - h / 2f, cw, h));
+        }
+
         internal IList<Button> TabButtons => tabButtons;
         internal Button CloseButton => closeButton;
+        internal RectTransform TitleRect => titleRT;
+        /// <summary>The title's text centre on screen in pixels (its letters, not its rect), for the test seam.</summary>
+        internal float TitleTextCentre()
+        {
+            if (!titleText) return 0f;
+            titleText.ForceMeshUpdate();
+            var b = titleText.textBounds;
+            var c = titleText.rectTransform.TransformPoint(b.center);
+            var rc = titleText.GetComponentInParent<Canvas>()?.rootCanvas;
+            Camera cam = rc && rc.renderMode != RenderMode.ScreenSpaceOverlay ? rc.worldCamera : null;
+            return RectTransformUtility.WorldToScreenPoint(cam, c).x;
+        }
     }
 }

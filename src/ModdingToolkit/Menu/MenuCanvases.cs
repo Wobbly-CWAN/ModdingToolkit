@@ -77,6 +77,7 @@ namespace ModdingToolkit
             // Optional: without them the menu still works, only a press could reach both the menu and what's over it.
             var update = AccessTools.DeclaredMethod(c, "Update", Type.EmptyTypes);
             var togglePause = AccessTools.Method(typeof(UIPauseMenuCanvas), "TogglePauseMenu", new[] { typeof(PlayerController) });
+            var onMove = AccessTools.Method(typeof(PlayerEventSystem), "OnMove", new[] { typeof(UnityEngine.UI.Selectable), typeof(AxisEventData), typeof(AxisEventData) });
 
             var harmony = new Harmony(ModdingToolkitPlugin.PluginGuid + ".menu");
             try
@@ -89,6 +90,8 @@ namespace ModdingToolkit
                 else Once("no update", "Mods menu: the Sandbox screen has no Update; Back on a prompt over the menu may also go back a page");
                 if (togglePause != null) harmony.Patch(togglePause, prefix: Hook(nameof(TogglePausePrefix)));
                 else Once("no pause", "Mods menu: the pause menu has no TogglePauseMenu; a pad's Start opens the pause menu over the mods menu");
+                if (onMove != null) harmony.Patch(onMove, prefix: Hook(nameof(OnMovePrefix)), postfix: Hook(nameof(OnMovePostfix)));
+                else Once("no onmove", "Mods menu: the game's event system has no OnMove; a pad's left/right on a kit row may scroll the page");
                 GameInstance.onUnassignedPlayerController += OnUnassigned;
                 MenuRunner.Ensure(owner.gameObject);
                 MenuRunner.MenuOn = true;
@@ -779,6 +782,21 @@ namespace ModdingToolkit
                 else inst.Kit?.Hide();
             }
             catch (Exception e) { Once("kit show", "Drawing the mods menu page failed: " + e); }
+        }
+
+        /// <summary>A left/right move on a kit row: the scroll before the game's ScrollToCenter (see KitHost.MoveScrollBefore).</summary>
+        internal sealed class MoveScroll { internal RectTransform Content; internal float Y; }
+
+        private static void OnMovePrefix(UnityEngine.UI.Selectable selectable, AxisEventData axisEvent, out MoveScroll __state)
+        {
+            __state = null;
+            var c = KitHost.MoveScrollBefore(selectable, axisEvent, out float y);
+            if (c) __state = new MoveScroll { Content = c, Y = y };
+        }
+
+        private static void OnMovePostfix(UnityEngine.UI.Selectable selectable, MoveScroll __state)
+        {
+            if (__state != null) KitHost.MoveScrollAfter(selectable, __state.Content, __state.Y);
         }
 
         /// <summary>The Sandbox screen reads Back and Close straight from Rewired: not while something is over the open menu, or in the frame after.</summary>
