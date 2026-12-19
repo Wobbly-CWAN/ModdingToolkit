@@ -187,10 +187,10 @@ namespace ModdingToolkit
                 if (host.Pc)
                 {
                     var rp = host.Pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
-                    return rp != null && rp.GetButtonDown(id) && rp.controllers.GetLastActiveController()?.type == Rewired.ControllerType.Joystick;
+                    return rp != null && rp.GetButtonDown(id) && GameInput.LastActive(rp)?.type == Rewired.ControllerType.Joystick;
                 }
                 foreach (var p in GameList.Items(Rewired.ReInput.players.Players))
-                    if (p != null && p.GetButtonDown(id) && p.controllers.GetLastActiveController()?.type == Rewired.ControllerType.Joystick) return true;
+                    if (p != null && p.GetButtonDown(id) && GameInput.LastActive(p)?.type == Rewired.ControllerType.Joystick) return true;
             }
             catch { }
             return false;

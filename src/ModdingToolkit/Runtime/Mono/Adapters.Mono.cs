@@ -114,6 +114,13 @@ namespace ModdingToolkit
         internal static object Real(object o) => o;
     }
 
+    /// <summary>Rewired reads that differ between editions.</summary>
+    internal static class GameInput
+    {
+        /// <summary>The controller this player used last, or null.</summary>
+        internal static Rewired.Controller LastActive(Rewired.Player p) => p?.controllers.GetLastActiveController();
+    }
+
     /// <summary>
     /// Unity calls that fill an array the caller passes. Mono: the call itself. On Game Pass a managed array would be copied
     /// into a temporary IL2CPP one and the results lost, so Runtime/Il2Cpp copies them back.

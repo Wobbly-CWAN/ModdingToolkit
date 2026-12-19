@@ -577,10 +577,10 @@ namespace ModdingToolkit
                 if (Pc)
                 {
                     var rp = Pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
-                    return rp != null && rp.GetButtonDown(id) && rp.controllers.GetLastActiveController()?.type == ControllerType.Joystick;
+                    return rp != null && rp.GetButtonDown(id) && GameInput.LastActive(rp)?.type == ControllerType.Joystick;
                 }
                 foreach (var p in GameList.Items(ReInput.players.Players))
-                    if (p != null && p.GetButtonDown(id) && p.controllers.GetLastActiveController()?.type == ControllerType.Joystick) return true;
+                    if (p != null && p.GetButtonDown(id) && GameInput.LastActive(p)?.type == ControllerType.Joystick) return true;
             }
             catch { }
             return false;
@@ -599,10 +599,10 @@ namespace ModdingToolkit
                 if (Pc)
                 {
                     var rp = Pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
-                    return rp != null && rp.GetButtonDown(cancelActionId) && rp.controllers.GetLastActiveController()?.type == ControllerType.Joystick;
+                    return rp != null && rp.GetButtonDown(cancelActionId) && GameInput.LastActive(rp)?.type == ControllerType.Joystick;
                 }
                 foreach (var p in GameList.Items(ReInput.players.Players))
-                    if (p != null && p.GetButtonDown(cancelActionId) && p.controllers.GetLastActiveController()?.type == ControllerType.Joystick) return true;
+                    if (p != null && p.GetButtonDown(cancelActionId) && GameInput.LastActive(p)?.type == ControllerType.Joystick) return true;
             }
             catch { }
             return false;

@@ -852,7 +852,7 @@ namespace ModdingToolkit
         {
             if (activePlayer != null)
             {
-                var c = activePlayer.controllers.GetLastActiveController();
+                var c = GameInput.LastActive(activePlayer);
                 return c != null && c.type == ControllerType.Joystick;
             }
             return UsingPad();

@@ -231,7 +231,7 @@ namespace ModdingToolkit
                 if (Pc)
                 {
                     var rp = Pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
-                    c = rp?.controllers.GetLastActiveController();
+                    c = GameInput.LastActive(rp);
                 }
                 else c = ReInput.isReady ? ReInput.controllers.GetLastActiveController() : null;
                 return c != null && c.type == ControllerType.Joystick;

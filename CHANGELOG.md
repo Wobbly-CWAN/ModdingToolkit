@@ -15,7 +15,7 @@ Builds for Game Pass as well as Steam, and `ModRpc`. Additions only: nothing a m
   - `ModRpcTarget`: `All`, `Others`, `Owner`, `Server`, `AllBuffered`, `OthersBuffered`.
   - A direct C# call to a handler isn't an RPC and doesn't pass the guards; the game makes none to the handlers CWAN mods guard.
 - On Steam the toolkit reads its network messages through a prefix on the game's message dispatch instead of subscribing to its event: the same messages, in the same order, with the same copy.
-- Game Pass fixes that don't change Steam: UI layout, the debug screen's look-at ray and the menus read Unity's results into an IL2CPP array and copy them back (a managed array passed to `GetWorldCorners` or `RaycastNonAlloc` came back empty); `ModInteract`'s `PriorityRange` and its prompt tracking read and write the interactor's target, a game interface, through the object's real wrapper.
+- Game Pass fixes that don't change Steam: UI layout, the debug screen's look-at ray and the menus read Unity's results into an IL2CPP array and copy them back (a managed array passed to `GetWorldCorners` or `RaycastNonAlloc` came back empty); `ModInteract`'s `PriorityRange` and its prompt tracking read and write the interactor's target, a game interface, through the object's real wrapper; a player's last active controller (hints, glyphs, the pad-only keys of kit fields and windows, the Mods window) is worked out per controller type, because Rewired's `Player.controllers.GetLastActiveController()` has no code in the Game Pass build.
 
 ## 0.4.7 (2026-12-19)
 

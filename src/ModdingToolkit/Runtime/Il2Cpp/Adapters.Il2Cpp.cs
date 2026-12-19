@@ -161,6 +161,33 @@ namespace ModdingToolkit
             => o is Il2CppObjectBase b && b.Pointer != IntPtr.Zero ? Il2CppInterop.Runtime.Runtime.Il2CppObjectPool.Get<Il2CppSystem.Object>(b.Pointer) : o;
     }
 
+    /// <summary>Rewired reads that differ between editions.</summary>
+    internal static class GameInput
+    {
+        private static readonly Rewired.ControllerType[] Types =
+            { Rewired.ControllerType.Keyboard, Rewired.ControllerType.Mouse, Rewired.ControllerType.Joystick, Rewired.ControllerType.Custom };
+
+        /// <summary>
+        /// The controller this player used last, or null. Player.ControllerHelper.GetLastActiveController() has no code in the
+        /// Game Pass build ("no ahead of time (AOT) code was generated"; the game's own calls to it were compiled inline), so
+        /// this takes the player's last active controller of each type and keeps the one active most recently.
+        /// </summary>
+        internal static Rewired.Controller LastActive(Rewired.Player p)
+        {
+            if (p == null) return null;
+            Rewired.Controller best = null;
+            double bestTime = double.MinValue;
+            foreach (var t in Types)
+            {
+                var c = p.controllers.GetLastActiveController(t);
+                if (c == null) continue;
+                double at = c.GetLastTimeActive();
+                if (best == null || at > bestTime) { best = c; bestTime = at; }
+            }
+            return best;
+        }
+    }
+
     /// <summary>
     /// Unity calls that fill an array the caller passes. A managed array would be copied into a temporary IL2CPP one and the
     /// results lost, so each call fills an IL2CPP buffer kept for it and copies the results back. Main thread only.
