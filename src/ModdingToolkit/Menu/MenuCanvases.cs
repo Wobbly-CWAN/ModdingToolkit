@@ -85,7 +85,15 @@ namespace ModdingToolkit
                 harmony.Patch(displayMainMenu, prefix: Hook(nameof(DisplayMainMenuPrefix)));
                 harmony.Patch(displayMenuInternal, postfix: Hook(nameof(DisplayMenuPostfix)));
                 harmony.Patch(onOpenFinished, prefix: Hook(nameof(OpenFinishedPrefix)));
-                harmony.Patch(onCloseFinished, prefix: Hook(nameof(CloseFinishedPrefix)), postfix: Hook(nameof(CloseFinishedPostfix)));
+                try { harmony.Patch(onCloseFinished, prefix: Hook(nameof(CloseFinishedPrefix)), postfix: Hook(nameof(CloseFinishedPostfix))); }
+                catch (Exception e) when (AccessTools.DeclaredMethod(c, "ForceClose_Internal", Type.EmptyTypes) is MethodInfo forceCloseInternal)
+                {
+                    // Game Pass: IL2CPP compiled OnCloseFinished to the same code as Close()'s animation callback, which calls
+                    // it, and a loader that refuses shared code turns the patch down. ForceClose_Internal, called by both
+                    // OnCloseFinished and ForceClose, has its own code.
+                    harmony.Patch(forceCloseInternal, prefix: Hook(nameof(CloseFinishedPrefix)), postfix: Hook(nameof(ForceCloseInternalPostfix)));
+                    ModdingToolkitPlugin.LogSource?.LogInfo("Mods menu: closing is hooked on ForceClose_Internal (OnCloseFinished can't be patched here: " + (e.InnerException ?? e).Message.Split('\n')[0] + ")");
+                }
                 if (update != null) harmony.Patch(update, prefix: Hook(nameof(UpdatePrefix)));
                 else Once("no update", "Mods menu: the Sandbox screen has no Update; Back on a prompt over the menu may also go back a page");
                 if (togglePause != null) harmony.Patch(togglePause, prefix: Hook(nameof(TogglePausePrefix)));
@@ -869,6 +877,14 @@ namespace ModdingToolkit
                 inst.ClosedSince = -1f;
             }
             catch (Exception e) { Once("closefinished", "Hiding a closed mods menu failed: " + e); }
+        }
+
+        // The fallback hook also runs for ForceClose, Start()'s included: before Ready, FirstLifecycle does the hiding.
+        private static void ForceCloseInternalPostfix(UIPlayerBasedSandBoxMenuCanvas __instance)
+        {
+            var inst = FindCanvas(__instance);
+            if (inst == null || !inst.Ready) return;
+            CloseFinishedPostfix(__instance);
         }
 
         // =====================================================================================================
