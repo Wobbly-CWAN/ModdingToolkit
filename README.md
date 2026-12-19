@@ -419,6 +419,8 @@ dotnet build -c Release
 dotnet pack -c Release
 ```
 
+The project uses the `WobblyCWAN.Sdk` MSBuild SDK (named with its version on the csproj's first line), which brings BepInEx, Unity, the game references and `MyPluginInfo`. NuGet fetches it on the first build.
+
 By default the game assemblies come from the `WobblyLife.GameLibs` package (compile-time only, never a dependency of the toolkit package). To reference a real install and publicize it at build time:
 
 ```

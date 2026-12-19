@@ -1,4 +1,7 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="WobblyCWAN.Sdk/0.1.0">
+  <!-- Built with WobblyCWAN.Sdk, which brings BepInEx, Unity, the game references and MyPluginInfo (see its README).
+       Game references: WobblyLife.GameLibs by default, -p:WobblyLifeDir=<install> for the real DLLs publicized at build
+       time, -p:StrictGameDir=<install> for the real DLLs as they are (tools/strict-check.sh). -->
 
   <PropertyGroup>
     <!-- The DLL file name must equal the assembly name (BepInEx Chainloader constraint). -->
@@ -11,6 +14,12 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591;BepInEx001</NoWarn>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+
+    <!-- Steam only until the Game Pass port (plan step 4). No IgnoresAccessChecksTo until the self-test runner stops
+         refusing it (step 6), and no SDK usings yet, so this build stays the same DLL as before the SDK. -->
+    <Editions>Steam</Editions>
+    <GameIgnoresAccessChecks>false</GameIgnoresAccessChecks>
+    <WobblyGlobalUsings>false</WobblyGlobalUsings>
 
     <!-- NuGet package -->
     <PackageId>WobblyCWAN.ModdingToolkit</PackageId>
@@ -26,83 +35,14 @@
     <InternalsVisibleTo Include="ModdingToolkit.Testing" />
   </ItemGroup>
 
-  <!-- Dependencies that flow to mods. -->
+  <!-- Game references never flow to consumers. BepInEx.Core and UnityEngine.Modules (from the SDK) do. -->
   <ItemGroup>
-    <PackageReference Include="BepInEx.Core" Version="5.4.21" />
-    <PackageReference Include="UnityEngine.Modules" Version="2022.3.62" IncludeAssets="compile" />
-    <PackageReference Include="BepInEx.PluginInfoProps" Version="2.1.0" PrivateAssets="all" />
-    <PackageReference Include="BepInEx.Analyzers" Version="1.0.8" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
-  </ItemGroup>
-
-  <!--
-    Game references. Never flow to consumers.
-      default:                      WobblyLife.GameLibs from NuGet (stripped, publicized by lstwo)
-      -p:WobblyLifeDir="<install>": the real Managed/ folder, publicized at build time
-  -->
-  <PropertyGroup Condition="'$(WobblyLifeDir)' != ''">
-    <GameManagedDir>$(WobblyLifeDir)/Wobbly Life_Data/Managed</GameManagedDir>
-  </PropertyGroup>
-
-  <ItemGroup Condition="'$(WobblyLifeDir)' == ''">
-    <PackageReference Include="WobblyLife.GameLibs" Version="1.2.0" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
-  </ItemGroup>
-  <PropertyGroup Condition="'$(WobblyLifeDir)' == ''">
-    <GameManagedDir>$(PkgWobblyLife_GameLibs)/lib</GameManagedDir>
-  </PropertyGroup>
-
-  <ItemGroup Condition="'$(WobblyLifeDir)' != ''">
-    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" ExcludeAssets="runtime" />
-  </ItemGroup>
-
-  <!-- Only the game's own assemblies; the package also bundles mscorlib/System.*/UnityEngine*, which would clash. -->
-  <ItemGroup Condition="'$(WobblyLifeDir)' == ''">
-    <Reference Include="Game" HintPath="$(GameManagedDir)/Game.dll" Private="false" />
-    <Reference Include="Assembly-CSharp" HintPath="$(GameManagedDir)/Assembly-CSharp.dll" Private="false" />
-    <Reference Include="HawkNetworking" HintPath="$(GameManagedDir)/HawkNetworking.dll" Private="false" />
-    <Reference Include="HawkNetworkingPlugins" HintPath="$(GameManagedDir)/HawkNetworkingPlugins.dll" Private="false" />
-    <Reference Include="ModWobblyLife" HintPath="$(GameManagedDir)/ModWobblyLife.dll" Private="false" />
-    <Reference Include="Sandbox" HintPath="$(GameManagedDir)/Sandbox.dll" Private="false" />
-    <Reference Include="Space" HintPath="$(GameManagedDir)/Space.dll" Private="false" />
-    <Reference Include="Utils" HintPath="$(GameManagedDir)/Utils.dll" Private="false" />
-    <Reference Include="IngameDebugConsole.Runtime" HintPath="$(GameManagedDir)/IngameDebugConsole.Runtime.dll" Private="false" />
-    <Reference Include="Rewired_Core" HintPath="$(GameManagedDir)/Rewired_Core.dll" Private="false" />
-    <Reference Include="UnityEngine.UI" HintPath="$(GameManagedDir)/UnityEngine.UI.dll" Private="false" />
-    <Reference Include="Unity.TextMeshPro" HintPath="$(GameManagedDir)/Unity.TextMeshPro.dll" Private="false" />
-    <Reference Include="Unity.Addressables" HintPath="$(GameManagedDir)/Unity.Addressables.dll" Private="false" />
-    <Reference Include="Unity.ResourceManager" HintPath="$(GameManagedDir)/Unity.ResourceManager.dll" Private="false" />
-    <Reference Include="Unity.Localization" HintPath="$(GameManagedDir)/Unity.Localization.dll" Private="false" />
-    <Reference Include="Unity.Postprocessing.Runtime" HintPath="$(GameManagedDir)/Unity.Postprocessing.Runtime.dll" Private="false" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(WobblyLifeDir)' != ''">
-    <Reference Include="Game" HintPath="$(GameManagedDir)/Game.dll" Private="false" Publicize="true" />
-    <Reference Include="Assembly-CSharp" HintPath="$(GameManagedDir)/Assembly-CSharp.dll" Private="false" Publicize="true" />
-    <Reference Include="HawkNetworking" HintPath="$(GameManagedDir)/HawkNetworking.dll" Private="false" Publicize="true" />
-    <Reference Include="HawkNetworkingPlugins" HintPath="$(GameManagedDir)/HawkNetworkingPlugins.dll" Private="false" Publicize="true" />
-    <Reference Include="ModWobblyLife" HintPath="$(GameManagedDir)/ModWobblyLife.dll" Private="false" Publicize="true" />
-    <Reference Include="Sandbox" HintPath="$(GameManagedDir)/Sandbox.dll" Private="false" Publicize="true" />
-    <Reference Include="Space" HintPath="$(GameManagedDir)/Space.dll" Private="false" Publicize="true" />
-    <Reference Include="Utils" HintPath="$(GameManagedDir)/Utils.dll" Private="false" Publicize="true" />
-    <Reference Include="IngameDebugConsole.Runtime" HintPath="$(GameManagedDir)/IngameDebugConsole.Runtime.dll" Private="false" Publicize="true" />
-    <Reference Include="Rewired_Core" HintPath="$(GameManagedDir)/Rewired_Core.dll" Private="false" />
-    <Reference Include="UnityEngine.UI" HintPath="$(GameManagedDir)/UnityEngine.UI.dll" Private="false" />
-    <Reference Include="Unity.TextMeshPro" HintPath="$(GameManagedDir)/Unity.TextMeshPro.dll" Private="false" />
-    <Reference Include="Unity.Addressables" HintPath="$(GameManagedDir)/Unity.Addressables.dll" Private="false" />
-    <Reference Include="Unity.ResourceManager" HintPath="$(GameManagedDir)/Unity.ResourceManager.dll" Private="false" />
-    <Reference Include="Unity.Localization" HintPath="$(GameManagedDir)/Unity.Localization.dll" Private="false" />
-    <Reference Include="Unity.Postprocessing.Runtime" HintPath="$(GameManagedDir)/Unity.Postprocessing.Runtime.dll" Private="false" />
+    <GameReference Include="Game;Assembly-CSharp;HawkNetworking;HawkNetworkingPlugins;ModWobblyLife;Sandbox;Space;Utils;IngameDebugConsole.Runtime" />
+    <GameReference Include="Rewired_Core;UnityEngine.UI;Unity.TextMeshPro;Unity.Addressables;Unity.ResourceManager;Unity.Localization;Unity.Postprocessing.Runtime" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="../../README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
-
-  <!-- Opt-in only: copy the build into the game. Requires BOTH WobblyLifeDir and DeployToGame=true. -->
-  <Target Name="DeployToGame" AfterTargets="Build" Condition="'$(DeployToGame)' == 'true' And '$(WobblyLifeDir)' != ''">
-    <ItemGroup>
-      <DeployFiles Include="$(OutDir)ModdingToolkit.dll;$(OutDir)ModdingToolkit.pdb;$(OutDir)ModdingToolkit.xml" />
-    </ItemGroup>
-    <Copy SourceFiles="@(DeployFiles)" DestinationFolder="$(WobblyLifeDir)/BepInEx/plugins/ModdingToolkit" SkipUnchangedFiles="true" />
-  </Target>
 
 </Project>
