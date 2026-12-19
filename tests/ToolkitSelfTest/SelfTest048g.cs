@@ -1,7 +1,8 @@
 // ToolkitSelfTest: ModRpc on a game RPC handler, on both editions. Game Pass can't register a managed handler (Il2CppInterop
 // can't convert a (HawkNetReader, HawkRPCInfo) delegate), so Mono/SelfTest048r.cs's probe runs on Steam only. These checks
-// drive PlayerController.ClientSetPlatformID instead: it reads one string and stores it as the player's platform user id, and
-// reading past the end of the request throws, which gives a handler that throws. In a single-player world this machine is
+// drive PlayerController.ClientSetPlatformID instead: it reads one string and stores it as the player's platform user id. A
+// request that is only the length 0xFFFF makes its read throw ("The buffer requested is too big!", 15360 or more), which
+// gives a handler that throws. An empty request doesn't: the reader goes on into stale bytes of its buffer. In a single-player world this machine is
 // the host, whose own RPCs run at once. ServerSetPlatformID, the game's own path to it, sends a buffered ClientSetPlatformID:
 // it makes the nested call here and puts the id back at the end, buffer included. Game 1.1 and later only (older builds
 // have no platform id RPCs). Guards can't be removed, so each one checks rpcgLive and the player, and stays inert after.
@@ -95,10 +96,10 @@ namespace ToolkitSelfTest
                 Check("rpc game: After runs for a dropped call, and Dropped is true",
                     rpcgAfters.SequenceEqual(new[] { "g1" }) && rpcgCall != null && rpcgCall.Dropped, string.Join(", ", rpcgAfters) + ", dropped " + rpcgCall?.Dropped);
 
-                // 3. A handler that throws: an empty request, which the handler reads past its end. The game logs it.
+                // 3. A handler that throws: a string length of 0xFFFF and no string. The game logs it.
                 Reset(); rpcgNoRead = true;
-                Info("rpc game: the next RPC has an empty request on purpose; the game's 'ReadByte out of range' error in the log is expected");
-                bool sentEmpty = ModRpc.Send(pc, idx, ModRpcTarget.All);
+                Info("rpc game: the next RPC claims a 65535-byte string on purpose; the game's 'The buffer requested is too big!' error in the log is expected");
+                bool sentEmpty = ModRpc.Send(pc, idx, ModRpcTarget.All, (ushort)0xFFFF);
                 rpcgNoRead = false;
                 Check("rpc game: After runs after a game handler that threw, and the stack unwinds",
                     sentEmpty && rpcgSeen.Count == 2 && rpcgAfters.SequenceEqual(new[] { "g2", "g1" }) && ModRpc.Current == null && StFields.PlatformUserId(pc) == "st-rpc-through",
