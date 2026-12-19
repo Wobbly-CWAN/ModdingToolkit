@@ -280,7 +280,7 @@ namespace ModdingToolkit
             try
             {
                 getKeyboard = AccessTools.Method(typeof(UIPlayerBasedPromptCanvas), "GetKeyboardPrompt", Type.EmptyTypes);
-                var t = AccessTools.TypeByName("UIPlayerBasedPromptKeyboard");
+                var t = GameTypes.ByName("UIPlayerBasedPromptKeyboard");
                 playerDelegate = t?.GetNestedType("OnKeyboardCompleted");
                 if (t != null && playerDelegate != null)
                 {
@@ -291,7 +291,7 @@ namespace ModdingToolkit
             catch { getKeyboard = null; }
             try
             {
-                var k = AccessTools.TypeByName("UIKeyboardPrompt");
+                var k = GameTypes.ByName("UIKeyboardPrompt");
                 sharedDelegate = k?.GetNestedType("OnKeyboardCompleted");
                 if (sharedDelegate != null)
                 {

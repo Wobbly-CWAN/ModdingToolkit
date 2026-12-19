@@ -57,7 +57,7 @@ namespace ModdingToolkit
             var tokens = new List<System.Reflection.MethodInfo>();
             foreach (var name in Edition.TokenAchievementManagers)
             {
-                var type = AccessTools.TypeByName(name);
+                var type = GameTypes.ByName(name);
                 var m = type == null ? null : AccessTools.DeclaredMethod(type, "UpdateAchievementToken", new[] { typeof(WobblyAchievementToken) });
                 if (m == null) continue;
                 // Game Pass: an empty override (Lite's) hands nothing on, and its code is shared with every empty method.

@@ -521,7 +521,7 @@ class P
                 {
                     if ((ins[i].OpCode.Code != Code.Call && ins[i].OpCode.Code != Code.Callvirt) || !(ins[i].Operand is MethodReference callee)) continue;
                     var dt = callee.DeclaringType?.FullName;
-                    if (dt == "HarmonyLib.AccessTools" || dt == "ModdingToolkit.PatchGroup")
+                    if (dt == "HarmonyLib.AccessTools" || dt == "ModdingToolkit.PatchGroup" || dt == "ModdingToolkit.GameTypes")
                         try { Call(method, ins, i, callee, dt); }
                         catch (Exception e) { notChecked.Add(callee.Name + " could not be read (" + e.GetType().Name + ")  in " + method.DeclaringType.Name + "::" + method.Name); }
                 }
@@ -547,6 +547,7 @@ class P
             case "PropertySetter": kind = "setter"; break;
             case "DeclaredPropertySetter": kind = "setter"; declared = true; break;
             case "TypeByName": kind = "type"; typeOnly = true; break;
+            case "ByName": if (dt != "ModdingToolkit.GameTypes") return; kind = "type"; typeOnly = true; break;   // the toolkit's quiet TypeByName
             case "Type": if (access) return; kind = "type"; typeOnly = true; break;
             case "FieldRefAccess": case "StaticFieldRefAccess": if (!access) return; kind = "field"; break;
             default: return;
@@ -554,7 +555,7 @@ class P
         int total = callee.Parameters.Count + (callee.HasThis ? 1 : 0);
         var r = ArgRanges(ins, idx, total);
         var where = from.DeclaringType.Name + "::" + from.Name;
-        var what = (access ? "AccessTools." : "PatchGroup.") + name;
+        var what = (access ? "AccessTools." : dt == "ModdingToolkit.GameTypes" ? "GameTypes." : "PatchGroup.") + name;
         if (r == null) { notChecked.Add(what + "  (arguments too complex)  in " + where); return; }
         int off = callee.HasThis ? 1 : 0;
 

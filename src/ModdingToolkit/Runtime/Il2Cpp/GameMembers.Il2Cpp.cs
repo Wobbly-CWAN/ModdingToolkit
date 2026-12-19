@@ -12,10 +12,29 @@ namespace ModdingToolkit
 {
     internal static class GameMembers
     {
-        internal static FieldInfo Field(Type type, string name)
-            => AccessTools.Field(type, name) ?? Wrap(AccessTools.Property(type, name));
-        internal static FieldInfo DeclaredField(Type type, string name)
-            => AccessTools.DeclaredField(type, name) ?? Wrap(AccessTools.DeclaredProperty(type, name));
+        private const BindingFlags All = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+
+        /// <summary>As AccessTools.Field (the type and its bases, any visibility), the interop property first.</summary>
+        internal static FieldInfo Field(Type type, string name) => Find(type, name, false);
+        /// <summary>As AccessTools.DeclaredField (the type itself), the interop property first.</summary>
+        internal static FieldInfo DeclaredField(Type type, string name) => Find(type, name, true);
+
+        // Level by level, the interop property, then a real field (a managed type's own). Plain reflection: HarmonyX's
+        // AccessTools logs a warning for every miss, and on Game Pass the field lookup always misses on a game type.
+        private static FieldInfo Find(Type type, string name, bool declaredOnly)
+        {
+            if (name == null) return null;
+            for (var t = type; t != null; t = declaredOnly ? null : t.BaseType)
+            {
+                PropertyInfo p;
+                try { p = t.GetProperty(name, All); } catch (AmbiguousMatchException) { p = null; }
+                var w = Wrap(p);
+                if (w != null) return w;
+                var f = t.GetField(name, All);
+                if (f != null) return f;
+            }
+            return null;
+        }
         internal static FieldInfo Field(Type type, string name, BindingFlags flags)
         {
             if (type == null) return null;
@@ -86,7 +105,7 @@ namespace ModdingToolkit
 
         internal GameField(string name)
         {
-            var p = AccessTools.DeclaredProperty(typeof(TOwner), name);
+            var p = typeof(TOwner).GetProperty(name, BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
             if (p == null || p.PropertyType != typeof(T) || p.GetGetMethod(true) == null) throw new MissingFieldException(typeof(TOwner).Name, name);
             get = (Func<TOwner, T>)Delegate.CreateDelegate(typeof(Func<TOwner, T>), p.GetGetMethod(true));
             var s = p.GetSetMethod(true);

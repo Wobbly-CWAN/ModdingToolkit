@@ -63,6 +63,8 @@ namespace ModdingToolkit
     internal static class GameTypes
     {
         internal static GameType Of(Type t) => t;
+        /// <summary>A loaded type by name: AccessTools.TypeByName.</summary>
+        internal static Type ByName(string name) => HarmonyLib.AccessTools.TypeByName(name);
         internal static GameObject NewObject(string name, params Type[] components) => new GameObject(name, components);
         /// <summary>An object the game takes as an opaque key (an input handle). Mono: the object itself.</summary>
         internal static GameObj Key(object owner) => owner;

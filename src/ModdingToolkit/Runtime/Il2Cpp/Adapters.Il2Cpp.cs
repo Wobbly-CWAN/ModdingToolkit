@@ -75,6 +75,33 @@ namespace ModdingToolkit
     internal static class GameTypes
     {
         internal static GameType Of(Type t) => Il2CppType.From(t);
+
+        /// <summary>
+        /// A loaded type by full name, or by its short name, as AccessTools.TypeByName finds it, but quietly: TypeByName scans
+        /// every assembly, Il2Cppmscorlib's types throw on load, and HarmonyX logs a warning for each such scan and each miss.
+        /// The game's assembly first, where nearly every lookup ends.
+        /// </summary>
+        internal static Type ByName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            var t = typeof(PlayerController).Assembly.GetType(name, false) ?? Type.GetType(name, false);
+            if (t != null) return t;
+            var all = AppDomain.CurrentDomain.GetAssemblies();
+            foreach (var a in all)
+            {
+                try { t = a.GetType(name, false); } catch (Exception) { t = null; }
+                if (t != null) return t;
+            }
+            foreach (var a in all)
+            {
+                Type[] types;
+                try { types = a.GetTypes(); }
+                catch (System.Reflection.ReflectionTypeLoadException e) { types = e.Types; }
+                catch (Exception) { continue; }
+                foreach (var x in types) if (x != null && x.Name == name) return x;
+            }
+            return null;
+        }
         internal static GameObject NewObject(string name, params Type[] components)
             => new GameObject(name, new Il2CppReferenceArray<Il2CppSystem.Type>(components.Select(Il2CppType.From).ToArray()));
 

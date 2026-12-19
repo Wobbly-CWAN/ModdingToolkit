@@ -103,7 +103,7 @@ namespace ModdingToolkit
                 if (!mainMenuTypeLooked)
                 {
                     mainMenuTypeLooked = true;
-                    mainMenuType = AccessTools.TypeByName("UIMainMenu");
+                    mainMenuType = GameTypes.ByName("UIMainMenu");
                     if (mainMenuType == null || !typeof(UnityEngine.Object).IsAssignableFrom(mainMenuType))
                     {
                         mainMenuType = null;

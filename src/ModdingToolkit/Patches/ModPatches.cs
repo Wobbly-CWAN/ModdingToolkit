@@ -163,7 +163,7 @@ namespace ModdingToolkit
             member ?? throw new MissingMemberException("not found on this game version: " + what);
 
         /// <summary>A loaded type by name ("Namespace.Type", or just "Type" for the game's global types), or a clear error.</summary>
-        public Type Type(string typeName) => Need(AccessTools.TypeByName(typeName), "type " + typeName);
+        public Type Type(string typeName) => Need(GameTypes.ByName(typeName), "type " + typeName);
 
         /// <summary>
         /// A method declared on <paramref name="type"/> or a base type, any visibility. With <paramref name="args"/> it must match
@@ -178,8 +178,11 @@ namespace ModdingToolkit
         /// <summary>A method that takes no parameters (where <see cref="Method(Type, string, Type[])"/> with none means "any").</summary>
         public MethodInfo MethodNoArgs(Type type, string name) => Need(AccessTools.Method(type, name, System.Type.EmptyTypes), type.Name + "." + name + "()");
 
-        /// <summary>A field declared on <paramref name="type"/> or a base type, any visibility, or a clear error.</summary>
-        public FieldInfo Field(Type type, string name) => Need(AccessTools.Field(type, name), type.Name + "." + name);
+        /// <summary>
+        /// A field declared on <paramref name="type"/> or a base type, any visibility, or a clear error. On Game Pass a game
+        /// type's fields are interop properties: this returns the property of that name as a FieldInfo (GetValue, SetValue).
+        /// </summary>
+        public FieldInfo Field(Type type, string name) => Need(GameMembers.Field(type, name), type.Name + "." + name);
 
         /// <summary>A property getter or setter's owner, any visibility, or a clear error.</summary>
         public PropertyInfo Property(Type type, string name) => Need(AccessTools.Property(type, name), type.Name + "." + name);

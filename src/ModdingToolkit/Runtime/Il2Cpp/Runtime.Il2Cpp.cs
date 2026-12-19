@@ -16,7 +16,10 @@ namespace ModdingToolkit
         internal static readonly bool PatchesPassExceptions = false;
         /// <summary>Game Pass ships no version.txt: GameInfo.Version is the game's Application.version (1.2.0.0 in its PlayerSettings, as Steam's).</summary>
         internal static readonly bool VersionFromApplication = true;
-        /// <summary>The achievement managers whose UpdateAchievementToken hands a token to the platform (Xbox: GameCore; Lite).</summary>
-        internal static readonly string[] TokenAchievementManagers = { "GameCoreAchievementManager", "LiteAchievementManager", "SteamAchievementManager" };
+        /// <summary>
+        /// The achievement managers whose UpdateAchievementToken hands a token to the platform (Xbox: GameCore; Lite). The Game
+        /// Pass build has no SteamAchievementManager (RefCheck against the interop).
+        /// </summary>
+        internal static readonly string[] TokenAchievementManagers = { "GameCoreAchievementManager", "LiteAchievementManager" };
     }
 }

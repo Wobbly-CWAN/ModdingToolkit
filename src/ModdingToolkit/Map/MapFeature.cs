@@ -77,8 +77,8 @@ namespace ModdingToolkit
             }
             // Optional: only GameSprite needs these.
             const BindingFlags F = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
-            presentShowerSprite = GameMembers.Field(AccessTools.TypeByName("WizardPresentShower"), "presentMinimapIcon", F);
-            presentManagerSprite = GameMembers.Field(AccessTools.TypeByName("PresentManager"), "presentIconSprite", F);
+            presentShowerSprite = GameMembers.Field(GameTypes.ByName("WizardPresentShower"), "presentMinimapIcon", F);
+            presentManagerSprite = GameMembers.Field(GameTypes.ByName("PresentManager"), "presentIconSprite", F);
             waypointSprite = GameMembers.Field(typeof(PlayerControllerWaypoint), "localWaypointMinimapIcon", F);
         }
 
