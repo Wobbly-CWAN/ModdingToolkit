@@ -18,6 +18,8 @@ namespace ModdingToolkit
         internal static readonly bool GamePass = false;
         /// <summary>Whether an exception a finalizer returns reaches the patched method's caller.</summary>
         internal static readonly bool PatchesPassExceptions = true;
+        /// <summary>Steam: version.txt only, as before.</summary>
+        internal static readonly bool VersionFromApplication = false;
         /// <summary>The achievement managers whose UpdateAchievementToken hands a token to the platform.</summary>
         internal static readonly string[] TokenAchievementManagers = { "SteamAchievementManager" };
     }

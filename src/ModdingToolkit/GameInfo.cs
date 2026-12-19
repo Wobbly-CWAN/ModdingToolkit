@@ -20,13 +20,16 @@ namespace ModdingToolkit
         private static string _platform;
         private static BuildFlavour _flavour;
 
-        /// <summary>Four-part game version (for example 1.2.0.0), or null when version.txt could not be read.</summary>
+        /// <summary>
+        /// Four-part game version (for example 1.2.0.0), or null when it can't be read. Steam builds have it in version.txt;
+        /// Game Pass has no such file, so there it's the game's own version string (Application.version).
+        /// </summary>
         public static Version Version { get { Load(); return _version; } }
 
-        /// <summary>Build hash from version.txt (for example e212af2372d), or null.</summary>
+        /// <summary>Build hash from version.txt (for example e212af2372d), or null (always on Game Pass).</summary>
         public static string BuildHash { get { Load(); return _hash; } }
 
-        /// <summary>Platform prefix of version.txt (for example STANDALONEWINDOWS64), or null.</summary>
+        /// <summary>Platform prefix of version.txt (for example STANDALONEWINDOWS64), or null (always on Game Pass).</summary>
         public static string Platform { get { Load(); return _platform; } }
 
         /// <summary>Steam or EOS build, detected from the executable and data folder name; Game Pass from the toolkit's own build.</summary>
@@ -111,7 +114,19 @@ namespace ModdingToolkit
             {
                 ModdingToolkitPlugin.LogSource?.LogWarning("Could not read version.txt: " + e.Message);
             }
+            if (_version == null && Edition.VersionFromApplication)
+                try { _version = ParseVersion(Application.version); } catch (Exception) { }
             _flavour = DetectFlavour();
+        }
+
+        /// <summary>"1.2.0.0" (two to four numbers) as a four-part version, or null.</summary>
+        private static Version ParseVersion(string text)
+        {
+            var m = text == null ? null : Regex.Match(text.Trim(), @"^\d+(?:\.\d+){1,3}$");
+            if (m == null || !m.Success) return null;
+            var nums = m.Value.Split('.');
+            int Part(int i) => i < nums.Length ? int.Parse(nums[i]) : 0;
+            return new Version(Part(0), Part(1), Part(2), Part(3));
         }
 
         private static BuildFlavour DetectFlavour()

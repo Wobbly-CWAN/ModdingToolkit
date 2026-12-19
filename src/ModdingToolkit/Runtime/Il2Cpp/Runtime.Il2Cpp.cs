@@ -14,6 +14,8 @@ namespace ModdingToolkit
         /// <summary>Whether an exception a finalizer returns reaches the patched method's caller. IL2CPP: no, the detour
         /// trampoline catches and logs it, and the native caller gets the method's default result.</summary>
         internal static readonly bool PatchesPassExceptions = false;
+        /// <summary>Game Pass ships no version.txt: GameInfo.Version is the game's Application.version (1.2.0.0 in its PlayerSettings, as Steam's).</summary>
+        internal static readonly bool VersionFromApplication = true;
         /// <summary>The achievement managers whose UpdateAchievementToken hands a token to the platform (Xbox: GameCore; Lite).</summary>
         internal static readonly string[] TokenAchievementManagers = { "GameCoreAchievementManager", "LiteAchievementManager", "SteamAchievementManager" };
     }
