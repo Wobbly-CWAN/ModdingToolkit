@@ -164,10 +164,7 @@ function BakInterop([string]$tag) {
     $z = "$Bak\gp-$d-$tag-$ts.zip"; $n = ZipFiles $p $z
     Say "  $d : $n files -> $z"
   }
-  # keep the newest two per tag (the interop is generated again from the game and the loader when missing)
-  foreach ($d in 'interop', 'unity-libs') {
-    foreach ($x in @(Get-ChildItem $Bak -Filter "gp-$d-$tag-*.zip" | Sort-Object Name -Descending | Select-Object -Skip 2)) { Say "  prune $($x.Name)"; SafeRm $x.FullName }
-  }
+  # never pruned here: Game Pass backups (gp-*) are pruned by hand only
 }
 # Newest <kind> <stage>: the newest gp-<kind>-<tag>-<ts>.zip over every stage sharing <stage>'s core
 function Newest([string]$kind, [string]$stage) {
@@ -207,7 +204,6 @@ function SwitchLoader([string]$from, [string]$to) {
   # each loader keeps its own BepInEx\config (BepInEx.cfg may have been edited for it): saved here, put back below
   $ts = Stamp
   if (Test-Path $Cfg) { ZipTree $Cfg "$Bak\gp-lcfg-$from-$ts.zip"; Say "  config of $from -> gp-lcfg-$from-$ts.zip" }
-  foreach ($x in @(Get-ChildItem $Bak -Filter "gp-lcfg-$from-*.zip" | Sort-Object Name -Descending | Select-Object -Skip 2)) { SafeRm $x.FullName }
   BakInterop $from; UnBep; Bep $to; RestoreInterop $to
   $lc = Newest 'lcfg' $to
   if ($lc) { SafeRm $Cfg; [IO.Compression.ZipFile]::ExtractToDirectory($lc.FullName, "$Copy\BepInEx"); Say "  config of $to from $($lc.Name)" }
