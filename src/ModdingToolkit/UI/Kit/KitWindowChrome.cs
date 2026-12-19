@@ -51,13 +51,26 @@ namespace ModdingToolkit
             return true;
         }
 
+        /// <summary>
+        /// The question as a small copy of the window itself, measured from the window as it stands: the frame art, the title
+        /// in the frame's title plate, a page over the frame's tab strip with the text, and Yes / Cancel where Close sits.
+        /// </summary>
         private void BuildAsk(string title, string text)
         {
             var frameImg = frame.GetComponent<Image>();
-            var border = frameImg && frameImg.sprite ? frameImg.sprite.border : Vector4.zero;   // x left, y bottom, z right, w top
-            float contentW = Mathf.Clamp(frame.rect.width - border.x - border.z - 280f, 360f, 680f);
-            var btnSize = closeRT ? closeRT.rect.size : new Vector2(240f, 80f);
-            float btnW = Mathf.Clamp(btnSize.x, 200f, 300f), btnH = Mathf.Clamp(btnSize.y, 60f, 100f);
+            var fr = KitLayoutMath.InAncestor(frame, anchor);
+            var pr = KitLayoutMath.InAncestor(pages, anchor);
+            var rowsPage = RowsPage();
+            var rp = rowsPage ? KitLayoutMath.InAncestor(rowsPage, anchor) : pr;
+            var tr = titleRT ? KitLayoutMath.InAncestor(titleRT, anchor) : new Rect(fr.center.x - 300f, fr.yMax - 90f, 600f, 70f);
+            var cr = closeRT ? KitLayoutMath.InAncestor(closeRT, anchor) : new Rect(fr.center.x - 120f, fr.yMin + 30f, 240f, 80f);
+            float pagesSide = pr.xMin - fr.xMin, pageSide = Mathf.Max(0f, rp.xMin - pr.xMin);
+            float topToPage = AskPageTop;   // the page covers the frame art's tab strip, under its outline
+            float pageBottom = rp.yMin - fr.yMin;                               // the page's bottom, above where Close sits
+            float closeFromBottom = cr.center.y - fr.yMin;
+            float w = Mathf.Min(fr.width, 1100f);
+            float inner = w - 2f * (pagesSide + pageSide);
+            float btnW = Mathf.Clamp(cr.width, 200f, 300f), btnH = Mathf.Clamp(cr.height, 60f, 100f);
 
             askRoot = new GameObject("Kit confirm" + ButtonCloner.Suffix, typeof(RectTransform));
             askRoot.layer = anchor.gameObject.layer;
@@ -70,53 +83,89 @@ namespace ModdingToolkit
             dimImg.color = new Color(0f, 0f, 0f, 0.6f);
             dimImg.raycastTarget = true;   // the window's rows, tabs and Close take no clicks under it
 
+            var body = KitText.NewText("Body", dim, text, KitLayout.NoteSize + 4f, KitLayout.Ink, TextAlignmentOptions.Center, Style);
+            float bodyH = Mathf.Max(40f, body.GetPreferredValues(text, inner - 80f, 0f).y);
+            float h = topToPage + 36f + bodyH + 36f + pageBottom;
+
             var panel = KitText.NewUI("Panel", dim);
             panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(0.5f, 0.5f);
-            panel.localPosition = frame.localPosition;
+            panel.sizeDelta = new Vector2(w, h);
+            panel.anchoredPosition = new Vector2(fr.center.x, fr.center.y);
             var pimg = panel.gameObject.AddComponent<Image>();
             if (frameImg)
             {
                 pimg.sprite = frameImg.sprite; pimg.color = frameImg.color; pimg.material = frameImg.material;
-                pimg.type = frameImg.sprite && border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple;
+                pimg.type = frameImg.type; pimg.pixelsPerUnitMultiplier = frameImg.pixelsPerUnitMultiplier;   // the art at the window's size
             }
             pimg.raycastTarget = true;
-            var v = panel.gameObject.AddComponent<VerticalLayoutGroup>();
-            v.padding = new RectOffset(Mathf.RoundToInt(Mathf.Min(border.x, 200f)) + 10, Mathf.RoundToInt(border.z) + 10, Mathf.RoundToInt(border.w) + 14, Mathf.RoundToInt(border.y) + 28);
-            v.spacing = 22f;
-            v.childAlignment = TextAnchor.UpperCenter;
-            v.childControlWidth = v.childControlHeight = true;
-            v.childForceExpandWidth = true; v.childForceExpandHeight = false;
-            var fit = panel.gameObject.AddComponent<ContentSizeFitter>();
-            fit.horizontalFit = fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            // The page: a copy of the window's page background, over the frame art's strip.
+            var pageImg = rowsPage ? rowsPage.GetComponent<Image>() : null;
+            var page = KitText.NewUI("Page", panel);
+            page.anchorMin = Vector2.zero; page.anchorMax = Vector2.one;
+            page.offsetMin = new Vector2(pagesSide + pageSide, pageBottom);
+            page.offsetMax = new Vector2(-(pagesSide + pageSide), -topToPage);
+            if (pageImg)
+            {
+                var img = page.gameObject.AddComponent<Image>();
+                img.sprite = pageImg.sprite; img.color = pageImg.color; img.material = pageImg.material; img.type = pageImg.type;
+                img.pixelsPerUnitMultiplier = pageImg.pixelsPerUnitMultiplier;
+                img.raycastTarget = false;
+            }
+            body.rectTransform.SetParent(page, false);
+            KitText.Stretch(body.rectTransform, 40f, 20f, 40f, 20f);
+            body.alignment = TextAlignmentOptions.Midline;
 
             if (titleText)
             {
                 var t = UnityEngine.Object.Instantiate(titleText.gameObject, panel, false);
                 t.name = "Title";
                 foreach (var f in t.GetComponents<ContentSizeFitter>()) UnityEngine.Object.DestroyImmediate(f);
+                var trt = (RectTransform)t.transform;
+                trt.anchorMin = trt.anchorMax = new Vector2(0.5f, 1f);
+                trt.pivot = new Vector2(0.5f, 0.5f);
+                trt.sizeDelta = new Vector2(Mathf.Min(tr.width, w - 2f * pagesSide), AskTitleHeight);
+                trt.anchoredPosition = new Vector2(0f, -AskTitleFromTop);
                 var tmp = t.GetComponent<TMP_Text>();
-                if (tmp) { tmp.text = title; tmp.enableWordWrapping = true; tmp.raycastTarget = false; }
-                var le = t.AddComponent<LayoutElement>();
-                le.preferredWidth = contentW; le.minHeight = le.preferredHeight = Mathf.Max(title0.height, 60f);
+                if (tmp)
+                {
+                    tmp.text = title; tmp.raycastTarget = false;
+                    tmp.enableWordWrapping = false;
+                    tmp.enableAutoSizing = true; tmp.fontSizeMin = 18f; tmp.fontSizeMax = Mathf.Max(20f, titleText.fontSize);   // fits the art's title plate
+                }
             }
-            var body = KitText.NewText("Body", panel, text, KitLayout.NoteSize + 2f, KitLayout.Ink, TextAlignmentOptions.Top, Style);
-            body.gameObject.AddComponent<LayoutElement>().preferredWidth = contentW;
 
             var row = KitText.NewUI("Buttons", panel);
-            var h = row.gameObject.AddComponent<HorizontalLayoutGroup>();
-            h.spacing = 40f;
-            h.childAlignment = TextAnchor.MiddleCenter;
-            h.childControlWidth = h.childControlHeight = true;
-            h.childForceExpandWidth = h.childForceExpandHeight = false;
-            var rle = row.gameObject.AddComponent<LayoutElement>();
-            rle.preferredWidth = contentW; rle.minHeight = rle.preferredHeight = btnH;
+            row.anchorMin = row.anchorMax = new Vector2(0.5f, 0f);
+            row.pivot = new Vector2(0.5f, 0.5f);
+            row.sizeDelta = new Vector2(2f * btnW + 40f, btnH);
+            row.anchoredPosition = new Vector2(0f, closeFromBottom);
+            var hl = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            hl.spacing = 40f;
+            hl.childAlignment = TextAnchor.MiddleCenter;
+            hl.childControlWidth = hl.childControlHeight = true;
+            hl.childForceExpandWidth = hl.childForceExpandHeight = false;
             askYes = AskButton(row, "Yes", btnW, btnH, () => AskClicked(true));
             askCancel = AskButton(row, "Cancel", btnW, btnH, () => AskClicked(false));
             askYes.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnRight = askCancel };
             askCancel.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnLeft = askYes };
 
             dim.SetAsLastSibling();
-            LayoutRebuilder.ForceRebuildLayoutImmediate(panel);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(row);
+        }
+
+        /// <summary>
+        /// Where the question's frame art (the window's sprite, drawn at its own size) has its title plate's middle, its
+        /// plate's height and the bottom of the inner box's top outline, from the top: measured on 1.2's options_background.
+        /// </summary>
+        private const float AskTitleFromTop = 45f, AskTitleHeight = 54f, AskPageTop = 91f;
+
+        /// <summary>The window's page under the pages (the "Rows" copy of the Options page), or null.</summary>
+        private RectTransform RowsPage()
+        {
+            var page = scrollView;
+            while (page && page.parent != pages) page = page.parent as RectTransform;
+            return page;
         }
 
         /// <summary>A copy of the window's Close button (the Options screen's own art) without its controller glyph, or a plain one.</summary>
@@ -287,6 +336,12 @@ namespace ModdingToolkit
         // a single tab: no strip
         // =====================================================================================================
 
+        /// <summary>
+        /// The height of the frame art's tab strip (between the inner box's outline and the page), in the page's units:
+        /// measured on 1.2's options_background, whose sliced border draws at a fixed size.
+        /// </summary>
+        private const float FrameStripHeight = 97f;
+
         /// <summary>What was folded for a single tab (for the test seam and the log).</summary>
         internal string StripFolded { get; private set; } = "";
 
@@ -296,8 +351,10 @@ namespace ModdingToolkit
         /// </summary>
         private void FoldStrip(RectTransform pagesRT, RectTransform page, RectTransform barRT, Rect pr, Rect pg)
         {
-            float topInset = pr.yMax - pg.yMax, bottomInset = pg.yMin - pr.yMin;
-            if (topInset <= bottomInset + 1f) return;
+            // The strip is drawn by the frame's own sliced art, right above the page: the page (its background is opaque) comes
+            // up by the strip's height and covers it, stopping under the frame's outline.
+            float topInset = pr.yMax - pg.yMax, side = Mathf.Max(0f, topInset - FrameStripHeight);
+            if (topInset <= side + 1f) return;
             float bandBottom = pg.yMax;   // in the pages' local space, the strip is above the page
             var hidden = new List<string>();
             foreach (Transform c in pagesRT)
@@ -307,8 +364,8 @@ namespace ModdingToolkit
                 var r = KitLayoutMath.InParent(rt);
                 if (r.yMin >= bandBottom - 1f) { rt.gameObject.SetActive(false); hidden.Add(rt.name); }
             }
-            page.offsetMax = new Vector2(page.offsetMax.x, -Mathf.Max(0f, bottomInset));
-            StripFolded = $"page top {-topInset:0} -> {-bottomInset:0}" + (hidden.Count > 0 ? "; hid " + string.Join(", ", hidden.ToArray()) : "");
+            page.offsetMax = new Vector2(page.offsetMax.x, -side);
+            StripFolded = $"page top {-topInset:0} -> {-side:0}" + (hidden.Count > 0 ? "; hid " + string.Join(", ", hidden.ToArray()) : "");
         }
 
         // =====================================================================================================
@@ -410,11 +467,12 @@ namespace ModdingToolkit
 
         internal RectTransform TabBar => bar;
 
+        internal RectTransform InfoRoot => info != null && info.Root && info.Root.gameObject.activeSelf ? info.Root : null;
+
         /// <summary>The top of the rows' page on screen in pixels (its scroll view's parent), for the single-tab check.</summary>
         internal float RowsTopOnScreen()
         {
-            var page = scrollView;
-            while (page && page.parent != pages) page = page.parent as RectTransform;   // the page under the pages: the "Rows" copy
+            var page = RowsPage();
             if (!page) return 0f;
             var c = new Vector3[4];
             page.GetWorldCorners(c);
