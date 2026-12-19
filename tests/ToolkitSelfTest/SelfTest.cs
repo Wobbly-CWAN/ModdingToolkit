@@ -1125,8 +1125,7 @@ namespace ToolkitSelfTest
             yield return Frames(2);
             Check("console: a mod's BepInEx log line shows once", lines().Count(t => t.Contains("selftest bepinex line 7f3a")) == 1, string.Join(" | ", lines().Where(t => t.Contains("7f3a"))));
 
-            var worker = new Thread(() => Debug.Log("[selftest] logged from a worker thread"));
-            worker.Start(); worker.Join();
+            StGame.OnWorkerThread(() => Debug.Log("[selftest] logged from a worker thread"));
             yield return Frames(2);
             Check("console: a log line from another thread shows", lines().Contains("[selftest] logged from a worker thread"));
 

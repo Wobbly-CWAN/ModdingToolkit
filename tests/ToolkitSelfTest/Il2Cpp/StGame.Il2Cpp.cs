@@ -20,6 +20,18 @@ namespace ToolkitSelfTest
         /// <summary>This build is the Game Pass one.</summary>
         internal static bool GamePass => true;
 
+        /// <summary>Runs <paramref name="a"/> on a .NET worker thread attached to IL2CPP first: an unattached thread that calls
+        /// game or Unity code (Debug.Log included) crashes the game with an access violation.</summary>
+        internal static void OnWorkerThread(Action a)
+        {
+            var t = new System.Threading.Thread(() =>
+            {
+                var th = IL2CPP.il2cpp_thread_attach(IL2CPP.il2cpp_domain_get());
+                try { a(); } finally { IL2CPP.il2cpp_thread_detach(th); }
+            });
+            t.Start(); t.Join();
+        }
+
         /// <summary>
         /// Registers the self-test's own components with IL2CPP, before anything adds one: through ModInterop.Register, so the
         /// class also gets the has-references repair (0.5.0 hooks rely on it).
