@@ -13,6 +13,13 @@ namespace ModdingToolkit
     /// </summary>
     internal sealed partial class KitWindowView
     {
+        /// <summary>The first T on c or a parent, inactive ones included. GetComponentInParent&lt;T&gt;(bool) is missing on the Unity of 1.0.0.3 and 0.9.6.5.</summary>
+        internal static T InParent<T>(Component c) where T : Component
+        {
+            for (var t = c ? c.transform : null; t; t = t.parent) { var x = t.GetComponent<T>(); if (x) return x; }
+            return null;
+        }
+
         // =====================================================================================================
         // the main menu's confirm question
         // =====================================================================================================
@@ -179,7 +186,7 @@ namespace ModdingToolkit
                 Image best = null; float area = 0f;
                 foreach (var img in sel.GetComponentsInChildren<Image>(true))
                 {
-                    if (!img || !img.sprite || img.type != Image.Type.Sliced || img.GetComponentInParent<Button>(true)) continue;
+                    if (!img || !img.sprite || img.type != Image.Type.Sliced || InParent<Button>(img)) continue;
                     var r = img.rectTransform.rect;
                     if (r.width * r.height > area) { area = r.width * r.height; best = img; }
                 }
@@ -499,7 +506,7 @@ namespace ModdingToolkit
                     moneyHud = m ? (RectTransform)m.transform : null;
                 }
                 if (!moneyHud) return default(Rect);
-                var canvas = moneyHud.GetComponentInParent<Canvas>(true);
+                var canvas = InParent<Canvas>(moneyHud);
                 var rc = canvas ? canvas.rootCanvas : null;
                 Camera hudCam = rc && rc.renderMode != RenderMode.ScreenSpaceOverlay ? rc.worldCamera : null;
                 var ourCanvas = root.GetComponentInParent<Canvas>();
