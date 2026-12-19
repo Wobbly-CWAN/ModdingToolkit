@@ -105,6 +105,7 @@ namespace ToolkitSelfTest
             Awake047bMisc();
             AwakeHandsOn047();
             Awake048p();
+            Awake050();
             foreach (var e in _regErrors) Check("registration: " + e, false);
             Check("registration: every Awake call returned without throwing", _regErrors.Count == 0, _regErrors.Count == 0 ? "" : _regErrors.Count + " threw");
             Check("registration: ModConsole.Add returned true for a new name", _echoAdded);
@@ -145,12 +146,19 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.7 custom game", HostSetupChecks047(), 120f);
             yield return Guard("0.4.7b main menu confirm", MainMenuConfirmChecks047b(), 90f);
             yield return Guard("0.4.7 input after the main-menu windows", InputAfterWindowsChecks047(), 120f);
+            yield return Guard("0.5.0 hasrefs probe", HasRefsProbe050(), 60f);
+            yield return Guard("0.5.0 interop: hooks", HookChecks050(), 60f);
+            yield return Guard("0.5.0 interop: components", ComponentChecks050(), 60f);
+            yield return Guard("0.5.0 interop: calls", CallChecks050(), 30f);
+            yield return Guard("0.5.0 patchcheck", PatchCheckChecks050(), 30f);
+            yield return Guard("0.5.0 keep", KeepChecks050(), 10f);   // its world part checks the sprites after the load
         }
 
         protected override void BeforeWorld() => PrepareWorldFile04();
 
         protected override IEnumerator WorldChecks()
         {
+            yield return Guard("0.5.0 keep, world", KeepWorldChecks050());   // first: the sprites' check is about this world's load
             yield return Guard("net", NetChecks());
             yield return Guard("world config", WorldConfigChecks());
             yield return Guard("mods menu", ModsMenuChecks());
@@ -193,7 +201,10 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.5 trips between worlds", TravelChecks045());
             yield return Guard("0.4.3 map in split-screen", MapSplitChecks043(), 300f);
             yield return Guard("0.4.4 map filters in split-screen", MapEntrySplitChecks044(), 300f);
+            yield return Guard("0.5.0 interop: hooks, world", HookWorldChecks050(), 90f);
+            yield return Guard("0.5.0 interop: calls, world", CallWorldChecks050(), 90f);
             yield return Guard("0.4 patch groups", PatchGroupChecks04());   // its failing groups change this mod's page and the debug screen
+            yield return Guard("0.5.0 patchcheck, world", PatchCheckWorldChecks050());   // after 0.4 patch groups: a group that's off on Game Pass
             yield return Guard("0.4.1 time on a world load", TimeReloadChecks041(), 420f);   // last: it leaves the world and loads it again
             yield return Guard("0.4.3 map after a world load", MapReloadChecks043());
             yield return Guard("0.4.4 map filters after a world load", MapEntryReloadChecks044());

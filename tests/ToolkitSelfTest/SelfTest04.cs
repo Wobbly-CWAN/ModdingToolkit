@@ -245,7 +245,7 @@ namespace ToolkitSelfTest
             var parent2 = ModPatches.Group(this, "ST parent2", g => { child2 = g.Optional("ST child2", c => PatchPlus(c, nameof(T4))); throw new InvalidOperationException("st boom"); });
             Check("PatchGroup.Optional: a parent that fails after its child takes the child down", !parent2.Active && child2 != null && !child2.Active && T4() == 4, $"{parent2}; {child2}; T4 {T4()}");
 
-            var names = ModPatches.Of(this).Select(g => g.Name).ToList();
+            var names = ModPatches.Of(this).Select(g => g.Name).Where(n => !n.StartsWith("ST5 ", StringComparison.Ordinal)).ToList();   // 0.5.0's own groups
             Check("ModPatches.Of: lists the groups in order", names.SequenceEqual(new[] { "ST good", "ST bad", "ST parent", "ST child", "ST parent2", "ST child2" }), string.Join(", ", names));
 
             var lateChild = parent2.Optional("ST late child", c => PatchPlus(c, nameof(T4)));

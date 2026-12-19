@@ -11,7 +11,7 @@ using UnityEngine.EventSystems;
 
 namespace ToolkitSelfTest
 {
-    internal static class StGame
+    internal static partial class StGame
     {
         /// <summary>This build is the Game Pass one.</summary>
         internal static bool GamePass => false;

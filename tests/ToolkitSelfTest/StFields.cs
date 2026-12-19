@@ -53,5 +53,9 @@ namespace ToolkitSelfTest
         [MethodImpl(MethodImplOptions.NoInlining)] internal static UIPlayerBasedPromptBasicPrompt BasicPrompt(UIPlayerBasedPromptCanvas c) => c.basicPrompt;
         [MethodImpl(MethodImplOptions.NoInlining)] internal static HorizontalOrVerticalLayoutGroup ButtonRow(UIPlayerBasedPromptBasicPrompt b) => b.buttonLayout;
         [MethodImpl(MethodImplOptions.NoInlining)] internal static TMP_Text PromptTitle(UIPlayerBasedPromptBasicPrompt b) => b.titleText;
+
+        // ---- 0.5.0: a game base class's field initialiser, and the weather's expiry ----
+        [MethodImpl(MethodImplOptions.NoInlining)] internal static object AllowedToInteract(ActionInteractBasic a) => a.isAllowedToInteract;
+        [MethodImpl(MethodImplOptions.NoInlining)] internal static float WeatherExpire(WeatherSystem w) => w.weatherExpire;
     }
 }
