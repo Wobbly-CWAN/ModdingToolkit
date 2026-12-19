@@ -63,7 +63,7 @@ namespace ModdingToolkit
         {
             var go = new GameObject("ModInteract probe") { hideFlags = HideFlags.HideAndDontSave };
             go.SetActive(false);
-            try { var c = go.AddComponent<InteractComponent>(); c.onInteract += GameDelegate.Of<GameActionPlayer>((Action<PlayerController>)c.Used); }
+            try { go.AddComponent<InteractComponent>().HookUse(); }
             finally { UnityEngine.Object.Destroy(go); }
         }
 
@@ -445,7 +445,7 @@ namespace ModdingToolkit
         {
             var c = target.AddComponent<InteractComponent>();
             c.Handle = h;
-            c.onInteract += GameDelegate.Of<GameActionPlayer>((Action<PlayerController>)c.Used);
+            c.HookUse();
             return c;
         }
 

@@ -7,6 +7,10 @@ namespace ModdingToolkit
     {
         // ActionInteract's own prompt. Game Pass can't call base here (Runtime/Il2Cpp/Injected.cs).
         private string BaseInteractString(PlayerController playerController) => base.GetInteractString(playerController);
+
+        // The use runs from ActionInteract's public onInteract event: OnInteract is protected, and overriding it would need
+        // publicized access, which the real DLLs refuse. Game Pass overrides OnInteract instead (Runtime/Il2Cpp/Injected.cs).
+        internal void HookUse() => onInteract += Used;
     }
 
     /// <summary>Marks a method of an injected component that IL2CPP never calls (Runtime/Il2Cpp/Injected.cs). No effect on Mono.</summary>

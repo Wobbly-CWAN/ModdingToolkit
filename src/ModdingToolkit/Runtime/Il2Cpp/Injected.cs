@@ -25,6 +25,16 @@ namespace ModdingToolkit
         // first Game Pass world run, 2026-12-19). GameCalls runs ActionInteract's native code directly instead.
         [HideFromIl2Cpp]
         private string BaseInteractString(PlayerController playerController) => GameCalls.ActionInteractString(this, playerController);
+
+        // The use. ActionInteract.RequestEnter calls OnInteract through the vtable right after raising onInteract, so this
+        // override runs at the same point as Steam's onInteract handler. A handler on onInteract never ran here: RequestEnter
+        // reached the component (the interactor stamped its request time), the event held one handler, and invoking the event
+        // directly didn't reach it either, while the same converted Action<PlayerController> invoked on its own did (EasyButtons'
+        // Game Pass runs, 2026-12-19; the cause is still open). The interop makes OnInteract public.
+        public override void OnInteract(PlayerController playerController) => Used(playerController);
+
+        [HideFromIl2Cpp]
+        internal void HookUse() { }
     }
     internal sealed partial class KitRowHover { public KitRowHover(IntPtr p) : base(p) { } }
     internal sealed partial class KitRowPress { public KitRowPress(IntPtr p) : base(p) { } }
