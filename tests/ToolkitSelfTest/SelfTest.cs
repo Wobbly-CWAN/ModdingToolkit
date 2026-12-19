@@ -100,6 +100,7 @@ namespace ToolkitSelfTest
             Awake046();
             Awake047();
             Awake047b();
+            Awake047bMisc();
             foreach (var e in _regErrors) Check("registration: " + e, false);
             Check("registration: every Awake call returned without throwing", _regErrors.Count == 0, _regErrors.Count == 0 ? "" : _regErrors.Count + " threw");
             Check("registration: ModConsole.Add returned true for a new name", _echoAdded);
@@ -124,6 +125,7 @@ namespace ToolkitSelfTest
             m.Text("ST Text");
             m.SubMenu("ST Sub", s => { s.Text("ST Sub row"); s.Button("ST Sub button", () => _mClicks += 100); });
             m.Button("ST Button", () => _mClicks++);
+            BuildMenu047b(m);
         }
 
         // ================================================================== flow (the kit's Run calls these in this order)
@@ -136,6 +138,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.5 cloned buttons", CloneButtonChecks045());
             yield return Guard("0.4.1 world settings sync", SyncChecks041());
             yield return Guard("0.4.7 custom game", HostSetupChecks047(), 120f);
+            yield return Guard("0.4.7b main menu confirm", MainMenuConfirmChecks047b(), 90f);
         }
 
         protected override void BeforeWorld() => PrepareWorldFile04();
@@ -154,6 +157,9 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.7b list on the Tab menu", TabListChecks047b(), 180f);
             yield return Guard("0.4.7b list split-screen", ListSplitChecks047b(), 300f);
             yield return Guard("0.4.7b list spike", ListSpike047b(), 420f);
+            yield return Guard("0.4.7b windows", WindowChecks047b(), 180f);
+            yield return Guard("0.4.7b text area and band", TextAreaChecks047b(), 90f);
+            yield return Guard("0.4.7b money HUD, split-screen", HudChecks047b(), 300f);
             yield return Guard("pause menu", PauseChecks());
             yield return Guard("activation confirm", ConfirmChecks());
             yield return Guard("console", ConsoleChecks());

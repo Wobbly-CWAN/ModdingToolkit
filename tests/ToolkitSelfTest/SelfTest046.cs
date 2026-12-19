@@ -208,8 +208,8 @@ namespace ToolkitSelfTest
                 $"resource '{_iconResource?.Error}', file '{_iconFile?.Error}'");
             try { if (_iconFilePath != null && File.Exists(_iconFilePath)) File.Delete(_iconFilePath); } catch (Exception e) { Info("tab menu: couldn't delete the icon file: " + e.Message); }
             string gapHeader = KitProbe.InfoGap(player);
-            Check("tab menu: about half a row between the text area and a first-row header's letters (the gaps don't stack)",
-                GapIn(gapHeader, "header", 24f, 42f), gapHeader);
+            Check("tab menu: a small gap between the text area and a first-row header's letters (the gaps don't stack)",
+                GapIn(gapHeader, "header", 2f, 18f), gapHeader);
             yield return Shot("046-kit-page");
 
             // ---- icons and the shared left inset
@@ -368,7 +368,7 @@ namespace ToolkitSelfTest
             Check("tab menu: AddSubMenu opens its page", HasRow(player, "ST sub button") && KitProbe.Title(player) == "ST Kit sub", RowsText(player));
             Check("tab menu: a sub page's Info shows in its text area", Row(player, "ST sub info")?.Kind == "info");
             string gapButton = KitProbe.InfoGap(player);
-            Check("tab menu: about half a row between the text area and a first-row button", GapIn(gapButton, "button", 28f, 38f), gapButton);
+            Check("tab menu: a small gap (about 10) between the text area and a first-row button", GapIn(gapButton, "button", 4f, 16f), gapButton);
             yield return Shot("046-sub-page");
             KitProbe.Back(player); yield return Frames(3);
             Check("tab menu: Back returns to the page with the cursor on the row that opened the sub page", Row(player, "ST Kit sub")?.Focused == true, RowsText(player));
