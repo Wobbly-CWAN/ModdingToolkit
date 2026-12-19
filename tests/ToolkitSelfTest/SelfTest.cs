@@ -403,6 +403,9 @@ namespace ToolkitSelfTest
             Check("main menu: a \"Mods\" button exists", btn != null,
                 btn != null ? "" : "clones: " + string.Join("; ", mm.transform.root.GetComponentsInChildren<Button>(true).Where(b => b.name.EndsWith("(ModdingToolkit)"))
                     .Select(b => b.name + " active " + b.gameObject.activeInHierarchy + " text '" + (b.GetComponentInChildren<TMP_Text>(true)?.text ?? b.GetComponentInChildren<Text>(true)?.text) + "'")));
+            if (btn == null)
+                foreach (var b in mm.transform.root.GetComponentsInChildren<Button>(true).Where(b => b.name.StartsWith("Options") || b.name.EndsWith("(ModdingToolkit)")))
+                    Info("main menu: " + ActivePath(b.transform));
             if (!btn || !w) yield break;
 
             // The owner saw the Mods button push the row's last button off screen (ButtonRowFit), and later sit in an odd place on
@@ -1293,6 +1296,14 @@ namespace ToolkitSelfTest
         }
 
         // ================================================================== [SelfTest] Only
+
+        /// <summary>A transform's path from the root, each step marked when it's inactive itself.</summary>
+        private static string ActivePath(Transform t)
+        {
+            var parts = new List<string>();
+            for (; t; t = t.parent) parts.Insert(0, t.gameObject.activeSelf ? t.name : t.name + " [off]");
+            return string.Join("/", parts);
+        }
 
         protected override string SkipSection(string what)
         {

@@ -109,6 +109,21 @@ namespace ToolkitSelfTest
             var n = System.Guid.NewGuid();
             Check("guid: a new Guid keeps its bytes through ToGame", n.ToGame().ToString() == n.ToString() && n.ToGame().ToGuid() == n, $"{n} -> {n.ToGame()}");
             Check("guid: the empty Guid maps to the game's empty one", GameGuid.Empty.ToGuid() == System.Guid.Empty && System.Guid.Empty.ToGame().ToGuid() == System.Guid.Empty);
+
+            // The toolkit's per-player last active controller (hints, glyphs, pad-only keys). On Game Pass Rewired's own
+            // Player.controllers.GetLastActiveController() has no code, so the toolkit works it out from the typed overload.
+            if (Rewired.ReInput.isReady && LastActiveMethod != null)
+            {
+                var global = Rewired.ReInput.controllers.GetLastActiveController();
+                Rewired.Player owner = null;
+                foreach (var p in StGame.Items(Rewired.ReInput.players.Players))
+                    if (global != null && p != null && p.controllers.ContainsController(global.type, global.id)) { owner = p; break; }
+                var mine = LastActive(owner);
+                Check("input: GameInput.LastActive gives the player who used the last controller that controller",
+                    global != null && owner != null && mine != null && mine.type == global.type && mine.id == global.id,
+                    $"Rewired's last {Ctl047(global)}, player {owner?.id.ToString() ?? "none"}, toolkit's {Ctl047(mine)}");
+            }
+            else Check("input: Rewired is ready and the toolkit has GameInput.LastActive", false, $"ready {Rewired.ReInput.isReady}, method {LastActiveMethod != null}");
         }
 
         private static IEnumerator Waits(Action then)

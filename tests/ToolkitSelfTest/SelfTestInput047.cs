@@ -121,7 +121,7 @@ namespace ToolkitSelfTest
                 foreach (var p in StGame.Items(ReInput.players.Players))
                 {
                     if (p == null || (p.controllers.joystickCount == 0 && !p.controllers.hasKeyboard && !p.controllers.hasMouse)) continue;
-                    parts.Add($"{p.id}: last {Ctl047(p.controllers.GetLastActiveController())} (kb {p.controllers.hasKeyboard}, mouse {p.controllers.hasMouse}, pads {p.controllers.joystickCount})");
+                    parts.Add($"{p.id}: last {Ctl047(LastActive(p))} (kb {p.controllers.hasKeyboard}, mouse {p.controllers.hasMouse}, pads {p.controllers.joystickCount})");
                 }
                 return parts.Count == 0 ? "none with a controller" : string.Join("; ", parts);
             });
@@ -160,6 +160,11 @@ namespace ToolkitSelfTest
             try { v = read(); } catch (Exception e) { v = "read failed: " + e.GetType().Name + " " + e.Message; }
             s.Add(Kv(key, v));
         }
+
+        private static readonly System.Reflection.MethodInfo LastActiveMethod = HarmonyLib.AccessTools.Method("ModdingToolkit.GameInput:LastActive");
+
+        /// <summary>A player's last active controller through the toolkit's GameInput (Game Pass: Rewired's own call has no code).</summary>
+        private static Controller LastActive(Player p) => p == null || LastActiveMethod == null ? null : (Controller)LastActiveMethod.Invoke(null, new object[] { p });
 
         private static string Ctl047(Controller c) => c == null ? "none" : $"{c.type} '{c.name}'";
 
@@ -351,7 +356,7 @@ namespace ToolkitSelfTest
                     bool pad = false, kbm = false;
                     foreach (var p in StGame.Items(ReInput.players.Players))
                     {
-                        var c = p?.controllers.GetLastActiveController();
+                        var c = LastActive(p);
                         if (c == null) continue;
                         if (c.type == ControllerType.Joystick) pad = true;
                         else if (c.type == ControllerType.Mouse || c.type == ControllerType.Keyboard) kbm = true;
