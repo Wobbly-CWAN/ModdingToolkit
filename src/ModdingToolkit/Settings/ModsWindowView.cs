@@ -877,12 +877,36 @@ namespace ModdingToolkit
             oneArg[0] = sel;
             foreach (var g in glyphs) if (g != null && (bool)ModsWindow.GlyphIsSelected.Invoke(g, oneArg)) { onButton = true; break; }
             bool onList = (sel && leftContent && sel.transform.IsChildOf(leftContent)) || listPressFrame == Time.frameCount;
+            // Unlike the game's Options, A on a setting row changes it (as in the Tab menu) instead of applying and closing.
+            bool onRow = !onList && sel && rightContent && sel.transform.IsChildOf(rightContent);
             if (feed && !onButton)
             {
-                if (activePlayer != null) Feed(activePlayer, onList);
-                else if (ReInput.isReady) foreach (var p in ReInput.players.Players) Feed(p, onList);
+                if (onRow && ApplyPressed()) StepRow(sel);
+                if (activePlayer != null) Feed(activePlayer, onList || onRow);
+                else if (ReInput.isReady) foreach (var p in ReInput.players.Players) Feed(p, onList || onRow);
             }
             foreach (var g in glyphs) if (g != null) ModsWindow.GlyphPostUpdate.Invoke(g, null);
+        }
+
+        /// <summary>The Apply glyph's action (A) pressed this frame by the window's player, or anyone's without one.</summary>
+        private bool ApplyPressed()
+        {
+            string action = null;
+            if (ModsWindow.GlyphActionName != null)
+                foreach (var g in glyphs)
+                    if (g != null && ReferenceEquals(ModsWindow.GlyphClickButton.GetValue(g), apply)) { action = ModsWindow.GlyphActionName.GetValue(g) as string; break; }
+            if (string.IsNullOrEmpty(action)) action = "UISubmit";
+            if (activePlayer != null) return activePlayer.GetButtonDown(action);
+            if (ReInput.isReady) foreach (var p in ReInput.players.Players) if (p != null && p.GetButtonDown(action)) return true;
+            return false;
+        }
+
+        /// <summary>A on an arrow row steps it right, as the right arrow does (wrapping). Sliders ignore it.</summary>
+        private static void StepRow(GameObject sel)
+        {
+            var r = sel.GetComponentInParent<UIOptionsMenuSettingSelection>();
+            if (!r || !r.interactable || !EventSystem.current) return;
+            r.OnUIMove(new AxisEventData(EventSystem.current) { moveDir = MoveDirection.Right });
         }
 
         private void Feed(Player p, bool onList)
