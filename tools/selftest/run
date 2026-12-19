@@ -46,6 +46,7 @@
 #   --gp-signin                Game Pass (either side of --partner): sign the copy in to the Xbox account already on the
 #                              laptop, unattended (win/signin-watch.ps1 clicks the title, then the Xbox window's "Let's
 #                              go"). It signs the owner's account in: only with the owner's OK
+#                              It also sets [SelfTest] BlockSignIn = false on that side.
 # Two machines (asks the owner first: both test slots, an online game):
 #   --partner <machine>[:<edition>]  a network run: this side hosts, the partner joins once the host logs "TWOPC READY".
 #                              The host gets NetRole/NetPort/NetWaitSeconds, the client NetRole/NetHostIp/NetPort.
@@ -238,6 +239,8 @@ export_run() {
   export R_LOCK=${LOCK:-} R_LOCK_WAIT=$lock_wait R_LAUNCH=${LAUNCH:-} R_GAME_NAME=${GAME_NAME:-}
   export R_WINHOST=${WINHOST:-${WIN_HOST:-}} R_WIN_SSH=${WIN_SSH:-} R_WIN_KEY_ALIAS=${WIN_KEY_ALIAS:-}
   local c; c=$(printf '%s\n' "${cfgs[@]}"); [ -n "$7" ] && c=$(printf '%s\n%s' "$7" "$c")
+  # a signed-in Game Pass side: ToolkitSelfTest's sign-in guard ([SelfTest] BlockSignIn, on by default) would block it
+  [ "$2" = gp ] && [ "$gp_signin" = 1 ] && c=$(printf 'BlockSignIn = false\n%s' "$c")
   export R_CFG=$c R_GUEST_CFG=$(printf '%s\n' "${guests[@]}")
 }
 # CWAN_RUN_DESKTOP_BACKEND / CWAN_RUN_LAPTOP_BACKEND: stand-ins for the offline test (test-run.sh)
