@@ -1,5 +1,7 @@
 // Game Pass: how ModSaves tells that a save finished. Runtime/Mono/CloudSaves.Mono.cs has the same names (off on Steam).
 using System;
+using System.IO;
+using HarmonyLib;
 using UnityEngine;
 
 namespace ModdingToolkit
@@ -21,7 +23,41 @@ namespace ModdingToolkit
 
         private static int steps, parts;   // the last counts seen while a save ran
 
-        internal static void Init(Action onPostSave) => SaveGameManager.onPostSave += onPostSave;
+        internal static void Init(Action onPostSave)
+        {
+            SaveGameManager.onPostSave += onPostSave;
+            HookDelete();
+        }
+
+        // The game deletes a world's cloud container, but the mods' per-world files stay in the local slot folder. With no
+        // local SlotInfo.sav to tell an abandoned slot (WorldFeature's check on Steam), a new world in that slot would pick
+        // them up: so when the game deletes a slot, its local folder is backed up and its Mods folder removed.
+        private static void HookDelete()
+        {
+            try
+            {
+                var m = AccessTools.Method(typeof(SaveGameManager), "DeleteSlot");
+                if (m == null) { ModdingToolkitPlugin.LogSource?.LogWarning("[saves] SaveGameManager.DeleteSlot isn't here: a deleted world's mod settings stay in its slot"); return; }
+                new Harmony(ModdingToolkitPlugin.PluginGuid + ".clouddelete").Patch(m, prefix: new HarmonyMethod(typeof(CloudSaves), nameof(DeleteSlotPrefix)));
+            }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("[saves] can't follow world deletes (a deleted world's mod settings stay in its slot): " + e.Message); }
+        }
+
+        private static void DeleteSlotPrefix(int __0)
+        {
+            try
+            {
+                var root = GameWorld.SaveRoot();
+                if (root == null || __0 < 1) return;
+                var mods = root + "GameSaves/SaveSlot_" + __0 + "/Mods";
+                if (!Directory.Exists(mods)) return;
+                // Backed up first; nothing is removed when the backup fails.
+                if (SlotBackup.Make(__0, "saves", "the deleted world's mod settings were backed up", "backing up the deleted world's mod settings failed (kept in the slot)") == null) return;
+                Directory.Delete(mods, true);
+                ModdingToolkitPlugin.LogSource?.LogInfo("[saves] slot " + __0 + " deleted by the game: its mod settings were removed from the slot");
+            }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("[saves] removing the deleted world's mod settings failed: " + e.Message); }
+        }
 
         /// <summary>
         /// At onPreSave (inside SaveAll, before anything is submitted): the slot SaveAll's SaveSlot will write, or 0 with

@@ -282,7 +282,9 @@ namespace ModdingToolkit
             loadedSlot = slot;
             loadedDir = root + "GameSaves/SaveSlot_" + slot + "/";
             loadedParent = Path.GetDirectoryName(root.TrimEnd('/', '\\'));
-            loadedStale = !File.Exists(loadedDir + "SlotInfo.sav");
+            // Game Pass keeps no local SlotInfo.sav (its saves are Xbox cloud containers), so a missing one says nothing
+            // there; a deleted world's mod settings are moved out when the game deletes it (CloudSaves).
+            loadedStale = !CloudSaves.On && !File.Exists(loadedDir + "SlotInfo.sav");
             foreach (var st in ByGuid.Values)
             {
                 var fire = new List<Action>();
