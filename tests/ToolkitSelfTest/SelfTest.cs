@@ -101,6 +101,7 @@ namespace ToolkitSelfTest
             Awake047();
             Awake047b();
             Awake047bMisc();
+            AwakeHandsOn047();
             foreach (var e in _regErrors) Check("registration: " + e, false);
             Check("registration: every Awake call returned without throwing", _regErrors.Count == 0, _regErrors.Count == 0 ? "" : _regErrors.Count + " threw");
             Check("registration: ModConsole.Add returned true for a new name", _echoAdded);
