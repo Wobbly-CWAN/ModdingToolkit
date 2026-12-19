@@ -232,8 +232,12 @@ namespace ToolkitSelfTest
                 var game = gameGo.AddComponent<ActionInteractBasic>();
                 var repaired = ModInterop.AddComponent<SelfTestSeat>(fixedGo);
                 Info($"hasrefs probe: has_references: St5RawSeat {StGame.HasReferences(typeof(St5RawSeat))}, ActionInteractBasic {StGame.HasReferences(typeof(ActionInteractBasic))}, SelfTestSeat {StGame.HasReferences(typeof(SelfTestSeat))}");
-                Check("hasrefs probe: the unrepaired class lacks has_references, the game's class and the repaired one have it",
-                    StGame.HasReferences(typeof(St5RawSeat)) == false && StGame.HasReferences(typeof(ActionInteractBasic)) == true && StGame.HasReferences(typeof(SelfTestSeat)) == true);
+                // A loader with the D96 fix (fork-d96) sets the flag on every injected class, the unrepaired one included;
+                // the released loader doesn't. Either is right; the delegate checks below show what it means.
+                bool rawRefs = StGame.HasReferences(typeof(St5RawSeat)) == true;
+                Info("hasrefs probe: " + (rawRefs ? "the loader marks injected classes itself (fixed loader)" : "the loader leaves injected classes unmarked (released loader)"));
+                Check("hasrefs probe: the game's class and the repaired one have has_references",
+                    StGame.HasReferences(typeof(ActionInteractBasic)) == true && StGame.HasReferences(typeof(SelfTestSeat)) == true);
                 if (raw == null || !repaired) { Check("hasrefs probe: the three components were made", false, $"raw {raw != null}, repaired {(bool)repaired}"); yield break; }
                 var hits = new int[3];
                 var owners = new ActionInteract[] { raw, game, repaired };
@@ -255,6 +259,7 @@ namespace ToolkitSelfTest
                     if (alive[i]) StGame.RaiseOnInteract(owners[i], null);
                 }
                 Info($"hasrefs probe: unrepaired mod class: delegate {(alive[0] ? "survived" : "freed")}, {hits[0]} hit(s) (the fault, if freed)");
+                if (rawRefs) Check("hasrefs probe: with the fixed loader the unrepaired mod class's delegate survives and fires once", alive[0] && hits[0] == 1, $"alive {alive[0]}, hits {hits[0]}");
                 for (int i = 1; i < 3; i++)
                     Check($"hasrefs probe: the {names[i]}'s delegate survives the collections and fires once", alive[i] && hits[i] == 1, $"alive {alive[i]}, hits {hits[i]}");
                 int alone = 0;
