@@ -17,6 +17,8 @@
     <Compile Include="../../src/ModdingToolkit/Net/MsgWire.cs" Link="Engine/MsgWire.cs" />
     <Compile Include="../../src/ModdingToolkit/Net/MsgEngine.cs" Link="Engine/MsgEngine.cs" />
     <Compile Include="../../src/ModdingToolkit/Net/NetCore.cs" Link="Engine/NetCore.cs" />
+    <!-- The direct-IP commands' argument rules (DirectIpTests.cs). -->
+    <Compile Include="../../src/ModdingToolkit/Net/DirectIpArgs.cs" Link="Engine/DirectIpArgs.cs" />
   </ItemGroup>
 
   <ItemGroup>

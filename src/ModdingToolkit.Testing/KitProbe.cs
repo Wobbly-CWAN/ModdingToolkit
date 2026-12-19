@@ -101,6 +101,30 @@ namespace ModdingToolkit.Testing
 
         private static bool InWindow(ModPlayer player) => KitWindowProbe.Has(player);
 
+        /// <summary>
+        /// The direct-IP console commands (toolkit 0.4.9): "off" why they refuse here (empty when they work), "lite" true while
+        /// the transport is direct IP, "busy" the command running (empty when none), "autorevert" true while the toolkit will
+        /// switch back to Steam lobbies on the main menu, "swap" the last swap's summary, "settled" why the transport can't be swapped now (empty when it can), "state" the transport now (its type,
+        /// prefab and event-subscriber counts, whether WobblyNetworkManager and GameInstance hold it, how many exist).
+        /// </summary>
+        public static string DirectIp(string what)
+        {
+            switch (what)
+            {
+                case "off": return DirectIpFeature.Off ?? "";
+                case "lite": return DirectIpFeature.IsLite() ? "true" : "false";
+                case "busy": return DirectIpFeature.BusyWith ?? "";
+                case "autorevert": return DirectIpFeature.AutoRevert ? "true" : "false";
+                case "swap": return DirectIpFeature.LastSwap ?? "";
+                case "settled": try { return DirectIpGame.Settled() ?? ""; } catch (System.Exception e) { return e.GetType().Name + ": " + e.Message; }
+                case "state": try { return DirectIpGame.Fingerprint(); } catch (System.Exception e) { return e.GetType().Name + ": " + e.Message; }
+                default: return "unknown: " + what;
+            }
+        }
+
+        /// <summary>How long connect waits for the host's answer (20 s); a test of the failure shortens it.</summary>
+        public static float DirectIpConnectSeconds { get => DirectIpFeature.ConnectSeconds; set => DirectIpFeature.ConnectSeconds = value; }
+
         /// <summary>The player's top open window (null: the main menu's), or null.</summary>
         public static ModWindow Window(ModPlayer player) => KitWindowProbe.Window(player);
 

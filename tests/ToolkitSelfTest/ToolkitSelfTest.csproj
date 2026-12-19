@@ -35,6 +35,10 @@
     <GameReference Include="Rewired_Core;Unity.Postprocessing.Runtime;UnityEngine.UI;Unity.TextMeshPro;Unity.Addressables;Unity.ResourceManager" />
   </ItemGroup>
 
+  <!-- The direct-IP section's raw LiteNetLib client (Mono/StDirectIp.Mono.cs): Steam only. -->
+  <ItemGroup Condition="'$(WobblyEdition)' != 'GamePass'">
+    <GameReference Include="HawkNetworkingPlugins" />
+  </ItemGroup>
   <!-- The kit derives from the toolkit's ToolkitMod; on Game Pass that's a UnityPlugin, which mods name BaseUnityPlugin. -->
   <ItemGroup Condition="'$(WobblyEdition)' == 'GamePass'">
     <Using Include="ModdingToolkit.UnityPlugin" Alias="BaseUnityPlugin" />

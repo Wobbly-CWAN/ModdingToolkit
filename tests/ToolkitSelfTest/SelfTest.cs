@@ -152,6 +152,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.5.0 interop: calls", CallChecks050(), 30f);
             yield return Guard("0.5.0 patchcheck", PatchCheckChecks050(), 30f);
             yield return Guard("0.5.0 keep", KeepChecks050(), 10f);   // its world part checks the sprites after the load
+            yield return Guard("0.4.9 direct IP", DirectIpChecks049(), 600f);   // last on the menu: it hosts a world and leaves it
         }
 
         protected override void BeforeWorld() => PrepareWorldFile04();

@@ -27,6 +27,7 @@ namespace ModdingToolkit
             Start("achievements switch-off", () => AchievementsFeature.Init(plugin));
             Start("saves", () => SavesFeature.Init(plugin));
             Start("console commands", () => ConsoleFeature.Init(plugin));
+            Start("direct IP commands", () => DirectIpFeature.Init(plugin));
         }
 
         // Each Init is a separate method so a missing game type fails only that feature's JIT, inside this try.
