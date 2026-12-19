@@ -417,6 +417,15 @@ namespace ModdingToolkit.Testing
             if (closed) { Info("closed the game's Early Access notice (0.9)"); yield return Frames(2); }
         }
 
+        /// <summary>Whether BepInEx has the plugin with this GUID in its table (BepInEx 5's Chainloader, 6's IL2CPPChainloader).</summary>
+        protected static bool PluginLoaded(string guid) => guid != null && PluginTable.TryGet(guid, out _);
+
+        /// <summary>The loaded plugin's instance (a BaseUnityPlugin or BasePlugin), or null.</summary>
+        protected static object PluginInstance(string guid) => guid != null && PluginTable.TryGet(guid, out var i) ? PluginTable.Instance(i) : null;
+
+        /// <summary>The loaded plugin's version as its [BepInPlugin] gives it, or null.</summary>
+        protected static string PluginVersion(string guid) => guid != null && PluginTable.TryGet(guid, out var i) ? i.Metadata.Version?.ToString() : null;
+
         /// <summary>The i-th local player's controller (a PlayerController), or null.</summary>
         protected static PlayerController LocalPc(int i = 0) => GameReady.LocalPc(i);
 
