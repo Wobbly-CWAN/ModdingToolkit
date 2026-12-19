@@ -416,8 +416,12 @@ namespace ToolkitSelfTest
                 var p0 = ButtonLineProblems(btn, true, out var d0);
                 Check($"main menu at {Screen.width}x{Screen.height} (the copy's own): the Mods button lines up with the row", p0 == "", p0 + " | " + d0);
             }
-            _origRes = new Vector2Int(Screen.width, Screen.height); _origMode = Screen.fullScreenMode; _resChanged = true;
-            foreach (var size in SweepSizes)
+            // Game Pass: after this sweep the game crashed natively later on (in UnityPlayer during the next world load, or in
+            // a UI Show), and without it the same sections passed and the world loaded (laptop, 2026-12-19).
+            if (StGame.GamePass)
+                Skip("main menu at other window sizes: the Mods button lines up with the row", "Game Pass: changing the window size crashes the game later on");
+            _origRes = new Vector2Int(Screen.width, Screen.height); _origMode = Screen.fullScreenMode; _resChanged = !StGame.GamePass;
+            foreach (var size in StGame.GamePass ? new Vector2Int[0] : SweepSizes)
             {
                 Screen.SetResolution(size.x, size.y, FullScreenMode.Windowed);
                 yield return WaitFor(() => Screen.width == size.x && Screen.height == size.y, 3f);
