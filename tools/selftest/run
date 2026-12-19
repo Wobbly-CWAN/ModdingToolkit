@@ -52,7 +52,9 @@
 # Two machines (asks the owner first: both test slots, an online game):
 #   --partner <machine>[:<edition>]  a network run: this side hosts, the partner joins once the host logs "TWOPC READY".
 #                              The host gets NetRole/NetPort/NetWaitSeconds, the client NetRole/NetHostIp/NetPort.
-#   --transport direct|eos     direct (default): the game's hidden direct-IP transport, one Steam account on both PCs.
+#   --transport direct|console|eos  direct (default): the game's hidden direct-IP transport, one Steam account on both PCs.
+#                              console: the same transport, switched live on the main menu by the toolkit's host and
+#                              connect commands (toolkit 0.4.9, the Steam exe on both sides; the kit types them).
 #                              eos: the game's own EOS transport, the Crossplay exe or Game Pass on each side (Steam
 #                              sides default to --exe eos); the host's ready line carries its invite code, which the
 #                              client gets as NetInviteCode. Two Steam sides need two Steam accounts (EOS signs in with
@@ -168,7 +170,7 @@ for n in "$slot" "$redirect_wait" "$secs" "$port" "$wait_client" "$ready_wait" $
 [ -n "$game_args$seed" ] && [ "$on" = laptop ] && bad "--args and --seed are desktop options for now"
 [ -n "$gp_dlls" ] && [ -z "$gp_loader" ] && bad "--gp-interop-dlls needs --gp-loader (the stage they go into)"
 [ -n "$partner" ] && { [ "$edition" = both ] || [ ${#copies[@]} -gt 1 ] || [ $matrix = 1 ]; } && bad "--partner runs one pairing: no --edition both, matrix or several copies"
-case "$transport" in direct|eos) ;; *) bad "--transport is direct or eos";; esac
+case "$transport" in direct|console|eos) ;; *) bad "--transport is direct, console or eos";; esac
 [ -z "$partner" ] && [ "$transport" != direct ] && bad "--transport is for --partner runs (a one-machine EOS run: --cfg 'NetTransport = eos')"
 [ -z "$partner" ] && [ -n "$p_slot$p_shots$p_gp_loader" ] && bad "--partner-slot, --partner-shots and --partner-gp-loader need --partner"
 # EOS: a Steam side runs the Crossplay exe unless told otherwise (the Steam exe has no EOS transport)
@@ -265,6 +267,10 @@ if [ -n "$partner" ]; then
   IFS='|' read -r hm he hc hx <<< "${runs[0]}"
   [ $gp_signin = 1 ] && [ "$he" != gp ] && [ "$pe" != gp ] && bad "--gp-signin is for a Game Pass side"
   [ "$pm" = desktop ] && cx=$(win_exe "${p_exe:-eos}") || { [ "$pe" = gp ] && cx="Wobbly Life.exe" || cx=$(win_exe "${p_exe:-steam}"); }
+  if [ "$transport" = console ]; then
+    [ "$he" = steam ] && [ "$hx" = "Wobbly Life.exe" ] || bad "--transport console: the host must be the Steam exe (Wobbly Life.exe), not $he/$hx"
+    [ "$pe" = steam ] && [ "$cx" = "Wobbly Life.exe" ] || bad "--transport console: the client must be the Steam exe (Wobbly Life.exe), not $pe/$cx (--partner-exe steam)"
+  fi
   if [ "$transport" = eos ]; then
     [ "$he" = steam ] && [ "$hx" != "Wobbly Life_EOS.exe" ] && bad "--transport eos: the host's Steam exe is $hx; the EOS transport is in Wobbly Life_EOS.exe (--exe eos)"
     [ "$pe" = steam ] && [ "$cx" != "Wobbly Life_EOS.exe" ] && bad "--transport eos: the client's Steam exe is $cx; the EOS transport is in Wobbly Life_EOS.exe (--partner-exe eos)"
@@ -289,6 +295,7 @@ if [ -n "$partner" ]; then
   [ "$pm" = desktop ] && cc=${COPY:?} || cc=-
   if [ "$transport" = eos ]; then how="over EOS (the host's invite code from its log)"; h_cfg="NetRole = host\nNetTransport = eos\nNetWaitSeconds = $wait_client"
   else how="host address $host_ip, UDP $port"; h_cfg="NetRole = host\nNetPort = $port\nNetWaitSeconds = $wait_client"; fi
+  [ "$transport" = console ] && { how="$how, through the toolkit's host and connect commands"; h_cfg="$h_cfg\nNetTransport = console"; }
   echo "two machines: host $hm/$he ($hg, $(basename "$h_test"), $hx), client $pm/$pe ($cg, $(basename "$c_test"), $cx), $how"
   echo "output: $hout"
   [ $dry = 1 ] && exit 0
@@ -302,6 +309,7 @@ if [ -n "$partner" ]; then
   got=0
   for _ in $(seq 1 $((ready_wait / 5))); do sleep 5; [ -f "$ready_file" ] && { got=1; break; }; kill -0 $hp 2>/dev/null || break; done
   crc=""; c_cfg="NetRole = client\nNetHostIp = $host_ip\nNetPort = $port"
+  [ "$transport" = console ] && c_cfg="$c_cfg\nNetTransport = console"
   if [ $got = 1 ] && [ "$transport" = eos ]; then
     code=$(sed -n 's/.*invite code \([A-Z0-9]\{4,16\}\).*/\1/p' "$ready_file" | head -1)
     if [ -n "$code" ]; then echo "host invite code $code"; c_cfg="NetRole = client\nNetTransport = eos\nNetInviteCode = $code"

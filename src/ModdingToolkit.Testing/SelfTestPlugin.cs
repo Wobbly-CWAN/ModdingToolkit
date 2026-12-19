@@ -102,7 +102,8 @@ namespace ModdingToolkit.Testing
             _shotDir = Path.Combine(Paths.GameRootPath, GetType().Assembly.GetName().Name + "-shots");
             // As early as possible: the game's network singletons read their transport type the first time they're touched.
             // Over EOS the game's own transport stays.
-            if (drives && !IsEos(this)) SwitchToDirectIp();
+            // Over the console commands the game starts on Steam and the toolkit switches it live.
+            if (drives && !IsEos(this) && !IsConsole(this)) SwitchToDirectIp();
         }
 
         // ================================================================== hooks
@@ -164,7 +165,7 @@ namespace ModdingToolkit.Testing
             {
                 _keyWatch = true;
                 StartCoroutine(WatchKey());
-                if (NetMode && Auto.Value && !NetOverEos) StartCoroutine(KeepRichPresenceOff());
+                if (NetMode && Auto.Value && !NetOverEos && !NetOverConsole) StartCoroutine(KeepRichPresenceOff());   // the toolkit's own patch covers it over console
             }
             if (scene.name == "MainMenu" && !_started && Auto.Value)
             {
@@ -462,6 +463,48 @@ namespace ModdingToolkit.Testing
             result.Seconds = Time.realtimeSinceStartup - t0;
             if (!result.Ok && result.Detail == null) result.Detail = $"{timeout:F0} s";
         }
+
+        /// <summary>The game's generic prompt on the main menu (its title, text and buttons, joined with " | "), or null when none shows.</summary>
+        protected static string MenuPromptText()
+        {
+            try { return KitPrompts.GenericShowing() ? KitPrompts.GenericText() : null; }
+            catch (Exception e) { L.LogWarning($"{Prefix}reading the game's prompt failed: {e.Message}"); return null; }
+        }
+
+        /// <summary>Clicks button <paramref name="i"/> (0 is the first) of the game's generic prompt; false when there's none.</summary>
+        protected static bool ClickMenuPrompt(int i)
+        {
+            try { return KitPrompts.GenericShowing() && KitPrompts.ClickGeneric(i); }
+            catch (Exception e) { L.LogWarning($"{Prefix}clicking the game's prompt failed: {e.Message}"); return false; }
+        }
+
+        /// <summary>
+        /// While <paramref name="cond"/> is false (up to <paramref name="timeout"/>): answers the game's "do you want the
+        /// tutorial?" with No, as a player who skips it. Other prompts are left alone.
+        /// </summary>
+        protected static IEnumerator UntilAnsweringTutorial(Func<bool> cond, float timeout, Outcome result = null)
+        {
+            float t0 = Time.realtimeSinceStartup;
+            bool ok = false, answered = false;
+            while (Time.realtimeSinceStartup - t0 < timeout)
+            {
+                try { ok = cond(); } catch { ok = false; }
+                if (ok) break;
+                string text = answered ? null : MenuPromptText();
+                if (text != null && text.IndexOf("tutorial", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    yield return Wait(0.5f);   // the game's prompt buttons ignore clicks for a moment after they appear
+                    answered = ClickMenuPrompt(1);
+                    Info($"the slot asks for the tutorial ('{text}'): answered No{(answered ? "" : " (the click failed)")}");
+                    continue;
+                }
+                yield return null;
+            }
+            if (result != null) { result.Ok = ok; result.Seconds = Time.realtimeSinceStartup - t0; }
+        }
+
+        /// <summary>Leaves the world (or a game being joined) for the main menu, as the pause menu's Quit does.</summary>
+        protected static void LeaveToMainMenu() => GameReady.LeaveToMenu();
 
         /// <summary>Leaves the world for the main menu (120 s), then enters the same slot again.</summary>
         protected IEnumerator ReloadWorld(Outcome result)

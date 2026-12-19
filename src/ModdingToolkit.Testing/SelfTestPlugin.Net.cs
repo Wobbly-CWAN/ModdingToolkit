@@ -5,7 +5,7 @@
 //
 // Switched on by [SelfTest] NetRole (the runner's CFG) with Auto = true: "host" or "client"; empty runs the normal
 // offline self-test. Without Auto nothing changes (hands-on play keeps the game's own transport).
-//   NetTransport    direct (default) or eos
+//   NetTransport    direct (default), console (the toolkit's host and connect commands switch the transport live; Steam exe) or eos
 //   NetHostIp       the host's address (client only; default 127.0.0.1; direct only)
 //   NetPort         the UDP port the host listens on (default 27015; direct only)
 //   NetInviteCode   the host's invite code (client only; eos only)
@@ -727,6 +727,13 @@ namespace ModdingToolkit.Testing
                 yield return EosReady(ready);
                 if (!ready.Ok) { Finish(); yield break; }
             }
+            else if (NetOverConsole)
+            {
+                string off = KitProbe.DirectIp("off");
+                Check("console: the toolkit's direct-IP commands work here", off.Length == 0, off);
+                Check("console: the game starts on Steam lobbies", !DirectIp.IsLite(), DirectIp.TransportName());
+                if (off.Length > 0) { Finish(); yield break; }
+            }
             else
             {
                 Check("direct IP: the transport switch applied before the network started", _directIpOk, _directIpWhy ?? "");
@@ -758,12 +765,36 @@ namespace ModdingToolkit.Testing
             int slot = SaveSlot.Value;
             if (host) Info($"hosting save slot {slot} online on UDP port {NetPort.Value}");
             else Info($"joining {NetHostIp.Value}:{NetPort.Value} with save slot {slot}");
+            if (NetOverConsole) { yield return ConsoleEnter(host, slot); yield break; }
             try { DirectIp.Enter(host, slot, NetHostIp.Value, NetPort.Value); }
             catch (Exception e) { Check(host ? "host: hosting starts" : "client: joining starts", false, e.ToString()); yield break; }
             var o = new Outcome();
             yield return Until(() => IslandLoaded && GameReady.LocalCharacter(0) != null, host ? 180f : 300f, o);
             Check(host ? "host: the island and a local character load, online" : "client: joins the host and the island and a local character load", o.Ok, $"{o.Seconds:F0} s");
             if (!o.Ok) yield break;
+            yield return Until(() => DocksLoaded, 30f);
+            yield return Wait(10f);
+            yield return SkipDialogs();
+            NetCheckRole(host);
+        }
+
+        /// <summary>
+        /// Enters the session through the toolkit's console commands (NetTransport = console): the game is on Steam lobbies,
+        /// "host" or "connect" switches it to direct IP live, and the slot's tutorial question gets No as a player would.
+        /// </summary>
+        private IEnumerator ConsoleEnter(bool host, int slot)
+        {
+            string line = host ? $"host {NetPort.Value} {slot}" : $"connect {NetHostIp.Value}:{NetPort.Value} {slot}";
+            Info("typing: " + line);
+            try { ConsoleFeature.RunTyped(line); }
+            catch (Exception e) { Check(host ? "host: the host command runs" : "client: the connect command runs", false, e.ToString()); yield break; }
+            var o = new Outcome();
+            yield return UntilInWorld(host ? 180f : 300f, o);
+            Check(host ? "host: the island and a local character load, online, after 'host'" : "client: 'connect' joins the host and the island and a local character load", o.Ok, o.Detail ?? $"{o.Seconds:F0} s");
+            if (!o.Ok) { Info("direct IP: " + KitProbe.DirectIp("state") + "; last swap: " + KitProbe.DirectIp("swap")); yield break; }
+            Check("console: the transport is LiteNetworkManager, switched live", DirectIp.IsLite(), DirectIp.TransportName());
+            Check("console: the game's manager is still the Steam exe's WobblyNetworkManagerSteam", DirectIp.ManagerName() == "WobblyNetworkManagerSteam", DirectIp.ManagerName());
+            Info("direct IP: " + KitProbe.DirectIp("state") + "; last swap: " + KitProbe.DirectIp("swap"));
             yield return Until(() => DocksLoaded, 30f);
             yield return Wait(10f);
             yield return SkipDialogs();
@@ -970,6 +1001,14 @@ namespace ModdingToolkit.Testing
                 var started = new Outcome();
                 yield return EosStartJoin(SaveSlot.Value, started);
                 if (!started.Ok) { Check("client rejoin: joining by invite code starts", false); yield break; }
+            }
+            else if (NetOverConsole)
+            {
+                // The toolkit went back to Steam lobbies on the menu; connect switches again.
+                var back = new Outcome();
+                yield return Until(() => !DirectIp.IsLite(), 30f, back);
+                Check("client rejoin: back on Steam lobbies on the main menu", back.Ok, $"{DirectIp.TransportName()} after {back.Seconds:F0} s");
+                ConsoleFeature.RunTyped($"connect {NetHostIp.Value}:{NetPort.Value} {SaveSlot.Value}");
             }
             else
             {

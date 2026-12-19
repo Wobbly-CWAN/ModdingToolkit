@@ -43,7 +43,8 @@ namespace ModdingToolkit.Testing
         /// <summary>The words before the code in the host's ready line ("... invite code ABC234; ..."); the runner reads it.</summary>
         public const string InviteMarker = "invite code ";
 
-        /// <summary>[SelfTest] NetTransport: "direct" (the hidden direct-IP transport, default) or "eos" (the game's EOS transport).</summary>
+        /// <summary>[SelfTest] NetTransport: "direct" (the hidden direct-IP transport from the start, default), "console" (the same
+        /// transport, switched live by the toolkit's host and connect commands, toolkit 0.4.9) or "eos" (the game's EOS transport).</summary>
         protected ConfigEntry<string> NetTransport { get; private set; }
         /// <summary>[SelfTest] NetInviteCode: the host's invite code (client, EOS only).</summary>
         protected ConfigEntry<string> NetInviteCode { get; private set; }
@@ -58,6 +59,11 @@ namespace ModdingToolkit.Testing
 
         private static bool IsEos(SelfTestPlugin t) => string.Equals(t.NetTransport?.Value?.Trim(), "eos", StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>True when this network run switches to direct IP live, through the toolkit's console commands (<c>NetTransport = console</c>).</summary>
+        protected bool NetOverConsole => IsConsole(RoleSource);
+
+        private static bool IsConsole(SelfTestPlugin t) => string.Equals(t.NetTransport?.Value?.Trim(), "console", StringComparison.OrdinalIgnoreCase);
+
         private static readonly Regex CodeShape = new Regex("^[A-Z0-9]{4,16}$");
         private static bool _eosTutorialAsked;
         private static EosLogEcho _eosEcho;
@@ -65,8 +71,8 @@ namespace ModdingToolkit.Testing
         private void BindEos()
         {
             NetTransport = BindConfig("SelfTest", "NetTransport", "direct",
-                "Network mode: direct (the game's hidden direct-IP transport; one Steam account can drive both PCs) or eos (the game's own EOS transport, joined by invite code: the Crossplay exe and Game Pass).",
-                new AcceptableValueList<string>("direct", "eos"));
+                "Network mode: direct (the game's hidden direct-IP transport from the start; one Steam account can drive both PCs), console (the same transport, switched live on the main menu by the toolkit's host and connect commands: the Steam exe) or eos (the game's own EOS transport, joined by invite code: the Crossplay exe and Game Pass).",
+                new AcceptableValueList<string>("direct", "console", "eos"));
             NetInviteCode = BindConfig("SelfTest", "NetInviteCode", "", "Network mode over EOS: the host's invite code (client only; the runner passes it).");
             NetSignInSeconds = BindConfig("SelfTest", "NetSignInSeconds", 600, "Network mode over EOS: how long to wait for the sign-in (Game Pass: the Xbox account), the save list and the Epic user (seconds).",
                 new AcceptableValueRange<int>(30, 3600));
