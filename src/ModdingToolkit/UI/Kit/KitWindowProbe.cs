@@ -181,6 +181,9 @@ namespace ModdingToolkit
                 }
                 case "editing": return KitField.Editing ? "true" : "false";
                 case "tabkeys": return w.TabKeysText;
+                case "canvases": return w.CanvasesText();
+                case "confirmbox": return w.ConfirmBox;
+                case "confirmart": return w.AskArtName;
                 case "infoheight": return KitHost.InfoText(w.InfoRoot, w);
                 case "infogap": return KitHost.InfoGapText(w.InfoRoot, w);
                 case "band": return w.BandShown.ToString("0", System.Globalization.CultureInfo.InvariantCulture);

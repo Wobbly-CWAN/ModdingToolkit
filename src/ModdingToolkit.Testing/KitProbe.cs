@@ -209,6 +209,19 @@ namespace ModdingToolkit.Testing
         /// </summary>
         public static void ForcePad(bool? on) => KitWindowProbe.ForcePad(on);
 
+        /// <summary>
+        /// The screen's root canvases while the top window shows, "name|mode|order" each ("overlay", "camera" or "world"),
+        /// "; "-separated; the window's own is marked " ours", other kit windows " kit", and the game's canvases that must
+        /// show over a main-menu window (prompts, the on-screen keyboard, the save slot picker, the constant overlay, the loading screen) " over".
+        /// </summary>
+        public static string Canvases(ModPlayer player) => KitWindowProbe.Text(player, "canvases");
+
+        /// <summary>The top window's confirm box and its frame, "w h of w h" in window units; null without a question.</summary>
+        public static string ConfirmBox(ModPlayer player) => KitWindowProbe.Text(player, "confirmbox");
+
+        /// <summary>The sprite the last confirm box was drawn with ("none": a plain panel).</summary>
+        public static string ConfirmArt(ModPlayer player) => KitWindowProbe.Text(player, "confirmart");
+
         /// <summary>The text of the top window's own confirm question (the main menu's Yes / Cancel), or null when none is up.</summary>
         public static string Confirm(ModPlayer player) => KitWindowProbe.Text(player, "confirm");
 

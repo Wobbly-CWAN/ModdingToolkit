@@ -150,7 +150,6 @@ namespace ModdingToolkit
                 var barR = KitLayoutMath.InParent(barRT);
                 var pg = KitLayoutMath.InParent(srcPage);
                 barFromTop = pr.yMax - barR.center.y; barHeight = barR.height;
-                stripBottom0 = (frame0.yMax - pages0.yMax) + (pr.yMax - pg.yMax);   // the frame art's tab strip ends at the page's top
 
                 foreach (var rt in new[] { pagesRT, cancelB ? (RectTransform)cancelB.transform : null })
                     if (rt && rt.parent != anchorRT) rt.SetParent(anchorRT, false);
@@ -278,7 +277,7 @@ namespace ModdingToolkit
                     rootGo = copy;
                     rootGo.name = "Kit window: " + Window.Title + ButtonCloner.Suffix;
                     var canvas = copy.GetComponent<Canvas>();
-                    if (canvas) { canvas.overrideSorting = true; canvas.sortingOrder = 1001; }
+                    if (canvas) { canvas.overrideSorting = true; canvas.sortingOrder = MainMenuOrder(canvas); }
                     var safe = copy.GetComponentInChildren<UISafeAreaRectTransform>(true);
                     root = safe ? (RectTransform)safe.transform : (RectTransform)copy.transform;
                     if (anchorRT.parent != root) anchorRT.SetParent(root, false);

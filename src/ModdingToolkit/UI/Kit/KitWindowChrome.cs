@@ -52,22 +52,14 @@ namespace ModdingToolkit
         }
 
         /// <summary>
-        /// The question as a small copy of the window itself: the frame art at the window's size, the title in its plate,
-        /// the tab strip covered, then the text and Yes / Cancel.
+        /// The question in a box sized to it: the game's save slot picker's frame art (no mascot, as the game's own
+        /// main-menu panels), the window's title text, the question wrapped, Yes / Cancel; at least <see cref="AskMinWidth"/> wide.
         /// </summary>
         private void BuildAsk(string title, string text)
         {
-            var frameImg = frame.GetComponent<Image>();
-            var fr = KitLayoutMath.InAncestor(frame, anchor);
-            var pr = KitLayoutMath.InAncestor(pages, anchor);
-            var tr = titleRT ? KitLayoutMath.InAncestor(titleRT, anchor) : new Rect(fr.center.x - 300f, fr.yMax - 90f, 600f, 70f);
-            var cr = closeRT ? KitLayoutMath.InAncestor(closeRT, anchor) : new Rect(fr.center.x - 120f, fr.yMin + 30f, 240f, 80f);
-            float side = pr.xMin - fr.xMin, sideR = fr.xMax - pr.xMax;   // the art's inner box, as the window's pages sit in it
-            float mid = (side - sideR) / 2f;   // the inner box's middle, from the panel's
-            float titleFromTop = fr.yMax - tr.center.y;   // the window's own: the art below is drawn at the window's size
-            float w = Mathf.Min(fr.width, 1100f);
-            float inner = w - side - sideR;
-            float btnW = Mathf.Clamp(cr.width, 200f, 300f), btnH = Mathf.Clamp(cr.height, 60f, 100f);
+            var art = AskArt();
+            var cr = closeRT ? KitLayoutMath.InAncestor(closeRT, anchor) : new Rect(0f, 0f, 240f, 80f);
+            float btnW = Mathf.Clamp(cr.width, 200f, 280f), btnH = Mathf.Clamp(cr.height, 60f, 90f);
 
             askRoot = new GameObject("Kit confirm" + ButtonCloner.Suffix, typeof(RectTransform));
             askRoot.layer = anchor.gameObject.layer;
@@ -82,83 +74,120 @@ namespace ModdingToolkit
 
             var panel = KitText.NewUI("Panel", dim);
             panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(0.5f, 0.5f);
+            var fr = KitLayoutMath.InAncestor(frame, anchor);
+            panel.anchoredPosition = fr.center - anchor.rect.center;
             var pimg = panel.gameObject.AddComponent<Image>();
-            if (frameImg)
+            Vector4 pad = new Vector4(36f, 30f, 36f, 30f);   // left, bottom, right, top
+            if (art)
             {
-                pimg.sprite = frameImg.sprite; pimg.color = frameImg.color; pimg.material = frameImg.material;
-                pimg.type = frameImg.type; pimg.pixelsPerUnitMultiplier = frameImg.pixelsPerUnitMultiplier;
+                pimg.sprite = art.sprite; pimg.color = art.color; pimg.material = art.material;
+                pimg.type = art.sprite.border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple;
+                pimg.pixelsPerUnitMultiplier = art.pixelsPerUnitMultiplier;
+                float ppu = Mathf.Max(0.01f, pimg.pixelsPerUnit * Mathf.Max(0.01f, pimg.pixelsPerUnitMultiplier));
+                var b = art.sprite.border / ppu;
+                pad = new Vector4(b.x + 24f, b.y + 22f, b.z + 24f, b.w + 18f);
+            }
+            else
+            {
+                pimg.color = PageGold;
+                var o = panel.gameObject.AddComponent<Outline>();
+                o.effectColor = new Color(0.3f, 0.16f, 0.01f, 1f); o.effectDistance = new Vector2(4f, -4f);
             }
             pimg.raycastTarget = true;
-            // The art's fixed top and bottom (sliced borders): the panel stays taller than both, or Unity squeezes them and
-            // the title plate and the tab strip no longer sit where the window's do.
-            float ppu = Mathf.Max(0.01f, pimg.pixelsPerUnit * Mathf.Max(0.01f, pimg.pixelsPerUnitMultiplier));
-            var border = pimg.sprite ? pimg.sprite.border : Vector4.zero;
-            float artTop = border.w / ppu, artBottom = border.y / ppu;
-            float stripBottom = Mathf.Max(stripBottom0, 60f);   // the art's tab strip ends here (the window's page top as built)
 
-            var body = KitText.NewText("Body", panel, text, KitLayout.NoteSize + 4f, KitLayout.Ink, TextAlignmentOptions.Midline, Style);
-            float bodyH = Mathf.Max(40f, body.GetPreferredValues(text, inner - 80f, 0f).y);
-            float bottomPad = Mathf.Max(artBottom, 50f);   // under the buttons: the art's bottom border
-            float h = Mathf.Max(stripBottom + 24f + bodyH + 24f + btnH + 24f + bottomPad, artTop + artBottom + 20f);
-            panel.sizeDelta = new Vector2(w, h);
-            panel.anchoredPosition = new Vector2(fr.center.x, fr.center.y) - anchor.rect.center;
+            var v = panel.gameObject.AddComponent<VerticalLayoutGroup>();
+            v.padding = new RectOffset(Mathf.RoundToInt(pad.x), Mathf.RoundToInt(pad.z), Mathf.RoundToInt(pad.w), Mathf.RoundToInt(pad.y));
+            v.spacing = 18f;
+            v.childAlignment = TextAnchor.UpperCenter;
+            v.childControlWidth = v.childControlHeight = true;
+            v.childForceExpandWidth = true; v.childForceExpandHeight = false;
+            var fit = panel.gameObject.AddComponent<ContentSizeFitter>();
+            fit.horizontalFit = fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            // The strip under the title plate is for tabs: covered in the page's gold, under the inner box's outline.
-            var cover = KitText.NewUI("Strip cover", panel);
-            cover.anchorMin = new Vector2(0f, 1f); cover.anchorMax = Vector2.one; cover.pivot = new Vector2(0.5f, 1f);
-            cover.offsetMin = new Vector2(side + 8f, -stripBottom - 2f);   // inside the box's side outlines
-            cover.offsetMax = new Vector2(-sideR - 8f, -Mathf.Max(0f, stripBottom - FrameStripHeight));
-            var cimg = cover.gameObject.AddComponent<Image>();
-            cimg.color = PageGold * (frameImg ? frameImg.color : Color.white);
-            cimg.raycastTarget = false;
-
-            var brt = body.rectTransform;
-            brt.anchorMin = new Vector2(0f, 1f); brt.anchorMax = Vector2.one; brt.pivot = new Vector2(0.5f, 1f);
-            brt.offsetMin = new Vector2(side + 40f, -(stripBottom + 24f + bodyH));
-            brt.offsetMax = new Vector2(-(sideR + 40f), -(stripBottom + 24f));
+            // The width: the question's own line, between the minimum and the window's width; longer ones wrap.
+            var body = KitText.NewText("Body", panel, text, KitLayout.NoteSize + 4f, KitLayout.Ink, TextAlignmentOptions.Top, Style);
+            body.enableWordWrapping = true;
+            float maxInner = Mathf.Min(fr.width, 1100f) - pad.x - pad.z;
+            float inner = Mathf.Clamp(body.GetPreferredValues(text).x + 20f, Mathf.Max(AskMinWidth - pad.x - pad.z, 2f * btnW + 60f), Mathf.Max(maxInner, 2f * btnW + 60f));
 
             if (titleText)
             {
                 var t = UnityEngine.Object.Instantiate(titleText.gameObject, panel, false);
                 t.name = "Title";
                 foreach (var f in t.GetComponents<ContentSizeFitter>()) UnityEngine.Object.DestroyImmediate(f);
-                var trt = (RectTransform)t.transform;
-                trt.anchorMin = trt.anchorMax = new Vector2(0.5f, 1f);
-                trt.pivot = new Vector2(0.5f, 0.5f);
-                trt.sizeDelta = new Vector2(Mathf.Min(tr.width, inner), tr.height);
-                trt.anchoredPosition = new Vector2(mid, -titleFromTop);   // on the art's plate, over the inner box's middle
+                t.transform.SetAsFirstSibling();
                 var tmp = t.GetComponent<TMP_Text>();
                 if (tmp)
                 {
                     tmp.text = title; tmp.raycastTarget = false;
-                    tmp.enableWordWrapping = false;
-                    tmp.enableAutoSizing = true; tmp.fontSizeMin = 18f; tmp.fontSizeMax = Mathf.Max(20f, titleText.fontSize);
+                    tmp.enableWordWrapping = true; tmp.enableAutoSizing = false;
+                    tmp.alignment = TextAlignmentOptions.Center;
                 }
+                var tle = t.AddComponent<LayoutElement>();
+                tle.preferredWidth = inner;
             }
+            body.gameObject.AddComponent<LayoutElement>().preferredWidth = inner;
 
             var row = KitText.NewUI("Buttons", panel);
-            row.anchorMin = row.anchorMax = new Vector2(0.5f, 1f);
-            row.pivot = new Vector2(0.5f, 1f);
-            row.sizeDelta = new Vector2(2f * btnW + 40f, btnH);
-            row.anchoredPosition = new Vector2(mid, -(stripBottom + 24f + bodyH + 24f));
             var hl = row.gameObject.AddComponent<HorizontalLayoutGroup>();
             hl.spacing = 40f;
             hl.childAlignment = TextAnchor.MiddleCenter;
             hl.childControlWidth = hl.childControlHeight = true;
             hl.childForceExpandWidth = hl.childForceExpandHeight = false;
+            var rle = row.gameObject.AddComponent<LayoutElement>();
+            rle.preferredWidth = inner; rle.minHeight = rle.preferredHeight = btnH + 6f;
             askYes = AskButton(row, "Yes", btnW, btnH, () => AskClicked(true));
             askCancel = AskButton(row, "Cancel", btnW, btnH, () => AskClicked(false));
             askYes.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnRight = askCancel };
             askCancel.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnLeft = askYes };
 
             dim.SetAsLastSibling();
-            LayoutRebuilder.ForceRebuildLayoutImmediate(row);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(panel);
+            askPanel = panel;
+            AskArtName = art && art.sprite ? art.sprite.name : "none";
         }
 
-        private static readonly Color PageGold = new Color(0.855f, 0.631f, 0.118f, 1f);   // the frame art's page gold (1.2's options_background)
+        private RectTransform askPanel;
 
-        /// <summary>From the frame's top to its page's top as built: where the frame art's tab strip ends (window units).</summary>
-        private float stripBottom0;
+        /// <summary>The question's box and the window's frame, "w h of w h" in window units, for the test seam; null without a question.</summary>
+        internal string ConfirmBox
+        {
+            get
+            {
+                if (!askRoot || !askPanel || !frame) return null;
+                var a = askPanel.rect; var f = frame.rect;
+                return string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0} {1:0} of {2:0} {3:0}", a.width, a.height, f.width, f.height);
+            }
+        }
+
+        /// <summary>The question's width at least (window units): short questions don't look cramped.</summary>
+        private const float AskMinWidth = 720f;
+
+        /// <summary>The art the question's box used (the sprite's name), for the test seam.</summary>
+        internal string AskArtName { get; private set; }
+
+        /// <summary>The save slot picker's frame (the game's main-menu panel art, no mascot): its largest sliced image, or null.</summary>
+        private static Image AskArt()
+        {
+            try
+            {
+                UISaveSlotSelector sel = null;
+                foreach (var s in Resources.FindObjectsOfTypeAll<UISaveSlotSelector>())
+                    if (s && (sel == null || (s.gameObject.scene.IsValid() && !sel.gameObject.scene.IsValid()))) sel = s;
+                if (!sel) return null;
+                Image best = null; float area = 0f;
+                foreach (var img in sel.GetComponentsInChildren<Image>(true))
+                {
+                    if (!img || !img.sprite || img.type != Image.Type.Sliced || img.GetComponentInParent<Button>(true)) continue;
+                    var r = img.rectTransform.rect;
+                    if (r.width * r.height > area) { area = r.width * r.height; best = img; }
+                }
+                return best;
+            }
+            catch (Exception) { return null; }
+        }
+
+        private static readonly Color PageGold = new Color(0.855f, 0.631f, 0.118f, 1f);   // the game's panel gold, when the picker's art isn't there
 
         /// <summary>The window's page under the pages (the "Rows" copy of the Options page), or null.</summary>
         private RectTransform RowsPage()
@@ -244,6 +273,71 @@ namespace ModdingToolkit
         {
             if (askRow != null) { var a = askAnswer; askAnswer = null; askRow = null; a?.Invoke(false); }
             askRoot = null;
+        }
+
+        // =====================================================================================================
+        // the main menu's canvases: the window above the menus, under the game's prompts
+        // =====================================================================================================
+
+        /// <summary>
+        /// A main-menu window's sorting order: above every other screen canvas the main menu shows, and under the ones
+        /// that must come over it (<see cref="OverUs"/>): just under the lowest of those (49 on 1.2).
+        /// </summary>
+        internal static int MainMenuOrder(Canvas ours)
+        {
+            int top = int.MinValue, low = int.MaxValue;
+            try
+            {
+                foreach (var c in RootCanvases())
+                {
+                    if (c == ours || IsKit(c)) continue;
+                    if (c.renderMode != RenderMode.ScreenSpaceOverlay) continue;   // camera and world canvases draw under the overlay
+                    if (OverUs(c)) low = Math.Min(low, c.sortingOrder);
+                    else top = Math.Max(top, c.sortingOrder);
+                }
+            }
+            catch (Exception) { return 1001; }
+            int order = Math.Max(1001, top == int.MinValue ? 1001 : top + 1);
+            if (low != int.MaxValue && order >= low)
+            {
+                if (low - 1 > top) order = low - 1;
+                else Once("canvas order", $"Kit window: the main menu has a canvas at {top} and the game's prompts at {low}; the window goes above the menus at {order}.");
+            }
+            return order;
+        }
+
+        internal static List<Canvas> RootCanvases()
+        {
+            var list = new List<Canvas>();
+            foreach (var c in UnityEngine.Object.FindObjectsOfType<Canvas>())
+                if (c && c.isRootCanvas && c.isActiveAndEnabled) list.Add(c);
+            return list;
+        }
+
+        internal static bool IsKit(Canvas c) => c && c.name.EndsWith(ButtonCloner.Suffix, StringComparison.Ordinal);
+
+        /// <summary>
+        /// The game's canvases that show over a main-menu window: its prompts (and the shared keyboard), the save slot
+        /// picker, the constant overlay (the join hints, the saving icon) and the loading screen. On 1.2 they sort at 50,
+        /// 60, 100 and 30000; the main menu itself is a camera canvas, under every overlay.
+        /// </summary>
+        internal static bool OverUs(Canvas c) =>
+            c && (c.GetComponentInChildren<UIPromptsCanvas>(true) || c.GetComponentInChildren<UIKeyboardPrompt>(true) || c.GetComponentInChildren<UISaveSystemCanvas>(true)
+                || c.GetComponentInChildren<UIConstantCanvas>(true) || c.GetComponentInChildren<UILoadingCanvas>(true));
+
+        /// <summary>The root canvases as drawn, for the test seam: "name mode order" each, "over" for <see cref="OverUs"/>, "kit" for other kit windows.</summary>
+        internal string CanvasesText()
+        {
+            var own = root ? root.GetComponentInParent<Canvas>() : null;
+            own = own ? own.rootCanvas : null;
+            var parts = new List<string>();
+            foreach (var c in RootCanvases())
+            {
+                string mode = c.renderMode == RenderMode.ScreenSpaceOverlay ? "overlay" : c.renderMode == RenderMode.ScreenSpaceCamera ? "camera" : "world";
+                string tag = c == own ? " ours" : IsKit(c) ? " kit" : OverUs(c) ? " over" : "";
+                parts.Add($"{c.name.Replace(";", ",")}|{mode}|{c.sortingOrder}{tag}");
+            }
+            return string.Join("; ", parts.ToArray());
         }
 
         // =====================================================================================================
