@@ -25,7 +25,12 @@ printf '%s\n' "$errs" | sed 's/ \[.*//' | head -100
 # The self-test kit, if this tree has it: its csproj builds against the real DLLs as they are with StrictGameDir.
 kn=0
 if [ -f "$repo/src/ModdingToolkit.Testing/ModdingToolkit.Testing.csproj" ]; then
-  kout=$(cd "$repo" && dotnet build src/ModdingToolkit.Testing/ModdingToolkit.Testing.csproj -c Release -o "$tmp/kit-out" -p:StrictGameDir="$GAME_REF_COPY" 2>&1 || true)
+  # One framework per build and output folder: with a shared -o, the two frameworks' toolkit DLLs overwrite each other
+  # and the kit compiles against the wrong one (CS0012 BasePlugin, ~200 errors on some runs).
+  kout=""
+  for f in net472 net6.0; do
+    kout+=$(cd "$repo" && dotnet build src/ModdingToolkit.Testing/ModdingToolkit.Testing.csproj -c Release -f $f -o "$tmp/kit-out/$f" -p:StrictGameDir="$GAME_REF_COPY" 2>&1 || true)$'\n'
+  done
   kerrs=$(printf '%s\n' "$kout" | grep -E 'error CS|error MSB|error NU' | sed "s|$repo/||" | sort -u || true)
   kn=$(printf '%s' "$kerrs" | grep -c . || true)
   echo "self-test kit, non-public game members used: $kn"
