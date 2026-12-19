@@ -61,10 +61,16 @@ namespace ModdingToolkit
     internal sealed class KitListState
     {
         internal readonly RowSpec List;
-        /// <summary>Which list of the page this is (its search is kept per page and per list, across builds and sub-pages).</summary>
+        /// <summary>
+        /// Which list of the page this is, grids not counted (they have no search), -1 for a grid: its search is kept per
+        /// page and per list, across builds and sub-pages. A list counts while it has no field too (and drops its saved
+        /// search then), so the lists after it keep theirs.
+        /// </summary>
         internal readonly int Ordinal;
-        /// <summary>The search; null until the body read the page's saved one.</summary>
+        /// <summary>The search; null until the body read the page's saved one. "" for a list without a search field.</summary>
         internal string Query;
+        /// <summary>The list shows a search field this build (a grid, Search false, or a short list don't).</summary>
+        internal bool Searchable;
         internal ListBodyView Body;
         /// <summary>The items' value slot width (ItemRowView.ValueSlot), worked out once per build; -1 until then.</summary>
         internal float Slot = -1f;
@@ -106,7 +112,7 @@ namespace ModdingToolkit
         private readonly HashSet<int> bound = new HashSet<int>();
         private NoteView none;
         private int want = -1;                                          // an item asked for: drawn even out of view
-        private float lastPos = float.NaN, lastView = -1f, lastWidth = -1f;
+        private float lastPos = float.NaN, lastView = -1f, lastWidth = -1f, lastTop = float.NaN;
         private GameObject lastSel;
         private bool lastNarrow;
 
@@ -191,7 +197,7 @@ namespace ModdingToolkit
             }
         }
 
-        /// <summary>The search changed: filter, drop the rows of items it hides, size the spacer, back to the top, draw.</summary>
+        /// <summary>The search changed: filter, drop the rows of items it hides, size the spacer, keep the search field in view, draw.</summary>
         internal void QueryChanged()
         {
             if (!Root || Spec == null || Spec.Expired || state == null || state.Body != this) return;
@@ -207,9 +213,8 @@ namespace ModdingToolkit
             }
             want = -1;
             Resize();
-            var content = Host.Content;
-            if (content) content.anchoredPosition = new Vector2(content.anchoredPosition.x, 0f);
             Host.Relayout();
+            Host.KeepSearchInView(state);
             Sync(true);
             Host.Relink();
         }
@@ -279,9 +284,12 @@ namespace ModdingToolkit
             float viewH = scroll && scroll.viewport ? scroll.viewport.rect.height : 0f;
             float width = Root.rect.width;
             bool narrow = Host.Narrow;
-            if (!force && pos == lastPos && viewH == lastView && sel == lastSel && Mathf.Abs(width - lastWidth) < 0.5f && narrow == lastNarrow) return false;
+            // Where the list starts in the rows: a row above it that grows or shrinks moves which items are in view.
+            float spacerTop = content && shown.Count > KitList.RealAll ? SpacerTop(content) : 0f;
+            if (!force && pos == lastPos && viewH == lastView && sel == lastSel && Mathf.Abs(width - lastWidth) < 0.5f && narrow == lastNarrow
+                && Mathf.Abs(spacerTop - lastTop) < 0.5f) return false;
             bool widthChanged = Mathf.Abs(width - lastWidth) >= 0.5f || narrow != lastNarrow;
-            lastPos = pos; lastView = viewH; lastSel = sel; lastWidth = width; lastNarrow = narrow;
+            lastPos = pos; lastView = viewH; lastSel = sel; lastWidth = width; lastNarrow = narrow; lastTop = spacerTop;
             bool colsChanged = grid && FitColumns() != cols;
             if (colsChanged) { Resize(); Host.Relayout(); }
             int count = shown.Count;
@@ -295,7 +303,7 @@ namespace ModdingToolkit
             else
             {
                 float rowH = LineHeight;
-                float top = content ? SpacerTop(content) : 0f;
+                float top = spacerTop;
                 if (viewH < 1f) viewH = 1200f;
                 int lines = Lines;
                 int a = Mathf.FloorToInt((pos - top - (grid ? KitList.GridPad : 0f)) / rowH) - KitList.Spare;

@@ -57,7 +57,8 @@ namespace ModdingToolkit
                     var rp = pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
                     return rp != null && YDown(rp);
                 }
-                foreach (var p in Rewired.ReInput.players.Players) if (p != null && YDown(p)) return true;
+                var players = Rewired.ReInput.players.Players;
+                for (int i = 0; i < players.Count; i++) if (players[i] != null && YDown(players[i])) return true;
             }
             catch { }
             return false;
@@ -65,15 +66,20 @@ namespace ModdingToolkit
 
         private static bool YDown(Rewired.Player p)
         {
-            foreach (var j in p.controllers.Joysticks)
+            var pads = p.controllers.Joysticks;
+            for (int k = 0; k < pads.Count; k++)
             {
+                var j = pads[k];
                 if (j == null) continue;
                 if (!topButton.TryGetValue(j.id, out int id))
                 {
+                    // By the element's name: the game's Rewired has no gamepad template (IGamepadTemplate) to ask for the top face button.
                     id = -1;
-                    foreach (var e in j.ButtonElementIdentifiers)
-                        if (e != null && (e.name == "Y" || e.name == "Triangle" || e.name == "Y Button")) { id = e.id; break; }
+                    var els = j.ButtonElementIdentifiers;
+                    for (int e = 0; e < els.Count; e++)
+                        if (els[e] != null && (els[e].name == "Y" || els[e].name == "Triangle" || els[e].name == "Y Button")) { id = els[e].id; break; }
                     topButton[j.id] = id;
+                    if (id < 0) KitPrefabs.Once("kit pad y " + j.hardwareName, $"Kit: no Y button found on the pad '{j.hardwareName}'; Y won't open a list's search on it (the search row still takes A).");
                 }
                 if (id >= 0 && j.GetButtonDownById(id)) return true;
             }

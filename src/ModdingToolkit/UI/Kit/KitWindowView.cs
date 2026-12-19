@@ -534,7 +534,7 @@ namespace ModdingToolkit
         {
             Layout(false);
             if (shown != null && DrawnNarrow != Narrow) Dirty = true;   // sized after the first draw (split-screen, docked)
-            if (onTop && Window.WantTab >= 0) { int t = Window.WantTab; Window.WantTab = -1; ShowTab(t); }   // not under a prompt
+            if (onTop && !ConfirmBusy && Window.WantTab >= 0) { int t = Window.WantTab; Window.WantTab = -1; ShowTab(t); }   // not under a prompt or the question
             if (onTop)
             {
                 var sel = Selected;

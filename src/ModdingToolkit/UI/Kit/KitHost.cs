@@ -45,13 +45,23 @@ namespace ModdingToolkit
 
         /// <summary>The page showing's list searches by list (set by the host before each build): kept across its builds and sub-pages.</summary>
         internal Dictionary<int, string> PageQueries;
-        internal string SavedQuery(int ordinal) => PageQueries != null && PageQueries.TryGetValue(ordinal, out var q) ? q : null;
-        internal void SaveQuery(int ordinal, string q) { if (PageQueries != null) PageQueries[ordinal] = q ?? ""; }
+        /// <summary>The page showing, as an identity (its saved searches live as long as it): custom blocks are kept per page.</summary>
+        internal object PageIdentity => PageQueries;
+        internal string SavedQuery(int ordinal) => ordinal >= 0 && PageQueries != null && PageQueries.TryGetValue(ordinal, out var q) ? q : null;
+        internal void SaveQuery(int ordinal, string q) { if (ordinal >= 0 && PageQueries != null) PageQueries[ordinal] = q ?? ""; }
 
         /// <summary>Lays the page out again (a list's body changed its height).</summary>
         internal void Relayout() { if (HasPage) LayoutPage(); }
         /// <summary>Links the navigation again (a list's body drew other rows).</summary>
-        internal void Relink() => LinkNavigation();
+        internal void Relink()
+        {
+            // Only the list's drawn rows changed: custom blocks keep what they collected (their layout didn't move).
+            // Re-setting the other rows' navigation to what it was is free (Selectable ignores an equal value).
+            RelinkingRows = true;
+            try { LinkNavigation(); }
+            finally { RelinkingRows = false; }
+        }
+        internal bool RelinkingRows;
 
         /// <summary>The page's list and grid bodies.</summary>
         internal IEnumerable<ListBodyView> Bodies()
@@ -244,7 +254,13 @@ namespace ModdingToolkit
             try { specs = build(infoLines) ?? new List<RowSpec>(); }
             finally { BuildingHost = outer; }
             // A list's search as the page last had it, before its field and its body draw.
-            foreach (var s in specs) if (s.ListState != null && s.ListState.Query == null) s.ListState.Query = SavedQuery(s.ListState.Ordinal) ?? "";
+            // A list without a field this build drops its saved search: nothing filters it, and no list after inherits it.
+            foreach (var s in specs)
+            {
+                if (s.ListState == null) continue;
+                if (!s.ListState.Searchable) { s.ListState.Query = ""; if (!string.IsNullOrEmpty(SavedQuery(s.ListState.Ordinal))) SaveQuery(s.ListState.Ordinal, ""); }
+                else if (s.ListState.Query == null) s.ListState.Query = SavedQuery(s.ListState.Ordinal) ?? "";
+            }
             Draw(samePage);
             pendingFocus = null;
         }
@@ -485,6 +501,29 @@ namespace ModdingToolkit
             if (go && !PadActive()) ExecuteEvents.Execute(go, new BaseEventData(EventSystem.current), ExecuteEvents.selectHandler);
         }
 
+        /// <summary>
+        /// After a list's search changed its height: the rows scroll as little as they can with the search field still in
+        /// view (one pinned above the rows needs nothing: the list's top shows).
+        /// </summary>
+        internal void KeepSearchInView(KitListState state)
+        {
+            if (!Content || !rowsScroll || !rowsScroll.viewport) return;
+            Canvas.ForceUpdateCanvases();
+            float viewH = rowsScroll.viewport.rect.height, max = Mathf.Max(0f, Content.rect.height - viewH);
+            float pos = Mathf.Clamp(Content.anchoredPosition.y, 0f, max);
+            RectTransform field = null;
+            foreach (var v in views)
+                if (v.Spec != null && v.Spec.Kind == RowKind.Search && v.Spec.ListState == state && v.Root) { field = v.Root; break; }
+            if (field == null || !field.IsChildOf(Content)) pos = 0f;   // pinned, or none: the list's top
+            else
+            {
+                float top = -Content.InverseTransformPoint(field.TransformPoint(new Vector3(0f, field.rect.yMax, 0f))).y;
+                float bottom = top + field.rect.height;
+                if (top < pos || bottom > pos + viewH) pos = Mathf.Clamp(top - 6f, 0f, max);
+            }
+            Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, pos);
+        }
+
         protected void ScrollIntoView(RectTransform row)
         {
             if (!row || !rowsScroll || !rowsScroll.viewport || !row.IsChildOf(Content)) return;
@@ -553,6 +592,9 @@ namespace ModdingToolkit
 
         /// <summary>Asks <paramref name="s"/>'s Confirm question in the host itself (the main menu, which has no player prompt); false when it can't.</summary>
         protected virtual bool AskHere(RowSpec s, Action<bool> answer) => false;
+
+        /// <summary>The host's own question is up (or just closed): the page's keys (Y's search, tabs) wait.</summary>
+        protected virtual bool Modal => false;
 
         private void Act(RowSpec s, KitRowView view)
         {
@@ -739,7 +781,7 @@ namespace ModdingToolkit
         protected void TickRows(bool onTop)
         {
             SyncLists(false);
-            if (onTop && !KitField.Editing && Time.frameCount - KitField.PadClosedFrame > 1 && KitInput.PadY(Pc)) FocusSearch();
+            if (onTop && !Modal && !KitField.Editing && Time.frameCount - KitField.PadClosedFrame > 1 && KitInput.PadY(Pc)) FocusSearch();
             if (pendingFocus != null)
             {
                 var f = pendingFocus; pendingFocus = null;

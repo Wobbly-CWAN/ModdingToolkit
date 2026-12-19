@@ -230,12 +230,13 @@ namespace ModdingToolkit
         /// <see cref="MenuListItem.Value"/> as a price band at the top (or "Owned" for an owned item with no value), the
         /// badge in the top corner. <paramref name="columns"/> 0 fits as many as the width takes. Arrows and the pad move in
         /// two directions. A press works as on a list item (Locked does nothing, Checked flips, SubPage opens, then
-        /// <paramref name="onPick"/>). Long grids recycle their lines as lists do.
+        /// <paramref name="onPick"/>). Long grids recycle their lines as lists do. <paramref name="options"/>: the
+        /// <see cref="MenuListOptions.Empty"/> line; a grid has no search field and no column header yet (Search and Columns are ignored).
         /// </summary>
-        public MenuRow AddGrid(IList<MenuListItem> items, Action<MenuListItem> onPick, int columns = 0)
+        public MenuRow AddGrid(IList<MenuListItem> items, Action<MenuListItem> onPick, int columns = 0, MenuListOptions options = null)
             => Add(new RowSpec(this, RowKind.Grid)
             {
-                Label = "", Items = items != null ? new List<MenuListItem>(items) : new List<MenuListItem>(), OnPick = onPick, ListOptions = new MenuListOptions { Search = false },
+                Label = "", Items = items != null ? new List<MenuListItem>(items) : new List<MenuListItem>(), OnPick = onPick, ListOptions = options ?? new MenuListOptions { Search = false },
                 GridColumns = Math.Max(0, columns),
             });
 

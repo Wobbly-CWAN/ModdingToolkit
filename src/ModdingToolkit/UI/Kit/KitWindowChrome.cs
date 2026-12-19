@@ -27,6 +27,7 @@ namespace ModdingToolkit
         /// <summary>The window's own Yes / Cancel question is up (the main menu), or closed this frame or the last.</summary>
         internal bool ConfirmOpen => askRoot;
         private bool ConfirmBusy => askRoot || Time.frameCount - askClosedFrame <= 1;
+        protected override bool Modal => ConfirmBusy;
         internal string ConfirmText => askRoot ? askText : null;
         internal Button ConfirmYes => askRoot ? askYes : null;
         internal Button ConfirmCancel => askRoot ? askCancel : null;

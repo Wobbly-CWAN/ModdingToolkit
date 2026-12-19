@@ -32,7 +32,7 @@ namespace ModdingToolkit
         {
             var rows = new List<RowSpec>();
             bool leading = true;
-            int lists = 0;
+            int lists = 0, plain = 0;   // every list and grid (the bodies' reuse); the lists alone (their saved searches: grids have none)
             foreach (var r in asked)
             {
                 if (r == null) continue;
@@ -43,7 +43,7 @@ namespace ModdingToolkit
                     r.Kind = RowKind.Note;
                 }
                 leading = false;
-                if (r.Kind == RowKind.List || r.Kind == RowKind.Grid) { Expand(r, rows, lists++); continue; }
+                if (r.Kind == RowKind.List || r.Kind == RowKind.Grid) { Expand(r, rows, lists++, r.Kind == RowKind.Grid ? -1 : plain++); continue; }
                 if (r.Kind == RowKind.Search) r.Pinned = rows.Count == 0;
                 rows.Add(r);
             }
@@ -56,7 +56,7 @@ namespace ModdingToolkit
         /// draws the items (KitList.cs: all of them up to <see cref="KitList.RealAll"/>, else the ones in view, reused as it
         /// scrolls); or its Empty line. A grid is a body of cells. The list's own spec isn't drawn; its handle reaches the items.
         /// </summary>
-        private static void Expand(RowSpec list, List<RowSpec> rows, int ordinal)
+        private static void Expand(RowSpec list, List<RowSpec> rows, int ordinal, int searchOrdinal)
         {
             var items = list.Items ?? (list.Items = new List<MenuListItem>());
             items.RemoveAll(it => it == null);
@@ -67,9 +67,11 @@ namespace ModdingToolkit
                 rows.Add(new RowSpec(list.Owner, RowKind.Note) { Label = list.ListOptions?.Empty ?? "Nothing here.", ListSpec = list });
                 return;
             }
-            var state = new KitListState(list, ordinal);
+            bool search = !grid && (list.ListOptions?.Search ?? items.Count >= KitList.SearchFrom);
+            var state = new KitListState(list, searchOrdinal) { Searchable = search };
+            if (!search) state.Query = "";   // no field: no filter (the host clears the page's saved one too)
             list.ListState = state;
-            if (!grid && (list.ListOptions?.Search ?? items.Count >= KitList.SearchFrom))
+            if (search)
                 rows.Add(new RowSpec(list.Owner, RowKind.Search)
                 {
                     Label = KitList.SearchLabel, ListSpec = list, ListState = state, Pinned = rows.Count == 0, Enabled = list.Enabled,

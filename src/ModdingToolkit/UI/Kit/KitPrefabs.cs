@@ -178,11 +178,22 @@ namespace ModdingToolkit
         private static AccessTools.FieldRef<UIPlayerBasedSandBoxMenuCanvas, UIPlayerBasedSandBoxIconMenu> canvasIconMenu;
         private static AccessTools.FieldRef<UIPlayerBasedSandBoxIconMenu, UIPlayerBasedSandBoxIconMenuButton> iconButtonPrefab;
         private static bool iconFieldsLooked;
+        private static int iconSearchFrame = -1;
 
         /// <summary>The Sandbox icon grid's button prefab (a grid cell), from the same Sandbox screen prefab; null until it's loaded or when it isn't there.</summary>
         internal static UIPlayerBasedSandBoxIconMenuButton IconButton()
         {
             if (iconButton) return iconButton;
+            // Public path first: the prefab asset itself, loaded with the player prefab that references it (no private read;
+            // the IL2CPP port keeps this). The fields below are the fallback.
+            if (Time.frameCount - iconSearchFrame > 120 || iconSearchFrame < 0)
+            try
+            {
+                iconSearchFrame = Time.frameCount;   // a full object search: not every build while the prefab isn't loaded
+                foreach (var b in Resources.FindObjectsOfTypeAll<UIPlayerBasedSandBoxIconMenuButton>())
+                    if (b && !b.gameObject.scene.IsValid() && b.transform.parent == null) { iconButton = b; return iconButton; }
+            }
+            catch (Exception) { }
             if (!iconFieldsLooked)
             {
                 iconFieldsLooked = true;

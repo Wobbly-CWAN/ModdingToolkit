@@ -15,9 +15,11 @@ namespace ModdingToolkit
     {
         private RectTransform block;            // the mod's RectTransform, made again when the key changes
         private string madeFor;                 // the key the block was made for
+        private object madeOnPage;              // and the page (its host's page identity) and the mod: another page's same key is another block
+        private object madeByOwner;
         private readonly List<Selectable> items = new List<Selectable>();
         private readonly List<List<Selectable>> lines = new List<List<Selectable>>();
-        private readonly HashSet<Selectable> wired = new HashSet<Selectable>();   // navigation the kit set (a mod's own Explicit is left alone)
+        private readonly Dictionary<Selectable, Navigation> wired = new Dictionary<Selectable, Navigation>();   // navigation the kit last set (a mod's own Explicit, set before or after, is left alone)
         private static readonly HashSet<string> logged = new HashSet<string>();
 
         internal override string Drawer => "custom";
@@ -38,12 +40,13 @@ namespace ModdingToolkit
             Spec = s;
             SetHeight(s.CustomHeight);
             string key = s.CustomKey ?? "";
-            if (!block || madeFor != key)
+            object page = Host?.PageIdentity;
+            if (!block || madeFor != key || !ReferenceEquals(madeOnPage, page) || !ReferenceEquals(madeByOwner, s.Owner))
             {
                 if (block) UnityEngine.Object.DestroyImmediate(block.gameObject);
                 block = KitText.NewUI("Custom: " + key, Root);
                 KitText.Stretch(block, 0f, 0f, 0f, 0f);
-                madeFor = key;
+                madeFor = key; madeOnPage = page; madeByOwner = s.Owner;
                 wired.Clear();
                 if (s.CustomCreate != null) Callbacks.Guard(s.Owner, $"custom block '{key}' create", () => s.CustomCreate(block));
                 StripCanvases(s);
@@ -85,6 +88,12 @@ namespace ModdingToolkit
             items.Clear();
             lines.Clear();
             Sel = null;
+            if (wired.Count > 0)
+            {
+                List<Selectable> gone = null;
+                foreach (var k in wired.Keys) if (!k) (gone ?? (gone = new List<Selectable>())).Add(k);
+                if (gone != null) foreach (var k in gone) wired.Remove(k);
+            }
             if (!enabled || !block) return;
             var found = block.GetComponentsInChildren<Selectable>(false);
             var at = new Dictionary<Selectable, Vector2>();
@@ -122,24 +131,28 @@ namespace ModdingToolkit
         internal override void Link(Selectable up, Selectable down)
         {
             // The layout is final now (the host laid the page out first): read the positions again.
-            if (Spec != null) Collect(Spec.Enabled);
+            if (Spec != null && !(Host.RelinkingRows && positions != null)) Collect(Spec.Enabled);
             for (int li = 0; li < lines.Count; li++)
             {
                 var line = lines[li];
                 for (int j = 0; j < line.Count; j++)
                 {
                     var x = line[j];
-                    if (x.navigation.mode == Navigation.Mode.Explicit && !wired.Contains(x)) continue;   // the mod wired it itself
+                    var now = x.navigation;
+                    if (now.mode == Navigation.Mode.Explicit && (!wired.TryGetValue(x, out var mine) || !SameNav(mine, now))) continue;   // the mod wired it itself
                     var nav = new Navigation { mode = Navigation.Mode.Explicit };
                     nav.selectOnLeft = j > 0 ? line[j - 1] : null;
                     nav.selectOnRight = j < line.Count - 1 ? line[j + 1] : null;
                     nav.selectOnUp = li > 0 ? Nearest(lines[li - 1], x) : up;
                     nav.selectOnDown = li < lines.Count - 1 ? Nearest(lines[li + 1], x) : down;
                     x.navigation = nav;
-                    wired.Add(x);
+                    wired[x] = nav;
                 }
             }
         }
+
+        private static bool SameNav(Navigation a, Navigation b) =>
+            a.mode == b.mode && a.selectOnUp == b.selectOnUp && a.selectOnDown == b.selectOnDown && a.selectOnLeft == b.selectOnLeft && a.selectOnRight == b.selectOnRight;
 
         private Selectable Nearest(List<Selectable> line, Selectable from)
         {
