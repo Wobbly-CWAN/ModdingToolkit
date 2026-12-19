@@ -21,6 +21,13 @@ namespace ModdingToolkit
         /// <summary>Something holds the keyboard now.</summary>
         internal static bool Held => Owners.Count > 0;
 
+        /// <summary>For the test seam: who holds it and what this class has switched off; "" when nothing.</summary>
+        internal static string Describe()
+        {
+            if (Owners.Count == 0 && !keyboardOff && !mouseOff) return "";
+            return $"keyboard hold: {Owners.Count} owner(s){(Owners.Values.Any(m => m) ? " with the mouse" : "")}, off by the toolkit: keyboard {keyboardOff}, mouse {mouseOff}";
+        }
+
         /// <summary>Holds the keyboard (and the mouse) for <paramref name="owner"/>. Call it every frame while holding: the game may switch a controller back on.</summary>
         internal static void Take(object owner, bool mouse)
         {

@@ -55,6 +55,8 @@ namespace ModdingToolkit
         /// <summary>A Tab menu's group as it was before the first window over it muted it.</summary>
         private sealed class Mute { internal float Alpha; internal bool Interactable, Blocks; }
         private static readonly Dictionary<CanvasGroup, Mute> mutes = new Dictionary<CanvasGroup, Mute>();
+        /// <summary>Tab menus muted under windows now (the test seam).</summary>
+        internal static int MuteCount => mutes.Count;
 
         internal int TabIndex { get; private set; }
         internal LoadScene OpenedScene;

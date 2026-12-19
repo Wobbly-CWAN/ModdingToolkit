@@ -14,6 +14,7 @@ namespace ToolkitSelfTest
         {
             if (Auto.Value) return;
             Reg("ModMenu.Add (hands-on windows)", () => ModMenu.Add(this, HandsOnEntry, BuildHandsOnPage047));
+            StartInputWatch047();   // SelfTestInput047.cs: logs what decides mouse and keyboard input as it changes; F12 dumps it
         }
 
         private void BuildHandsOnPage047(MenuPage p)

@@ -234,6 +234,47 @@ namespace ModdingToolkit
 
         internal static int CanvasesStripped => CustomRowView.StrippedCount;
 
+        /// <summary>
+        /// Everything of the toolkit's that takes or holds mouse and keyboard input now, "; "-separated: the keyboard hold, the
+        /// kit's keys, a kit field, ModNotify's input line, the console, the Mods window, open kit windows, the window the keys
+        /// drive, muted Tab menus. "" when nothing does.
+        /// </summary>
+        internal static string InputCapture()
+        {
+            var parts = new List<string>();
+            string hold = KeyboardHold.Describe();
+            if (hold.Length > 0) parts.Add(hold);
+            if (KitKeys.Holding) parts.Add("kit keys hold the keyboard");
+            if (KitField.Editing)
+            {
+                var host = KitField.EditingHost as KitWindowView;
+                parts.Add($"kit field '{KitField.EditingSpec?.Label}' typing ({(KitField.Typing ? "keys" : "on-screen keyboard")}) in {(host != null ? "window '" + host.Window.Title + "'" : "the Tab menu")}");
+            }
+            if (NotifyInput.IsOpen) parts.Add("ModNotify input line open");
+            if (ConsoleFeature.InputCaptured) parts.Add("console window open");
+            if (SettingsFeature.WindowShowing) parts.Add("Mods window open");
+            string windows = OpenWindows();
+            if (windows.Length > 0) parts.Add("kit windows: " + windows);
+            var keys = KitWindows.KeysHost as KitWindowView;
+            if (keys != null) parts.Add($"keys drive window '{keys.Window.Title}'");
+            if (KitWindowView.MuteCount > 0) parts.Add($"{KitWindowView.MuteCount} Tab menu(s) muted");
+            return string.Join("; ", parts);
+        }
+
+        /// <summary>The open kit windows, bottom to top: "title [main menu|player N, objects gone, asking]", ", "-separated; "" when none.</summary>
+        internal static string OpenWindows()
+        {
+            var parts = new List<string>();
+            foreach (var w in KitWindows.Open)
+            {
+                var v = w.View;
+                string where = v == null ? "no view" : v.MainMenu ? "main menu" : "player " + (v.Pc ? v.Pc.GetLocalPlayerid() + 1 : 0);
+                string state = v == null ? "" : (v.Destroyed ? ", objects gone" : !v.Alive ? ", hidden" : "") + (v.ConfirmOpen ? ", asking" : "");
+                parts.Add($"{w.Title} [{where}{(w.Active ? "" : ", ended")}{state}]");
+            }
+            return string.Join(", ", parts);
+        }
+
         // ---- the custom game window ----
 
         internal static bool HostButtonShown => HostSetupFeature.Available && HostSetupGame.ButtonObject;

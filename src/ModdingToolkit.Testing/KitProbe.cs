@@ -243,6 +243,16 @@ namespace ModdingToolkit.Testing
         /// <summary>The selected object of the top window's player (null: the main menu's), for checks inside custom blocks.</summary>
         public static GameObject Selected(ModPlayer player) => KitWindowProbe.Selected(player);
 
+        /// <summary>
+        /// Everything of the toolkit's that takes or holds mouse and keyboard input now, "; "-separated (the keyboard hold, the
+        /// kit's keys, a kit field, ModNotify's input line, the console, the Mods window, open kit windows, the window the keys
+        /// drive, muted Tab menus). "" when nothing does: the game has its mouse and keyboard back.
+        /// </summary>
+        public static string InputCapture => KitWindowProbe.InputCapture();
+
+        /// <summary>The open kit windows, bottom to top, "title [main menu|player N, ...]", ", "-separated; "" when none.</summary>
+        public static string OpenWindows => KitWindowProbe.OpenWindows();
+
         /// <summary>True when the World page shows the "Custom Game" button (some mod added a ModHostSetup section).</summary>
         public static bool HostSetupButtonShown => KitWindowProbe.HostButtonShown;
 
