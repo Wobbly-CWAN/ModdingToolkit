@@ -298,6 +298,31 @@ namespace ToolkitSelfTest
 
         // ---- split-screen ----
 
+        /// <summary>Moves a joined local player beside player 1 when the game spawned them far off (player 2's spawn spot comes
+        /// from the save, and a hosted session earlier in the run can leave it anywhere), so an icon near player 1 is on both
+        /// minimaps.</summary>
+        private IEnumerator BesidePlayer1(PlayerController pc1, PlayerController pc2, string what)
+        {
+            float d = Vector3.Distance(pc1.GetPlayerTransform().position, pc2.GetPlayerTransform().position);
+            if (d < 30f) yield break;
+            if (!MovePlayer(pc2, pc1.GetPlayerTransform().position + Vector3.right * 3f + Vector3.up)) { Info($"{what}: player 2 is {d:F0} m away and couldn't be moved"); yield break; }
+            Info($"{what}: player 2 spawned {d:F0} m away; moved beside player 1");
+            yield return new WaitForSecondsRealtime(1f);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static bool MovePlayer(PlayerController pc, Vector3 at) { try { return MovePlayerCore(pc, at); } catch (Exception) { return false; } }
+
+        // Its own method: a game version without SetPlayerPosition fails at JIT here, inside MovePlayer's try.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static bool MovePlayerCore(PlayerController pc, Vector3 at)
+        {
+            var ch = pc.GetPlayerCharacter();
+            if (!ch) return false;
+            ch.SetPlayerPosition(at);
+            return true;
+        }
+
         private IEnumerator MapSplitChecks043()
         {
             if (!ModMap.Available) yield break;
@@ -315,6 +340,7 @@ namespace ToolkitSelfTest
             yield return JoinLocalPlayer(joined);
             if (!joined.Ok || LastJoined == null) { Check("map split: a second local player joins", false); yield break; }
             var pc2 = LastJoined;
+            yield return BesidePlayer1(pc1, pc2, "map split");
             var cams = ModCameras.All.ToList();
             var cam1 = cams.FirstOrDefault(c => c.Player != null && c.Player.Equals(p1))?.Camera;
             var p2 = Net.LocalPlayers.FirstOrDefault(p => !p.Equals(p1));

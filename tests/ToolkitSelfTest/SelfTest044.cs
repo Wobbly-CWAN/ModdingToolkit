@@ -225,6 +225,7 @@ namespace ToolkitSelfTest
             yield return JoinLocalPlayer(joined);
             if (!joined.Ok || LastJoined == null) { Check("map entries split: a second local player joins", false); h.Dispose(); yield break; }
             var pc2 = LastJoined;
+            yield return BesidePlayer1(pc1, pc2, "map entries split");
             var p2 = Net.LocalPlayers.FirstOrDefault(p => !p.Equals(p1));
             var cams = ModCameras.All.ToList();
             var cam1 = cams.FirstOrDefault(c => c.Player != null && c.Player.Equals(p1))?.Camera;
