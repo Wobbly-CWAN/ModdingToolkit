@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Builds for Game Pass as well as Steam, and `ModRpc`. Additions only: nothing a mod built on 0.4.7 uses changed.
+
+- **Game Pass:** the toolkit ships a second build for the Xbox PC Game Pass edition (IL2CPP, BepInEx 6), from the same source. Mods build for both with WobblyCWAN.Sdk. On Game Pass a mod's plugin class derives from `ModdingToolkit.UnityPlugin`, which looks like `BaseUnityPlugin` (`Logger`, `Config`, `Info`, `gameObject`, `transform`, `enabled`, `GetComponent<T>`, `StartCoroutine`, `StopCoroutine`, `StopAllCoroutines`, and the Unity messages `Awake`, `Start`, `OnEnable`, `OnDisable`, `Update`, `LateUpdate`, `FixedUpdate`, `OnGUI`, `OnDestroy`, `OnApplicationQuit`).
+- **`ModInterop`:** `ToGuid(this GameGuid)` and `ToGame(this Guid)` convert between the game's Guid and .NET's; on Steam they return their argument.
+- **`BuildFlavour.GamePass`**, and **`GameInfo.UsesEosTransport`**: true on the EOS exe and on Game Pass, which plays over EOS. `IsEos` still means the EOS exe.
+- **`ModRpc`:** guards on the game's RPC handlers, and sending RPCs, with no game type in the signatures.
+  - `ModRpc.Guard<TBehaviour>(handler, before)` runs `before(behaviour, call)` before every RPC that arrives for a `TBehaviour` handler of that name: from a client, from the host, and the host's own calls. Returning false drops the call. Guards on one handler run in the order they were added, each reading the request from its start, and stop at the first that drops; one that throws counts as allow and is logged once. `Guard` returns false (logged once) when the hook isn't available or the handler doesn't exist with the RPC signature, so a mod can report its feature as off.
+  - `ModRpc.Available`, `ModRpc.Current` (the guarded call being handled, or null; nested calls stack), `ModRpc.Send(behaviour, rpc, ModRpcTarget, args)` and `ModRpc.SendTo(behaviour, rpc, connectionId, args)`.
+  - `ModRpcCall`: `Behaviour`, `Handler`, `Rpc`, `SenderId` (the same number as `ModPeer.ConnectionId` and `ModPlayer.ConnectionId`), `SenderName`, `FromHost`, `FromThisMachine`, `SenderPeer`, `GameSender`, `Payload`, `Dropped`, and `After(callback)`, which runs when the call ends (after the handler returns or throws, or once it was dropped), in reverse order.
+  - `ModRpcPayload`: `ReadBoolean`, `ReadByte`, `ReadInt32`, `ReadUInt32`, `ReadPackedUInt32`, `ReadSingle`, `ReadString`, `ReadGuid`, `ReadVector3`, and `GameReader` for any other read. Valid only inside a guard.
+  - `ModRpcTarget`: `All`, `Others`, `Owner`, `Server`, `AllBuffered`, `OthersBuffered`.
+  - A direct C# call to a handler isn't an RPC and doesn't pass the guards; the game makes none to the handlers CWAN mods guard.
+- On Steam the toolkit reads its network messages through a prefix on the game's message dispatch instead of subscribing to its event: the same messages, in the same order, with the same copy.
+
 ## 0.4.7 (2026-12-19)
 
 The Tab menu overhaul (planned as 0.4.6, which wasn't released on its own), mods' own windows, and the custom multiplayer game. No signatures changed: every `ModMenu` and `MenuPage` member from 0.4.5 is still there, and mods built on 0.4.5 draw the new rows without a rebuild. These behaviours did:

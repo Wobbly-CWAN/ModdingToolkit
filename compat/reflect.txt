@@ -112,3 +112,9 @@ Game|UIPlayerBasedPromptCanvas|field|basicPrompt|
 # Achievements/AchievementsFeature.cs, Patch: the token managers by name (Edition.TokenAchievementManagers). Steam lists only
 # SteamAchievementManager; the Game Pass build also tries GameCoreAchievementManager and LiteAchievementManager.
 Game|SteamAchievementManager|method|UpdateAchievementToken|WobblyAchievementToken
+#
+# Net/RpcHook.cs (ModRpc): the hook's target is read from the IL; its fields go through GameField.
+HawkNetworking|HawkNetworking.HawkNetworkObject|field|currentRPCIndex|
+HawkNetworking|HawkNetworking.HawkNetworkObject|field|rpcCallbacks|
+HawkNetworking|HawkNetworking.HawkNetworkObject|field|rpcInfoCache|
+HawkNetworking|HawkNetworking.HawkNetReader|field|m_Buffer|

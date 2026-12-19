@@ -178,6 +178,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.3 map", MapChecks043());
             yield return Guard("0.4.4 map entries and filters", MapEntryChecks044(), 180f);
             yield return Guard("0.4.5 typed messages", TypedChecks045());
+            yield return Guard("0.4.8 ModRpc", RpcChecks048(), 60f);
             yield return Guard("0.4.5 game exceptions keep their trace", TraceChecks045());
             yield return Guard("0.4.5 on-screen text", NotifyChecks045(), 240f);
             yield return Guard("0.4.5 on-screen text, split-screen", NotifySplitChecks045(), 240f);
