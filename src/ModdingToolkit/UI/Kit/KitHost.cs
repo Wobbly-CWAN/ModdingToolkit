@@ -88,6 +88,7 @@ namespace ModdingToolkit
         /// <summary>Each list body draws the rows it needs now (the scroll, the view or the cursor moved); the navigation follows.</summary>
         internal void SyncLists(bool force)
         {
+            FitPinned();
             for (int i = 0; i < views.Count; i++)
             {
                 if (!(views[i] is ListBodyView b) || !b.Root) continue;
@@ -111,6 +112,7 @@ namespace ModdingToolkit
         /// </summary>
         protected float PinRows(RectTransform scrollView, Vector2 svMin, Vector2 svMax, float top)
         {
+            pinned = null;
             var area = band ? band.parent as RectTransform : null;
             if (!area || !scrollView) return top;
             foreach (var v in views)
@@ -118,16 +120,65 @@ namespace ModdingToolkit
                 if (v.Spec == null || !v.Spec.Pinned || !v.Root || !v.Root.gameObject.activeSelf) continue;
                 var rt = v.Root;
                 if (rt.parent != area) rt.SetParent(area, false);
-                float rightInset = rowsScroll && rowsScroll.viewport ? Mathf.Max(0f, scrollView.rect.width - rowsScroll.viewport.rect.width) : KitLayout.RightMargin;
                 rt.anchorMin = new Vector2(scrollView.anchorMin.x, scrollView.anchorMax.y);
                 rt.anchorMax = scrollView.anchorMax;
                 rt.pivot = new Vector2(0.5f, 1f);
                 float h = v.Height;
+                pinned = rt; pinnedView = scrollView; pinnedLeft = svMin.x; pinnedRight = svMax.x;
                 rt.offsetMin = new Vector2(svMin.x, top - h);
-                rt.offsetMax = new Vector2(svMax.x - rightInset, top);
+                rt.offsetMax = new Vector2(svMax.x - RowsInset(scrollView), top);
                 return top - h - 6f;
             }
             return top;
+        }
+
+        private RectTransform pinned, pinnedView;
+        private float pinnedLeft, pinnedRight;
+
+        /// <summary>
+        /// How far the rows' viewport stops short of the scroll view's right edge (the scrollbar). Read from the two rects,
+        /// which can be stale while a window is first sized (a new window, a split-screen view): the difference then runs to
+        /// the scroll view's whole width, and a pinned row drawn that wide inverts out past the window's left edge. So it is
+        /// kept between 0 and the scrollbar's width.
+        /// </summary>
+        private float RowsInset(RectTransform scrollView)
+        {
+            if (!rowsScroll || !rowsScroll.viewport) return KitLayout.RightMargin;
+            var bar = rowsScroll.verticalScrollbar;
+            float most = (bar ? ((RectTransform)bar.transform).rect.width + Mathf.Max(0f, rowsScroll.verticalScrollbarSpacing) : KitLayout.RightMargin) + 1f;
+            float d = scrollView.rect.width - rowsScroll.viewport.rect.width;
+            if ((d > most || d < 0f) && !staleLogged)
+            {
+                staleLogged = true;
+                ModdingToolkitPlugin.LogSource?.LogInfo($"Kit: the rows' viewport isn't sized yet (scroll view {scrollView.rect.width:0}, viewport {rowsScroll.viewport.rect.width:0}); the pinned row takes the scrollbar's inset until it is.");
+            }
+            return Mathf.Clamp(d, 0f, most);
+        }
+        private static bool staleLogged;
+
+        /// <summary>Each tick: the pinned row's width follows the rows' viewport once the window has its size.</summary>
+        private void FitPinned()
+        {
+            if (!pinned || !pinnedView || !rowsScroll || !rowsScroll.viewport || pinned.parent != pinnedView.parent) return;
+            float right = pinnedRight - RowsInset(pinnedView);
+            if (Mathf.Abs(pinned.offsetMax.x - right) > 0.5f || Mathf.Abs(pinned.offsetMin.x - pinnedLeft) > 0.5f)
+            {
+                pinned.offsetMin = new Vector2(pinnedLeft, pinned.offsetMin.y);
+                pinned.offsetMax = new Vector2(right, pinned.offsetMax.y);
+            }
+        }
+
+        /// <summary>A rect on screen in pixels (the test seam's checks).</summary>
+        internal static Rect OnScreen(RectTransform rt)
+        {
+            if (!rt) return default(Rect);
+            var c = new Vector3[4];
+            rt.GetWorldCorners(c);
+            var canvas = rt.GetComponentInParent<Canvas>()?.rootCanvas;
+            Camera camera = canvas && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+            var a = RectTransformUtility.WorldToScreenPoint(camera, c[0]);
+            var b = RectTransformUtility.WorldToScreenPoint(camera, c[2]);
+            return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
         }
         internal IReadOnlyList<string> InfoLines => infoLines;
         internal string HelpText => help && band && band.gameObject.activeSelf ? help.text : "";

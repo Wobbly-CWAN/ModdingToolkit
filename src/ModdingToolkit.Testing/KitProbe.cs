@@ -150,6 +150,9 @@ namespace ModdingToolkit.Testing
         /// <summary>The top window's frame on screen in pixels: "x y width height", or null.</summary>
         public static string Frame(ModPlayer player) => KitWindowProbe.Text(player, "frame");
 
+        /// <summary>The row <paramref name="label"/> of the top window on screen in pixels: "x y width height", or null (0.4.7).</summary>
+        public static string RowRect(ModPlayer player, string label) => KitWindowProbe.Text(player, "rect:" + label);
+
         /// <summary>
         /// The page's list or grid number <paramref name="index"/> (0: the first) in the player's top kit UI (window, else
         /// Tab menu), as drawn (0.4.7): its items, how many its search shows, how many rows are drawn now, whether they

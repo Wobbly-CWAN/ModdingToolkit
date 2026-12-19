@@ -79,6 +79,26 @@ namespace ToolkitSelfTest
             return items.Count(it => words.All(w => new[] { it.Label, it.Value }.Concat(it.Columns).Any(x => x != null && x.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0)));
         }
 
+        private static Rect? ParseRect047b(string s)
+        {
+            var p = s?.Split(' ');
+            if (p == null || p.Length != 4) return null;
+            var f = p.Select(x => float.TryParse(x, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : float.NaN).ToArray();
+            if (f.Any(float.IsNaN)) return null;
+            return new Rect(f[0], f[1], f[2], f[3]);
+        }
+
+        /// <summary>The window's search field lies inside its frame on screen, at a sensible width (not inverted, not stranded).</summary>
+        private bool SearchInFrame047b(ModPlayer p, out string detail)
+        {
+            string fs = KitProbe.Frame(p), ss = KitProbe.RowRect(p, "Search");
+            detail = $"frame {fs}, search {ss}";
+            var f = ParseRect047b(fs); var r = ParseRect047b(ss);
+            if (f == null || r == null) return false;
+            var F = f.Value; var R = r.Value;
+            return R.width > F.width * 0.4f && R.height > 4f && R.xMin >= F.xMin - 2f && R.xMax <= F.xMax + 2f && R.yMin >= F.yMin - 2f && R.yMax <= F.yMax + 2f;
+        }
+
         private IEnumerator Keys047b(int times, KeyCode key)
         {
             for (int i = 0; i < times; i++) { KitProbe.FeedKeys("", key); yield return null; }
@@ -157,6 +177,7 @@ namespace ToolkitSelfTest
                 above = !search.Object.transform.IsChildOf(sr.content) && a[0].y >= b[1].y - 1f;
             }
             Check("list: the search field stays above the scrolling rows", above);
+            Check("list: the search field lies inside the window's frame (a window with tabs)", SearchInFrame047b(p1, out var inside), inside);
             yield return Shot("047b-list-window");
 
             // The cursor through drawn rows: the arrow keys' own path, one item a frame.
@@ -404,6 +425,12 @@ namespace ToolkitSelfTest
                 string.Join(" | ", players.Select(p => KitProbe.List(p)?.ToString() ?? "none")));
             Check("list split: the long lists recycle in every view", players.All(p => KitProbe.List(p)?.Recycles == true));
             Check("list split: every hints line fits", players.All(p => KitProbe.HintsFit(p)));
+            var lists = players.Where((p, i) => i % 2 == 0).ToList();
+            string where = "";
+            bool fine = lists.All(p => { bool ok = SearchInFrame047b(p, out var d); where += d + "; "; return ok; });
+            Check("list split: each list window's search field lies inside its frame (1-tab windows, centred and docked)", fine, where);
+            wins[0].Refresh(); yield return Frames(3);
+            Check("list split: still inside after a Refresh", SearchInFrame047b(players[0], out var again), again);
             yield return Shot("047b-split-4");
             foreach (var x in wins) x.Close();
             yield return Frames(3);

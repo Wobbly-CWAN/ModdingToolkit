@@ -160,6 +160,13 @@ namespace ModdingToolkit
                 }
                 case "editing": return KitField.Editing ? "true" : "false";
             }
+            if (what.StartsWith("rect:", System.StringComparison.Ordinal))
+            {
+                var v = w.ViewLabelled(what.Substring(5));
+                if (v == null || !v.Root) return null;
+                var r = KitHost.OnScreen(v.Root);
+                return $"{r.xMin:0} {r.yMin:0} {r.width:0} {r.height:0}";
+            }
             return null;
         }
 
