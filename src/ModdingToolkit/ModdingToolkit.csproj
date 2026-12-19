@@ -1,4 +1,4 @@
-<Project Sdk="WobblyCWAN.Sdk/0.1.0">
+<Project Sdk="WobblyCWAN.Sdk/0.2.0">
   <!-- Built with WobblyCWAN.Sdk, which brings BepInEx, Unity, the game references and MyPluginInfo (see its README).
        Game references: WobblyLife.GameLibs by default, -p:WobblyLifeDir=<install> for the real DLLs publicized at build
        time, -p:StrictGameDir=<install> for the real DLLs as they are (tools/strict-check.sh). -->
