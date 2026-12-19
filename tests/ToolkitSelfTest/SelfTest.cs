@@ -158,6 +158,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.7b list split-screen", ListSplitChecks047b(), 300f);
             yield return Guard("0.4.7b list spike", ListSpike047b(), 420f);
             yield return Guard("0.4.7b windows", WindowChecks047b(), 180f);
+            yield return Guard("0.4.7b review fixes", ReviewChecks047b(), 120f);
             yield return Guard("0.4.7b text area and band", TextAreaChecks047b(), 90f);
             yield return Guard("0.4.7b money HUD, split-screen", HudChecks047b(), 300f);
             yield return Guard("pause menu", PauseChecks());

@@ -20,6 +20,7 @@ namespace ToolkitSelfTest
         private int _cConfirmed;
         private int _cCreates, _cUpdates, _cClicksA, _cClicksB, _cCanvasCreates;
         private string _cKey = "st-custom";
+        private const string MainSearch = "ST Main search";
         private bool _cDisabled, _cMenuCustom;
         private int _cMenuCreates;
 
@@ -28,6 +29,7 @@ namespace ToolkitSelfTest
             Reg("ModHostSetup.AddSection (confirm)", () => ModHostSetup.AddSection(this, ConfirmSection, p =>
             {
                 p.AddButton(ConfirmRow, () => _cConfirmed++).Confirm = ConfirmQuestion;
+                p.AddSearch(() => "", q => { }, MainSearch);
             }));
         }
 
@@ -158,6 +160,9 @@ namespace ToolkitSelfTest
                     over.Count == 0 ? "none found" : string.Join("; ", over.Select(x => string.Join("|", x))));
             }
             yield return Shot("047b-main-menu-confirm");
+            KitProbe.FeedPad(null, "Y"); yield return Frames(3);
+            Check("main menu confirm: pad Y under the question doesn't open the page's search", !KitProbe.FieldOpen(MainSearch) && KitProbe.Confirm(null) == ConfirmQuestion,
+                $"field open {KitProbe.FieldOpen(MainSearch)}, question '{KitProbe.Confirm(null)}'");
             KitProbe.Press(null, ConfirmRow); yield return Frames(2);
             Check("main menu confirm: a second press while asking does nothing", KitProbe.Confirm(null) == ConfirmQuestion && _cConfirmed == 0);
 
@@ -170,6 +175,9 @@ namespace ToolkitSelfTest
             KitProbe.Press(null, ConfirmRow); yield return Frames(3);
             KitProbe.FeedPad(null, "B"); yield return Frames(3);
             Check("main menu confirm: a pad's B cancels: nothing done, the window stays", KitProbe.Confirm(null) == null && _cConfirmed == 0 && w.Active, $"done {_cConfirmed}, active {w.Active}");
+            KitProbe.FeedPad(null, "Y"); yield return Frames(3);
+            Check("main menu confirm: with no question up, pad Y opens the search", KitProbe.FieldOpen(MainSearch));
+            KitProbe.FeedKeys("", KeyCode.Escape); yield return Frames(3);
 
             // A click on Cancel.
             KitProbe.Press(null, ConfirmRow); yield return Frames(3);
@@ -518,6 +526,79 @@ namespace ToolkitSelfTest
                 yield return Frames(3);
             }
             yield return DropJoinedPlayers();
+        }
+    
+
+        // ================================================================== review fixes (0.4.7 phase B)
+
+        private int _rvCount = 35;
+        private bool _rvGrid;
+        private readonly List<string> _rvMade = new List<string>();
+
+        private static void Mark047b(RectTransform rt, string name) { var go = new GameObject(name, typeof(RectTransform)); go.transform.SetParent(rt, false); }
+
+        private void ReviewPage047b(MenuPage p)
+        {
+            p.AddCustom("st-same", 60f, rt => { _rvMade.Add("root"); Mark047b(rt, "ST made root"); });
+            p.AddSubMenu("ST Rv sub", s => s.AddCustom("st-same", 60f, rt => { _rvMade.Add("sub"); Mark047b(rt, "ST made sub"); }));
+            if (_rvGrid) p.AddGrid(SpikeItems047b(6, "ST Cell "), null);
+            p.AddList(SpikeItems047b(_rvCount, "ST Rv "), null);
+        }
+
+        private void ReviewScrollPage047b(MenuPage p)
+        {
+            for (int i = 0; i < 24; i++) p.AddButton("ST Above " + i, () => { });
+            p.AddList(SpikeItems047b(300, "ST Far "), null);
+        }
+
+        private IEnumerator ReviewChecks047b()
+        {
+            var p1 = Net.LocalPlayers.FirstOrDefault();
+            if (p1 == null) { Check("review: a local player", false); yield break; }
+            _rvCount = 35; _rvGrid = false; _rvMade.Clear();
+            var w = ModUI.OpenWindow(this, p1, "ST Review", ReviewPage047b);
+            yield return Frames(4);
+
+            // A saved search goes with the list's field.
+            KitProbe.Press(p1, "Search"); yield return Frames(1);
+            yield return Type047b("0001", KeyCode.Return);
+            Check("review search: a 35-item list filters", KitProbe.List(p1)?.Query == "0001" && KitProbe.List(p1)?.Shown == 1, KitProbe.List(p1)?.ToString());
+            _rvCount = 25; w.Refresh(); yield return Frames(3);
+            var L = KitProbe.List(p1);
+            Check("review search: the list down to 25 (no field) shows every item, unfiltered", L?.Query == "" && L.Shown == 25 && !KitProbe.Rows(p1).Any(r => r.Kind == "search"), L?.ToString());
+            _rvCount = 35; w.Refresh(); yield return Frames(3);
+            L = KitProbe.List(p1);
+            Check("review search: back to 35, the field is empty (the old search was dropped)", L?.Query == "" && L.Shown == 35 && KitProbe.Rows(p1).Any(r => r.Kind == "search"), L?.ToString());
+            KitProbe.Press(p1, "Search"); yield return Frames(1);
+            yield return Type047b("0002", KeyCode.Return);
+            _rvGrid = true; w.Refresh(); yield return Frames(3);
+            var g = KitProbe.List(p1, 0); L = KitProbe.List(p1, 1);
+            Check("review search: a grid added before the list doesn't take the list's search", g?.Grid == true && L?.Query == "0002" && L.Shown == 1, $"grid {g}; list {L}");
+            _rvGrid = false;
+
+            // AddCustom: the same key on another page is another block.
+            int roots = _rvMade.Count(x => x == "root");
+            KitProbe.Press(p1, "ST Rv sub"); yield return Frames(3);
+            var sb = KitProbe.CustomBlock(p1, "st-same");
+            Check("review custom: the same key on a sub-page runs its own create", KitProbe.Depth(p1) == 2 && _rvMade.Contains("sub") && sb && sb.Find("ST made sub") && !sb.Find("ST made root"),
+                $"depth {KitProbe.Depth(p1)}, made {string.Join(",", _rvMade)}");
+            KitProbe.Back(p1); yield return Frames(3);
+            var rb = KitProbe.CustomBlock(p1, "st-same");
+            Check("review custom: back on the first page, its own block again", rb && rb.Find("ST made root") && !rb.Find("ST made sub") && _rvMade.Count(x => x == "root") == roots + 1,
+                $"made {string.Join(",", _rvMade)}");
+            w.Close(); yield return Frames(3);
+
+            // A keystroke in a search far down the page keeps the field in view.
+            var ws = ModUI.OpenWindow(this, p1, "ST Review scroll", ReviewScrollPage047b);
+            yield return Frames(4);
+            KitProbe.Focus(p1, "Search"); yield return Frames(2);
+            KitProbe.Press(p1, "Search"); yield return Frames(1);
+            yield return Type047b("0001");
+            bool inView = SearchInFrame047b(p1, out var where);
+            Check("review scroll: typing in a search below the fold keeps the field on screen", KitProbe.List(p1)?.Shown == 1 && inView, $"{KitProbe.List(p1)}; {where}");
+            yield return Shot("047b-review-search-scroll");
+            yield return Type047b("", KeyCode.Escape);
+            ws.Close(); yield return Frames(3);
         }
     }
 }
