@@ -43,7 +43,7 @@ namespace ModdingToolkit
         private static FieldInfo mInstance, mShuttingDown;
         private static FieldInfo wobblyPort, wobblyIp;
         private static FieldInfo liteSocket, liteIsServer;
-        private static FieldInfo registering, clientPendScenes, serverLoadingHandles;
+        private static FieldInfo registering, clientPendScenes, serverLoadingHandles, serverSceneLoadingFlag;
         private static FieldInfo objectManager;   // HawkNetworkObject.networkManager
         private static FieldInfo disconnectOnceConnected;   // WobblyNetworkManager.bDisconnectOnceConnected
         private static MethodInfo registerBatch;  // HawkNetworkManager.RegisterSceneNetworkBehavioursBatch
@@ -95,6 +95,7 @@ namespace ModdingToolkit
             registering = AccessTools.Field(hawk, "registeringSceneBehavioursInstances");
             clientPendScenes = AccessTools.Field(hawk, "clientPendScenes");
             serverLoadingHandles = AccessTools.Field(hawk, "serverLoadingHandles");
+            serverSceneLoadingFlag = AccessTools.Field(hawk, "bIsServerActiveSceneLoading");
             registerBatch = AccessTools.DeclaredMethod(hawk, "RegisterSceneNetworkBehavioursBatch",
                 new[] { typeof(List<HawkNetworkBehaviour>), typeof(int), typeof(int?), typeof(HawkProcessSceneNetworkBehaviours) });
             if (registering == null || registerBatch == null)
@@ -212,11 +213,31 @@ namespace ModdingToolkit
             if (spot != DirectIpFeature.Spot.Menu) return why;
             var m = HawkNetworkManager.DefaultInstance;
             if (Count(clientPendScenes, m) > 0) return "the transport is still loading scenes";
-            if (Count(serverLoadingHandles, m) > 0) return "the transport is still loading a world";
+            // The manager's own handle doesn't count here: its ServerLoading coroutine starts again on the way back to the main
+            // menu and, offline, waits for a flush that never comes, so the handle stays (vanilla behaviour, harmless there).
+            // Other handles (a mod scene, an arcade game) do.
+            if (OtherHandles(m) > 0) return "the transport is still loading a world";
             return null;
         }
 
         private static int Count(FieldInfo f, object o) => f != null && f.GetValue(o) is ICollection c ? c.Count : 0;
+
+        private static int OtherHandles(HawkNetworkManager m)
+        {
+            if (serverLoadingHandles == null || !(serverLoadingHandles.GetValue(m) is List<object> l)) return 0;
+            int n = 0;
+            foreach (var h in l) if (!(h is HawkNetworkManager)) n++;
+            return n;
+        }
+
+        /// <summary>The old manager's own loading handles came over with the list; its coroutine is gone, so they'd never be
+        /// removed, and the next hosted game would start counting at 2 (its "server is loading" message never sent).</summary>
+        private static void DropOldHandles(HawkNetworkManager neu)
+        {
+            if (serverLoadingHandles == null || !(serverLoadingHandles.GetValue(neu) is List<object> l)) return;
+            int n = l.RemoveAll(h => h is HawkNetworkManager);
+            if (n > 0 && l.Count == 0 && serverSceneLoadingFlag != null) serverSceneLoadingFlag.SetValue(neu, false);
+        }
 
         // ================================================================== the swap
 
@@ -259,6 +280,7 @@ namespace ModdingToolkit
                 Rewire(old, back, pending);
                 return $"making the {target.Name} failed ({err}); {(back != null ? "kept " + oldType.Name : "and putting the " + oldType.Name + " back failed too: " + err2)}";
             }
+            DropOldHandles(neu);
             string moved = Rewire(old, neu, pending);
             if (toLite) SetPort(DirectIpArgs.DefaultPort);
             swappedBy = by;
