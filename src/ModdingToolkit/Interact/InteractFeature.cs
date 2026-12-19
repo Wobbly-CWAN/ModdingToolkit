@@ -324,7 +324,7 @@ namespace ModdingToolkit
             try
             {
                 Interactors.Add(__instance);
-                var near = nearbyField.GetValue(__instance);
+                var near = GameCast.Real(nearbyField.GetValue(__instance));   // the field is typed as the game interface
                 if (near != null && ByComponent.TryGetValue(near, out var h) && h.Active) { Shown[__instance] = h; Fresh(h); }
                 else Shown.Remove(__instance);
             }
@@ -367,7 +367,7 @@ namespace ModdingToolkit
                 }
                 ScanBuffer.Clear();
                 if (best == null) return;
-                nearbyField.SetValue(__instance, best.Component);
+                nearbyField.SetValue(__instance, GameCast.Iface<IActionEnterExitInteract>(best.Component));
                 __result = true;
             }
             catch (Exception e) { Warn("priority", "PriorityRange: " + e.Message); }
@@ -463,7 +463,7 @@ namespace ModdingToolkit
         {
             var it = (PlayerControllerInteractor)interactor;
             if (!it) return;
-            bool held = ReferenceEquals(nearbyField.GetValue(it), ours);
+            bool held = ReferenceEquals(GameCast.Real(nearbyField.GetValue(it)), ours);
             if (held) { nearbyField.SetValue(it, null); scanTimeField.SetValue(it, 0f); }
             if (held || showing) it.HideInteractNotification(it);
         }

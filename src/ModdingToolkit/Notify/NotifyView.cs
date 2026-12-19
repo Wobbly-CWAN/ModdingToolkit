@@ -191,7 +191,7 @@ namespace ModdingToolkit
                 var to = root.GetComponentInParent<Canvas>();
                 if (!from || !to) return;
                 Camera Cam(Canvas c) => c.rootCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : c.rootCanvas.worldCamera;
-                minimap.GetWorldCorners(corners);
+                GameArrays.WorldCorners(minimap, corners);
                 var top = RectTransformUtility.WorldToScreenPoint(Cam(from), corners[1]);
                 if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(root, top, Cam(to), out var local)) return;
                 float y = local.y - root.rect.yMin + AboveMinimap;

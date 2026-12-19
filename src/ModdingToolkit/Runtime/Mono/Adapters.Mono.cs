@@ -106,6 +106,24 @@ namespace ModdingToolkit
     {
         /// <summary>The component on <paramref name="on"/>'s object that implements TIface, or null.</summary>
         internal static TIface Component<TIface>(Component on) where TIface : class => on.GetComponent<TIface>();
+
+        /// <summary>The object as the interface TIface, for a game field or argument of that type; null when it isn't one.</summary>
+        internal static TIface Iface<TIface>(object o) where TIface : class => o as TIface;
+
+        /// <summary>A value read from a game field or argument of an interface type, as the object itself (Mono: as it is).</summary>
+        internal static object Real(object o) => o;
+    }
+
+    /// <summary>
+    /// Unity calls that fill an array the caller passes. Mono: the call itself. On Game Pass a managed array would be copied
+    /// into a temporary IL2CPP one and the results lost, so Runtime/Il2Cpp copies them back.
+    /// </summary>
+    internal static class GameArrays
+    {
+        internal static void WorldCorners(RectTransform rt, Vector3[] into) => rt.GetWorldCorners(into);
+
+        internal static int RaycastNonAlloc(Ray ray, RaycastHit[] into, float distance, int mask, QueryTriggerInteraction triggers)
+            => Physics.RaycastNonAlloc(ray, into, distance, mask, triggers);
     }
 
     /// <summary>A key for a game object in a toolkit table. Mono: the object itself.</summary>

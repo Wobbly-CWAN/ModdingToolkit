@@ -183,7 +183,7 @@ namespace ModdingToolkit
         {
             if (!rt) return default(Rect);
             var c = new Vector3[4];
-            rt.GetWorldCorners(c);
+            GameArrays.WorldCorners(rt, c);
             var canvas = rt.GetComponentInParent<Canvas>()?.rootCanvas;
             Camera camera = canvas && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
             var a = RectTransformUtility.WorldToScreenPoint(camera, c[0]);
@@ -942,7 +942,7 @@ namespace ModdingToolkit
             foreach (var v in kit.views) if (v.Root && v.Root.gameObject.activeSelf) { first = v; break; }
             if (first == null) return "-1";
             var c = new Vector3[4];
-            ir.GetWorldCorners(c);
+            GameArrays.WorldCorners(ir, c);
             float scale = ir.lossyScale.y > 0f ? ir.lossyScale.y : 1f;
             float infoBottom = c[0].y;
             float top;
@@ -952,7 +952,7 @@ namespace ModdingToolkit
                 var b = first.LabelText.textBounds;
                 top = first.LabelText.rectTransform.TransformPoint(new Vector3(0f, b.max.y, 0f)).y;
             }
-            else { first.Root.GetWorldCorners(c); top = c[1].y; }
+            else { GameArrays.WorldCorners(first.Root, c); top = c[1].y; }
             return ((infoBottom - top) / scale).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + (first is HeaderView ? " header" : " " + first.Drawer);
         }
 

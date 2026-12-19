@@ -718,7 +718,7 @@ namespace ModdingToolkit
         {
             if (!frame) return default(Rect);
             var c = new Vector3[4];
-            frame.GetWorldCorners(c);
+            GameArrays.WorldCorners(frame, c);
             var cam = frame.GetComponentInParent<Canvas>()?.rootCanvas;
             Camera camera = cam && cam.renderMode != RenderMode.ScreenSpaceOverlay ? cam.worldCamera : null;
             var a = RectTransformUtility.WorldToScreenPoint(camera, c[0]);

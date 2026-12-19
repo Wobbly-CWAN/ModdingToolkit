@@ -144,6 +144,48 @@ namespace ModdingToolkit
     {
         internal static TIface Component<TIface>(Component on) where TIface : Il2CppObjectBase
             => on.GetComponent(Il2CppType.Of<TIface>())?.TryCast<TIface>();
+
+        /// <summary>
+        /// The object as the game interface TIface, for a game field or argument of that type: a fresh, unpooled wrapper of the
+        /// interface class (the fork never pools those). Null when the object's class doesn't implement it.
+        /// </summary>
+        internal static TIface Iface<TIface>(object o) where TIface : Il2CppObjectBase
+            => o is Il2CppObjectBase b && b.Pointer != IntPtr.Zero ? b.TryCast<TIface>() : null;
+
+        /// <summary>
+        /// A value read from a game field or argument of an interface type, as the object itself: the pooled wrapper of its
+        /// real class (or an injected type's own object), so reference comparisons and table keys match. An interface-typed
+        /// getter returns a separate wrapper of the interface class instead.
+        /// </summary>
+        internal static object Real(object o)
+            => o is Il2CppObjectBase b && b.Pointer != IntPtr.Zero ? Il2CppInterop.Runtime.Runtime.Il2CppObjectPool.Get<Il2CppSystem.Object>(b.Pointer) : o;
+    }
+
+    /// <summary>
+    /// Unity calls that fill an array the caller passes. A managed array would be copied into a temporary IL2CPP one and the
+    /// results lost, so each call fills an IL2CPP buffer kept for it and copies the results back. Main thread only.
+    /// </summary>
+    internal static class GameArrays
+    {
+        private static Il2CppStructArray<Vector3> corners;
+        private static Il2CppStructArray<RaycastHit> hits;
+
+        internal static void WorldCorners(RectTransform rt, Vector3[] into)
+        {
+            if (into == null || into.Length < 4) { rt.GetWorldCorners(into); return; }   // Unity logs its own error, as on Mono
+            var c = corners ??= new Il2CppStructArray<Vector3>(4);
+            rt.GetWorldCorners(c);
+            for (int i = 0; i < 4; i++) into[i] = c[i];
+        }
+
+        internal static int RaycastNonAlloc(Ray ray, RaycastHit[] into, float distance, int mask, QueryTriggerInteraction triggers)
+        {
+            if (into == null) return Physics.RaycastNonAlloc(ray, (Il2CppStructArray<RaycastHit>)null, distance, mask, triggers);
+            if (hits == null || hits.Length != into.Length) hits = new Il2CppStructArray<RaycastHit>(into.Length);
+            int n = Physics.RaycastNonAlloc(ray, hits, distance, mask, triggers);
+            for (int i = 0; i < n; i++) into[i] = hits[i];
+            return n;
+        }
     }
 
     /// <summary>

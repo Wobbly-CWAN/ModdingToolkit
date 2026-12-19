@@ -286,7 +286,7 @@ namespace ModdingToolkit
         private static bool NearestHit(Ray ray, float dist, Transform selfRoot, out RaycastHit best)
         {
             best = default;
-            int n = Physics.RaycastNonAlloc(ray, Hits, dist, ~(1 << 2), QueryTriggerInteraction.Ignore);
+            int n = GameArrays.RaycastNonAlloc(ray, Hits, dist, ~(1 << 2), QueryTriggerInteraction.Ignore);
             float bd = float.MaxValue;
             for (int i = 0; i < n; i++)
             {

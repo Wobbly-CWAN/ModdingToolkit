@@ -217,10 +217,10 @@ namespace ModdingToolkit
             if (v.LabelText)
             {
                 var corners = new Vector3[4];
-                v.Root.GetWorldCorners(corners);
+                GameArrays.WorldCorners(v.Root, corners);
                 var left = corners[0];
                 var lc = new Vector3[4];
-                v.LabelText.rectTransform.GetWorldCorners(lc);
+                GameArrays.WorldCorners(v.LabelText.rectTransform, lc);
                 float scale = v.Root.lossyScale.x > 0f ? v.Root.lossyScale.x : 1f;
                 var lt = v.LabelText;
                 float room = lt.rectTransform.rect.width - lt.margin.x - lt.margin.z;
@@ -230,7 +230,7 @@ namespace ModdingToolkit
                 info.LabelLeft = (lc[0].x - left.x) / scale + v.LabelText.margin.x;
                 if (info.HasIcon)
                 {
-                    v.IconImage.rectTransform.GetWorldCorners(lc);
+                    GameArrays.WorldCorners(v.IconImage.rectTransform, lc);
                     info.IconLeft = (lc[0].x - left.x) / scale;
                 }
             }

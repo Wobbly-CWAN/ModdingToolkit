@@ -519,7 +519,7 @@ namespace ModdingToolkit
                 foreach (var g in moneyHud.GetComponentsInChildren<Graphic>(true))
                 {
                     if (!g || (pop && g.transform.IsChildOf(pop.transform))) continue;
-                    g.rectTransform.GetWorldCorners(corners);
+                    GameArrays.WorldCorners(g.rectTransform, corners);
                     for (int i = 0; i < 4; i += 2)
                     {
                         var sp = RectTransformUtility.WorldToScreenPoint(hudCam, corners[i]);
@@ -577,7 +577,7 @@ namespace ModdingToolkit
             var page = RowsPage();
             if (!page) return 0f;
             var c = new Vector3[4];
-            page.GetWorldCorners(c);
+            GameArrays.WorldCorners(page, c);
             var rc = page.GetComponentInParent<Canvas>()?.rootCanvas;
             Camera cam = rc && rc.renderMode != RenderMode.ScreenSpaceOverlay ? rc.worldCamera : null;
             return RectTransformUtility.WorldToScreenPoint(cam, c[1]).y;
