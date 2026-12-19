@@ -28,7 +28,9 @@
 #              the run; Game Pass: LocalLow put back, the package folder verify-only), imports the prefs back when they
 #              changed, and keeps the newest 10 backup sets
 #   loader     Game Pass with --gp-loader: the copy's loader is recorded first and put back after the run, with its interop
-#   sign-in    Game Pass: keys are refused unless the log says "sign-in guard on" (sign-in waits for the owner's OK)
+#   sign-in    Game Pass: keys are refused unless the log says "sign-in guard on" (sign-in waits for the owner's OK);
+#              --gp-signin (the owner's OK only) starts win/signin-watch.ps1, which signs the copy in to the account
+#              already on the laptop (clicks the title, then the Xbox window's "Let's go"); post ends it
 set -u
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
@@ -168,6 +170,10 @@ pre_done=1
 # ---- launch and watch ----
 echo "--- launch"
 LIMWAIT=120 wl_lim launch; [ "$WL_RC" = 0 ] || { echo "launch failed ($WL_RC)"; exit 1; }
+# --gp-signin: the Xbox sign-in watcher (win/signin-watch.ps1) as the logged-in user; post ends it
+if [ "$edition" = gp ] && [ "${R_GP_SIGNIN:-0}" = 1 ]; then
+  LIMWAIT=60 wl_lim signin "${R_GP_SIGNIN_SECS:-900}" | tail -2; [ "$WL_RC" = 0 ] || echo "!!! the sign-in watcher didn't start ($WL_RC): the owner signs in by hand"
+fi
 start=$(date +%s); empties=0; ready_done=0; done_s=""; done_k=""
 while true; do
   sleep 3; el=$(( $(date +%s) - start ))
@@ -175,11 +181,15 @@ while true; do
   if ! grep -q '^running=' <<<"$st"; then empties=$((empties+1)); [ $empties -ge 8 ] && { result="ABORTED: the laptop stopped answering"; break; }; continue; fi
   empties=0
   val() { sed -n "s/.* $1=\([A-Za-z0-9]*\).*/\1/p" <<<" $st" | head -1; }
-  running=$(val running); saves=$(val saves); chain=$(val chain); loaded=$(val loaded); task=$(val task); ready=$(val ready); guard=$(val guard)
+  running=$(val running); saves=$(val saves); chain=$(val chain); loaded=$(val loaded); task=$(val task); ready=$(val ready); guard=$(val guard); invite=$(val invite)
   fail=$(sed -n 's/^fail=//p' <<<"$st" | head -1)
   [ -n "$fail" ] && { result="ABORTED: a plugin didn't load or the save redirect failed: ${fail:0:200}"; break; }
   [ "${R_NO_RESULT:-0}" != 1 ] && grep -q '^result=' <<<"$st" && { result="RESULT after ${el}s"; break; }
-  if [ $ready_done = 0 ] && [ "$ready" = 1 ]; then ready_done=1; [ -n "${R_READY_FILE:-}" ] && date +%s > "$R_READY_FILE"; echo "ready line at ${el}s"; fi
+  if [ $ready_done = 0 ] && [ "$ready" = 1 ]; then
+    ready_done=1
+    # the ready file: the time, then an EOS host's invite code; written whole, then moved in
+    [ -n "${R_READY_FILE:-}" ] && { { date +%s; [ -n "$invite" ] && echo "invite code $invite"; } > "$R_READY_FILE.tmp"; mv "$R_READY_FILE.tmp" "$R_READY_FILE"; }
+    echo "ready line at ${el}s${invite:+ (invite code $invite)}"; fi
   [ "$chain" = 1 ] && [ "$loaded" = 0 ] && { result="ABORTED: the test plugin ($test_plugin) didn't load: no 'Loading [$test_plugin ...]' by the end of the chainloader"; break; }
   [ "$edition" = steam ] && [ $el -ge "$redirect_wait" ] && [ "$saves" != 1 ] && { result="ABORTED: no 'saves go to' line ${redirect_wait}s after launch (the toolkit didn't load?)"; break; }
   for s in ${R_SHOTS:-}; do if [ $el -ge "$s" ] && [[ " $done_s " != *" $s "* ]]; then done_s="$done_s $s"; LIMWAIT=60 wl_lim shot "$N-${el}s" | tail -1; fi; done

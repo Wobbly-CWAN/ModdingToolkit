@@ -41,7 +41,7 @@ EOF
 echo '[2026-12-19 10:00:00] [Logged On] [U:1:1]' > "$T/conn.log"
 # NVRM: the fake kernel log has an NVRM line while $T/nvrm.on exists
 printf '#!/bin/bash\n[ -e "%s/nvrm.on" ] && echo "NVRM: Xid (PCI:0000:01:00): 79, GPU has fallen off the bus."\nexit 0\n' "$T" > "$T/nvrm"; chmod +x "$T/nvrm"
-# The fake launcher. MODE: pass | fail | noredirect | loadfail | hang | dirty | crash | notloaded | ready | probe | orphan
+# The fake launcher. MODE: pass | fail | noredirect | loadfail | hang | dirty | crash | notloaded | ready | readyeos | probe | orphan
 # KIT_CHECK=1: fails unless the Testing kit went in as ModdingToolkit.Testing.dll.
 # NO_TK_CHECK=1: fails unless no toolkit and no kit are installed (--tk none --kit none).
 # GUEST_CHECK=1: fails unless the guest cfg wrote cwan.guest.cfg with "Mode = b" on its own line.
@@ -70,6 +70,7 @@ echo "x" > "$FAKE_LL/CWAN/fakeid/Save/x/GameSaves/SaveSlot_5/b.sav"; echo new > 
 echo "changed = 1" >> "$copy/BepInEx/config/some.cfg"; mkdir -p "$copy/MyTest-shots" "$copy/BepInEx/mhshots"; echo png > "$copy/MyTest-shots/01.png"; echo png > "$copy/BepInEx/mhshots/01.png"
 [ "$MODE" = dirty ] && echo hacked > "$FAKE_LL/Save/SaveSlot_1/a.sav"
 [ "$MODE" = ready ] && { echo "[Info: MyTest] [selftest] TWOPC READY host" >> "$log"; sleep 7; }
+[ "$MODE" = readyeos ] && { echo "[Info: MyTest] [selftest] TWOPC READY: hosting over EOS, invite code ABC234; waiting up to 600 s for the client" >> "$log"; sleep 7; }
 [ "$MODE" = probe ] && { echo "[Info: MyTest] probe line ok" >> "$log"; wait $g; exit; }
 case "$MODE" in noredirect|hang|notloaded) wait $g; exit;; crash) sleep 1; kill $g; exit;; esac
 sleep 1
@@ -79,12 +80,24 @@ echo "[Info: X] border stays vanilla" >> "$log"
 sleep 2; kill $g
 EOF
 chmod +x "$T/launch"
-# A stand-in for the laptop backend (two-machine scenario): passes when it got a client's cfg after the host's ready file.
+# A stand-in for the laptop backend (two-machine scenarios). As the client: passes when it got a client's cfg after the
+# host's ready file (EOS_CHECK=1: an EOS client's cfg with the host's invite code). As the host (R_READY_FILE set): writes
+# the ready file with an invite code, as laptop.sh does from cwan-run.ps1's status. WANT_<X>=<v>: fails unless R_<X> is v.
 cat > "$T/fakelaptop.sh" <<'EOF'
 #!/bin/bash
-echo "fake laptop: $R_EDITION $R_GUID cfg: $(echo "$R_CFG" | tr '\n' '|')"
+echo "fake laptop: $R_EDITION $R_GUID exe '$R_EXE' slot $R_SLOT loader '$R_GP_LOADER' signin $R_GP_SIGNIN shots '$R_SHOTS' cfg: $(echo "$R_CFG" | tr '\n' '|')"
 ok=1
-[[ "$R_CFG" == *"NetRole = client"* && "$R_CFG" == *"NetHostIp = 10.9.9.9"* && "$R_CFG" == *"NetPort = 27015"* ]] || ok=0
+for v in SLOT GP_LOADER GP_SIGNIN EXE SHOTS; do w="WANT_$v"; r="R_$v"; [ -n "${!w:-}" ] && [ "${!w}" != "${!r:-}" ] && { echo "R_$v is '${!r:-}', wanted '${!w}'"; ok=0; }; done
+if [ -n "${R_READY_FILE:-}" ]; then
+  [[ "$R_CFG" == *"NetRole = host"* && "$R_CFG" == *"NetTransport = eos"* ]] || ok=0
+  { date +%s; echo "invite code XYZ789"; } > "$R_READY_FILE.tmp"; mv "$R_READY_FILE.tmp" "$R_READY_FILE"; sleep 8
+  [ $ok = 1 ] && { echo "RUNNER RESULT: PASS"; exit 0; } || { echo "RUNNER RESULT: FAIL"; exit 1; }
+fi
+if [ "${EOS_CHECK:-}" = 1 ]; then
+  [[ "$R_CFG" == *"NetRole = client"* && "$R_CFG" == *"NetTransport = eos"* && "$R_CFG" == *"NetInviteCode = ABC234"* && "$R_CFG" != *"NetHostIp"* ]] || ok=0
+else
+  [[ "$R_CFG" == *"NetRole = client"* && "$R_CFG" == *"NetHostIp = 10.9.9.9"* && "$R_CFG" == *"NetPort = 27015"* ]] || ok=0
+fi
 ls "$(dirname "$R_OUT")"/host.ready >/dev/null 2>&1 || ok=0
 [ "$R_ONLINE" = 1 ] || ok=0
 [ $ok = 1 ] && { echo "RUNNER RESULT: PASS"; exit 0; } || { echo "RUNNER RESULT: FAIL"; exit 1; }
@@ -119,7 +132,11 @@ run() {   # run <name> <want exit> [VAR=value ...] -- [run options]
     shots) ls "$T"/work/selftest-runs/cwan.mytest/*/MyTest-shots/01.png "$T"/work/selftest-runs/cwan.mytest/*/mhshots/01.png >/dev/null 2>&1 || { ok=0; why="shots not collected"; };;
     seed-after) ls "$T"/work/selftest-runs/cwan.mytest/*/saves-after-run.tar.gz >/dev/null 2>&1 || { ok=0; why="no saves-after-run.tar.gz"; };;
     matrix) [ "$(echo "$o" | grep -c 'exit 0  PASS')" = 2 ] || { ok=0; why="no summary with two passing rows"; };;
-    twopc) echo "$o" | grep -q 'client exit 0' || { ok=0; why="the client side didn't pass"; };;
+    twopc|twopc-eos|twopc-eos-laptop-host) echo "$o" | grep -q 'client exit 0' || { ok=0; why="the client side didn't pass"; };;&
+    twopc-eos) echo "$o" | grep -q 'host invite code ABC234' || { ok=0; why="$why; the invite code wasn't read"; };;
+    twopc-eos-laptop-host) echo "$o" | grep -q 'host invite code XYZ789' || { ok=0; why="$why; the invite code wasn't read"; };;
+    twopc-eos-nocode) echo "$o" | grep -q 'has no invite code' || { ok=0; why="no 'no invite code' stop"; }
+      echo "$o" | grep -q 'host ready at' && { ok=0; why="$why; the client started"; };;
   esac
   local now; now=$(state)
   [ "$rc" = "$want" ] || { ok=0; why="$why; exit $rc, wanted $want"; }
@@ -175,6 +192,21 @@ mkdir -p "$C/BepInEx/parked-old"; before=$(state); run parked-left 2 MODE=pass; 
 run matrix 0 MODE=pass -- --copy "$C" --copy "$C|Wobbly Life.exe"
 run desktop-gp 2 MODE=pass -- --edition gp
 run twopc 0 MODE=ready 'CFG_CHECK=NetRole = host;NetPort = 27015' CWAN_RUN_LAPTOP_BACKEND="$T/fakelaptop.sh" -- --partner laptop --ready-wait 30
+# EOS: the host's invite code goes from its ready line to the client's cfg; the client side's own slot, loader, sign-in
+run twopc-eos 0 MODE=readyeos 'CFG_CHECK=NetRole = host;NetTransport = eos' EOS_CHECK=1 WANT_SLOT=1 WANT_GP_LOADER=fork794 WANT_GP_SIGNIN=1 \
+  'WANT_EXE=Wobbly Life.exe' 'WANT_SHOTS=30 60' CWAN_RUN_LAPTOP_BACKEND="$T/fakelaptop.sh" -- --partner laptop:gp --transport eos \
+  --partner-slot 1 --partner-gp-loader fork794 --partner-shots '30 60' --gp-signin --ready-wait 30
+run twopc-eos-steam-partner 0 MODE=readyeos EOS_CHECK=1 'WANT_EXE=Wobbly Life_EOS.exe' WANT_GP_SIGNIN=0 WANT_GP_LOADER= \
+  CWAN_RUN_LAPTOP_BACKEND="$T/fakelaptop.sh" -- --partner laptop --transport eos --ready-wait 30
+run twopc-eos-laptop-host 0 MODE=pass 'CFG_CHECK=NetRole = client;NetTransport = eos;NetInviteCode = XYZ789' WANT_GP_LOADER=fork794 WANT_GP_SIGNIN=1 \
+  CWAN_RUN_LAPTOP_BACKEND="$T/fakelaptop.sh" -- --on laptop --edition gp --tk "$T/tk.dll" --gp-loader fork794 --gp-signin --slot 1 \
+  --partner desktop --transport eos --ready-wait 30
+run twopc-eos-nocode 1 MODE=ready CWAN_RUN_LAPTOP_BACKEND="$T/fakelaptop.sh" NET_WAIT=1 -- --partner laptop:gp --transport eos --ready-wait 30
+run eos-steam-exe 2 MODE=pass -- --partner laptop:gp --transport eos --exe steam
+run eos-no-partner 2 MODE=pass -- --transport eos
+run bad-transport 2 MODE=pass -- --partner laptop --transport lan
+run partner-loader-steam 2 MODE=pass -- --partner laptop --partner-gp-loader fork794
+run signin-no-gp 2 MODE=pass -- --partner laptop --gp-signin
 # the --tk run installs the toolkit during the run: check the output of a run that prints the hashes
 if [ "$only" = "  " ] || [[ "$only" == *" deploy-and-park "* ]]; then
   o=$(cd "$T" && env GAME_NAME="Wobbly Fake" LOCK="$T/lock" LAUNCH="$T/launch" FAKE_LL="$LL" MODE=pass R_STEAM_ARGV0_RE="^$T/fs/steamrt64/steam\$" R_NVRM_CMD="$T/nvrm" \

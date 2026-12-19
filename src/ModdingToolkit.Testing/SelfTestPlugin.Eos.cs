@@ -1,0 +1,410 @@
+// SelfTestPlugin's network mode over Epic Online Services ([SelfTest] NetTransport = eos): the game's own transport on the
+// Crossplay (EOS) exe and on Game Pass, so a Steam EOS-exe machine and a Game Pass machine can meet. The direct-IP mode
+// (SelfTestPlugin.Net.cs) can't do that: those builds' transport is an EOSNetworkManager, and Game Pass has no Steam.
+//
+// What a player does, and what the kit does instead:
+//   host    Main menu > Host (pick a slot) > the pause menu's Multiplayer page shows the invite code
+//           (UIMultiplayerMenuCanvas: EOSSessionManager.InviteCode). The kit sets the session friends-only (out of
+//           strangers' lobby lists; the code still finds it), hosts [SelfTest] SaveSlot online with GameInstance.Play,
+//           answers the tutorial question with No when the slot asks it, reads EOSSessionManager.InviteCode and logs it in
+//           the ready line: "TWOPC READY: hosting over EOS, invite code ABC234; ...". The runner reads it from there.
+//   client  Main menu > Join (pick a slot) > the lobby list's "join with code" field (LobbySelectCanvas.OnJoinButtonClicked:
+//           EOSNetworkManager.JoinLobbyByInviteCode(code.ToUpper())). The kit first looks the code up itself
+//           (EOSSessionManager.FindSessionByInviteCode, retried while the host's session isn't found yet), refuses a
+//           session this machine's own Epic user owns, then sets [SelfTest] SaveSlot active and makes the same call.
+// Both sides first wait for the sign-in (Game Pass: "Press any key", then the Xbox window's "Let's go"; the EOS exe: the
+// Steam ticket), the save list and the Epic user, logging "sign-in: waiting at the title screen" and "sign-in: done" (the
+// runner's sign-in watcher reads those), and check that crossplay is on (the kit doesn't turn it on: on Game Pass it can
+// follow the Xbox account's privacy settings).
+//
+// One Steam account can't make an EOS pair: the EOS exe signs in to Epic with a Steam ticket, so both machines get the same
+// Epic ProductUserId, and EOS P2P addresses peers by that ID (the host would even take the client for itself). The client
+// checks for it and fails with that reason.
+//
+// Settings ([SelfTest]): NetTransport (direct | eos), NetInviteCode (client), NetSignInSeconds (how long to wait for the
+// sign-in and the Epic user, default 600). EOS-only game calls are in Mono/KitEos.Mono.cs (reflection: the kit compiles
+// against the Steam exe's libraries, which have no EOSNetworkManager) and Il2Cpp/KitEos.Il2Cpp.cs (the interop).
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using HawkNetworking;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace ModdingToolkit.Testing
+{
+    public abstract partial class SelfTestPlugin
+    {
+        /// <summary>The words before the code in the host's ready line ("... invite code ABC234; ..."); the runner reads it.</summary>
+        public const string InviteMarker = "invite code ";
+
+        /// <summary>[SelfTest] NetTransport: "direct" (the hidden direct-IP transport, default) or "eos" (the game's EOS transport).</summary>
+        protected ConfigEntry<string> NetTransport { get; private set; }
+        /// <summary>[SelfTest] NetInviteCode: the host's invite code (client, EOS only).</summary>
+        protected ConfigEntry<string> NetInviteCode { get; private set; }
+        /// <summary>[SelfTest] NetSignInSeconds: how long an EOS run waits for the sign-in, the save list and the Epic user.</summary>
+        protected ConfigEntry<int> NetSignInSeconds { get; private set; }
+
+        /// <summary>True when this network run plays over the game's EOS transport (<c>NetTransport = eos</c>).</summary>
+        protected bool NetOverEos => IsEos(RoleSource);
+
+        /// <summary>In an EOS run: the host's invite code (on the host once it's hosting, on a client the one it joins with).</summary>
+        protected static string EosInviteCode { get; private set; }
+
+        private static bool IsEos(SelfTestPlugin t) => string.Equals(t.NetTransport?.Value?.Trim(), "eos", StringComparison.OrdinalIgnoreCase);
+
+        private static readonly Regex CodeShape = new Regex("^[A-Z0-9]{4,16}$");
+        private static bool _eosTutorialAsked;
+        private static EosLogEcho _eosEcho;
+
+        private void BindEos()
+        {
+            NetTransport = BindConfig("SelfTest", "NetTransport", "direct",
+                "Network mode: direct (the game's hidden direct-IP transport; one Steam account can drive both PCs) or eos (the game's own EOS transport, joined by invite code: the Crossplay exe and Game Pass).",
+                new AcceptableValueList<string>("direct", "eos"));
+            NetInviteCode = BindConfig("SelfTest", "NetInviteCode", "", "Network mode over EOS: the host's invite code (client only; the runner passes it).");
+            NetSignInSeconds = BindConfig("SelfTest", "NetSignInSeconds", 600, "Network mode over EOS: how long to wait for the sign-in (Game Pass: the Xbox account), the save list and the Epic user (seconds).",
+                new AcceptableValueRange<int>(30, 3600));
+        }
+
+        // ================================================================== before the world
+
+        /// <summary>
+        /// The EOS run's first checks, from the main menu: the transport is EOS-based, the machine is signed in (the save list
+        /// and the Epic user are there) and crossplay is on. <paramref name="result"/> is ok when every check passed.
+        /// </summary>
+        private IEnumerator EosReady(Outcome result)
+        {
+            result.Ok = false;
+            if (_eosEcho == null) { _eosEcho = new EosLogEcho(); StartCoroutine(_eosEcho.Flush()); }
+            int limit = NetSignInSeconds.Value;
+            float t0 = Time.realtimeSinceStartup, lastNote = -100f;
+            string state = null;
+            bool ok = false, notEos = false;
+            while (Time.realtimeSinceStartup - t0 < limit)
+            {
+                string now;
+                try
+                {
+                    // the transport exists from the main menu on; Game Pass may only make it after the sign-in
+                    notEos = HawkNetworkManager.InstanceExists && !KitEos.IsEosManager();
+                    now = notEos ? null
+                        : KitPrompts.SignInShowing() ? "waiting at the title screen (Game Pass: press a key, then the Xbox window's Let's go)"
+                        : KitPrompts.LoadingSaveData() ? "loading the save data"
+                        : !GameReady.SaveListKnown() ? "waiting for the save list"
+                        : !HawkNetworkManager.InstanceExists ? "waiting for the game's transport"
+                        : !KitEos.UserConnected() ? "waiting for the Epic user to connect"
+                        : null;
+                }
+                catch (Exception e) { now = "the sign-in state can't be read: " + e.GetType().Name + ": " + e.Message; }
+                if (now == null) { ok = !notEos; break; }
+                if (now != state || Time.realtimeSinceStartup - lastNote > 30f)
+                {
+                    Info($"sign-in: {now} ({Time.realtimeSinceStartup - t0:F0} s)");
+                    state = now; lastNote = Time.realtimeSinceStartup;
+                }
+                yield return Wait(0.5f);
+            }
+            if (notEos)
+            {
+                Check("EOS: the game's transport is EOS-based (the Crossplay exe or Game Pass)", false,
+                    $"{KitEos.ManagerName()}; game {GameInfo.Flavour} (the Steam exe has no EOS transport: run Wobbly Life_EOS.exe)");
+                yield break;
+            }
+            Check("EOS: the game's transport is EOS-based (the Crossplay exe or Game Pass)", KitEos.IsEosManager(), KitEos.ManagerName());
+            string user = $"'{KitEos.UserName()}' {KitEos.UserId()}";
+            Check("EOS: signed in, the save list loaded and the Epic user connected", ok,
+                ok ? $"{Time.realtimeSinceStartup - t0:F0} s; Epic user {user}" : $"not in {limit} s; last state: {state}");
+            if (!ok) yield break;
+            Info($"sign-in: done (Epic user {user})");
+
+            bool optionOn = KitEos.CrossplayOption(), managerOn = KitEos.Crossplay();
+            Check("EOS: crossplay is on (the Steam and Game Pass editions only meet with it)", optionOn && managerOn,
+                $"options {optionOn}, transport {managerOn}" + (optionOn && managerOn ? "" : ": turn Cross-play on in the game's options (on Game Pass the Xbox privacy setting may hold it off)"));
+            if (!(optionOn && managerOn)) yield break;
+            result.Ok = true;
+        }
+
+        // ================================================================== entering the session
+
+        /// <summary>Host: hosts the slot online over EOS and reads the invite code. Client: joins with [SelfTest] NetInviteCode.</summary>
+        private IEnumerator EosEnter(bool host, Outcome result)
+        {
+            result.Ok = false;
+            int slot = SaveSlot.Value;
+            if (host)
+            {
+                Info($"hosting save slot {slot} online over EOS, friends-only (out of strangers' lobby lists; the invite code still finds it)");
+                try
+                {
+                    KitPrompts.HostFriendsOnly();
+                    KitGame.SetActiveSlot(s =>
+                    {
+                        var game = UnitySingleton<GameInstance>.Instance;
+                        _eosTutorialAsked = !game.IsTutorialCompleted();   // Play asks "do you want the tutorial?" first
+                        game.Play(true, LoadScene.WobblyIsland, WobblyNetworkFilter.Game);
+                    }, slot);
+                }
+                catch (Exception e) { Check("host: hosting starts", false, e.ToString()); yield break; }
+            }
+            else
+            {
+                var started = new Outcome();
+                yield return EosStartJoin(slot, started);
+                if (!started.Ok) yield break;
+            }
+            var o = new Outcome();
+            yield return EosUntilInWorld(host ? 300f : 420f, host, o);
+            Check(host ? "host: the island and a local character load, online over EOS" : "client: joins the host by invite code and the island and a local character load",
+                o.Ok, o.Detail ?? $"{o.Seconds:F0} s");
+            if (!o.Ok) yield break;
+            if (host)
+            {
+                string code = null;
+                var c = new Outcome();
+                yield return Until(() => !string.IsNullOrEmpty(code = KitEos.InviteCode()), 60f, c);
+                bool shaped = code != null && CodeShape.IsMatch(code);
+                Check("host: the EOS session has an invite code (EOSSessionManager.InviteCode)", c.Ok && shaped, c.Ok ? code : "none after 60 s");
+                if (!(c.Ok && shaped)) yield break;
+                EosInviteCode = code;   // read once: a session search on this machine (the lobby list) would overwrite it
+                Info($"host: Epic user {KitEos.UserId()}, transport {KitEos.ManagerName()}");
+            }
+            else Info($"client: in the host's session; host Epic user {KitEos.HostUserId()}, own {KitEos.UserId()}");
+            result.Ok = true;
+        }
+
+        /// <summary>
+        /// Client: looks the code up (retrying while the host's session isn't found yet), refuses a session of this machine's
+        /// own Epic user, then sets the slot active and joins by code as the lobby list's join button does.
+        /// </summary>
+        private IEnumerator EosStartJoin(int slot, Outcome result)
+        {
+            result.Ok = false;
+            string raw = RoleSource.NetInviteCode?.Value ?? "", code = raw.Trim().ToUpperInvariant();
+            if (!CodeShape.IsMatch(code)) { Check("client: an invite code to join with ([SelfTest] NetInviteCode)", false, $"'{raw}'"); yield break; }
+            EosInviteCode = code;
+            bool cross = KitEos.Crossplay();
+            float t0 = Time.realtimeSinceStartup;
+            EosSessionLookup found = null;
+            string lastWhy = null;
+            int tries = 0;
+            while (Time.realtimeSinceStartup - t0 < 180f)
+            {
+                tries++;
+                var look = new EosSessionLookup();
+                string notStarted;
+                try { notStarted = KitEos.FindByCode(code, cross, look); }
+                catch (Exception e) { notStarted = e.GetType().Name + ": " + e.Message; }
+                if (notStarted != null) { Info($"EOS: the kit's own lookup can't run here ({notStarted}); joining without it"); break; }
+                yield return Until(() => look.Done, 30f);
+                if (look.Done && look.Count > 0 && (!look.HasDetails || look.SessionId != null)) { found = look; break; }
+                lastWhy = !look.Done ? "no answer in 30 s" : !look.Success ? "the search failed"
+                    : look.Count == 0 ? "no session has that code (yet)"
+                    : "a session has the code but the search skipped it (full, or the host's crossplay is off)";
+                if (tries == 1 || tries % 6 == 0) Info($"EOS: invite code {code}: {lastWhy}; looking again every 5 s");
+                yield return Wait(5f);
+            }
+            if (found == null && lastWhy != null)
+            {
+                Check("client: the host's session is found by its invite code", false, $"{code}: {lastWhy} after {Time.realtimeSinceStartup - t0:F0} s ({tries} searches)");
+                yield break;
+            }
+            if (found != null)
+            {
+                Check("client: the host's session is found by its invite code", true, $"{code} after {Time.realtimeSinceStartup - t0:F0} s; {found.Describe()}");
+                string me = KitEos.UserId();
+                if (found.Owner != null && me.Length > 0 && string.Equals(found.Owner, me, StringComparison.OrdinalIgnoreCase))
+                {
+                    Check("client: the host is another Epic user than this machine's", false,
+                        $"both are {me}: one Steam account signs both machines in to the same Epic user, and EOS can't connect a user to itself; use two accounts (a Steam and an Xbox one, or two Steam ones)");
+                    yield break;
+                }
+            }
+            Info($"joining with invite code {code}, save slot {slot}");
+            try { KitGame.SetActiveSlot(s => KitEos.JoinByCode(code), slot); }
+            catch (Exception e) { Check("client: joining by invite code starts", false, e.ToString()); yield break; }
+            result.Ok = true;
+        }
+
+        /// <summary>
+        /// Waits for the island and a local character. While the main menu is still up, the game's questions and errors show as
+        /// its generic prompt: the tutorial question on a fresh slot is answered No (host), anything else ends the wait with
+        /// the prompt's text as the reason ("You are offline on Steam", "Lobby not found").
+        /// </summary>
+        private IEnumerator EosUntilInWorld(float timeout, bool host, Outcome result)
+        {
+            float t0 = Time.realtimeSinceStartup;
+            bool answeredTutorial = false;
+            while (Time.realtimeSinceStartup - t0 < timeout)
+            {
+                if (IslandLoaded && GameReady.LocalCharacter(0) != null) { result.Ok = true; break; }
+                string text = null; int buttons = 0;
+                try { if (OnMainMenu && KitPrompts.GenericShowing()) { text = KitPrompts.GenericText(); buttons = KitPrompts.GenericButtons(); } }
+                catch (Exception e) { L.LogWarning($"{Prefix}reading the game's prompt failed: {e.Message}"); }
+                if (text != null)
+                {
+                    yield return Wait(0.5f);   // the game's prompt buttons ignore clicks for a moment after they appear
+                    if (host && !answeredTutorial && buttons == 2 && (_eosTutorialAsked || text.IndexOf("tutorial", StringComparison.OrdinalIgnoreCase) >= 0))
+                    {
+                        answeredTutorial = true;
+                        bool clicked = false;
+                        try { clicked = KitPrompts.ClickGeneric(1); } catch (Exception e) { Info("answering the tutorial question failed: " + e.Message); }
+                        Info($"the slot asks for the tutorial ('{text}'): answered No{(clicked ? "" : " (the click failed)")}, as a player who skips it");
+                        yield return Wait(1f);
+                        continue;
+                    }
+                    result.Detail = $"the game showed '{text}' after {Time.realtimeSinceStartup - t0:F0} s";
+                    break;
+                }
+                yield return Wait(0.25f);
+            }
+            result.Seconds = Time.realtimeSinceStartup - t0;
+            if (!result.Ok && result.Detail == null) result.Detail = $"not in {timeout:F0} s (on the main menu: {OnMainMenu}; transport {KitEos.ManagerName()})";
+            if (!result.Ok) yield break;
+            yield return Until(() => DocksLoaded, 30f);
+            yield return Wait(10f);
+            yield return SkipDialogs();
+            NetCheckRole(host);
+        }
+
+        /// <summary>The ready line's words after <see cref="ReadyLine"/> for this transport.</summary>
+        private string NetReadyDetail() => NetOverEos ? $"hosting over EOS, {InviteMarker}{EosInviteCode}" : $"hosting on UDP {NetPort.Value}";
+
+        /// <summary>The end of a network run: the EOS log echo stops.</summary>
+        private static void NetRestore()
+        {
+            try { _eosEcho?.Dispose(); } catch (Exception) { }
+        }
+
+        /// <summary>
+        /// The game's own log lines about EOS, sessions, lobbies and sign-in, copied into the BepInEx log with the kit's prefix
+        /// (BepInEx doesn't write Unity's lines to LogOutput.log): the reason a host never got online is then in the run's
+        /// log. Lines queue here and are written from a coroutine, never from inside the logger.
+        /// </summary>
+        private sealed class EosLogEcho : ILogListener
+        {
+            private static readonly Regex Wanted = new Regex(@"EOS|Epic|Session|Lobby|P2P|STEAM|Steam|offline|connect|invite|Xbox|XUser|privilege|crossplay|Failed|Hosting|Joining|kicked",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            private readonly Queue<string> _lines = new Queue<string>();
+            private bool _open = true;
+            private int _count;
+
+            public EosLogEcho() { BepInEx.Logging.Logger.Listeners.Add(this); }
+
+            public LogLevel LogLevelFilter => LogLevel.All;
+
+            public void LogEvent(object sender, LogEventArgs e)
+            {
+                string src = (sender as ILogSource)?.SourceName ?? "";
+                if (!src.StartsWith("Unity", StringComparison.Ordinal)) return;
+                string text = e.Data?.ToString() ?? "";
+                if (text.Length == 0 || !Wanted.IsMatch(text)) return;
+                lock (_lines) { if (_count++ < 400) _lines.Enqueue(text.Length > 400 ? text.Substring(0, 400) + "..." : text); }
+            }
+
+            public IEnumerator Flush()
+            {
+                while (_open)
+                {
+                    List<string> now;
+                    lock (_lines) { now = _lines.ToList(); _lines.Clear(); }
+                    foreach (var l in now) Info("game: " + l.Replace('\n', ' ').Replace('\r', ' '));
+                    yield return null;
+                }
+            }
+
+            public void Dispose()
+            {
+                if (!_open) return;
+                _open = false;
+                BepInEx.Logging.Logger.Listeners.Remove(this);
+            }
+        }
+    }
+
+    /// <summary>A session lookup by invite code: filled by KitEos.FindByCode's callback.</summary>
+    internal sealed class EosSessionLookup
+    {
+        public volatile bool Done;
+        public bool Success;
+        public int Count;
+        /// <summary>
+        /// The first session's ID; null with <see cref="HasDetails"/> when the search skipped it (the game leaves an empty
+        /// entry for a full session, or one without crossplay when this side has it on).
+        /// </summary>
+        public string SessionId;
+        /// <summary>The first session's owner (its Epic ProductUserId), or null when the details couldn't be read.</summary>
+        public string Owner;
+        public string Platform, Version;
+        public int Players, Max;
+        public bool Cross, FriendsOnly;
+        public bool HasDetails;
+
+        public string Describe() => !HasDetails ? $"{Count} session(s) (details not readable)"
+            : $"session {SessionId}, owner {Owner}, platform {Platform}, crossplay {Cross}, players {Players}/{Max}, friends-only {FriendsOnly}, version {Version}";
+    }
+
+    /// <summary>
+    /// The game's prompts on the main menu (the sign-in, the save loading, the generic question and error prompt) and its
+    /// hosting options. Public members on every build, so one source for both editions.
+    /// </summary>
+    internal static class KitPrompts
+    {
+        private static UIPromptsCanvas Canvas() => UnitySingleton<UIPromptsCanvas>.GetRawInstance();
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool SignInShowing() { var c = Canvas(); return c && c.IsShowingSignInPrompt(); }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool LoadingSaveData() { var c = Canvas(); return c && c.IsShowingLoadingSaveDataPrompt(); }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool GenericShowing() { var c = Canvas(); return c && c.IsShowingGeneric(); }
+
+        private static UIGenericPrompt Generic() { var c = Canvas(); return c ? c.GetComponentInChildren<UIGenericPrompt>(true) : null; }
+
+        /// <summary>The generic prompt's visible texts (title, description, buttons), joined with " | ".</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static string GenericText()
+        {
+            var g = Generic();
+            if (!g) return "";
+            var parts = new List<string>();
+            foreach (var t in g.GetComponentsInChildren<TMPro.TMP_Text>(false))
+            {
+                if (!t) continue;
+                string s = Regex.Replace(t.text ?? "", @"\s+", " ").Trim();
+                if (s.Length > 0 && !parts.Contains(s)) parts.Add(s);
+            }
+            return string.Join(" | ", parts);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static int GenericButtons() { var g = Generic(); return g ? g.GetComponentsInChildren<Button>(false).Length : 0; }
+
+        /// <summary>Clicks the generic prompt's button <paramref name="i"/> (0 is the first); false when there's no such button.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool ClickGeneric(int i)
+        {
+            var g = Generic();
+            if (!g) return false;
+            var bs = g.GetComponentsInChildren<Button>(false);
+            if (i < 0 || i >= bs.Length) return false;
+            bs[i].onClick.Invoke();
+            return true;
+        }
+
+        /// <summary>
+        /// The next hosted session is friends-only, as the main menu's friends-only toggle makes it (the manager only; the saved
+        /// option stays as it is).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void HostFriendsOnly() => HawkNetworkManager.DefaultInstance.SetPublicType(HawkPublicType.FriendsOnly);
+
+    }
+}

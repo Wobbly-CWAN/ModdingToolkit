@@ -4,7 +4,8 @@
 # A merge of scratch/toolkit-work/win/go-tk.ps1 (Steam) and scratch/gp-research/step2/win/gp.ps1 (Game Pass), with every
 # guard of both. It runs as the logged-in user without admin rights (lim-run.cmd, started through runas /trustlevel),
 # except 'status', which only reads. Everything it creates lives under D:\cwan-test\go\. Outside that it touches only:
-#   the scheduled tasks CWAN-RUN-selftest and CWAN-RUN-shot (while a run is active; deleted by every post);
+#   the scheduled tasks CWAN-RUN-selftest, CWAN-RUN-shot and CWAN-RUN-signin (while a run is active; ended and deleted by
+#          every post);
 #   Steam: the copy's own redirected saves LocalLow\RubberBandGames\Wobbly Life\CWAN\<id> (backed up and put back) and
 #          the real saves LocalLow\...\Wobbly Life\Save (only read, except to put back files a run changed);
 #   Game Pass: LocalLow\RubberBandGames (put back from the backup when a run changed it) and the package folder
@@ -12,8 +13,8 @@
 #   both: the game's prefs key HKCU\Software\RubberBandGames\Wobbly Life (exported; imported back when a run changed it).
 # State files: go\tmp\state.json (Steam, shared with Graphics Overhaul's go.ps1 and the toolkit's go-tk.ps1) and
 # go\gp\tmp\state.json (Game Pass, shared with gp.ps1): a run of any of them refuses while another's state exists.
-# Actions: pre <name>, launch, status, post, shot <tag>, keys <text>, loaderprep <stage>, loader <stage>, loaderback,
-#          stagebak <stage>.
+# Actions: pre <name>, launch, status, post, shot <tag>, keys <text>, signin <secs>, loaderprep <stage>, loader <stage>,
+#          loaderback, stagebak <stage>.
 # -GameName and -SteamName: what counts as a game and as the Steam client; test-laptop.sh points them at other names to
 # see the refusals without a game.
 param([Parameter(Mandatory)][string]$Action, [string]$Edition = 'steam', [string]$Name = '', [string]$Arg1 = '',
@@ -29,6 +30,7 @@ $OutD  = "$Root\out"
 $Run   = "$Root\stage\runner"
 $Task  = 'CWAN-RUN-selftest'
 $ShotTask = 'CWAN-RUN-shot'
+$SigninTask = 'CWAN-RUN-signin'
 $LLRoot = "$env:USERPROFILE\AppData\LocalLow\RubberBandGames"
 $LL    = "$LLRoot\Wobbly Life"
 $Real  = "$LL\Save"
@@ -318,6 +320,8 @@ switch ($Action) {
   $chain = if ($txt -match 'Chainloader startup complete') { 1 } else { 0 }
   $ready = if ($txt.Contains('TWOPC READY')) { 1 } else { 0 }
   $guard = if ($txt.Contains('sign-in guard on')) { 1 } else { 0 }
+  # an EOS host's ready line carries its invite code (SelfTestPlugin.InviteMarker)
+  $invite = ''; if ($txt -match 'TWOPC READY[^\r\n]*invite code ([A-Z0-9]{4,16})') { $invite = $Matches[1] }
   $failLine = ''
   foreach ($l in ($txt -split "`n")) {
     if ($l -match 'Could not load \[|Skipping \[|Skipping type \[|Could not redirect saves|Save redirect patch did not register|has no valid id|Could not read CWAN/instance.json') { $failLine = $l.Trim(); break }
@@ -326,7 +330,7 @@ switch ($Action) {
   $loaded = if (-not $tp) { 'na' } elseif ($txt.Contains("Loading [$tp ")) { '1' } else { '0' }
   $res = ''; foreach ($l in ($txt -split "`n")) { if ($l.Contains("[$Tag] RESULT")) { $res = $l.Trim(); break } }
   $ts = 'none'; if ((Schtasks "/query /tn $Task /fo csv /nh") -eq 0) { $ts = (([string]($SchtasksOut | Select-Object -First 1)) -split '","')[2].Trim('"') }
-  Say "running=$($procs.Count) anygame=$($all.Count) log=$([int](Test-Path $Log)) saves=$saves chain=$chain loaded=$loaded task=$ts ready=$ready guard=$guard"
+  Say "running=$($procs.Count) anygame=$($all.Count) log=$([int](Test-Path $Log)) saves=$saves chain=$chain loaded=$loaded task=$ts ready=$ready guard=$guard invite=$invite"
   if ($failLine) { Say "fail=$failLine" }
   if ($res) { Say "result=$res" }
 }
@@ -345,8 +349,9 @@ switch ($Action) {
     if (CopyProcs) { Say '!!! the copy is still running after 60 s'; $rc = 1 } else { Say 'the copy closed' }
     Start-Sleep 3
   }
-  # 2. the scheduled tasks
-  foreach ($t in $Task, $ShotTask) {
+  # 2. the scheduled tasks (the sign-in watcher's is still running when the sign-in never finished)
+  if (TaskExists $SigninTask) { [void](Schtasks "/end /tn $SigninTask") }
+  foreach ($t in $Task, $ShotTask, $SigninTask) {
     if (TaskExists $t) { [void](Schtasks "/delete /tn $t /f"); if (TaskExists $t) { Say "!!! task $t still exists"; $rc = 1 } else { Say "deleted task $t" } }
   }
   if (-not (Test-Path $State)) { exit $rc }
@@ -356,7 +361,8 @@ switch ($Action) {
   # 3. collect the run's output
   try {
     SafeRm $o; New-Item -ItemType Directory -Force $o | Out-Null
-    foreach ($f in $Log, "$Copy\BepInEx\ErrorLog.log", "$Copy\BepInEx\gpprobe.log", "$LL\Player.log", "$LL\Player-prev.log") { if (Test-Path $f) { Copy-Item $f "$o\" } }
+    foreach ($f in $Log, "$Copy\BepInEx\ErrorLog.log", "$Copy\BepInEx\gpprobe.log", "$LL\Player.log", "$LL\Player-prev.log", "$Tmp\signin-watch.log") { if (Test-Path $f) { Copy-Item $f "$o\" } }
+    foreach ($f in 'signin-watch.log', 'signin-watch.vbs', 'signin-ocr.png') { SafeRm "$Tmp\$f" }
     foreach ($s in Get-ChildItem $Copy -Directory -Filter '*-shots' -ErrorAction SilentlyContinue) { Move-Item $s.FullName "$o\$($s.Name)" }
     Copy-Item $Cfg "$o\config-after-run" -Recurse
     if ($Edition -eq 'steam') { $sd = "$LL\CWAN\$($st.id)"; if (Test-Path $sd) { ZipTree $sd "$o\copy-saves-after-run.zip" } }
@@ -544,6 +550,20 @@ foreach (`$ch in '$Arg1'.ToCharArray()) {
 Set-Content '$done' ("posted {0} messages to Unity window {1} (pid {2})" -f `$ok, `$h, `$p.Id)
 "@ | Set-Content $ps -Encoding ascii
   if (AsUser $ps $done 30) { Say "keys '$Arg1': $(Get-Content $done)" } else { Say 'keys did not run' }
+}
+
+'signin' {   # Game Pass, --gp-signin: the Xbox sign-in watcher (signin-watch.ps1) as the logged-in user, for <secs>
+  if ($Edition -ne 'gp') { Say 'REFUSED: the sign-in watcher is for Game Pass runs'; exit 2 }
+  if (-not (Test-Path $State)) { Say 'REFUSED: no run in progress (pre has not run)'; exit 2 }
+  $secs = 900; if ($Arg1 -match '^[0-9]{2,4}$') { $secs = [int]$Arg1 }
+  $w = "$Root\scripts\signin-watch.ps1"
+  if (-not (Test-Path $w)) { Say "REFUSED: no $w"; exit 2 }
+  New-Item -ItemType Directory -Force $Tmp | Out-Null
+  $vbs = "$Tmp\signin-watch.vbs"
+  Set-Content $vbs "CreateObject(`"WScript.Shell`").Run `"powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $w -Secs $secs -BepLog $Log -Log $Tmp\signin-watch.log`", 0, True" -Encoding ascii
+  if ((Schtasks "/create /tn $SigninTask /tr `"wscript.exe $vbs`" /sc once /st 00:00 /it /rl limited /f") -ne 0) { Say "could not create the task: $SchtasksOut"; exit 1 }
+  if ((Schtasks "/run /tn $SigninTask") -ne 0) { Say "could not start the task: $SchtasksOut"; exit 1 }
+  Say "sign-in watcher started for $secs s (log $Tmp\signin-watch.log)"
 }
 
 'loaderprep' {   # Game Pass: record the copy's loader (to put back after the run) before a stage is touched

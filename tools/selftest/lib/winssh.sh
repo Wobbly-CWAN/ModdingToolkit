@@ -15,10 +15,13 @@ wl_psc() { local t; t=$(mktemp --suffix=.ps1); printf '%s\n' "$1" > "$t"; wl_ps 
 # give a folder under go\ to the logged-in user (files scp'd in by the elevated session belong to Administrators)
 wl_own() { wl_psc "icacls '$1' /setowner (whoami) /T /C /Q | Out-Null" >/dev/null; }
 wl_push() {
-  scp -q "${WSSH[@]}" "$win/cwan-run.ps1" "$win/lim-run.cmd" "$WIN_SSH":D:/cwan-test/go/scripts/ || return 1
+  scp -q "${WSSH[@]}" "$win/cwan-run.ps1" "$win/lim-run.cmd" "$win/signin-watch.ps1" "$WIN_SSH":D:/cwan-test/go/scripts/ || return 1
   wl_own 'D:\cwan-test\go\scripts'
-  local e; e=$(wl_psc "\$e=\$null; [void][System.Management.Automation.Language.Parser]::ParseFile('D:\\cwan-test\\go\\scripts\\cwan-run.ps1',[ref]\$null,[ref]\$e); @(\$e).Count")
-  [ "$(echo "$e" | tr -d '\r' | tail -1)" = 0 ] || { echo "cwan-run.ps1 has parse errors on the laptop: $e"; return 1; }
+  local e f
+  for f in cwan-run.ps1 signin-watch.ps1; do
+    e=$(wl_psc "\$e=\$null; [void][System.Management.Automation.Language.Parser]::ParseFile('D:\\cwan-test\\go\\scripts\\$f',[ref]\$null,[ref]\$e); @(\$e).Count")
+    [ "$(echo "$e" | tr -d '\r' | tail -1)" = 0 ] || { echo "$f has parse errors on the laptop: $e"; return 1; }
+  done
 }
 # wl_stage <local dir>: replaces stage\runner with the dir's files
 wl_stage() {

@@ -43,11 +43,21 @@
 #                              copy's own loader and its interop go back afterwards
 #   --gp-interop-dlls <dir>    Game Pass: put this folder's Il2CppInterop.*.dll in that stage first (the old ones are zipped)
 #   --keys "<s>:<text> ..."    Game Pass: post WM_CHAR keys to the game window; refused unless the log says "sign-in guard on"
+#   --gp-signin                Game Pass (either side of --partner): sign the copy in to the Xbox account already on the
+#                              laptop, unattended (win/signin-watch.ps1 clicks the title, then the Xbox window's "Let's
+#                              go"). It signs the owner's account in: only with the owner's OK
 # Two machines (asks the owner first: both test slots, an online game):
 #   --partner <machine>[:<edition>]  a network run: this side hosts, the partner joins once the host logs "TWOPC READY".
 #                              The host gets NetRole/NetPort/NetWaitSeconds, the client NetRole/NetHostIp/NetPort.
+#   --transport direct|eos     direct (default): the game's hidden direct-IP transport, one Steam account on both PCs.
+#                              eos: the game's own EOS transport, the Crossplay exe or Game Pass on each side (Steam
+#                              sides default to --exe eos); the host's ready line carries its invite code, which the
+#                              client gets as NetInviteCode. Two Steam sides need two Steam accounts (EOS signs in with
+#                              the Steam account, and one Epic user can't meet itself); Steam sides need Steam logged on
+#                              (desktop: checked), Game Pass sides the Xbox account signed in (--gp-signin or by hand)
 #   --partner-test, --partner-tk, --partner-kit, --partner-plugin, --partner-cfg, --partner-guest-cfg, --partner-exe,
-#   --partner-guid             the client side's own settings (default: the host's)
+#   --partner-guid, --partner-slot, --partner-shots, --partner-gp-loader
+#                              the client side's own settings (default: the host's; shots and the loader: none)
 #   --port <n> (27015), --wait-client <s> (600), --ready-wait <s> (900)
 #
 # The old variables still work as defaults: TK, KIT, PLUGINS, CFG, GUEST_CFG, SLOT, EXPECT, REJECT, TIMEOUT,
@@ -70,6 +80,7 @@ tk=${TK:-}; kit=${KIT-__unset__}; section=SelfTest; only=""; slot=${SLOT:-5}; au
 timeout=${TIMEOUT:-}; redirect_wait=${REDIRECT_WAIT:-90}; result_tag=selftest; no_result=0; secs=0; game_args=""; seed=""; out=${OUT:-}
 gp_test=""; gp_tk=""; gp_kit=""; gp_loader=""; gp_dlls=""; keys=""; shots=""
 partner=""; p_test=""; p_tk=""; p_kit=""; p_exe=""; p_guid=""; port=27015; wait_client=600; ready_wait=900
+transport=direct; p_slot=""; p_shots=""; p_gp_loader=""; gp_signin=0
 [ -n "${PLUGINS:-}" ] && while IFS= read -r x; do plugins+=("$x"); done < <(split_list "$PLUGINS")
 [ -n "${CFG:-}" ] && cfgs+=("$CFG")
 [ -n "${GUEST_CFG:-}" ] && while IFS= read -r x; do guests+=("$x"); done < <(guest_entries "$GUEST_CFG")
@@ -126,6 +137,11 @@ while [ $# -gt 0 ]; do
     --partner-guest-cfg) need "$@"; p_guests+=("$2"); shift;;
     --partner-exe) need "$@"; p_exe=$2; shift;;
     --partner-guid) need "$@"; p_guid=$2; shift;;
+    --partner-slot) need "$@"; p_slot=$2; shift;;
+    --partner-shots) need "$@"; p_shots=$2; shift;;
+    --partner-gp-loader) need "$@"; p_gp_loader=$2; shift;;
+    --transport) need "$@"; transport=$2; shift;;
+    --gp-signin) gp_signin=1;;
     --port) need "$@"; port=$2; shift;;
     --wait-client) need "$@"; wait_client=$2; shift;;
     --ready-wait) need "$@"; ready_wait=$2; shift;;
@@ -139,7 +155,7 @@ case "$on" in desktop|laptop) ;; *) bad "--on is desktop or laptop";; esac
 case "$edition" in steam|gp|both) ;; *) bad "--edition is steam, gp or both";; esac
 case "$auto" in true|false) ;; *) bad "AUTO must be true or false";; esac
 [ "$on" = desktop ] && [ "$edition" != steam ] && bad "Game Pass runs only on the laptop (--on laptop)"
-for n in "$slot" "$redirect_wait" "$secs" "$port" "$wait_client" "$ready_wait" ${timeout:+"$timeout"} ${lock_wait:+"$lock_wait"}; do
+for n in "$slot" "$redirect_wait" "$secs" "$port" "$wait_client" "$ready_wait" ${timeout:+"$timeout"} ${lock_wait:+"$lock_wait"} ${p_slot:+"$p_slot"}; do
   [[ "$n" =~ ^[0-9]+$ ]] || bad "'$n' isn't a number"; done
 [ $no_result = 1 ] && [ "$secs" = 0 ] && bad "--no-result needs --secs (how long the probe runs)"
 [ "$secs" != 0 ] && [ $no_result = 0 ] && bad "--secs is for probes: add --no-result"
@@ -148,6 +164,12 @@ for n in "$slot" "$redirect_wait" "$secs" "$port" "$wait_client" "$ready_wait" $
 [ -n "$game_args$seed" ] && [ "$on" = laptop ] && bad "--args and --seed are desktop options for now"
 [ -n "$gp_dlls" ] && [ -z "$gp_loader" ] && bad "--gp-interop-dlls needs --gp-loader (the stage they go into)"
 [ -n "$partner" ] && { [ "$edition" = both ] || [ ${#copies[@]} -gt 1 ] || [ $matrix = 1 ]; } && bad "--partner runs one pairing: no --edition both, matrix or several copies"
+case "$transport" in direct|eos) ;; *) bad "--transport is direct or eos";; esac
+[ -z "$partner" ] && [ "$transport" != direct ] && bad "--transport is for --partner runs (a one-machine EOS run: --cfg 'NetTransport = eos')"
+[ -z "$partner" ] && [ -n "$p_slot$p_shots$p_gp_loader" ] && bad "--partner-slot, --partner-shots and --partner-gp-loader need --partner"
+# EOS: a Steam side runs the Crossplay exe unless told otherwise (the Steam exe has no EOS transport)
+[ "$transport" = eos ] && [ -z "$exe_opt" ] && exe_opt=eos
+[ "$transport" = eos ] && [ -z "$p_exe" ] && p_exe=eos
 
 # ---- the test DLL: given, or built from its project ----
 # build_test <project> <tfm>: prints the built DLL's path. The project builds Release against GAME_REF_COPY, the
@@ -212,7 +234,7 @@ export_run() {
   export R_SECS=$secs R_REDIRECT_WAIT=$redirect_wait R_ARGS=$game_args R_SEED=$seed R_ONLINE=$online
   export R_EXPECT="$(printf '%s\n' "${expects[@]}")" R_REJECT="$(printf '%s\n' "${rejects[@]}")"
   export R_TIMEOUT=${timeout:-$([ "$1" = laptop ] && echo 2400 || echo 1200)}
-  export R_SHOTS=$shots R_GP_LOADER=$gp_loader R_GP_DLLS=$gp_dlls R_KEYS=$keys
+  export R_SHOTS=$shots R_GP_LOADER=$gp_loader R_GP_DLLS=$gp_dlls R_KEYS=$keys R_GP_SIGNIN=$([ "$2" = gp ] && echo $gp_signin || echo 0)
   export R_LOCK=${LOCK:-} R_LOCK_WAIT=$lock_wait R_LAUNCH=${LAUNCH:-} R_GAME_NAME=${GAME_NAME:-}
   export R_WINHOST=${WINHOST:-${WIN_HOST:-}} R_WIN_SSH=${WIN_SSH:-} R_WIN_KEY_ALIAS=${WIN_KEY_ALIAS:-}
   local c; c=$(printf '%s\n' "${cfgs[@]}"); [ -n "$7" ] && c=$(printf '%s\n%s' "$7" "$c")
@@ -228,9 +250,19 @@ if [ -n "$partner" ]; then
   case "$pe" in steam|gp) ;; *) bad "--partner edition is steam or gp";; esac
   [ "$pm" = "$on" ] && bad "the partner must be the other machine"
   [ "$pm" = desktop ] && [ "$pe" = gp ] && bad "Game Pass runs only on the laptop"
+  [ -n "$p_shots" ] && [ "$pm" != laptop ] && bad "--partner-shots is for a laptop partner"
+  [ -n "$p_gp_loader" ] && [ "$pe" != gp ] && bad "--partner-gp-loader is for a Game Pass partner (laptop:gp)"
+  for s in $p_shots; do [[ "$s" =~ ^[0-9]+$ ]] || bad "--partner-shots item '$s' isn't a number of seconds"; done
   IFS='|' read -r hm he hc hx <<< "${runs[0]}"
+  [ $gp_signin = 1 ] && [ "$he" != gp ] && [ "$pe" != gp ] && bad "--gp-signin is for a Game Pass side"
+  [ "$pm" = desktop ] && cx=$(win_exe "${p_exe:-eos}") || { [ "$pe" = gp ] && cx="Wobbly Life.exe" || cx=$(win_exe "${p_exe:-steam}"); }
+  if [ "$transport" = eos ]; then
+    [ "$he" = steam ] && [ "$hx" != "Wobbly Life_EOS.exe" ] && bad "--transport eos: the host's Steam exe is $hx; the EOS transport is in Wobbly Life_EOS.exe (--exe eos)"
+    [ "$pe" = steam ] && [ "$cx" != "Wobbly Life_EOS.exe" ] && bad "--transport eos: the client's Steam exe is $cx; the EOS transport is in Wobbly Life_EOS.exe (--partner-exe eos)"
+    [ "$he" = steam ] && [ "$pe" = steam ] && echo "note: two Steam sides over EOS meet only with two Steam accounts (one account is one Epic user on both PCs; the client fails with that reason)"
+    host_ip=""
   # the host's address as the client sees it
-  if [ "$hm" = desktop ]; then host_ip=${TWOPC_HOST_IP:?set TWOPC_HOST_IP in local.env (this desktop as the laptop sees it)}
+  elif [ "$hm" = desktop ]; then host_ip=${TWOPC_HOST_IP:?set TWOPC_HOST_IP in local.env (this desktop as the laptop sees it)}
   else host_ip=${WINHOST:-${WIN_HOST:?set WIN_HOST in local.env}}; fi
   settings_for "$he"; [ -n "$guid" ] && hg=$guid || hg=$(python3 -I "$here/lib/plugininfo.py" "$t_test" | head -1 | cut -f1)
   [ -n "$hg" ] || bad "no [BepInPlugin] GUID in $t_test: pass --guid"
@@ -245,33 +277,41 @@ if [ -n "$partner" ]; then
   c_test=$t_test c_tk=$t_tk c_kit=$t_kit c_plugins=$t_plugins
   [ -n "$p_guid" ] && cg=$p_guid || cg=$(python3 -I "$here/lib/plugininfo.py" "$c_test" | head -1 | cut -f1)
   [ -n "$cg" ] || bad "no [BepInPlugin] GUID in $c_test: pass --partner-guid"
-  [ "$pm" = desktop ] && cx=$(win_exe "${p_exe:-eos}") || { [ "$pe" = gp ] && cx="Wobbly Life.exe" || cx=$(win_exe "${p_exe:-steam}"); }
   [ "$pm" = desktop ] && cc=${COPY:?} || cc=-
-  echo "two machines: host $hm/$he ($hg, $(basename "$h_test")), client $pm/$pe ($cg, $(basename "$c_test")), host address $host_ip, UDP $port"
+  if [ "$transport" = eos ]; then how="over EOS (the host's invite code from its log)"; h_cfg="NetRole = host\nNetTransport = eos\nNetWaitSeconds = $wait_client"
+  else how="host address $host_ip, UDP $port"; h_cfg="NetRole = host\nNetPort = $port\nNetWaitSeconds = $wait_client"; fi
+  echo "two machines: host $hm/$he ($hg, $(basename "$h_test"), $hx), client $pm/$pe ($cg, $(basename "$c_test"), $cx), $how"
   echo "output: $hout"
   [ $dry = 1 ] && exit 0
   start=$(date +%s)
   ( t_test=$h_test t_tk=$h_tk t_kit=$h_kit t_plugins=$h_plugins
-    export_run "$hm" "$he" "$hc" "$hx" "$hout/host" "$hg" "NetRole = host\nNetPort = $port\nNetWaitSeconds = $wait_client"
+    export_run "$hm" "$he" "$hc" "$hx" "$hout/host" "$hg" "$h_cfg"
     export R_READY_RE='TWOPC READY' R_READY_FILE=$ready_file R_ONLINE=1
     [ "$hm" = laptop ] && export R_NAME="twopc-$ts-host"
     exec bash "$(backend "$hm")" ) > "$hout/host.out" 2>&1 &
   hp=$!
   got=0
   for _ in $(seq 1 $((ready_wait / 5))); do sleep 5; [ -f "$ready_file" ] && { got=1; break; }; kill -0 $hp 2>/dev/null || break; done
-  crc=""
+  crc=""; c_cfg="NetRole = client\nNetHostIp = $host_ip\nNetPort = $port"
+  if [ $got = 1 ] && [ "$transport" = eos ]; then
+    code=$(sed -n 's/.*invite code \([A-Z0-9]\{4,16\}\).*/\1/p' "$ready_file" | head -1)
+    if [ -n "$code" ]; then echo "host invite code $code"; c_cfg="NetRole = client\nNetTransport = eos\nNetInviteCode = $code"
+    else got=0; echo "the host's ready line has no invite code ($(tail -1 "$ready_file")); not starting the client"; fi
+  fi
   if [ $got = 1 ]; then
     echo "host ready at $(date +%T); starting the client"
     # the client side's own cfg and guest cfg replace the host's
     [ ${#p_cfgs[@]} -gt 0 ] && cfgs=("${p_cfgs[@]}"); [ ${#p_guests[@]} -gt 0 ] && guests=("${p_guests[@]}")
     ( t_test=$c_test t_tk=$c_tk t_kit=$c_kit t_plugins=$c_plugins
-      export_run "$pm" "$pe" "$cc" "$cx" "$hout/client" "$cg" "NetRole = client\nNetHostIp = $host_ip\nNetPort = $port"
+      [ -n "$p_slot" ] && slot=$p_slot
+      shots=$p_shots gp_loader=$p_gp_loader gp_dlls="" keys=""
+      export_run "$pm" "$pe" "$cc" "$cx" "$hout/client" "$cg" "$c_cfg"
       export R_ONLINE=1
       [ "$pm" = laptop ] && export R_NAME="twopc-$ts-client"
       exec bash "$(backend "$pm")" ) > "$hout/client.out" 2>&1
     crc=$?
     echo "client exit $crc"; grep -a 'RUNNER RESULT' "$hout/client.out" | tail -1
-  else
+  elif [ ! -f "$ready_file" ]; then
     echo "the host never logged 'TWOPC READY' (see $hout/host.out); not starting the client"
   fi
   wait $hp; hrc=$?

@@ -28,6 +28,9 @@
     <!-- Rewired: the split-screen helpers hand the game a Rewired player for the new local id. UnityEngine.UI: the
          prompt-click helpers of the network mode. TextMeshPro: reading ModNotify feed lines. Public use only. -->
     <GameReference Include="Rewired_Core;UnityEngine.UI;Unity.TextMeshPro" />
+    <!-- EOS: the network mode over EOS (EOSSessionManager, EOSUserInterface). Called directly on Game Pass; the Steam build
+         reaches the Crossplay exe's EOS types by reflection (Mono/KitEos.Mono.cs). -->
+    <GameReference Include="EOS" />
   </ItemGroup>
 
   <!-- The kit derives from the toolkit's ToolkitMod; on Game Pass that's a UnityPlugin, which mods name BaseUnityPlugin. -->

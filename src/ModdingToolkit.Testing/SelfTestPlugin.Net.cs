@@ -1,22 +1,25 @@
-// SelfTestPlugin's network mode: self-tests between two machines, over the game's hidden direct-IP transport
+// SelfTestPlugin's network mode: self-tests between two machines. By default over the game's hidden direct-IP transport
 // (HawkNetworking.LiteNetworkManager: UDP, reliable but unordered), so no Steam lobby is involved and one Steam account
-// can drive both PCs. Generalised from tests/TwoPcTest.
+// can drive both PCs. Generalised from tests/TwoPcTest. With NetTransport = eos, over the game's own EOS transport, joined
+// by the host's invite code: the Crossplay exe and Game Pass, across editions (SelfTestPlugin.Eos.cs).
 //
 // Switched on by [SelfTest] NetRole (the runner's CFG) with Auto = true: "host" or "client"; empty runs the normal
 // offline self-test. Without Auto nothing changes (hands-on play keeps the game's own transport).
-//   NetHostIp       the host's address (client only; default 127.0.0.1)
-//   NetPort         the UDP port the host listens on (default 27015)
+//   NetTransport    direct (default) or eos
+//   NetHostIp       the host's address (client only; default 127.0.0.1; direct only)
+//   NetPort         the UDP port the host listens on (default 27015; direct only)
+//   NetInviteCode   the host's invite code (client only; eos only)
 //   NetWaitSeconds  how long the host waits for a client (default 900)
 //   NetOrder        several self-tests in one run: the order of the guests' GUIDs (comma-separated)
 //
-// The run, both sides: the direct-IP checks (the switch happened in the constructor, before the game's network managers
-// exist), then BeforeWorld (set up channels and settings here), then:
+// The run, both sides: the transport's checks (direct IP: the switch happened in the constructor, before the game's network
+// managers exist; EOS: the transport, the sign-in, crossplay), then BeforeWorld (set up channels and settings here), then:
 //   host    hosts [SelfTest] SaveSlot online, runs HostBeforeJoin (late-join setup), logs ReadyLine (the orchestrator
-//           starts the client when it sees it), waits for a client, then runs HostCases. Step(name, arg) asks the client
+//           starts the client when it sees it; over EOS the line carries the invite code), waits for a client, then runs HostCases. Step(name, arg) asks the client
 //           to run ClientStep(name, arg) and logs "client side of '<name>'" PASS or FAIL from the client's answer (with the
 //           client's failed checks), so the host's RESULT covers both machines. Then the client leaves (Step(LeaveStep),
 //           unless HostCases already did it), or with no partner the host leaves the session itself.
-//   client  joins NetHostIp:NetPort and waits for the island. It answers the host's steps until LeaveStep, then
+//   client  joins NetHostIp:NetPort (EOS: NetInviteCode) and waits for the island. It answers the host's steps until LeaveStep, then
 //           ClientLeave. Where the host doesn't run a test, it runs that test's ClientCases (its own checks) first.
 // MenuChecks and WorldChecks don't run in network mode.
 //
@@ -669,6 +672,7 @@ namespace ModdingToolkit.Testing
             NetPort = BindConfig("SelfTest", "NetPort", 27015, "Network mode: the UDP port the host listens on.", new AcceptableValueRange<int>(1025, 65535));
             NetWaitSeconds = BindConfig("SelfTest", "NetWaitSeconds", 900, "Network mode: how long the host waits for a client (seconds).", new AcceptableValueRange<int>(30, 7200));
             NetOrder = BindConfig("SelfTest", "NetOrder", "", "Network mode with several self-tests installed: the other tests' GUIDs in the order their cases run, comma-separated (the rest follow in load order).");
+            BindEos();
         }
 
         private static void BecomeGuest(SelfTestPlugin t)
@@ -716,11 +720,21 @@ namespace ModdingToolkit.Testing
         {
             yield return Wait(3f);
             yield return CloseEarlyAccessNotice();
-            Check("direct IP: the transport switch applied before the network started", _directIpOk, _directIpWhy ?? "");
-            string transport = DirectIp.TransportName(), manager = DirectIp.ManagerName();
-            Check("direct IP: the game's transport is LiteNetworkManager", DirectIp.IsLite(), transport);
-            Check("direct IP: the game's manager is the base WobblyNetworkManager", DirectIp.IsBaseManager(), manager);
-            if (!DirectIp.IsLite()) { Finish(); yield break; }
+            if (NetOverEos)
+            {
+                // the transport, the sign-in (the save list comes with it) and crossplay
+                var ready = new Outcome();
+                yield return EosReady(ready);
+                if (!ready.Ok) { Finish(); yield break; }
+            }
+            else
+            {
+                Check("direct IP: the transport switch applied before the network started", _directIpOk, _directIpWhy ?? "");
+                string transport = DirectIp.TransportName(), manager = DirectIp.ManagerName();
+                Check("direct IP: the game's transport is LiteNetworkManager", DirectIp.IsLite(), transport);
+                Check("direct IP: the game's manager is the base WobblyNetworkManager", DirectIp.IsBaseManager(), manager);
+                if (!DirectIp.IsLite()) { Finish(); yield break; }
+            }
             var tests = NetTests();
             if (tests.Count > 1) Info($"network run with {tests.Count} self-tests: {string.Join(", ", tests.Select(t => t.NetName))}");
             NetOpenChannel();
@@ -740,6 +754,7 @@ namespace ModdingToolkit.Testing
 
         private IEnumerator EnterOnline(bool host)
         {
+            if (NetOverEos) { yield return EosEnter(host, new Outcome()); yield break; }
             int slot = SaveSlot.Value;
             if (host) Info($"hosting save slot {slot} online on UDP port {NetPort.Value}");
             else Info($"joining {NetHostIp.Value}:{NetPort.Value} with save slot {slot}");
@@ -769,7 +784,7 @@ namespace ModdingToolkit.Testing
             foreach (var t in tests.Where(t => Overrides(t, nameof(HostBeforeJoin))))
                 yield return t.Section(Label(t, "before the client joins", tests), t.HostBeforeJoin(), t.NetCaseLimit, false);
             int wait = NetWaitSeconds.Value;
-            Info($"{ReadyLine}: hosting on UDP {NetPort.Value}; waiting up to {wait} s for the client");
+            Info($"{ReadyLine}: {NetReadyDetail()}; waiting up to {wait} s for the client");
             // A client with a self-test says hello once it is in the world. A client without one (toolkit only, no toolkit)
             // gets 60 s from when its player shows up; then the host drives alone.
             float t0 = Time.realtimeSinceStartup, inSince = -1f;
@@ -950,8 +965,17 @@ namespace ModdingToolkit.Testing
             if (!menu.Ok) { Check("client rejoin: back on the main menu", false, "120 s"); yield break; }
             yield return Wait(away);
             yield return Until(GameReady.SaveListKnown, 60f);
-            try { DirectIp.Enter(false, SaveSlot.Value, NetHostIp.Value, NetPort.Value); }
-            catch (Exception e) { Check("client rejoin: joining starts", false, e.ToString()); yield break; }
+            if (NetOverEos)
+            {
+                var started = new Outcome();
+                yield return EosStartJoin(SaveSlot.Value, started);
+                if (!started.Ok) { Check("client rejoin: joining by invite code starts", false); yield break; }
+            }
+            else
+            {
+                try { DirectIp.Enter(false, SaveSlot.Value, NetHostIp.Value, NetPort.Value); }
+                catch (Exception e) { Check("client rejoin: joining starts", false, e.ToString()); yield break; }
+            }
             var o = new Outcome();
             yield return Until(() => IslandLoaded && GameReady.LocalCharacter(0) != null && NetIsOnlineClient(), 300f, o);
             if (!o.Ok) { Check("client rejoin: joins the host again", false, $"{o.Seconds:F0} s"); yield break; }

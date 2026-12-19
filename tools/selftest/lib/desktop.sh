@@ -211,7 +211,10 @@ while true; do
       result="ABORTED: a plugin didn't load: $(grep -a -E 'Could not load \[|Skipping \[|Skipping type \[' "$log" | head -1 | cut -c1-200)"; break; fi
     [ "${R_NO_RESULT:-0}" != 1 ] && grep -a -q "\[$tag\] RESULT" "$log" && { result="RESULT after ${el}s"; break; }
     if [ $ready_done = 0 ] && [ -n "${R_READY_RE:-}" ] && grep -a -qE "$R_READY_RE" "$log"; then
-      ready_done=1; [ -n "${R_READY_FILE:-}" ] && date +%s > "$R_READY_FILE"; echo "ready line at ${el}s"; fi
+      ready_done=1
+      # the ready file: the time, then the ready line (an EOS host's carries its invite code); written whole, then moved in
+      [ -n "${R_READY_FILE:-}" ] && { { date +%s; grep -a -m1 -E "$R_READY_RE" "$log"; } > "$R_READY_FILE.tmp"; mv "$R_READY_FILE.tmp" "$R_READY_FILE"; }
+      echo "ready line at ${el}s"; fi
     # BepInEx logs "Loading [<name> <version>]" for each plugin it loads, and nothing for one whose type didn't resolve.
     # No such line for the test once the chainloader is done: the test never loaded.
     if [ -n "$test_plugin" ] && [ -z "${loaded_seen:-}" ] && grep -a -q 'Chainloader startup complete' "$log"; then

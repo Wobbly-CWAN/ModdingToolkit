@@ -14,8 +14,9 @@
 //
 // Split-screen: JoinLocalPlayer adds a local player without a pad (up to four), DropLocalPlayer takes one out again.
 //
-// Network mode ([SelfTest] NetRole = host or client): two machines over the game's hidden direct-IP transport, one
-// self-test on each, or this one beside a partner that doesn't run it. See SelfTestPlugin.Net.cs.
+// Network mode ([SelfTest] NetRole = host or client): two machines, one self-test on each, or this one beside a partner that
+// doesn't run it; over the game's hidden direct-IP transport (SelfTestPlugin.Net.cs) or, with NetTransport = eos, over EOS
+// with the host's invite code (SelfTestPlugin.Eos.cs: the Crossplay exe and Game Pass).
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -100,7 +101,8 @@ namespace ModdingToolkit.Testing
             L = Log;
             _shotDir = Path.Combine(Paths.GameRootPath, GetType().Assembly.GetName().Name + "-shots");
             // As early as possible: the game's network singletons read their transport type the first time they're touched.
-            if (drives) SwitchToDirectIp();
+            // Over EOS the game's own transport stays.
+            if (drives && !IsEos(this)) SwitchToDirectIp();
         }
 
         // ================================================================== hooks
@@ -159,7 +161,7 @@ namespace ModdingToolkit.Testing
             {
                 _keyWatch = true;
                 StartCoroutine(WatchKey());
-                if (NetMode && Auto.Value) StartCoroutine(KeepRichPresenceOff());
+                if (NetMode && Auto.Value && !NetOverEos) StartCoroutine(KeepRichPresenceOff());
             }
             if (scene.name == "MainMenu" && !_started && Auto.Value)
             {
@@ -201,6 +203,7 @@ namespace ModdingToolkit.Testing
         {
             if (_finished) return;
             _finished = true;
+            NetRestore();
             try { Restore(); }
             catch (Exception e) { L.LogWarning($"{Prefix}restore failed: {e}"); }
             foreach (var g in _guests)
