@@ -37,6 +37,7 @@ public static class SwIn {
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(PT p);
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  public static IntPtr TopAt(int x, int y) { var p = new PT { X = x, Y = y }; return GetAncestor(WindowFromPoint(p), 2); }
   public static uint PidAt(int x, int y) { var p = new PT { X = x, Y = y }; var h = GetAncestor(WindowFromPoint(p), 2); uint pid; GetWindowThreadProcessId(h, out pid); return pid; }
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
@@ -273,9 +274,11 @@ while (((Get-Date) - $t0).TotalSeconds -lt $Secs) {
       [void](FocusWin $gw 'the game window'); Start-Sleep -Milliseconds 300
       $r = if ($gw -ne [IntPtr]::Zero) { [SwIn]::Rect($gw) } else { $null }
       $tx, $ty = if ($r) { ($r[0] + 60), ($r[3] - 120) } else { 60, 960 }
-      $o = OwnerAt $tx $ty
-      if ((& $GamePids) -contains $o.Pid) { Click $tx $ty; Say ("title screen: clicked to continue at {0},{1}" -f $tx, $ty) }
-      else { Say ("title screen: not clicking, {0} covers the game at {1},{2}" -f $o.Name, $tx, $ty) }
+      # Only on the game's own window: its BepInEx console belongs to the same process, and a click there starts a text
+      # selection that blocks the game's log writes, freezing it (2026-12-19).
+      $top = [SwIn]::TopAt($tx, $ty)
+      if ($gw -ne [IntPtr]::Zero -and $top -eq $gw) { Click $tx $ty; Say ("title screen: clicked to continue at {0},{1}" -f $tx, $ty) }
+      else { $o = OwnerAt $tx $ty; Say ("title screen: not clicking, another window ({0}) covers the game at {1},{2}" -f $o.Name, $tx, $ty) }
     }
   } catch { Say ("loop error: {0}" -f $_.Exception.Message) }
   Start-Sleep -Milliseconds 1000

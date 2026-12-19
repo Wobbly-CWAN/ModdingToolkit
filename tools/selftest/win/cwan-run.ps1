@@ -293,6 +293,15 @@ switch ($Action) {
   foreach ($gc in @(Get-ChildItem $Run -Filter 'guestcfg-*.cfg' -ErrorAction SilentlyContinue)) {
     $gname = $gc.Name.Substring(9); Copy-Item $gc.FullName "$Cfg\$gname" -Force; Say "guest config: $gname"
   }
+  # BepInEx's console window, off for the run (the config was backed up above and comes back in post): a click on it starts
+  # a text selection, and while one is up Windows blocks every console write, so the game's main thread freezes ("not
+  # responding" after the sign-in watcher's title click landed on it, 2026-12-19).
+  $bcfg = "$Cfg\BepInEx.cfg"
+  if (Test-Path $bcfg) {
+    $t = Get-Content $bcfg -Raw
+    $t2 = [regex]::Replace($t, '(?ms)(^\[Logging\.Console\][^\[]*?^Enabled\s*=\s*)true', '${1}false')
+    if ($t2 -ne $t) { Set-Content $bcfg $t2 -NoNewline; Say 'BepInEx console window off for the run' }
+  } else { Set-Content $bcfg "[Logging.Console]`r`nEnabled = false`r`n"; Say 'BepInEx console window off for the run (a new BepInEx.cfg)' }
   foreach ($s in Get-ChildItem $Copy -Directory -Filter '*-shots' -ErrorAction SilentlyContinue) { Move-Item $s.FullName "$Bak\$($s.Name).old-$ts" }
   SafeRm $Log
   Get-ChildItem $Plug -Recurse -Filter *.dll | ForEach-Object { "deployed {0}\{1}: {2}" -f $_.Directory.Name, $_.Name, (Get-FileHash $_.FullName).Hash.Substring(0, 16).ToLower() }
