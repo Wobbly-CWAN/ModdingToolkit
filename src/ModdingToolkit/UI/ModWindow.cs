@@ -6,7 +6,7 @@ namespace ModdingToolkit
 {
     /// <summary>
     /// A kit window: built from the same rows as the Tab menu (<see cref="MenuPage"/>), drawn in one local player's view
-    /// (<see cref="ModUI.OpenWindow(BaseUnityPlugin, ModPlayer, string, Action{MenuPage}, Action{ModWindow}, ModWindowOptions)"/>).
+    /// (<see cref="ModUI.OpenWindow(PluginBase, ModPlayer, string, Action{MenuPage}, Action{ModWindow}, ModWindowOptions)"/>).
     /// LB/RB (Q/E, or a click on a tab) switch tabs; B (Esc) goes back a page, and on a tab's top page closes the window.
     /// Main thread.
     /// </summary>
@@ -20,7 +20,7 @@ namespace ModdingToolkit
         private string title;
         private bool ended;
 
-        internal ModWindow(BaseUnityPlugin mod, ModPlayer player, string title, IList<ModWindowTab> tabs, Action<ModWindow> done, ModWindowOptions options)
+        internal ModWindow(PluginBase mod, ModPlayer player, string title, IList<ModWindowTab> tabs, Action<ModWindow> done, ModWindowOptions options)
         {
             Mod = mod; Player = player; this.title = title ?? "";
             Tabs = new List<ModWindowTab>();
@@ -31,7 +31,7 @@ namespace ModdingToolkit
         }
 
         /// <summary>The mod that opened it.</summary>
-        public BaseUnityPlugin Mod { get; }
+        public PluginBase Mod { get; }
         /// <summary>The player whose view it's in; null for the main menu's window.</summary>
         public ModPlayer Player { get; }
 

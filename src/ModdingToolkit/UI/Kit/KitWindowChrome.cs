@@ -69,7 +69,7 @@ namespace ModdingToolkit
             var cr = closeRT ? KitLayoutMath.InAncestor(closeRT, anchor) : new Rect(0f, 0f, 240f, 80f);
             float btnW = Mathf.Clamp(cr.width, 200f, 280f), btnH = Mathf.Clamp(cr.height, 60f, 90f);
 
-            askRoot = new GameObject("Kit confirm" + ButtonCloner.Suffix, typeof(RectTransform));
+            askRoot = GameTypes.NewObject("Kit confirm" + ButtonCloner.Suffix, typeof(RectTransform));
             askRoot.layer = anchor.gameObject.layer;
             var dim = (RectTransform)askRoot.transform;
             dim.SetParent(anchor, false);
@@ -144,8 +144,8 @@ namespace ModdingToolkit
             hl.childForceExpandWidth = hl.childForceExpandHeight = false;
             var rle = row.gameObject.AddComponent<LayoutElement>();
             rle.preferredWidth = inner; rle.minHeight = rle.preferredHeight = btnH + 6f;
-            askYes = AskButton(row, "Yes", btnW, btnH, () => AskClicked(true));
-            askCancel = AskButton(row, "Cancel", btnW, btnH, () => AskClicked(false));
+            askYes = AskButton(row, "Yes", btnW, btnH, GameDelegate.Ui(() => AskClicked(true)));
+            askCancel = AskButton(row, "Cancel", btnW, btnH, GameDelegate.Ui(() => AskClicked(false)));
             askYes.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnRight = askCancel };
             askCancel.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnLeft = askYes };
 
@@ -376,7 +376,7 @@ namespace ModdingToolkit
             var b = rt.gameObject.AddComponent<Button>();
             b.transition = Selectable.Transition.None;
             b.navigation = new Navigation { mode = Navigation.Mode.None };
-            b.onClick.AddListener(() => ClickTabKey(dir));
+            b.onClick.AddListener(GameDelegate.Ui(() => ClickTabKey(dir)));
             text = KitText.NewText("Key", rt, "", KitLayout.LabelSize, KitLayout.Paper, TextAlignmentOptions.Center, Style);
             text.enableWordWrapping = false;
             KitText.Stretch(text.rectTransform, 0f, 0f, 0f, 0f);

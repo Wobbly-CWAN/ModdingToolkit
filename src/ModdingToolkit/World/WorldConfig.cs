@@ -15,13 +15,13 @@ namespace ModdingToolkit
     public static class WorldConfig
     {
         /// <summary>The per-world settings file of a mod.</summary>
-        public static WorldConfigFile For(BaseUnityPlugin mod) => WorldFeature.For(mod);
+        public static WorldConfigFile For(PluginBase mod) => WorldFeature.For(mod);
     }
 
     public sealed class WorldConfigFile
     {
-        internal WorldConfigFile(BaseUnityPlugin owner) { Owner = owner; }
-        internal BaseUnityPlugin Owner { get; }
+        internal WorldConfigFile(PluginBase owner) { Owner = owner; }
+        internal PluginBase Owner { get; }
 
         /// <summary>A per-world setting whose default for new worlds is a fixed value.</summary>
         public WorldSetting<T> Bind<T>(string section, string key, T defaultValue, string description) => WorldFeature.Bind(this, section, key, () => defaultValue, description);

@@ -53,7 +53,7 @@ namespace ModdingToolkit
         {
             if (!CamerasFeature.Ready) throw new InvalidOperationException("it needs ModCameras, which is off");
             uiDefault = Canvas.GetDefaultCanvasMaterial();
-            if (uiDefault == null) throw new MissingReferenceException("no default UI material");
+            if (uiDefault == null) throw new InvalidOperationException("no default UI material");
             clearTexture = new Texture2D(1, 1, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, name = "ModInteract clear" };
             clearTexture.SetPixel(0, 0, Color.clear);
             clearTexture.Apply(false, true);
@@ -73,7 +73,7 @@ namespace ModdingToolkit
             else
             {
                 var colored = Shader.Find("Hidden/Internal-Colored");
-                if (colored == null) throw new MissingReferenceException("neither Hidden/BlitCopy nor Hidden/Internal-Colored is in this build");
+                if (colored == null) throw new InvalidOperationException("neither Hidden/BlitCopy nor Hidden/Internal-Colored is in this build");
                 maskOn = Colored(colored, Color.white);
                 maskCut = Colored(colored, Color.clear);
                 MaskShader = colored.name + " (vertex colours tint it)";

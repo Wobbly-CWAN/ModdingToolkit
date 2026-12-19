@@ -30,7 +30,7 @@ namespace ModdingToolkit
             {
                 var rp = pc ? pc.GetPlayerControllerInputManager()?.GetRewiredPlayer() : null;
                 if (rp == null && Rewired.ReInput.isReady)
-                    foreach (var p in Rewired.ReInput.players.Players)
+                    foreach (var p in GameList.Items(Rewired.ReInput.players.Players))
                     {
                         var c = p?.controllers.GetLastActiveController();
                         if (c != null && c.type == Rewired.ControllerType.Joystick) { rp = p; break; }
@@ -59,7 +59,7 @@ namespace ModdingToolkit
             {
                 var rp = pc ? pc.GetPlayerControllerInputManager()?.GetRewiredPlayer() : null;
                 if (rp == null && Rewired.ReInput.isReady)
-                    foreach (var p in Rewired.ReInput.players.Players)
+                    foreach (var p in GameList.Items(Rewired.ReInput.players.Players))
                     {
                         var c = p?.controllers.GetLastActiveController();
                         if (c != null && c.type == Rewired.ControllerType.Joystick) { rp = p; break; }

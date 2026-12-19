@@ -39,7 +39,7 @@ namespace ModdingToolkit
         /// </summary>
         /// <param name="mod">The mod asking.</param>
         /// <param name="reason">Short text for players, such as "Cheats Menu was used".</param>
-        public static void SwitchOffInThisWorld(BaseUnityPlugin mod, string reason) => AchievementsFeature.SwitchOff(mod, reason);
+        public static void SwitchOffInThisWorld(PluginBase mod, string reason) => AchievementsFeature.SwitchOff(mod, reason);
 
         /// <summary>
         /// Switches achievements off, for good, in the world this machine keeps its local players' characters in. Use it when a
@@ -58,6 +58,6 @@ namespace ModdingToolkit
         /// <param name="mod">The mod asking.</param>
         /// <param name="reason">Short text for players, such as "Cheats Menu unlocked shop items".</param>
         /// <returns>True when that world carries this mod's mark (now or from before).</returns>
-        public static bool SwitchOffInMyWorld(BaseUnityPlugin mod, string reason) => AchievementsFeature.SwitchOffMine(mod, reason);
+        public static bool SwitchOffInMyWorld(PluginBase mod, string reason) => AchievementsFeature.SwitchOffMine(mod, reason);
     }
 }

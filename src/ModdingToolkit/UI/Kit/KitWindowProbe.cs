@@ -128,7 +128,7 @@ namespace ModdingToolkit
                     {
                         var e = new AxisEventData(EventSystem.current) { moveDir = dir < 0 ? MoveDirection.Left : MoveDirection.Right, moveVector = new Vector2(dir < 0 ? -1f : 1f, 0f) };
                         var moves = new List<IUIMove>();
-                        view.Go.GetComponentsInParent(false, moves);
+                        moves.AddRange(GameList.InParent<IUIMove>(view.Go, false));
                         foreach (var m in moves) m.OnUIMove(e);
                         return true;
                     }

@@ -96,7 +96,7 @@ namespace ModdingToolkit
         private static HarmonyMethod Hook(string name) => new HarmonyMethod(AccessTools.Method(typeof(CamerasFeature), name));
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static FieldInfo AmbientField() => AccessTools.Field(typeof(PlayerAmbientManager), "bUseCustomAmbient");
+        private static FieldInfo AmbientField() => GameMembers.Field(typeof(PlayerAmbientManager), "bUseCustomAmbient");
 
         // ---- the patches ----
 
@@ -272,7 +272,7 @@ namespace ModdingToolkit
 
         // ---- the per-frame hooks ----
 
-        internal static ModCameraHook Hook(bool isBefore, BaseUnityPlugin mod, string name, Action<ModCamera> handler, int order)
+        internal static ModCameraHook Hook(bool isBefore, PluginBase mod, string name, Action<ModCamera> handler, int order)
         {
             var h = new ModCameraHook(isBefore, mod, name, handler, order, ++hookSeq);
             if (handler == null) { h.Error = "no handler given"; return h; }

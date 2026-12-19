@@ -21,7 +21,7 @@ namespace ModdingToolkit
         /// null when the settings are fine, or a reason: it shows on the window and Start stays off until it's null.
         /// A mod adding a second section with the same title replaces its first.
         /// </summary>
-        public static void AddSection(BaseUnityPlugin mod, string title, Action<MenuPage> build, Func<string> validate = null)
+        public static void AddSection(PluginBase mod, string title, Action<MenuPage> build, Func<string> validate = null)
         {
             if (mod == null || build == null) return;
             HostSetupFeature.AddSection(mod, title ?? "", build, validate);
@@ -80,7 +80,7 @@ namespace ModdingToolkit
     {
         internal sealed class Section
         {
-            internal BaseUnityPlugin Mod;
+            internal PluginBase Mod;
             internal string Title;
             internal Action<MenuPage> Build;
             internal Func<string> Validate;
@@ -101,7 +101,7 @@ namespace ModdingToolkit
             Available = true;
         }
 
-        internal static void AddSection(BaseUnityPlugin mod, string title, Action<MenuPage> build, Func<string> validate)
+        internal static void AddSection(PluginBase mod, string title, Action<MenuPage> build, Func<string> validate)
         {
             Sections.RemoveAll(s => s.Mod == mod && s.Title == title);
             Sections.Add(new Section { Mod = mod, Title = title, Build = build, Validate = validate });
@@ -132,7 +132,7 @@ namespace ModdingToolkit
             foreach (var h in Handlers.ToArray())
             {
                 if (h == null) continue;
-                var owner = h.Target as BaseUnityPlugin;
+                var owner = h.Target as PluginBase;
                 string from = owner == null ? " (" + (h.Method.DeclaringType?.Assembly.GetName().Name ?? "?") + ")" : "";
                 Callbacks.Guard(owner, "ModHostSetup.BeforeHost" + from, () => h(ctx));
             }

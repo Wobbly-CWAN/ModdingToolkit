@@ -63,7 +63,7 @@ namespace ModdingToolkit
         {
             var go = new GameObject("ModInteract probe") { hideFlags = HideFlags.HideAndDontSave };
             go.SetActive(false);
-            try { var c = go.AddComponent<InteractComponent>(); c.onInteract += c.Used; }
+            try { var c = go.AddComponent<InteractComponent>(); c.onInteract += GameDelegate.Of<GameActionPlayer>((Action<PlayerController>)c.Used); }
             finally { UnityEngine.Object.Destroy(go); }
         }
 
@@ -72,8 +72,8 @@ namespace ModdingToolkit
         {
             var t = typeof(PlayerControllerInteractor);
             const BindingFlags F = BindingFlags.Instance | BindingFlags.NonPublic;
-            nearbyField = t.GetField("nearbyAction", F) ?? throw new MissingFieldException("PlayerControllerInteractor", "nearbyAction");
-            scanTimeField = t.GetField("updateActionsTime", F) ?? throw new MissingFieldException("PlayerControllerInteractor", "updateActionsTime");
+            nearbyField = GameMembers.Field(t, "nearbyAction", F) ?? throw new MissingFieldException("PlayerControllerInteractor", "nearbyAction");
+            scanTimeField = GameMembers.Field(t, "updateActionsTime", F) ?? throw new MissingFieldException("PlayerControllerInteractor", "updateActionsTime");
             if (scanTimeField.FieldType != typeof(float)) throw new MissingFieldException("PlayerControllerInteractor", "updateActionsTime (float)");
         }
 
@@ -81,9 +81,9 @@ namespace ModdingToolkit
         private static void Patch()
         {
             var t = typeof(PlayerControllerInteractor);
-            var show = AccessTools.Method(t, "ShowInteractNotification", new[] { typeof(object), typeof(string), typeof(string), typeof(bool) })
+            var show = AccessTools.Method(t, "ShowInteractNotification", new[] { typeof(GameObj), typeof(string), typeof(string), typeof(bool) })
                        ?? throw new MissingMethodException("PlayerControllerInteractor", "ShowInteractNotification");
-            var hide = AccessTools.Method(t, "HideInteractNotification", new[] { typeof(object) })
+            var hide = AccessTools.Method(t, "HideInteractNotification", new[] { typeof(GameObj) })
                        ?? throw new MissingMethodException("PlayerControllerInteractor", "HideInteractNotification");
             var scan = AccessTools.Method(t, "ActionInteratorUpdate", Type.EmptyTypes)
                        ?? throw new MissingMethodException("PlayerControllerInteractor", "ActionInteratorUpdate");
@@ -102,7 +102,7 @@ namespace ModdingToolkit
 
         // ---- adding and removing ----
 
-        internal static ModInteractable Add(BaseUnityPlugin mod, string name, GameObject target, Action<ModPlayer> onUse, ModInteractOptions options)
+        internal static ModInteractable Add(PluginBase mod, string name, GameObject target, Action<ModPlayer> onUse, ModInteractOptions options)
         {
             var h = new ModInteractable(mod, name, target, onUse, options ?? new ModInteractOptions());
             if (!Ready) { h.Error = "ModInteract isn't available on this game version"; return h; }
@@ -445,7 +445,7 @@ namespace ModdingToolkit
         {
             var c = target.AddComponent<InteractComponent>();
             c.Handle = h;
-            c.onInteract += c.Used;
+            c.onInteract += GameDelegate.Of<GameActionPlayer>((Action<PlayerController>)c.Used);
             return c;
         }
 
@@ -453,7 +453,7 @@ namespace ModdingToolkit
         private static List<string> OtherInteractablesGame(GameObject target, Component ours)
         {
             var types = new List<string>();
-            foreach (var a in target.GetComponentsInParent<IActionEnterExitInteract>(true))
+            foreach (var a in GameList.ComponentsInParent<IActionEnterExitInteract>(target, true))
                 if (!ReferenceEquals(a, ours) && !(a is InteractComponent) && !types.Contains(a.GetType().Name)) types.Add(a.GetType().Name);
             return types;
         }

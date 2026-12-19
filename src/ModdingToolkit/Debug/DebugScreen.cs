@@ -13,9 +13,9 @@ namespace ModdingToolkit
         public static bool Visible { get => DebugFeature.Visible; set => DebugFeature.Visible = value; }
 
         /// <summary>A section in each local player's panel. <paramref name="lines"/> runs a few times a second while the screen is visible.</summary>
-        public static void AddPlayerSection(BaseUnityPlugin mod, string title, Func<ModPlayer, IEnumerable<string>> lines) => DebugFeature.AddPlayerSection(mod, title, lines);
+        public static void AddPlayerSection(PluginBase mod, string title, Func<ModPlayer, IEnumerable<string>> lines) => DebugFeature.AddPlayerSection(mod, title, lines);
 
         /// <summary>A section shown once, with the game and session lines.</summary>
-        public static void AddSection(BaseUnityPlugin mod, string title, Func<IEnumerable<string>> lines) => DebugFeature.AddSection(mod, title, lines);
+        public static void AddSection(PluginBase mod, string title, Func<IEnumerable<string>> lines) => DebugFeature.AddSection(mod, title, lines);
     }
 }

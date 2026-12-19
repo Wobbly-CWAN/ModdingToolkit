@@ -29,13 +29,13 @@ namespace ModdingToolkit
         {
             var sb = new StringBuilder();
             int n = 0;
-            foreach (var kv in Chainloader.PluginInfos)
+            foreach (var kv in PluginTable.ByGuid)
             {
                 var m = kv.Value.Metadata;
                 bool toolkit = kv.Value.Instance is ToolkitMod;
                 sb.Append("\n  ").Append(m.Name).Append(' ').Append(m.Version).Append("  ").Append(m.GUID).Append(toolkit ? "  (ToolkitMod)" : "");
-                if (kv.Value.Instance != null)
-                    foreach (var g in ModPatches.Of(kv.Value.Instance))
+                if (PluginTable.Instance(kv.Value) != null)
+                    foreach (var g in ModPatches.Of(PluginTable.Instance(kv.Value)))
                         if (!g.Active) sb.Append("\n      off: ").Append(g.FullName).Append(" (").Append(g.Error).Append(')');
                 n++;
             }

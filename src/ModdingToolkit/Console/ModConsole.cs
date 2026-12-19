@@ -15,7 +15,7 @@ namespace ModdingToolkit
     public static class ModConsole
     {
         /// <summary>Adds a command. Returns false if the name is taken.</summary>
-        public static bool Add(BaseUnityPlugin mod, string name, string help, Action<ConsoleCall> run) => ConsoleFeature.Add(mod, name, help, run);
+        public static bool Add(PluginBase mod, string name, string help, Action<ConsoleCall> run) => ConsoleFeature.Add(mod, name, help, run);
 
         /// <summary>Writes a line to the console's log (and Unity's). Rich-text tags are stripped in the window.</summary>
         public static void Print(string text) => ConsoleFeature.Print(text);

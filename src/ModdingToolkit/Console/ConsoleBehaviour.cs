@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.SceneManagement;
 
 namespace ModdingToolkit
@@ -9,7 +10,7 @@ namespace ModdingToolkit
     /// gameplay input off, keeps the cursor visible and unlocked, and turns Rewired's keyboard and mouse off so typing and
     /// clicking reach nothing in the game. All of it is given back on close, on a full scene load and on destroy.
     /// </summary>
-    internal sealed class ConsoleBehaviour : MonoBehaviour
+    internal sealed partial class ConsoleBehaviour : MonoBehaviour
     {
         internal static bool WindowOpen { get; private set; }
         internal static ConsoleBehaviour Instance { get; private set; }
@@ -28,7 +29,7 @@ namespace ModdingToolkit
         {
             Instance = this;
             ConsoleLog.Start();
-            SceneManager.sceneLoaded += OnSceneLoaded;
+            SceneManager.sceneLoaded += GameDelegate.Keep<UnityAction<Scene, LoadSceneMode>>((Action<Scene, LoadSceneMode>)OnSceneLoaded);
         }
 
         // Unity's Start runs after BepInEx's Chainloader has loaded every plugin (it does so in one call), so the library is safe to touch now.
@@ -40,7 +41,7 @@ namespace ModdingToolkit
 
         private void OnDestroy()
         {
-            SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.sceneLoaded -= GameDelegate.Keep<UnityAction<Scene, LoadSceneMode>>((Action<Scene, LoadSceneMode>)OnSceneLoaded);
             Close();
             KeyboardHold.ReleaseAll();
             ConsoleLog.Stop();
@@ -161,6 +162,7 @@ namespace ModdingToolkit
 
         private static bool Alive(object o) => o != null && (!(o is UnityEngine.Object u) || u != null);
 
+        [HideFromIl2Cpp]
         private void Fail(string what, Exception e)
         {
             if (errors++ < 5) ModdingToolkitPlugin.LogSource?.LogWarning("Console: " + what + " failed: " + e);

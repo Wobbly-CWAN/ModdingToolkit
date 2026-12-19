@@ -19,7 +19,7 @@ namespace ModdingToolkit
     {
         private sealed class Entry
         {
-            internal string Name, Help; internal BaseUnityPlugin Owner;
+            internal string Name, Help; internal PluginBase Owner;
             internal Action<ConsoleCall> Run;
             internal Action<string[]> RawRun;   // built-ins that read the library's arguments as given (quotes kept, no p1-p4)
         }
@@ -120,11 +120,11 @@ namespace ModdingToolkit
             return available;
         }
 
-        internal static bool Add(BaseUnityPlugin mod, string name, string help, Action<ConsoleCall> run)
+        internal static bool Add(PluginBase mod, string name, string help, Action<ConsoleCall> run)
             => run != null && Add(new Entry { Name = name, Help = help ?? "", Owner = mod, Run = run });
 
         /// <summary>A toolkit built-in that reads the library's arguments as typed (quoted groups kept, no player argument).</summary>
-        internal static bool AddRaw(BaseUnityPlugin mod, string name, string help, Action<string[]> run)
+        internal static bool AddRaw(PluginBase mod, string name, string help, Action<string[]> run)
             => run != null && Add(new Entry { Name = name, Help = help ?? "", Owner = mod, RawRun = run });
 
         private static bool Add(Entry e)

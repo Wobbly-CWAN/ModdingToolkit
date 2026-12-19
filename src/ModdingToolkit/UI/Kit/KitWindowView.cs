@@ -20,7 +20,7 @@ namespace ModdingToolkit
     {
         private sealed class Page
         {
-            internal BaseUnityPlugin Owner;
+            internal PluginBase Owner;
             internal string Title;
             internal Action<MenuPage> Build;
             internal string SavedCursor;
@@ -118,9 +118,9 @@ namespace ModdingToolkit
                 UIOptionsPage page = null;
                 foreach (var p in allPages) if (KitPrefabs.UsablePage(p)) { page = p; break; }
                 if (!page) throw new InvalidOperationException("no Options page with a scroll view and a tab");
-                var srcTab = KitPrefabs.PageTabButton(page);
-                tabShow = KitPrefabs.PageTabShow(page);
-                tabHidden = KitPrefabs.PageTabHidden(page);
+                var srcTab = KitPrefabs.PageTabButton[page];
+                tabShow = KitPrefabs.PageTabShow[page];
+                tabHidden = KitPrefabs.PageTabHidden[page];
                 var srcPage = (RectTransform)page.transform;
                 var pagesRT = srcPage.parent as RectTransform;
                 var barRT = srcTab ? srcTab.transform.parent as RectTransform : null;
@@ -207,7 +207,7 @@ namespace ModdingToolkit
                         b.name = "Tab " + (i + 1);
                         b.gameObject.SetActive(true);
                         int k = i;
-                        b.onClick.AddListener(() => ClickTab(k));
+                        b.onClick.AddListener(GameDelegate.Ui(() => ClickTab(k)));
                         var tt = b.GetComponentInChildren<TMP_Text>(true);
                         if (tt) { tt.enableAutoSizing = true; tt.fontSizeMin = 14f; tt.fontSizeMax = Mathf.Max(tt.fontSize, 20f); tt.enableWordWrapping = false; tt.text = GameFont.Clean(Window.Tabs[i].Title); }
                         tabButtons.Add(b);
@@ -235,7 +235,7 @@ namespace ModdingToolkit
                     closeRT = (RectTransform)cancelB.transform;
                     ButtonCloner.StripLocalizers(cancelB.gameObject);
                     cancelB.onClick = new Button.ButtonClickedEvent();
-                    cancelB.onClick.AddListener(() => Window.End(ModWindowEnd.ClosedByPlayer, null));
+                    cancelB.onClick.AddListener(GameDelegate.Ui(() => Window.End(ModWindowEnd.ClosedByPlayer, null)));
                     cancelB.navigation = new Navigation { mode = Navigation.Mode.None };
                     var ct = cancelB.GetComponentInChildren<TMP_Text>(true);
                     if (ct) ct.text = Window.Options.Footer != null ? "Cancel" : "Close";
@@ -243,7 +243,7 @@ namespace ModdingToolkit
                     if (Window.Options.Footer != null) MakeFooter(cancelB, Window.Options.Footer);
                 }
 
-                Style = KitPrefabs.ButtonTitle(ButtonPrefab);
+                Style = KitPrefabs.ButtonTitle[ButtonPrefab];
                 var area = scrollView.parent ? scrollView.parent : srcPage;   // the text area and the band share the rows' parent, as in the Tab menu
                 info = KitText.Block.Make("Kit text area (ModdingToolkit)", area, KitLayout.InfoSize, Style, KitLayout.LeftInset - 8f, 10f);
                 info.Text.color = KitLayout.InfoInk;
@@ -266,7 +266,7 @@ namespace ModdingToolkit
                 if (parent)
                 {
                     // In the player's view: a plain stretched object under their gameplay canvas, the anchor moved into it.
-                    rootGo = new GameObject("Kit window: " + Window.Title + ButtonCloner.Suffix, typeof(RectTransform));
+                    rootGo = GameTypes.NewObject("Kit window: " + Window.Title + ButtonCloner.Suffix, typeof(RectTransform));
                     rootGo.layer = parent.gameObject.layer;
                     root = (RectTransform)rootGo.transform;
                     root.SetParent(parent, false);
@@ -320,7 +320,7 @@ namespace ModdingToolkit
                 try
                 {
                     im = Pc.GetPlayerControllerInputManager();
-                    if (im) { im.DisableGameplayInput(inputHandle, true); im.ShowCursor(inputHandle); }
+                    if (im) { im.DisableGameplayInput(GameTypes.Key(inputHandle), true); im.ShowCursor(GameTypes.Key(inputHandle)); }
                 }
                 catch (Exception e) { Once("input", "Kit window: taking the player's input failed: " + e.Message); }
                 if (under && under.gameObject.activeInHierarchy)
@@ -349,7 +349,7 @@ namespace ModdingToolkit
             DropAsk();
             if (KitField.EditingHost == this) KitField.End(false);
             Expire();
-            try { if (im) { im.EnableGameplayInput(inputHandle); im.HideCursor(inputHandle); } } catch { }
+            try { if (im) { im.EnableGameplayInput(GameTypes.Key(inputHandle)); im.HideCursor(GameTypes.Key(inputHandle)); } } catch { }
             var group = muted;
             muted = null;
             if (group) ApplyMute(group, this);
@@ -504,7 +504,7 @@ namespace ModdingToolkit
             rememberedFrame = Time.frameCount;   // the row pressed: Show mustn't overwrite it with the selection (a click elsewhere, the test seam)
         }
 
-        protected override void OpenPage(BaseUnityPlugin owner, string title, Action<MenuPage> build)
+        protected override void OpenPage(PluginBase owner, string title, Action<MenuPage> build)
         {
             var h = history[TabIndex];
             var p = new Page { Owner = owner ?? Window.Mod, Title = title, Build = build };
@@ -512,7 +512,7 @@ namespace ModdingToolkit
             Show(p, false);
         }
 
-        protected override void OpenGamePage(BaseUnityPlugin owner, string label, Func<ModPlayer, object> make) { }   // greyed in windows
+        protected override void OpenGamePage(PluginBase owner, string label, Func<ModPlayer, object> make) { }   // greyed in windows
 
         /// <summary>B or Esc: back a page, or close at a tab's top page.</summary>
         internal override void Escape()
@@ -579,7 +579,7 @@ namespace ModdingToolkit
                     var rp = Pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
                     return rp != null && rp.GetButtonDown(id) && rp.controllers.GetLastActiveController()?.type == ControllerType.Joystick;
                 }
-                foreach (var p in ReInput.players.Players)
+                foreach (var p in GameList.Items(ReInput.players.Players))
                     if (p != null && p.GetButtonDown(id) && p.controllers.GetLastActiveController()?.type == ControllerType.Joystick) return true;
             }
             catch { }
@@ -601,7 +601,7 @@ namespace ModdingToolkit
                     var rp = Pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
                     return rp != null && rp.GetButtonDown(cancelActionId) && rp.controllers.GetLastActiveController()?.type == ControllerType.Joystick;
                 }
-                foreach (var p in ReInput.players.Players)
+                foreach (var p in GameList.Items(ReInput.players.Players))
                     if (p != null && p.GetButtonDown(cancelActionId) && p.controllers.GetLastActiveController()?.type == ControllerType.Joystick) return true;
             }
             catch { }
@@ -768,7 +768,7 @@ namespace ModdingToolkit
             go.name = "Footer: " + a.Label + ButtonCloner.Suffix;
             footerButton = go.GetComponent<Button>();
             footerButton.onClick = new Button.ButtonClickedEvent();
-            footerButton.onClick.AddListener(PressFooter);
+            footerButton.onClick.AddListener(GameDelegate.Ui(PressFooter));
             footerButton.interactable = true;
             footerRT = (RectTransform)go.transform;
             footerGroup = go.GetComponent<CanvasGroup>() ?? go.AddComponent<CanvasGroup>();

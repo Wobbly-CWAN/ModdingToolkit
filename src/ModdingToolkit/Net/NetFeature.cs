@@ -163,7 +163,7 @@ namespace ModdingToolkit
 
         // ---- channels ----
 
-        internal static ModChannel Channel(BaseUnityPlugin mod, string name)
+        internal static ModChannel Channel(PluginBase mod, string name)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             if (string.IsNullOrEmpty(name)) name = mod.Info.Metadata.GUID;
@@ -510,7 +510,7 @@ namespace ModdingToolkit
         private static Dictionary<string, KeyValuePair<NetworkSide, int>> LocalSides()
         {
             var d = new Dictionary<string, KeyValuePair<NetworkSide, int>>();
-            foreach (var info in Chainloader.PluginInfos.Values)
+            foreach (var info in PluginTable.All)
             {
                 try
                 {
@@ -526,7 +526,7 @@ namespace ModdingToolkit
         private static string LocalModsLine()
         {
             var sides = LocalSides(); var parts = new List<string>();
-            foreach (var info in Chainloader.PluginInfos.Values)
+            foreach (var info in PluginTable.All)
             {
                 if (info.Metadata.GUID == ModdingToolkitPlugin.PluginGuid) continue;
                 parts.Add(info.Metadata.Name + " " + info.Metadata.Version + " [" + (sides.TryGetValue(info.Metadata.GUID, out var s) ? s.Key.ToString() : "undeclared") + "]");

@@ -136,13 +136,13 @@ namespace ModdingToolkit
         internal readonly Func<ModMapEntry, ModPlayer, bool> Rule;
         internal bool Added;
 
-        internal ModMapFilter(BaseUnityPlugin mod, string name, Func<ModMapEntry, ModPlayer, bool> rule)
+        internal ModMapFilter(PluginBase mod, string name, Func<ModMapEntry, ModPlayer, bool> rule)
         {
             Mod = mod; Name = string.IsNullOrEmpty(name) ? "filter" : name; Rule = rule;
         }
 
         /// <summary>The mod that added the filter.</summary>
-        public BaseUnityPlugin Mod { get; }
+        public PluginBase Mod { get; }
         /// <summary>The name given to <see cref="ModMap.AddFilter"/>, used in log lines.</summary>
         public string Name { get; }
         /// <summary>True while the filter is in force.</summary>

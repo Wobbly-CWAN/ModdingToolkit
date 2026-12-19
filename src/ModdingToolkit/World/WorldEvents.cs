@@ -46,7 +46,7 @@ namespace ModdingToolkit
             // Closing the window from a world (Alt+F4) loads no scene; end the world before objects go, so scope undos run
             // before the game's own save in SaveGameManager.OnDestroy. Per-world settings flush after it (it skips its own quit
             // flush while this feature is on), so values Unloading handlers and undos write still reach the file.
-            Application.quitting += OnQuit;
+            Application.quitting += GameDelegate.Of<GameAction>((Action)OnQuit);
             plugin.StartCoroutine(Pump());
         }
 
@@ -79,8 +79,8 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Hook()
         {
-            HawkSceneManager.onPreLoadActiveScene += OnPreLoad;
-            HawkSceneManager.onSceneLoaded += OnHawkSceneLoaded;
+            HawkSceneManager.onPreLoadActiveScene += GameDelegate.Of<HawkSceneManager.LoadSceneDataDelegate>((Action<LoadUnloadSceneData>)OnPreLoad);
+            HawkSceneManager.onSceneLoaded += GameDelegate.Of<HawkSceneManager.LoadSceneDataDelegate>((Action<LoadUnloadSceneData>)OnHawkSceneLoaded);
         }
 
         private static void OnPreLoad(LoadUnloadSceneData data)

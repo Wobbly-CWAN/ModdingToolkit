@@ -8,7 +8,7 @@ namespace ModdingToolkit
     /// <summary>
     /// The in-game mods menu: one per local player, on the game's Sandbox menu screen, in free-roam worlds only (never in arcade).
     /// Opens with the game's SandboxMenu action (R3 on a controller, Tab on the keyboard) or F2 (both set in the toolkit's config).
-    /// It starts at a root list of entries: one per <see cref="Add(BaseUnityPlugin, string, Action{MenuPage})"/> or
+    /// It starts at a root list of entries: one per <see cref="Add(PluginBase, string, Action{MenuPage})"/> or
     /// <see cref="AddGamePage"/> call of each mod that's on in this world (see <see cref="WorldConfigFile.UseActivation(string)"/>).
     /// The root always shows, even with one entry. Back always goes up a page, and Back at the root closes the menu. On the
     /// keyboard the arrows move and change values, Enter presses, Page Up/Down scroll the text, Esc goes back (on the game's
@@ -21,16 +21,16 @@ namespace ModdingToolkit
         /// Adds a root entry. <paramref name="build"/> runs each time its page is shown, for the player who opened it. A mod can
         /// add several entries; one with the same mod and title replaces the earlier one.
         /// </summary>
-        public static void Add(BaseUnityPlugin mod, string title, Action<MenuPage> build) => MenuFeature.Add(mod, title, null, build, null);
+        public static void Add(PluginBase mod, string title, Action<MenuPage> build) => MenuFeature.Add(mod, title, null, build, null);
 
         /// <summary>A root entry with an icon on its left (make the icon once, in a static field).</summary>
-        public static void Add(BaseUnityPlugin mod, string title, ModIcon icon, Action<MenuPage> build) => MenuFeature.Add(mod, title, icon, build, null);
+        public static void Add(PluginBase mod, string title, ModIcon icon, Action<MenuPage> build) => MenuFeature.Add(mod, title, icon, build, null);
 
         /// <summary>
         /// Advanced: a root entry that pushes one of the game's own Sandbox menus (a SandboxMenuBase from Sandbox.dll), made by
         /// <paramref name="make"/> for the player who pressed it. Typed object, so toolkit-only mods don't need the game DLLs.
         /// </summary>
-        public static void AddGamePage(BaseUnityPlugin mod, string title, Func<ModPlayer, object> make, ModIcon icon = null)
+        public static void AddGamePage(PluginBase mod, string title, Func<ModPlayer, object> make, ModIcon icon = null)
         {
             if (make == null) throw new ArgumentNullException(nameof(make));
             MenuFeature.Add(mod, title, icon, null, make);
@@ -61,9 +61,9 @@ namespace ModdingToolkit
     /// </summary>
     public sealed class MenuPage
     {
-        internal MenuPage(BaseUnityPlugin owner, ModPlayer player, string title) { Owner = owner; Player = player; Title = title; }
-        internal MenuPage(BaseUnityPlugin owner, ModPlayer player, string title, ModWindow window) : this(owner, player, title) { Window = window; }
-        internal BaseUnityPlugin Owner { get; }
+        internal MenuPage(PluginBase owner, ModPlayer player, string title) { Owner = owner; Player = player; Title = title; }
+        internal MenuPage(PluginBase owner, ModPlayer player, string title, ModWindow window) : this(owner, player, title) { Window = window; }
+        internal PluginBase Owner { get; }
         internal readonly List<RowSpec> Rows = new List<RowSpec>();
 
         /// <summary>The player this page is built for; null on the main menu (the Custom Multiplayer Game window).</summary>
@@ -270,13 +270,13 @@ namespace ModdingToolkit
     {
         internal RowSpec(MenuPage page, RowKind kind) : this(page?.Owner, kind) { }
 
-        internal RowSpec(BaseUnityPlugin owner, RowKind kind)
+        internal RowSpec(PluginBase owner, RowKind kind)
         {
             Owner = owner; Kind = kind;
             Handle = new MenuRow(this);
         }
 
-        internal readonly BaseUnityPlugin Owner;
+        internal readonly PluginBase Owner;
         internal RowKind Kind;
         internal readonly MenuRow Handle;
         internal string Label, Value, Help, Badge, Confirm, Format, Suffix;

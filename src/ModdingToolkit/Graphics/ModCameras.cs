@@ -62,7 +62,7 @@ namespace ModdingToolkit
         /// (in Update, or an event handler), so a camera never runs one half of a pair. Dispose the handle to stop, or tie it
         /// to a <see cref="ModScope"/>: <c>scope.OnEnd(hook.Dispose)</c>.
         /// </summary>
-        public static ModCameraHook OnBeforeRender(BaseUnityPlugin mod, string name, Action<ModCamera> handler, int order = 0) =>
+        public static ModCameraHook OnBeforeRender(PluginBase mod, string name, Action<ModCamera> handler, int order = 0) =>
             CamerasFeature.Hook(true, mod, name, handler, order);
 
         /// <summary>
@@ -70,7 +70,7 @@ namespace ModdingToolkit
         /// Highest <paramref name="order"/> first, and equal orders in reverse, so save-and-restore pairs made in
         /// <see cref="OnBeforeRender"/> with the same orders unwind correctly.
         /// </summary>
-        public static ModCameraHook OnAfterRender(BaseUnityPlugin mod, string name, Action<ModCamera> handler, int order = 0) =>
+        public static ModCameraHook OnAfterRender(PluginBase mod, string name, Action<ModCamera> handler, int order = 0) =>
             CamerasFeature.Hook(false, mod, name, handler, order);
     }
 
@@ -83,13 +83,13 @@ namespace ModdingToolkit
         internal readonly bool Before;
         internal object FinalFor;   // stopped with its failed before-hook: runs once more, after this camera renders
 
-        internal ModCameraHook(bool before, BaseUnityPlugin mod, string name, Action<ModCamera> handler, int order, long seq)
+        internal ModCameraHook(bool before, PluginBase mod, string name, Action<ModCamera> handler, int order, long seq)
         {
             Before = before; Mod = mod; Name = name ?? ""; Handler = handler; Order = order; Seq = seq;
         }
 
         /// <summary>The mod that added it.</summary>
-        public BaseUnityPlugin Mod { get; }
+        public PluginBase Mod { get; }
 
         /// <summary>The name it was added with (used in its log line).</summary>
         public string Name { get; }

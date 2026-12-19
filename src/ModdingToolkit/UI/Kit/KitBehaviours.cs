@@ -7,7 +7,7 @@ namespace ModdingToolkit
     // The kit's only MonoBehaviours: thin forwarders to the page view (knowledge/ui-kit.md, "New MonoBehaviour types").
 
     /// <summary>A press on an arrow row (pad A, Enter, a click on the row): nothing else on that row handles submit.</summary>
-    internal sealed class KitRowPress : MonoBehaviour, ISubmitHandler, IPointerClickHandler
+    internal sealed partial class KitRowPress : MonoBehaviour
     {
         internal KitRowView View;
 
@@ -26,7 +26,7 @@ namespace ModdingToolkit
     }
 
     /// <summary>The mouse over a row: its help shows on the help line.</summary>
-    internal sealed class KitRowHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    internal sealed partial class KitRowHover : MonoBehaviour
     {
         internal KitRowView View;
 
@@ -39,7 +39,7 @@ namespace ModdingToolkit
     /// The right stick, on the rows' container: scrolls the focused text view, else the page's text area, while the cursor
     /// stays on its row. The player's event system finds it above the selected row.
     /// </summary>
-    internal sealed class KitScroll : MonoBehaviour, IUIRightMove
+    internal sealed partial class KitScroll : MonoBehaviour
     {
         internal KitHost Host;
 

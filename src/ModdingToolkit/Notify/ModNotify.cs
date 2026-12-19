@@ -48,14 +48,14 @@ namespace ModdingToolkit
         /// another machine's player; <see cref="ModSendResult.PeerTooOld"/>: that machine's toolkit predates 0.4.5).
         /// Text is cut to 200 characters (logged once).
         /// </summary>
-        public static ModSendResult Show(BaseUnityPlugin mod, ModPlayer player, ModNotifyPlace place, string text, ModNotifyOptions options = null) =>
+        public static ModSendResult Show(PluginBase mod, ModPlayer player, ModNotifyPlace place, string text, ModNotifyOptions options = null) =>
             NotifyFeature.Show(mod, player, place, text, options);
 
         /// <summary>
         /// Takes this mod's text off <paramref name="player"/>'s <paramref name="place"/>: its message there, or all its feed
         /// lines. Another mod's text stays. The same results as <see cref="Show"/>.
         /// </summary>
-        public static ModSendResult Clear(BaseUnityPlugin mod, ModPlayer player, ModNotifyPlace place) =>
+        public static ModSendResult Clear(PluginBase mod, ModPlayer player, ModNotifyPlace place) =>
             NotifyFeature.Clear(mod, player, place);
 
         /// <summary>
@@ -70,7 +70,7 @@ namespace ModdingToolkit
         /// </para>
         /// Fields are cut to their limits (title 60 characters, text 400, each choice 32; logged once).
         /// </summary>
-        public static ModPrompt Prompt(BaseUnityPlugin mod, ModPlayer player, string title, string text, IList<string> choices,
+        public static ModPrompt Prompt(PluginBase mod, ModPlayer player, string title, string text, IList<string> choices,
                                        Action<ModPromptAnswer> done, ModPromptOptions options = null) =>
             NotifyPrompts.Prompt(mod, player, title, text, choices, done, options);
 
@@ -84,7 +84,7 @@ namespace ModdingToolkit
         /// <paramref name="done"/> runs exactly once: with the text, or with null and the reason (<see cref="ModInputEnd"/>).
         /// </para>
         /// </summary>
-        public static ModTextInput Input(BaseUnityPlugin mod, ModPlayer player, string label, Action<ModInputAnswer> done, ModInputOptions options = null) =>
+        public static ModTextInput Input(PluginBase mod, ModPlayer player, string label, Action<ModInputAnswer> done, ModInputOptions options = null) =>
             NotifyInput.Open(mod, player, label, done, options);
     }
 
@@ -170,10 +170,10 @@ namespace ModdingToolkit
     {
         internal readonly NotifyPrompts.Job Job;
 
-        internal ModPrompt(BaseUnityPlugin mod, ModPlayer player, NotifyPrompts.Job job) { Mod = mod; Player = player; Job = job; }
+        internal ModPrompt(PluginBase mod, ModPlayer player, NotifyPrompts.Job job) { Mod = mod; Player = player; Job = job; }
 
         /// <summary>The mod that asked.</summary>
-        public BaseUnityPlugin Mod { get; }
+        public PluginBase Mod { get; }
 
         /// <summary>The player asked.</summary>
         public ModPlayer Player { get; }
@@ -255,10 +255,10 @@ namespace ModdingToolkit
     {
         internal readonly NotifyInput.Line Line;
 
-        internal ModTextInput(BaseUnityPlugin mod, ModPlayer player, NotifyInput.Line line) { Mod = mod; Player = player; Line = line; }
+        internal ModTextInput(PluginBase mod, ModPlayer player, NotifyInput.Line line) { Mod = mod; Player = player; Line = line; }
 
         /// <summary>The mod that opened it.</summary>
-        public BaseUnityPlugin Mod { get; }
+        public PluginBase Mod { get; }
 
         /// <summary>The player typing.</summary>
         public ModPlayer Player { get; }

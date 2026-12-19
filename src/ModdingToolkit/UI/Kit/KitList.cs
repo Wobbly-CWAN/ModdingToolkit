@@ -551,7 +551,7 @@ namespace ModdingToolkit
                 var keep = btn ? btn.targetGraphic : null;
                 foreach (Transform ch in v.Root)
                     if (!keep || (keep.transform != ch && !keep.transform.IsChildOf(ch))) ch.gameObject.SetActive(false);
-                if (btn) btn.onClick.AddListener(() => host.Press(v));
+                if (btn) btn.onClick.AddListener(GameDelegate.Ui(() => host.Press(v)));
             }
             else
             {
@@ -559,10 +559,10 @@ namespace ModdingToolkit
                 var b = KitPrefabs.Clone(host.ButtonPrefab, host.Content, "Kit grid cell (ModdingToolkit)");
                 v.Root = (RectTransform)b.transform;
                 btn = b.GetComponent<Button>();
-                var title = KitPrefabs.ButtonTitle(b);
+                var title = KitPrefabs.ButtonTitle[b];
                 if (title) title.gameObject.SetActive(false);
-                if (host.Pc) b.Set("", pc => host.Press(v), host.Pc);
-                else { b.Set("", null, null); if (btn) btn.onClick.AddListener(() => host.Press(v)); }
+                if (host.Pc) b.Set("", GameDelegate.Of<SandboxMenuItemCallback>((Action<PlayerController>)(pc => host.Press(v))), host.Pc);
+                else { b.Set("", null, null); if (btn) btn.onClick.AddListener(GameDelegate.Ui(() => host.Press(v))); }
             }
             v.Sel = btn ? (Selectable)btn : v.Root.GetComponent<Selectable>();
             foreach (var f in v.Root.GetComponents<ContentSizeFitter>()) UnityEngine.Object.DestroyImmediate(f);

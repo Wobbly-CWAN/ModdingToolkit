@@ -1,0 +1,184 @@
+// Game Pass build of the runtime adapters (see Runtime/Mono/Adapters.Mono.cs for the same names on Steam).
+global using GameObj = Il2CppSystem.Object;
+global using GameType = Il2CppSystem.Type;
+global using GameBytes = Il2CppSystem.ArraySegment<byte>;
+global using GameAction = Il2CppSystem.Action;
+global using GameActionInt = Il2CppSystem.Action<int>;
+global using GameActionFloat = Il2CppSystem.Action<float>;
+global using GameActionHawk = Il2CppSystem.Action<HawkNetworking.HawkConnection>;
+global using GameActionPlayer = Il2CppSystem.Action<PlayerController>;
+global using GameActionCharacter = Il2CppSystem.Action<PlayerCharacter>;
+global using GameActionSpawn = Il2CppSystem.Action<PlayerController, PlayerCharacter>;
+global using GameObjectArray = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<UnityEngine.GameObject>;
+global using GameMenuList = Il2CppSystem.Collections.Generic.List<SandboxMenuBase>;
+global using GameTextButtonList = Il2CppSystem.Collections.Generic.List<UIPlayerBasedSandBoxTextMenuButton>;
+global using GameIconList = Il2CppSystem.Collections.Generic.List<MinimapIcon>;
+global using GamePromptActions = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<PromptButtonAction>;
+
+using System;
+using System.Collections.Generic;
+using BepInEx;
+using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using UnityEngine;
+using UnityEngine.Events;
+
+namespace ModdingToolkit
+{
+    /// <summary>BepInEx's plugin table (BepInEx 6: the IL2CPP chainloader's instance).</summary>
+    internal static class PluginTable
+    {
+        private static Dictionary<string, PluginInfo> Table => IL2CPPChainloader.Instance.Plugins;
+        internal static IEnumerable<PluginInfo> All => Table.Values;
+        internal static IEnumerable<string> Guids => Table.Keys;
+        internal static IEnumerable<KeyValuePair<string, PluginInfo>> ByGuid => Table;
+        /// <summary>The plugin object, when it's a UnityPlugin (BepInEx 6 types PluginInfo.Instance as object).</summary>
+        internal static PluginBase Instance(PluginInfo info) => info?.Instance as PluginBase;
+        internal static bool TryGet(string guid, out PluginInfo info) => Table.TryGetValue(guid, out info);
+        /// <summary>A plugin's GUID from its constructor on (BepInEx 6 sets PluginInfo.Instance only after construction).</summary>
+        internal static string Guid(PluginBase plugin) => MetadataHelper.GetMetadata(plugin).GUID;
+    }
+
+    /// <summary>A managed delegate as the game's delegate type (an IL2CPP delegate that calls it).</summary>
+    internal static class GameDelegate
+    {
+        // Never cached: lambdas made per row or per prompt would pile up.
+        internal static T Of<T>(Delegate handler) where T : Il2CppSystem.Delegate
+            => handler == null ? null : DelegateSupport.ConvertDelegate<T>(handler);
+
+        // Cached per (type, handler): an IL2CPP delegate compares by its own target, so -= must pass the very delegate += added.
+        // Only for subscriptions that are removed later (method groups, a bounded set); Forget drops the entry.
+        private static readonly Dictionary<(Type, Delegate), Il2CppSystem.Delegate> kept = new Dictionary<(Type, Delegate), Il2CppSystem.Delegate>();
+        internal static T Keep<T>(Delegate handler) where T : Il2CppSystem.Delegate
+        {
+            if (handler == null) return null;
+            lock (kept)
+            {
+                if (!kept.TryGetValue((typeof(T), handler), out var d)) kept[(typeof(T), handler)] = d = DelegateSupport.ConvertDelegate<T>(handler);
+                return (T)d;
+            }
+        }
+        internal static void Forget(Delegate handler)
+        {
+            lock (kept) foreach (var k in kept.Keys.Where(k => Equals(k.Item2, handler)).ToList()) kept.Remove(k);
+        }
+
+        internal static UnityAction Ui(Action a) => a == null ? null : DelegateSupport.ConvertDelegate<UnityAction>(a);
+        internal static UnityAction<T> Ui<T>(Action<T> a) => a == null ? null : DelegateSupport.ConvertDelegate<UnityAction<T>>(a);
+    }
+
+    internal static class GameTypes
+    {
+        internal static GameType Of(Type t) => Il2CppType.From(t);
+        internal static GameObject NewObject(string name, params Type[] components)
+            => new GameObject(name, new Il2CppReferenceArray<Il2CppSystem.Type>(components.Select(Il2CppType.From).ToArray()));
+
+        // One IL2CPP object per managed owner, alive as long as the owner: the game compares its keys by reference.
+        private static readonly ConditionalWeakTable<object, Il2CppSystem.Object> keys = new ConditionalWeakTable<object, Il2CppSystem.Object>();
+        internal static GameObj Key(object owner)
+            => owner == null ? null : owner as Il2CppSystem.Object ?? keys.GetValue(owner, _ => new Il2CppSystem.Object());
+
+        // A copy into an IL2CPP byte array per call (the toolkit's messages are small).
+        internal static GameBytes Bytes(byte[] b, int offset, int count) => new GameBytes((Il2CppStructArray<byte>)b, offset, count);
+        /// <summary>A managed copy of the segment's bytes.</summary>
+        internal static byte[] Copy(GameBytes data)
+        {
+            var src = data.Array;
+            int off = data.Offset, n = data.Count;
+            var copy = new byte[n];
+            for (int i = 0; i < n; i++) copy[i] = src[off + i];
+            return copy;
+        }
+    }
+
+    internal static partial class GameList
+    {
+        internal static IList<T> Items<T>(Il2CppSystem.Collections.Generic.IList<T> list)
+        {
+            var r = new List<T>();
+            if (list == null) return r;
+            int n = list.Cast<Il2CppSystem.Collections.Generic.ICollection<T>>().Count;
+            for (int i = 0; i < n; i++) r.Add(list[i]);
+            return r;
+        }
+        internal static bool Contains(GameObjectArray a, GameObject go)
+        {
+            if (a == null || go == null) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != null && a[i].Pointer == go.Pointer) return true;
+            return false;
+        }
+        // Interfaces are classes in the interop, so Unity's GetComponentsInParent<IFoo>(List) can't be called: ask by IL2CPP type.
+        internal static List<T> InParent<T>(GameObject go, bool includeInactive) where T : Il2CppObjectBase
+        {
+            var r = new List<T>();
+            foreach (var c in go.GetComponentsInParent(Il2CppType.Of<T>(), includeInactive))
+            {
+                var t = c?.TryCast<T>();
+                if (t != null) r.Add(t);
+            }
+            return r;
+        }
+    }
+
+    internal static partial class GameList
+    {
+        /// <summary>
+        /// The components on the object and its parents that implement the game interface TIface (a generated class here), as
+        /// components: wrappers of their real classes, so `is` and reference comparisons work.
+        /// </summary>
+        internal static List<Component> ComponentsInParent<TIface>(GameObject go, bool includeInactive) where TIface : Il2CppObjectBase
+        {
+            var r = new List<Component>();
+            foreach (var c in go.GetComponentsInParent(Il2CppType.Of<TIface>(), includeInactive)) if (c != null) r.Add(c);
+            return r;
+        }
+    }
+
+    /// <summary>Game and Unity interfaces are generated classes in the interop: a component is fetched by IL2CPP type and cast.</summary>
+    internal static class GameCast
+    {
+        internal static TIface Component<TIface>(Component on) where TIface : Il2CppObjectBase
+            => on.GetComponent(Il2CppType.Of<TIface>())?.TryCast<TIface>();
+    }
+
+    /// <summary>
+    /// A key for a game object in a toolkit table: its native pointer, so the key holds however many wrappers the object
+    /// gets over its life. Managed objects key as themselves.
+    /// </summary>
+    internal static class GameRef
+    {
+        internal static object Key(object o) => o is Il2CppObjectBase b ? b.Pointer : o;
+    }
+
+    internal static class LogSources
+    {
+        /// <summary>BepInEx 6 re-sends Unity's log through IL2CPPUnityLogSource; GameCalls hands those lines to the console.</summary>
+        internal static bool IsUnity(ILogSource s) => s is BepInEx.Unity.IL2CPP.Logging.IL2CPPUnityLogSource;
+    }
+}
+
+namespace ModdingToolkit
+{
+    /// <summary>Il2CppSystem.Guid is a blittable 16-byte struct with System.Guid's layout: the bytes are copied as they are.</summary>
+    internal static class GameGuids
+    {
+        private static readonly bool sameSize = System.Runtime.CompilerServices.Unsafe.SizeOf<GameGuid>() == 16;
+
+        internal static Guid ToGuid(GameGuid g)
+        {
+            if (!sameSize) throw new NotSupportedException("Il2CppSystem.Guid is not 16 bytes in this interop");
+            return System.Runtime.CompilerServices.Unsafe.As<GameGuid, Guid>(ref g);
+        }
+
+        internal static GameGuid ToGame(Guid g)
+        {
+            if (!sameSize) throw new NotSupportedException("Il2CppSystem.Guid is not 16 bytes in this interop");
+            return System.Runtime.CompilerServices.Unsafe.As<Guid, GameGuid>(ref g);
+        }
+    }
+}

@@ -20,7 +20,7 @@ namespace ModdingToolkit
         internal UIPlayerBasedSandBoxTextMenuButton ButtonPrefab;
         internal TMP_Text Style;
         internal RectTransform Content;
-        internal BepInEx.BaseUnityPlugin Plugin;
+        internal PluginBase Plugin;
         internal KitRowView Hovered;
         /// <summary>The player moved with the arrow keys since the mouse last moved: the cursor row is drawn highlighted for them.</summary>
         internal bool KeyboardNav;
@@ -113,7 +113,7 @@ namespace ModdingToolkit
         {
             if (!rowsScroll || hookedScroll == rowsScroll) return;
             hookedScroll = rowsScroll;
-            rowsScroll.onValueChanged.AddListener(_ => { if (HasPage) SyncLists(false); });
+            rowsScroll.onValueChanged.AddListener(GameDelegate.Ui<Vector2>(_ => { if (HasPage) SyncLists(false); }));
         }
 
         /// <summary>
@@ -214,8 +214,8 @@ namespace ModdingToolkit
         internal virtual void SwitchTab(int dir) { }
         internal virtual bool HasTabs => false;
         /// <summary>A sub-page: the Tab menu pushes a page on the game's canvas, a window on its tab's history.</summary>
-        protected abstract void OpenPage(BepInEx.BaseUnityPlugin owner, string title, Action<MenuPage> build);
-        protected abstract void OpenGamePage(BepInEx.BaseUnityPlugin owner, string label, Func<ModPlayer, object> make);
+        protected abstract void OpenPage(PluginBase owner, string title, Action<MenuPage> build);
+        protected abstract void OpenGamePage(PluginBase owner, string label, Func<ModPlayer, object> make);
         protected virtual void OpenRoot(RowSpec s) { }
         /// <summary>A row that opens something was pressed: remember it so Back puts the cursor there again.</summary>
         protected virtual void RememberCursor(string key) { }

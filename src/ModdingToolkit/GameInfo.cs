@@ -29,10 +29,16 @@ namespace ModdingToolkit
         /// <summary>Platform prefix of version.txt (for example STANDALONEWINDOWS64), or null.</summary>
         public static string Platform { get { Load(); return _platform; } }
 
-        /// <summary>Steam or EOS build, detected from the executable and data folder name.</summary>
+        /// <summary>Steam or EOS build, detected from the executable and data folder name; Game Pass from the toolkit's own build.</summary>
         public static BuildFlavour Flavour { get { Load(); return _flavour; } }
 
         public static bool IsEos => Flavour == BuildFlavour.Eos;
+
+        /// <summary>
+        /// True when this build plays over Epic Online Services: the EOS exe and Game Pass. <see cref="IsEos"/> stays true only
+        /// for the EOS exe.
+        /// </summary>
+        public static bool UsesEosTransport => Flavour == BuildFlavour.Eos || Flavour == BuildFlavour.GamePass;
 
         /// <summary>
         /// Id of the CWAN modded copy this game runs from (from <c>CWAN/instance.json</c>), or null when
@@ -110,6 +116,7 @@ namespace ModdingToolkit
 
         private static BuildFlavour DetectFlavour()
         {
+            if (Edition.GamePass) return BuildFlavour.GamePass;   // the toolkit's Game Pass build runs only there
             try
             {
                 var dataFolder = Path.GetFileName(Application.dataPath.TrimEnd('/', '\\')) ?? "";

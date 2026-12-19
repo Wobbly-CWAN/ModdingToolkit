@@ -50,7 +50,7 @@ namespace ModdingToolkit
             ready = true;
             NetFeature.SessionChanged += OnSessionChanged;
             SyncInit(plugin);
-            Application.quitting += () => { if (!WorldEvents.Ready) FlushAll(true); };   // otherwise WorldEvents flushes, after its Unloading
+            Application.quitting += GameDelegate.Of<GameAction>((Action)(() => { if (!WorldEvents.Ready) FlushAll(true); }));   // otherwise WorldEvents flushes, after its Unloading
             plugin.StartCoroutine(Pump());
             Log("per-world settings on");
         }
@@ -80,7 +80,7 @@ namespace ModdingToolkit
 
         // ---- API entry points ----
 
-        internal static WorldConfigFile For(BaseUnityPlugin mod)
+        internal static WorldConfigFile For(PluginBase mod)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             var guid = mod.Info.Metadata.GUID;
@@ -165,7 +165,7 @@ namespace ModdingToolkit
         }
 
         /// <summary>The mod's per-world file if it has one; never creates it.</summary>
-        internal static WorldConfigFile Find(BaseUnityPlugin mod)
+        internal static WorldConfigFile Find(PluginBase mod)
         {
             if (mod == null) return null;
             string guid;
@@ -175,7 +175,7 @@ namespace ModdingToolkit
         internal static int Slot(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) && st.Active ? st.Slot : 0;
 
         /// <summary>The mod's per-world settings in bind order, its activation switch included; empty when it has no file. For the console's config command.</summary>
-        internal static List<IWorldSetting> SettingsOf(BaseUnityPlugin mod)
+        internal static List<IWorldSetting> SettingsOf(PluginBase mod)
         {
             var list = new List<IWorldSetting>();
             var f = Find(mod);

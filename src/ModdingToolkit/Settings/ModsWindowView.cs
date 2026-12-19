@@ -82,20 +82,20 @@ namespace ModdingToolkit
                 go = Instantiate(prefab.gameObject, staging.transform, false);
                 go.name = ModsWindow.WindowName;
                 var oc = go.GetComponent<UIOptionsCanvas>() ?? throw new InvalidOperationException("the Options prefab has no UIOptionsCanvas");
-                var lbB = ModsWindow.CanvasLB(oc);
-                var rbB = ModsWindow.CanvasRB(oc);
+                var lbB = ModsWindow.CanvasLB[oc];
+                var rbB = ModsWindow.CanvasRB[oc];
                 var glyphArr = ModsWindow.CanvasGlyphs != null ? ModsWindow.CanvasGlyphs.GetValue(oc) as Array : null;
 
                 // The page whose prefabs, tab sprites and scroll view are used.
                 var allPages = go.GetComponentsInChildren<UIOptionsPage>(true);
                 UIOptionsPage src = null;
-                foreach (var p in allPages) if (Usable(p) && ModsWindow.PageSliderPrefab(p)) { src = p; break; }
+                foreach (var p in allPages) if (Usable(p) && ModsWindow.PageSliderPrefab[p]) { src = p; break; }
                 if (!src) throw new InvalidOperationException("no Options page with both row prefabs, a layout root and a tab");
-                var selPrefab = ModsWindow.PageSelectionPrefab(src);
-                var sliPrefab = ModsWindow.PageSliderPrefab(src);
-                var srcTab = ModsWindow.PageTabButton(src);
-                var show = ModsWindow.PageTabShow(src);
-                var hidden = ModsWindow.PageTabHidden(src);
+                var selPrefab = ModsWindow.PageSelectionPrefab[src];
+                var sliPrefab = ModsWindow.PageSliderPrefab[src];
+                var srcTab = ModsWindow.PageTabButton[src];
+                var show = ModsWindow.PageTabShow[src];
+                var hidden = ModsWindow.PageTabHidden[src];
                 var srcPage = (RectTransform)src.transform;
                 var pagesRT = srcPage.parent as RectTransform;
                 var barRT = srcTab.transform.parent as RectTransform;
@@ -232,7 +232,7 @@ namespace ModdingToolkit
                 v.tabShow = show; v.tabHidden = hidden; v.modNormal = normal; v.modCurrent = pressed ? pressed : normal;
                 v.modTemplate = tmpl;
                 v.selectionPrefab = selPrefab; v.sliderPrefab = sliPrefab;
-                v.textStyle = ModsWindow.SelectionTitle(selPrefab);
+                v.textStyle = ModsWindow.SelectionTitle[selPrefab];
                 v.glyphs = glyphArr;
                 v.frame0 = v0.Frame; v.pages0 = v0.Pages; v.title0 = v0.Title; v.apply0 = v0.Apply; v.defaults0 = v0.Defaults; v.cancel0 = v0.Cancel; v.lb0 = v0.LB; v.rb0 = v0.RB;
                 v.tabFromTop = pr.yMax - bar.center.y; v.tabHeight = bar.height;
@@ -257,7 +257,7 @@ namespace ModdingToolkit
         private static UIOptionsCanvas LoadPrefab()
         {
             string path = null;
-            try { path = (Attribute.GetCustomAttribute(typeof(UIOptionsCanvas), typeof(UnitySingletonAttribute)) as UnitySingletonAttribute)?.resourcesLoadPath; }
+            try { path = GameCalls.ResourcesPath(typeof(UIOptionsCanvas)); }
             catch { }
             if (string.IsNullOrEmpty(path)) path = "Prefabs/UI/Options-Canvas";
             var prefab = Resources.Load<UIOptionsCanvas>(path);
@@ -267,8 +267,8 @@ namespace ModdingToolkit
 
         private static bool Usable(UIOptionsPage p)
         {
-            if (!p || !ModsWindow.PageSelectionPrefab(p) || !ModsWindow.PageTabButton(p)) return false;
-            var root = ModsWindow.PageLayoutRoot(p);
+            if (!p || !ModsWindow.PageSelectionPrefab[p] || !ModsWindow.PageTabButton[p]) return false;
+            var root = ModsWindow.PageLayoutRoot[p];
             return root && root.IsChildOf(p.transform);
         }
 
@@ -292,15 +292,15 @@ namespace ModdingToolkit
 
         private void Wire()
         {
-            apply.onClick.AddListener(OnApply);
-            defaults.onClick.AddListener(OnDefault);
-            cancel.onClick.AddListener(OnCancel);
-            if (lb) lb.onClick.AddListener(() => StepTab(-1));
-            if (rb) rb.onClick.AddListener(() => StepTab(1));
+            apply.onClick.AddListener(GameDelegate.Ui(OnApply));
+            defaults.onClick.AddListener(GameDelegate.Ui(OnDefault));
+            cancel.onClick.AddListener(GameDelegate.Ui(OnCancel));
+            if (lb) lb.onClick.AddListener(GameDelegate.Ui(() => StepTab(-1)));
+            if (rb) rb.onClick.AddListener(GameDelegate.Ui(() => StepTab(1)));
             for (int i = 0; i < tabButtons.Count; i++)
             {
                 int k = i;
-                tabButtons[i].onClick.AddListener(() => ShowTab(k));
+                tabButtons[i].onClick.AddListener(GameDelegate.Ui(() => ShowTab(k)));
             }
         }
 
@@ -326,8 +326,8 @@ namespace ModdingToolkit
             SettingsFeature.WindowShowing = true;
             Show();
             PauseInput();
-            AddLBPressedCallback(OnLBPressed);
-            AddRBPressedCallback(OnRBPressed);
+            AddLBPressedCallback(GameDelegate.Keep<GameAction>((Action)OnLBPressed));
+            AddRBPressedCallback(GameDelegate.Keep<GameAction>((Action)OnRBPressed));
             laidOutFor = new Vector2(-1f, -1f);
             Layout();
             ShowTab(0);
@@ -349,7 +349,7 @@ namespace ModdingToolkit
             HideDialog();
             ClearRows();
             ClearList();
-            try { RemoveLBPressedCallback(OnLBPressed); RemoveRBPressedCallback(OnRBPressed); } catch { }
+            try { RemoveLBPressedCallback(GameDelegate.Keep<GameAction>((Action)OnLBPressed)); RemoveRBPressedCallback(GameDelegate.Keep<GameAction>((Action)OnRBPressed)); } catch { }
             Hide();
             ResumeInput();
             SettingsFeature.WindowShowing = false;
@@ -375,7 +375,7 @@ namespace ModdingToolkit
             SettingsFeature.DiscardAll();
             HideDialog();
             SettingsFeature.WindowShowing = false;
-            try { RemoveLBPressedCallback(OnLBPressed); RemoveRBPressedCallback(OnRBPressed); } catch { }
+            try { RemoveLBPressedCallback(GameDelegate.Keep<GameAction>((Action)OnLBPressed)); RemoveRBPressedCallback(GameDelegate.Keep<GameAction>((Action)OnRBPressed)); } catch { }
             try { ResumeInput(); } catch { }
             previous = null; opener = null;
         }
@@ -466,6 +466,7 @@ namespace ModdingToolkit
             }
         }
 
+        [HideFromIl2Cpp]
         private void BuildList(TabKind kind)
         {
             ClearList();
@@ -476,7 +477,7 @@ namespace ModdingToolkit
                 SetText(go, GameFont.Clean(entries[i].Title));
                 var b = go.GetComponent<Button>();
                 int k = i;
-                b.onClick.AddListener(() => OnModPressed(k));
+                b.onClick.AddListener(GameDelegate.Ui(() => OnModPressed(k)));
                 var hook = go.AddComponent<ModButtonHook>();
                 hook.View = this;
                 hook.Index = k;
@@ -565,7 +566,8 @@ namespace ModdingToolkit
             if (rightScroll) rightScroll.verticalNormalizedPosition = 1f;
         }
 
-        private Selectable BuildRow(BaseUnityPlugin owner, SettingsRow row)
+        [HideFromIl2Cpp]
+        private Selectable BuildRow(PluginBase owner, SettingsRow row)
         {
             var value = SettingsFeature.Current(row);
             bool editable = row.World == null || row.World.File.CanEdit;
@@ -577,7 +579,7 @@ namespace ModdingToolkit
                 case SettingsRowKind.Toggle:
                 {
                     var r = NewSelection(label, OnOff(), value is bool b && b ? 1 : 0);
-                    r.AddOnChangedDelegate(i => SettingsFeature.SetPending(owner, row, i == 1));
+                    r.AddOnChangedDelegate(GameDelegate.Of<GameActionInt>((Action<int>)(i => SettingsFeature.SetPending(owner, row, i == 1))));
                     made = r;
                     break;
                 }
@@ -596,7 +598,7 @@ namespace ModdingToolkit
                         labels[i] = GameFont.Clean(text);
                     }
                     var r = NewSelection(label, labels, index);
-                    r.AddOnChangedDelegate(i => { if (i >= 0 && i < values.Count) SettingsFeature.SetPending(owner, row, values[i]); });
+                    r.AddOnChangedDelegate(GameDelegate.Of<GameActionInt>((Action<int>)(i => { if (i >= 0 && i < values.Count) SettingsFeature.SetPending(owner, row, values[i]); })));
                     made = r;
                     break;
                 }
@@ -611,16 +613,16 @@ namespace ModdingToolkit
                     var r = Instantiate(sliderPrefab, rightContent, false);
                     rowObjects.Add(r.gameObject);
                     r.Initalize(SliderText(label, initial, decimals), initial, null, null, min, max, false);
-                    var t = ModsWindow.SliderTitle(r);
+                    var t = ModsWindow.SliderTitle[r];
                     Widen(t, r.gameObject, true);
-                    r.AddOnChangedDelegate(v =>
+                    r.AddOnChangedDelegate(GameDelegate.Of<GameActionFloat>((Action<float>)(v =>
                     {
                         // An untouched value is kept exactly; rounding it would make an edit out of nothing.
                         object next = Mathf.Approximately(v, initial) ? value
                             : whole ? (object)Mathf.RoundToInt(v) : (float)Math.Round(v, decimals);
                         SettingsFeature.SetPending(owner, row, next);
                         if (t) t.SetText(SliderText(label, Convert.ToSingle(next, CultureInfo.InvariantCulture), decimals));
-                    });
+                    })));
                     made = r;
                     break;
                 }
@@ -631,12 +633,13 @@ namespace ModdingToolkit
             return made;
         }
 
+        [HideFromIl2Cpp]
         private UIOptionsMenuSettingSelection NewSelection(string label, string[] labels, int index)
         {
             var r = Instantiate(selectionPrefab, rightContent, false);
             rowObjects.Add(r.gameObject);
             r.Initalize(label, labels, index, null, null, false);
-            Widen(ModsWindow.SelectionTitle(r), r.gameObject, false);
+            Widen(ModsWindow.SelectionTitle[r], r.gameObject, false);
             return r;
         }
 
@@ -689,7 +692,7 @@ namespace ModdingToolkit
         /// <summary>A plain line of text in a column (messages, the mods-menu hint), in the rows' font. Not selectable.</summary>
         private GameObject MakeText(RectTransform parent, string text)
         {
-            var go = new GameObject("Text", typeof(RectTransform));
+            var go = GameTypes.NewObject("Text", typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var t = go.AddComponent<TextMeshProUGUI>();
             if (textStyle) { t.font = textStyle.font; t.fontSharedMaterial = textStyle.fontSharedMaterial; }
@@ -726,7 +729,7 @@ namespace ModdingToolkit
         {
             float size = textStyle ? Mathf.Clamp(textStyle.fontSize * 1.2f, 30f, 40f) : 34f;
             float height = size + 30f;
-            var go = new GameObject("Header: " + text, typeof(RectTransform));
+            var go = GameTypes.NewObject("Header: " + text, typeof(RectTransform));
             go.transform.SetParent(rightContent, false);
             var t = go.AddComponent<TextMeshProUGUI>();
             if (textStyle) { t.font = textStyle.font; t.fontSharedMaterial = textStyle.fontSharedMaterial; }
@@ -742,7 +745,7 @@ namespace ModdingToolkit
             t.text = text;
             var le = go.AddComponent<LayoutElement>();
             le.minHeight = height; le.preferredHeight = height; le.flexibleWidth = 1f;
-            var rule = new GameObject("Rule", typeof(RectTransform));
+            var rule = GameTypes.NewObject("Rule", typeof(RectTransform));
             rule.transform.SetParent(go.transform, false);
             var img = rule.AddComponent<Image>();
             img.raycastTarget = false;
@@ -867,7 +870,7 @@ namespace ModdingToolkit
                 if (action == null || !cancel) return;
                 bool pressed = false;
                 if (activePlayer != null) pressed = activePlayer.GetButtonDown(action);
-                else if (ReInput.isReady) foreach (var p in ReInput.players.Players) if (p != null && p.GetButtonDown(action)) { pressed = true; break; }
+                else if (ReInput.isReady) foreach (var p in GameList.Items(ReInput.players.Players)) if (p != null && p.GetButtonDown(action)) { pressed = true; break; }
                 if (pressed) cancel.onClick.Invoke();
                 return;
             }
@@ -883,7 +886,7 @@ namespace ModdingToolkit
             {
                 if (onRow && ApplyPressed()) StepRow(sel);
                 if (activePlayer != null) Feed(activePlayer, onList || onRow);
-                else if (ReInput.isReady) foreach (var p in ReInput.players.Players) Feed(p, onList || onRow);
+                else if (ReInput.isReady) foreach (var p in GameList.Items(ReInput.players.Players)) Feed(p, onList || onRow);
             }
             foreach (var g in glyphs) if (g != null) ModsWindow.GlyphPostUpdate.Invoke(g, null);
         }
@@ -897,7 +900,7 @@ namespace ModdingToolkit
                     if (g != null && ReferenceEquals(ModsWindow.GlyphClickButton.GetValue(g), apply)) { action = ModsWindow.GlyphActionName.GetValue(g) as string; break; }
             if (string.IsNullOrEmpty(action)) action = "UISubmit";
             if (activePlayer != null) return activePlayer.GetButtonDown(action);
-            if (ReInput.isReady) foreach (var p in ReInput.players.Players) if (p != null && p.GetButtonDown(action)) return true;
+            if (ReInput.isReady) foreach (var p in GameList.Items(ReInput.players.Players)) if (p != null && p.GetButtonDown(action)) return true;
             return false;
         }
 
@@ -1029,7 +1032,7 @@ namespace ModdingToolkit
     }
 
     /// <summary>Beside the window (UIElement's own OnDisable isn't overridable from here: it's protected in the game).</summary>
-    internal sealed class ModsWindowGuard : MonoBehaviour
+    internal sealed partial class ModsWindowGuard : MonoBehaviour
     {
         internal ModsWindowView View;
 
@@ -1044,7 +1047,7 @@ namespace ModdingToolkit
     /// On a mod button: its focus shows the mod's rows (the player's event system and Unity's both send OnSelect), and
     /// Right goes into them (the button has no right link, so the event system sends the move to the button itself).
     /// </summary>
-    internal sealed class ModButtonHook : MonoBehaviour, ISelectHandler, IUIMove
+    internal sealed partial class ModButtonHook : MonoBehaviour
     {
         internal ModsWindowView View;
         internal int Index;

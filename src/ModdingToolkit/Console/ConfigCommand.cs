@@ -38,7 +38,7 @@ namespace ModdingToolkit
             if (args.Count == 0 || args[0].Trim().Length == 0) { ListMods(); return; }
             var info = FindMod(args[0].Trim());
             if (info == null) return;
-            var mod = info.Instance;
+            var mod = PluginTable.Instance(info);
             var settings = SettingsOf(mod);
             if (args.Count == 1) { ListSettings(info, settings); return; }
             var s = FindSetting(info, settings, args[1].Trim());
@@ -62,7 +62,7 @@ namespace ModdingToolkit
         private static List<PluginInfo> Plugins()
         {
             var list = new List<PluginInfo>();
-            foreach (var i in Chainloader.PluginInfos.Values)
+            foreach (var i in PluginTable.All)
                 if (i != null && i.Instance != null && i.Metadata != null) list.Add(i);
             list.Sort((a, b) => string.Compare(a.Metadata.Name, b.Metadata.Name, StringComparison.OrdinalIgnoreCase));
             return list;
@@ -74,7 +74,7 @@ namespace ModdingToolkit
             int n = 0;
             foreach (var i in Plugins())
             {
-                int global = Count(i.Instance.Config), world = WorldFeature.SettingsOf(i.Instance).Count;
+                int global = Count(PluginTable.Instance(i).Config), world = WorldFeature.SettingsOf(PluginTable.Instance(i)).Count;
                 if (global + world == 0) continue;
                 n++;
                 sb.Append("\n  ").Append(i.Metadata.GUID).Append("  ").Append(i.Metadata.Name).Append(' ').Append(i.Metadata.Version)
@@ -118,7 +118,7 @@ namespace ModdingToolkit
 
         // ---- settings ----
 
-        private static List<Setting> SettingsOf(BaseUnityPlugin mod)
+        private static List<Setting> SettingsOf(PluginBase mod)
         {
             var list = new List<Setting>();
             try
@@ -202,7 +202,7 @@ namespace ModdingToolkit
             if (s.Entry != null)
             {
                 var entry = s.Entry;
-                Callbacks.Guard(info.Instance, "config " + s.Full, () => entry.BoxedValue = value);
+                Callbacks.Guard(PluginTable.Instance(info), "config " + s.Full, () => entry.BoxedValue = value);
                 Print(s.Full + " = " + ValueText(s));
                 return;
             }
@@ -234,7 +234,7 @@ namespace ModdingToolkit
                     return;
                 }
             }
-            Callbacks.Guard(info.Instance, "config " + s.Full, () => w.BoxedValue = value);
+            Callbacks.Guard(PluginTable.Instance(info), "config " + s.Full, () => w.BoxedValue = value);
             Print(s.Full + " = " + ValueText(s) + "  [this world]");
         }
 
@@ -294,7 +294,7 @@ namespace ModdingToolkit
         private static string DefaultText(PluginInfo info, Setting s)
         {
             if (s.Entry != null) return Text(s.Entry.DefaultValue, s.Entry.SettingType);
-            return Text(Callbacks.Guard<object>(info.Instance, "default of " + s.Full, () => s.World.BoxedDefault, null), s.World.ValueType);
+            return Text(Callbacks.Guard<object>(PluginTable.Instance(info), "default of " + s.Full, () => s.World.BoxedDefault, null), s.World.ValueType);
         }
 
         private static string Text(object v, Type t)

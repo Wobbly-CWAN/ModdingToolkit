@@ -34,7 +34,7 @@ namespace ModdingToolkit
             plugin = owner;
             var show = AccessTools.DeclaredMethod(typeof(UIMainMenuWorldCanvas), "Show", Type.EmptyTypes) ?? throw new MissingMethodException("UIMainMenuWorldCanvas", "Show");
             var play = AccessTools.Method(typeof(GameInstance), "Play", new[] { typeof(bool), typeof(LoadScene), typeof(WobblyNetworkFilter), typeof(bool) }) ?? throw new MissingMethodException("GameInstance", "Play");
-            if (AccessTools.Method(typeof(UISaveSystemCanvas), "PlaySlotSelectionSystem_HostOwnIfTutorial", new[] { typeof(Action) }) == null)
+            if (AccessTools.Method(typeof(UISaveSystemCanvas), "PlaySlotSelectionSystem_HostOwnIfTutorial", new[] { typeof(GameAction) }) == null)
                 throw new MissingMethodException("UISaveSystemCanvas", "PlaySlotSelectionSystem_HostOwnIfTutorial");
             var harmony = new Harmony(ModdingToolkitPlugin.PluginGuid + ".hostsetup");
             harmony.Patch(show, postfix: new HarmonyMethod(AccessTools.Method(typeof(HostSetupGame), nameof(ShowPostfix))));
@@ -102,7 +102,7 @@ namespace ModdingToolkit
             if (!column || small.transform.parent != column.transform)
             {
                 HostSetupFeature.Log("no column", "Custom game: the World page has no button column like 1.2's; the button goes below the lowest button");
-                return ButtonCloner.Clone(small, HostSetupFeature.ButtonLabel, OnButton);
+                return ButtonCloner.Clone(small, HostSetupFeature.ButtonLabel, GameDelegate.Ui(OnButton));
             }
             // After Host's own options: the rows right below it whose buttons have no click set in the scene ("Friends Only?" gets
             // its click in code; the next big button has its own).
@@ -116,7 +116,7 @@ namespace ModdingToolkit
                 if (!b || b.onClick.GetPersistentEventCount() > 0) break;
                 at = i; before = b;
             }
-            var bc = ButtonCloner.Clone(small, HostSetupFeature.ButtonLabel, OnButton, place: false);
+            var bc = ButtonCloner.Clone(small, HostSetupFeature.ButtonLabel, GameDelegate.Ui(OnButton), place: false);
             bc.Unit.transform.SetSiblingIndex(at + 1);
             // The arrows: after the row it follows, as the cloner links them.
             bc.Source = before as Button ?? host;
@@ -223,7 +223,7 @@ namespace ModdingToolkit
             var picker = UnitySingleton<UISaveSystemCanvas>.Instance;
             if (!picker) { HostSetupFeature.Log("picker", "Custom game: the game's save slot picker isn't there"); return; }
             PickerCalls++;
-            picker.PlaySlotSelectionSystem_HostOwnIfTutorial(OnSlotChosen);
+            picker.PlaySlotSelectionSystem_HostOwnIfTutorial(GameDelegate.Of<GameAction>((Action)OnSlotChosen));
         }
 
         /// <summary>The picker's callback (a slot picked, the tutorial done): BeforeHost, then host.</summary>

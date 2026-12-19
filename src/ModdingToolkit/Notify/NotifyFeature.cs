@@ -72,7 +72,7 @@ namespace ModdingToolkit
 
         // ---- the API ----
 
-        internal static ModSendResult Show(BaseUnityPlugin mod, ModPlayer player, ModNotifyPlace place, string text, ModNotifyOptions o)
+        internal static ModSendResult Show(PluginBase mod, ModPlayer player, ModNotifyPlace place, string text, ModNotifyOptions o)
         {
             if (!NetFeature.OnMain) { Once("thread", "ModNotify was called from another thread; it works on the main thread only"); return ModSendResult.Failed; }
             try
@@ -99,7 +99,7 @@ namespace ModdingToolkit
             catch (Exception e) { Fail("show", e); return ModSendResult.Failed; }
         }
 
-        internal static ModSendResult Clear(BaseUnityPlugin mod, ModPlayer player, ModNotifyPlace place)
+        internal static ModSendResult Clear(PluginBase mod, ModPlayer player, ModNotifyPlace place)
         {
             if (!NetFeature.OnMain) { Once("thread", "ModNotify was called from another thread; it works on the main thread only"); return ModSendResult.Failed; }
             try
@@ -252,7 +252,7 @@ namespace ModdingToolkit
 
         internal static float DefaultSeconds(ModNotifyPlace place) => place == ModNotifyPlace.Center ? 2f : place == ModNotifyPlace.UpperCenter ? 4f : 5f;
 
-        internal static string Guid(BaseUnityPlugin mod)
+        internal static string Guid(PluginBase mod)
         {
             try { return mod?.Info?.Metadata?.GUID ?? ""; } catch { return ""; }
         }
@@ -267,7 +267,7 @@ namespace ModdingToolkit
         }
 
         /// <summary>The text cleaned for the game's font and cut to <paramref name="max"/> characters (with "…"), line breaks kept; logged once per mod and field.</summary>
-        internal static string Cut(BaseUnityPlugin mod, string what, string s, int max)
+        internal static string Cut(PluginBase mod, string what, string s, int max)
         {
             s = CleanText(s);
             if (s.Length <= max) return s;
@@ -275,7 +275,7 @@ namespace ModdingToolkit
             return s.Substring(0, max - 1) + "…";
         }
 
-        private static void Echo(BaseUnityPlugin mod, ModPlayer player, ModNotifyPlace place, string text, ModSendResult r)
+        private static void Echo(PluginBase mod, ModPlayer player, ModNotifyPlace place, string text, ModSendResult r)
         {
             try
             {

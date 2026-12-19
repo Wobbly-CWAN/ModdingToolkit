@@ -10,6 +10,8 @@ namespace ModdingToolkit
     /// GameplayCameraManager.UnassignActive). Before handing it on, <see cref="Exception"/>'s own InternalPreserveStackTrace
     /// moves the trace so far into the remote trace, which the next throw keeps and StackTrace prints first. The same object
     /// goes on, type and message unchanged; if that internal isn't there, it goes on as it is. Never throws.
+    /// On Game Pass an exception can't leave a patched method (the IL2CPP detour catches it), so there the game's exception
+    /// is logged here and the finalizer swallows it.
     /// </summary>
     internal static class PassOn
     {
@@ -19,6 +21,11 @@ namespace ModdingToolkit
         internal static Exception Keep(Exception e)
         {
             if (e == null) return null;
+            if (!Edition.PatchesPassExceptions)
+            {
+                try { ModdingToolkitPlugin.LogSource?.LogError("[patches] the game threw inside a method a toolkit patch wraps: " + e); } catch { }
+                return null;
+            }
             try
             {
                 if (!looked)

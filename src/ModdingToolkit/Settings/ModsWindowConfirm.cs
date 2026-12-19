@@ -28,6 +28,7 @@ namespace ModdingToolkit
         /// <summary>Open, or closed this frame or the last: a press that closed it must not also reach the window.</summary>
         private bool DialogBusy => dlgOpen || Time.frameCount - dlgClosedFrame <= 1;
 
+        [HideFromIl2Cpp]
         private void ShowConfirm(List<SettingsFeature.Confirmation> asks)
         {
             if (dlgOpen || asks == null || asks.Count == 0) return;
@@ -46,6 +47,7 @@ namespace ModdingToolkit
             SetSelected(dlgCancel.gameObject);
         }
 
+        [HideFromIl2Cpp]
         private void Build(List<SettingsFeature.Confirmation> asks)
         {
             var frameImg = frame ? frame.GetComponent<Image>() : null;
@@ -53,7 +55,7 @@ namespace ModdingToolkit
             float contentW = Mathf.Clamp((frame ? frame.rect.width : 900f) - border.x - border.z - 280f, 340f, 620f);
             float btnW = Mathf.Clamp(apply0.width > 1f ? apply0.width : 220f, 180f, 280f), btnH = apply0.height > 1f ? apply0.height : 70f;
 
-            dlgRoot = new GameObject("Confirm", typeof(RectTransform));
+            dlgRoot = GameTypes.NewObject("Confirm", typeof(RectTransform));
             var dimRT = (RectTransform)dlgRoot.transform;
             dimRT.SetParent(anchor, false);
             dimRT.anchorMin = dimRT.anchorMax = dimRT.pivot = new Vector2(0.5f, 0.5f);
@@ -63,7 +65,7 @@ namespace ModdingToolkit
             dim.color = new Color(0f, 0f, 0f, 0.6f);
             dim.raycastTarget = true;   // swallows the clicks meant for the window
 
-            var panel = new GameObject("Panel", typeof(RectTransform));
+            var panel = GameTypes.NewObject("Panel", typeof(RectTransform));
             var prt = (RectTransform)panel.transform;
             prt.SetParent(dimRT, false);
             prt.anchorMin = prt.anchorMax = prt.pivot = new Vector2(0.5f, 0.5f);
@@ -121,7 +123,7 @@ namespace ModdingToolkit
             bodyGO.AddComponent<LayoutElement>().preferredWidth = contentW;
 
             // Buttons: clones of the window's mod button (the Apply button's art).
-            var row = new GameObject("Buttons", typeof(RectTransform));
+            var row = GameTypes.NewObject("Buttons", typeof(RectTransform));
             row.transform.SetParent(prt, false);
             var h = row.AddComponent<HorizontalLayoutGroup>();
             h.spacing = 40f;
@@ -130,8 +132,8 @@ namespace ModdingToolkit
             h.childForceExpandWidth = h.childForceExpandHeight = false;
             var rle = row.AddComponent<LayoutElement>();
             rle.preferredWidth = contentW; rle.minHeight = rle.preferredHeight = btnH;
-            dlgOn = MakeButton(row.transform, allTurnOn ? "Turn on" : "Apply", btnW, btnH, ConfirmClicked);
-            dlgCancel = MakeButton(row.transform, "Cancel", btnW, btnH, CancelClicked);
+            dlgOn = MakeButton(row.transform, allTurnOn ? "Turn on" : "Apply", btnW, btnH, GameDelegate.Ui(ConfirmClicked));
+            dlgCancel = MakeButton(row.transform, "Cancel", btnW, btnH, GameDelegate.Ui(CancelClicked));
             dlgOn.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnRight = dlgCancel };
             dlgCancel.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnLeft = dlgOn };
 
@@ -195,7 +197,7 @@ namespace ModdingToolkit
             {
                 if (activePlayer != null) { if (activePlayer.GetButtonDown(cancelAction)) { CancelDialog(); return; } }
                 else if (ReInput.isReady)
-                    foreach (var p in ReInput.players.Players)
+                    foreach (var p in GameList.Items(ReInput.players.Players))
                         if (p != null && p.GetButtonDown(cancelAction)) { CancelDialog(); return; }
             }
             if (!escBroken)

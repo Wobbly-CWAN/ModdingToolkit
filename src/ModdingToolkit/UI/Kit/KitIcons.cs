@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.SceneManagement;
 
 namespace ModdingToolkit
@@ -92,7 +93,7 @@ namespace ModdingToolkit
         private static Sprite GameSprite(string name)
         {
             if (string.IsNullOrEmpty(name)) return null;
-            if (!hooked) { hooked = true; SceneManager.sceneLoaded += (s, m) => scenes++; }
+            if (!hooked) { hooked = true; SceneManager.sceneLoaded += GameDelegate.Of<UnityAction<Scene, LoadSceneMode>>((Action<Scene, LoadSceneMode>)((s, m) => scenes++)); }
             if (index.TryGetValue(name, out var s) && s) return s;
             if (indexedAtScene == scenes && index.Count > 0) return null;
             indexedAtScene = scenes;
@@ -105,7 +106,7 @@ namespace ModdingToolkit
         private static void Fail(ModIcon icon, string why) => icon.Why = why;
 
         /// <summary>The picture for a row of <paramref name="owner"/>'s; one log line per icon that can't load, naming the mod.</summary>
-        internal static Sprite ForRow(ModIcon icon, BepInEx.BaseUnityPlugin owner)
+        internal static Sprite ForRow(ModIcon icon, PluginBase owner)
         {
             var s = Load(icon);
             if (!s && icon != null && icon.Why != null && logged.Count < 500 && logged.Add(icon.From + ":" + icon.Name + "#" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(icon)))

@@ -20,7 +20,7 @@ namespace ModdingToolkit
         /// <param name="mod">The mod asking (named in the log).</param>
         /// <param name="reason">Short text for the log, such as "before unlocking shop items".</param>
         /// <returns>The backup folder's full path, or null when nothing was copied (no active save slot, or the copy failed; logged).</returns>
-        public static string BackupMyWorld(BaseUnityPlugin mod, string reason) => SavesFeature.Backup(mod, reason);
+        public static string BackupMyWorld(PluginBase mod, string reason) => SavesFeature.Backup(mod, reason);
 
         /// <summary>
         /// Asks the game to save now and calls <paramref name="done"/> once, on the main thread, never inside this call:
@@ -33,6 +33,6 @@ namespace ModdingToolkit
         /// </summary>
         /// <param name="mod">The mod asking (named in the log).</param>
         /// <param name="done">Called with the result; may be null.</param>
-        public static void SaveNow(BaseUnityPlugin mod, Action<bool> done) => SavesFeature.SaveNow(mod, done);
+        public static void SaveNow(PluginBase mod, Action<bool> done) => SavesFeature.SaveNow(mod, done);
     }
 }

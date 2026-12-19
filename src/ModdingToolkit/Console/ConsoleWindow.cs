@@ -420,7 +420,7 @@ namespace ModdingToolkit
             }
             else if (caretToEnd && ours)
             {
-                if (GUIUtility.GetStateObject(typeof(TextEditor), GUIUtility.keyboardControl) is TextEditor te)
+                if (GUIUtility.GetStateObject(GameTypes.Of(typeof(TextEditor)), GUIUtility.keyboardControl) is TextEditor te)
                 {
                     te.text = input;
                     te.MoveTextEnd();

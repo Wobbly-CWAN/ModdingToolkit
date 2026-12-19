@@ -57,7 +57,7 @@ namespace ModdingToolkit
                     var rp = pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
                     return rp != null && YDown(rp);
                 }
-                var players = Rewired.ReInput.players.Players;
+                var players = GameList.Items(Rewired.ReInput.players.Players);
                 for (int i = 0; i < players.Count; i++) if (players[i] != null && YDown(players[i])) return true;
             }
             catch { }
@@ -66,7 +66,7 @@ namespace ModdingToolkit
 
         private static bool YDown(Rewired.Player p)
         {
-            var pads = p.controllers.Joysticks;
+            var pads = GameList.Items(p.controllers.Joysticks);
             for (int k = 0; k < pads.Count; k++)
             {
                 var j = pads[k];
@@ -75,7 +75,7 @@ namespace ModdingToolkit
                 {
                     // By the element's name: the game's Rewired has no gamepad template (IGamepadTemplate) to ask for the top face button.
                     id = -1;
-                    var els = j.ButtonElementIdentifiers;
+                    var els = GameList.Items(j.ButtonElementIdentifiers);
                     for (int e = 0; e < els.Count; e++)
                         if (els[e] != null && (els[e].name == "Y" || els[e].name == "Triangle" || els[e].name == "Y Button")) { id = els[e].id; break; }
                     topButton[j.id] = id;

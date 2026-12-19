@@ -37,7 +37,7 @@ namespace ModdingToolkit
         public static PeerState HostToolkit => Safe(() => NetFeature.HostToolkit(), PeerState.Unknown);
 
         /// <summary>The channel for a mod. Its name defaults to the mod's GUID; one mod can open several by name.</summary>
-        public static ModChannel Channel(BaseUnityPlugin mod, string name = null) => NetFeature.Channel(mod, name);
+        public static ModChannel Channel(PluginBase mod, string name = null) => NetFeature.Channel(mod, name);
 
         /// <summary>
         /// The player of a game PlayerController (passed as object, so no game type is in the toolkit's API), as listed in
@@ -68,7 +68,7 @@ namespace ModdingToolkit
         internal static bool HereHas(string guid)
         {
             if (guid == MyPluginInfo.PLUGIN_GUID) return true;
-            try { return guid != null && BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue(guid, out var i) && i.Instance is ToolkitMod; }
+            try { return guid != null && PluginTable.TryGet(guid, out var i) && i.Instance is ToolkitMod; }
             catch { return false; }
         }
 
@@ -140,8 +140,8 @@ namespace ModdingToolkit
     /// </summary>
     public sealed partial class ModChannel
     {
-        internal ModChannel(string name, BaseUnityPlugin owner) { Name = name; Owner = owner; }
-        internal BaseUnityPlugin Owner { get; }
+        internal ModChannel(string name, PluginBase owner) { Name = name; Owner = owner; }
+        internal PluginBase Owner { get; }
         /// <summary>The largest message this channel takes from the message layer (MaxMessageSize, 64 KB by default).</summary>
         internal volatile int ReceiveCap = 64 * 1024;
 

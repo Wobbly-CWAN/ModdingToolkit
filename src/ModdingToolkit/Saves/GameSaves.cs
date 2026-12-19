@@ -28,7 +28,7 @@ namespace ModdingToolkit
             isSaving = p != null && p.PropertyType == typeof(bool) && p.GetGetMethod() != null ? p : null;
             try
             {
-                var f = AccessTools.Field(typeof(SaveGameManager), "saveTime");
+                var f = GameMembers.Field(typeof(SaveGameManager), "saveTime");
                 saveTime = f != null && f.FieldType == typeof(float) ? f : null;
             }
             catch (Exception) { saveTime = null; }

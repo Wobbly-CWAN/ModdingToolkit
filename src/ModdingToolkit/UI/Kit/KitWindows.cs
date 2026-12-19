@@ -30,7 +30,7 @@ namespace ModdingToolkit
             if (installed) return;
             mainThread = Thread.CurrentThread.ManagedThreadId;
             KitPrefabs.Resolve();
-            GameInstance.onUnassignedPlayerController += OnUnassigned;
+            GameInstance.onUnassignedPlayerController += GameDelegate.Of<GameInstance.OnUnassignedPlayerController>((Action<PlayerController>)OnUnassigned);
             MenuRunner.Ensure(plugin.gameObject);
             installed = true;
         }
@@ -40,7 +40,7 @@ namespace ModdingToolkit
         // =====================================================================================================
 
         /// <summary>A window in <paramref name="player"/>'s view (in a world), or in the main menu's when <paramref name="player"/> is null and <paramref name="mainMenu"/>. Never throws.</summary>
-        internal static ModWindow OpenWindow(BaseUnityPlugin mod, ModPlayer player, string title, IList<ModWindowTab> tabs, Action<ModWindow> done, ModWindowOptions options, bool mainMenu)
+        internal static ModWindow OpenWindow(PluginBase mod, ModPlayer player, string title, IList<ModWindowTab> tabs, Action<ModWindow> done, ModWindowOptions options, bool mainMenu)
         {
             var w = new ModWindow(mod, player, title, tabs, done, options);
             string why = null;

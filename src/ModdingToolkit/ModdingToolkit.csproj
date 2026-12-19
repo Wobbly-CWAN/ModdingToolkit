@@ -15,11 +15,9 @@
     <NoWarn>$(NoWarn);1591;BepInEx001</NoWarn>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
 
-    <!-- Steam only until the Game Pass port (plan step 4). No IgnoresAccessChecksTo until the self-test runner stops
-         refusing it (step 6), and no SDK usings yet, so this build stays the same DLL as before the SDK. -->
-    <Editions>Steam</Editions>
+    <!-- Both editions: net472 (Steam) and net6.0 (Game Pass). Edition code lives in Runtime/Mono and Runtime/Il2Cpp.
+         No IgnoresAccessChecksTo until the self-test runner stops refusing it (plan step 6). -->
     <GameIgnoresAccessChecks>false</GameIgnoresAccessChecks>
-    <WobblyGlobalUsings>false</WobblyGlobalUsings>
 
     <!-- NuGet package -->
     <PackageId>WobblyCWAN.ModdingToolkit</PackageId>

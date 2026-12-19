@@ -16,7 +16,7 @@ namespace ModdingToolkit
     {
         internal sealed class Registration
         {
-            internal BaseUnityPlugin Owner;
+            internal PluginBase Owner;
             internal string Title;
             internal Action<MenuPage> Build;            // a page of rows, or
             internal Func<ModPlayer, object> Make;      // one of the game's own menus
@@ -57,7 +57,7 @@ namespace ModdingToolkit
         private static void Install(ModdingToolkitPlugin plugin) => MenuCanvases.Install(plugin);
 
         /// <summary>A root entry, keyed by mod and title: a second call with the same key replaces the first.</summary>
-        internal static void Add(BaseUnityPlugin mod, string title, ModIcon icon, Action<MenuPage> build, Func<ModPlayer, object> make)
+        internal static void Add(PluginBase mod, string title, ModIcon icon, Action<MenuPage> build, Func<ModPlayer, object> make)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             if (build == null && make == null) throw new ArgumentNullException(nameof(build));
@@ -80,7 +80,7 @@ namespace ModdingToolkit
         }
 
         /// <summary>A mod is listed when it's on in this world: it has no per-world file, doesn't use activation, or its switch is on.</summary>
-        internal static bool Listed(BaseUnityPlugin mod)
+        internal static bool Listed(PluginBase mod)
         {
             try
             {

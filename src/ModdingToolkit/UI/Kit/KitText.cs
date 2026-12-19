@@ -13,7 +13,7 @@ namespace ModdingToolkit
     {
         internal static RectTransform NewUI(string name, Transform parent)
         {
-            var go = new GameObject(name, typeof(RectTransform));
+            var go = GameTypes.NewObject(name, typeof(RectTransform));
             if (parent) go.layer = parent.gameObject.layer;
             var rt = (RectTransform)go.transform;
             if (parent) rt.SetParent(parent, false);

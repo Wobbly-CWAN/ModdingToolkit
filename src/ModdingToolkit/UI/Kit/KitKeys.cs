@@ -139,7 +139,7 @@ namespace ModdingToolkit
             }
             // The row's own left/right, as the game's event system sends it for a pad.
             moves.Clear();
-            go.GetComponentsInParent(false, moves);
+            moves.AddRange(GameList.InParent<IUIMove>(go, false));
             var e = new AxisEventData(EventSystem.current) { moveDir = dir, moveVector = v };
             foreach (var m in moves) m.OnUIMove(e);
         }

@@ -13,7 +13,7 @@ namespace ModdingToolkit
     /// middle), the headline under the top edge. Text is plain (no rich text: a host's text can't resize or restyle
     /// anything), in the game's font with a dark outline. Nothing here takes clicks.
     /// </summary>
-    internal sealed class NotifyView : MonoBehaviour
+    internal sealed partial class NotifyView : MonoBehaviour
     {
         private const float Margin = 40f, FeedWidth = 780f, InputHeight = 46f, AboveMinimap = 14f, FallbackBase = 420f;
         private const float FeedSize = 30f, CenterSize = 84f, UpperSize = 54f, InputSize = 30f;
@@ -40,7 +40,7 @@ namespace ModdingToolkit
         {
             var parent = NotifyGame.OverlayParent(controller);
             if (!parent) return null;
-            var go = new GameObject($"ModNotify P{NotifyGame.LocalId(controller) + 1}{ButtonCloner.Suffix}", typeof(RectTransform));
+            var go = GameTypes.NewObject($"ModNotify P{NotifyGame.LocalId(controller) + 1}{ButtonCloner.Suffix}", typeof(RectTransform));
             go.layer = parent.gameObject.layer;
             var rt = (RectTransform)go.transform;
             rt.SetParent(parent, false);
@@ -67,7 +67,7 @@ namespace ModdingToolkit
             upper = Text("Upper center", UpperSize, TextAlignmentOptions.Top);
             Place(upper.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -96), 1500f);
 
-            var box = new GameObject("Input", typeof(RectTransform));
+            var box = GameTypes.NewObject("Input", typeof(RectTransform));
             box.layer = gameObject.layer;
             inputBox = (RectTransform)box.transform;
             inputBox.SetParent(root, false);
@@ -93,7 +93,7 @@ namespace ModdingToolkit
 
         private TextMeshProUGUI Text(string name, float size, TextAlignmentOptions align, Transform parent = null)
         {
-            var go = new GameObject(name, typeof(RectTransform));
+            var go = GameTypes.NewObject(name, typeof(RectTransform));
             go.layer = gameObject.layer;
             go.transform.SetParent(parent ? parent : root, false);
             var t = go.AddComponent<TextMeshProUGUI>();
@@ -120,6 +120,7 @@ namespace ModdingToolkit
         }
 
         /// <summary>Draws the player's state. While they type, the feed shows its last lines without fading.</summary>
+        [HideFromIl2Cpp]
         internal void Draw(NotifyFeature.State s, float now, bool typing)
         {
             float width = Mathf.Max(200f, root.rect.width);
@@ -200,6 +201,7 @@ namespace ModdingToolkit
             catch (Exception e) { NotifyFeature.Once("minimap-edge", "[notify] couldn't read the minimap's place; the feed uses a fixed one: " + e.Message); minimap = null; }
         }
 
+        [HideFromIl2Cpp]
         private void DrawInput(object controller, float width, float now)
         {
             var line = NotifyInput.LineFor(controller);

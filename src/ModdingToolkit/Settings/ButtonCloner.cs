@@ -257,7 +257,7 @@ namespace ModdingToolkit
     /// down to <see cref="MinScale"/>. When they fit again, or the clone is hidden, the game's widths come back. Rows whose group
     /// sizes its children itself (child control width) are left to that group. Unity UI only.
     /// </summary>
-    internal sealed class ButtonRowFit : MonoBehaviour
+    internal sealed partial class ButtonRowFit : MonoBehaviour
     {
         internal const float MinScale = 0.6f;
 
@@ -285,7 +285,7 @@ namespace ModdingToolkit
             foreach (Transform c in rt)
             {
                 var k = c as RectTransform;
-                if (!k || (k.GetComponent<ILayoutIgnorer>() is ILayoutIgnorer ig && ig.ignoreLayout)) continue;
+                if (!k || (GameCast.Component<ILayoutIgnorer>(k) is ILayoutIgnorer ig && ig.ignoreLayout)) continue;
                 if (k.anchorMin.x != k.anchorMax.x) continue;     // stretched across the row: not sized by width
                 kids.Add(k);
                 float w = k.rect.width;

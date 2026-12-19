@@ -52,8 +52,8 @@ namespace ModdingToolkit
         {
             var m = manager as PlayerControllerInputManager;
             if (m == null) return;
-            m.DisableGameplayInput(handle);
-            m.ShowCursor(handle);
+            m.DisableGameplayInput(GameTypes.Key(handle));
+            m.ShowCursor(GameTypes.Key(handle));
         }
 
         /// <summary>
@@ -66,8 +66,8 @@ namespace ModdingToolkit
         {
             var m = manager as PlayerControllerInputManager;
             if (m == null) return;
-            m.EnableGameplayInput(handle);
-            m.HideCursor(handle);
+            m.EnableGameplayInput(GameTypes.Key(handle));
+            m.HideCursor(GameTypes.Key(handle));
             bool wanted = m.IsCursorVisible();
             Cursor.visible = wanted && m.IsUsingMouseKeyboard();
             Cursor.lockState = wanted ? CursorLockMode.Confined : CursorLockMode.Locked;
@@ -102,11 +102,7 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void Register(string name, string desc, Action<string[]> run)
         {
-            DebugLogConsole.AddCommand(name, desc, () => run(new string[0]));
-            DebugLogConsole.AddCommand<string>(name, desc, a => run(new[] { a }), "arg1");
-            DebugLogConsole.AddCommand<string, string>(name, desc, (a, b) => run(new[] { a, b }), "arg1", "arg2");
-            DebugLogConsole.AddCommand<string, string, string>(name, desc, (a, b, c) => run(new[] { a, b, c }), "arg1", "arg2", "arg3");
-            DebugLogConsole.AddCommand<string, string, string, string>(name, desc, (a, b, c, d) => run(new[] { a, b, c, d }), "arg1", "arg2", "arg3", "arg4");
+            GameCalls.AddConsoleCommand(name, desc, run);
         }
 
         /// <summary>Replaces the library's help (same signatures), which lists each toolkit command five times, once per overload.</summary>
@@ -121,8 +117,7 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static List<KeyValuePair<string, string>> LibraryCommands()
         {
-            var found = new List<ConsoleMethodInfo>();
-            DebugLogConsole.FindCommands("", true, found);
+            var found = GameCalls.FindConsoleCommands();
             var res = new List<KeyValuePair<string, string>>(found.Count);
             foreach (var m in found) if (m != null) res.Add(new KeyValuePair<string, string>(m.command, m.signature));
             return res;

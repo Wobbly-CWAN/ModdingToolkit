@@ -39,7 +39,7 @@ namespace ModdingToolkit
         /// <see cref="ModInteractable.Highlight"/> and its colours on the handle. Dispose the handle to remove it, or tie it to
         /// a <see cref="ModScope"/>: <c>scope.OnEnd(handle.Dispose)</c>. It also ends when the target is destroyed.
         /// </summary>
-        public static ModInteractable Add(BaseUnityPlugin mod, string name, GameObject target, Action<ModPlayer> onUse, ModInteractOptions options = null) =>
+        public static ModInteractable Add(PluginBase mod, string name, GameObject target, Action<ModPlayer> onUse, ModInteractOptions options = null) =>
             InteractFeature.Add(mod, name, target, onUse, options);
     }
 
@@ -90,7 +90,7 @@ namespace ModdingToolkit
         internal Collider[] Colliders = new Collider[0];
         internal bool Added;
 
-        internal ModInteractable(BaseUnityPlugin mod, string name, GameObject target, Action<ModPlayer> onUse, ModInteractOptions o)
+        internal ModInteractable(PluginBase mod, string name, GameObject target, Action<ModPlayer> onUse, ModInteractOptions o)
         {
             Mod = mod; Name = name ?? ""; Target = target; OnUse = onUse;
             CanUseFn = o.CanUse; PromptFn = o.Prompt; PriorityRange = o.PriorityRange;
@@ -98,7 +98,7 @@ namespace ModdingToolkit
         }
 
         /// <summary>The mod that added it.</summary>
-        public BaseUnityPlugin Mod { get; }
+        public PluginBase Mod { get; }
 
         /// <summary>The name it was added with (used in its log lines).</summary>
         public string Name { get; }

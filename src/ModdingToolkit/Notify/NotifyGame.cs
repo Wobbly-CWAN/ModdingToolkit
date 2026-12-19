@@ -39,18 +39,18 @@ namespace ModdingToolkit
         internal static void PromptFields()
         {
             const BindingFlags F = BindingFlags.Instance | BindingFlags.NonPublic;
-            basicPromptField = typeof(UIPlayerBasedPromptCanvas).GetField("basicPrompt", F) ?? throw new MissingFieldException("UIPlayerBasedPromptCanvas", "basicPrompt");
+            basicPromptField = GameMembers.Field(typeof(UIPlayerBasedPromptCanvas), "basicPrompt", F) ?? throw new MissingFieldException("UIPlayerBasedPromptCanvas", "basicPrompt");
             var bp = typeof(UIPlayerBasedPromptBasicPrompt);
-            titleField = bp.GetField("titleText", F) ?? throw new MissingFieldException(bp.Name, "titleText");
-            descriptionField = bp.GetField("descriptionText", F) ?? throw new MissingFieldException(bp.Name, "descriptionText");
-            layoutField = bp.GetField("buttonLayout", F) ?? throw new MissingFieldException(bp.Name, "buttonLayout");
-            if (AccessTools.Method(bp, "ShowPrompt", new[] { typeof(string), typeof(string), typeof(PromptButtonAction[]) }) == null)
+            titleField = GameMembers.Field(bp, "titleText", F) ?? throw new MissingFieldException(bp.Name, "titleText");
+            descriptionField = GameMembers.Field(bp, "descriptionText", F) ?? throw new MissingFieldException(bp.Name, "descriptionText");
+            layoutField = GameMembers.Field(bp, "buttonLayout", F) ?? throw new MissingFieldException(bp.Name, "buttonLayout");
+            if (AccessTools.Method(bp, "ShowPrompt", new[] { typeof(string), typeof(string), typeof(GamePromptActions) }) == null)
                 throw new MissingMethodException(bp.Name, "ShowPrompt");
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static MethodInfo BasicShowPrompt() =>
-            AccessTools.Method(typeof(UIPlayerBasedPromptBasicPrompt), "ShowPrompt", new[] { typeof(string), typeof(string), typeof(PromptButtonAction[]) });
+            AccessTools.Method(typeof(UIPlayerBasedPromptBasicPrompt), "ShowPrompt", new[] { typeof(string), typeof(string), typeof(GamePromptActions) });
 
         // ---- players ----
 
@@ -100,13 +100,13 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void DisableGameplay(object controller, object handle)
         {
-            if (controller is PlayerController pc && pc) pc.GetPlayerControllerInputManager()?.DisableGameplayInput(handle);
+            if (controller is PlayerController pc && pc) pc.GetPlayerControllerInputManager()?.DisableGameplayInput(GameTypes.Key(handle));
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void EnableGameplay(object controller, object handle)
         {
-            if (controller is PlayerController pc && pc) pc.GetPlayerControllerInputManager()?.EnableGameplayInput(handle);
+            if (controller is PlayerController pc && pc) pc.GetPlayerControllerInputManager()?.EnableGameplayInput(GameTypes.Key(handle));
         }
 
         // ---- the prompt ----
@@ -137,7 +137,7 @@ namespace ModdingToolkit
             for (int i = 0; i < labels.Count; i++)
             {
                 int n = i;
-                actions[i] = new PromptButtonAction(labels[i], () => clicked(n));
+                actions[i] = new PromptButtonAction(labels[i], GameDelegate.Of<GameAction>((Action)(() => clicked(n))));
             }
             canvas.ShowPrompt(title, text, actions);
             return true;

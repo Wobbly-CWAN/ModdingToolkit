@@ -16,7 +16,7 @@ namespace ModdingToolkit
         private static readonly HashSet<string> logged = new HashSet<string>();
 
         /// <summary>Builds a page for <paramref name="player"/> (null on the main menu) and returns its rows; the text area's lines go to <paramref name="info"/>.</summary>
-        internal static List<RowSpec> Run(BaseUnityPlugin owner, ModPlayer player, string title, Action<MenuPage> build, ModWindow window, List<string> info)
+        internal static List<RowSpec> Run(PluginBase owner, ModPlayer player, string title, Action<MenuPage> build, ModWindow window, List<string> info)
         {
             var page = new MenuPage(owner, player, title, window);
             var sw = Stopwatch.StartNew();

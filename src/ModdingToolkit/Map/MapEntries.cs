@@ -59,13 +59,13 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Patch()
         {
-            iconsField = AccessTools.Field(typeof(MinimapIconRenderer), "icons") ?? throw new MissingFieldException("MinimapIconRenderer", "icons");
-            if (!typeof(List<MinimapIcon>).IsAssignableFrom(iconsField.FieldType)) throw new MissingFieldException("MinimapIconRenderer", "icons (List<MinimapIcon>)");
-            infoDataField = AccessTools.Field(typeof(MinimapIcon), "infoData");   // optional: only GameId reads it
+            iconsField = GameMembers.Field(typeof(MinimapIconRenderer), "icons") ?? throw new MissingFieldException("MinimapIconRenderer", "icons");
+            if (!typeof(GameIconList).IsAssignableFrom(iconsField.FieldType)) throw new MissingFieldException("MinimapIconRenderer", "icons (List<MinimapIcon>)");
+            infoDataField = GameMembers.Field(typeof(MinimapIcon), "infoData");   // optional: only GameId reads it
             var data = AccessTools.Method(typeof(MinimapIcon), "GetMinimapIconData", Type.EmptyTypes) ?? throw new MissingMethodException("MinimapIcon", "GetMinimapIconData");
             if (data.ReturnType != typeof(MinimapIconData)) throw new MissingMethodException("MinimapIcon", "GetMinimapIconData (MinimapIconData)");
             var tap = AccessTools.Method(typeof(UIPlayerBasedMapCanvas), "ClosestMinimapCondition", new[] { typeof(MinimapIcon) }) ?? throw new MissingMethodException("UIPlayerBasedMapCanvas", "ClosestMinimapCondition");
-            if (AccessTools.Field(typeof(UIPlayerBasedMapCanvas), "playerController") == null) throw new MissingFieldException("UIPlayerBasedMapCanvas", "playerController");
+            if (AccessTools.Method(typeof(UIPlayerBasedCanvas), "GetPlayerController", Type.EmptyTypes) == null) throw new MissingMethodException("UIPlayerBasedCanvas", "GetPlayerController");
             Need(typeof(MinimapIcon), "IsVisible", typeof(PlayerController));
             Need(typeof(MinimapIcon), "IsGlobalVisible");
             Need(typeof(MinimapIcon), "IsOverrideCategoryVisibility");
@@ -104,7 +104,7 @@ namespace ModdingToolkit
             else { if (add) Added += handler; else Added -= handler; }
         }
 
-        internal static ModMapFilter AddFilter(BaseUnityPlugin mod, string name, Func<ModMapEntry, ModPlayer, bool> hide)
+        internal static ModMapFilter AddFilter(PluginBase mod, string name, Func<ModMapEntry, ModPlayer, bool> hide)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             var f = new ModMapFilter(mod, name, hide);
@@ -429,12 +429,12 @@ namespace ModdingToolkit
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static List<MinimapIcon> IconsGame(out object renderer)
+        private static GameIconList IconsGame(out object renderer)
         {
             var r = UnitySingleton<MinimapIconRenderer>.GetRawInstance();
             if (r == null) r = MapFeature.FoundRenderer() as MinimapIconRenderer;
             renderer = r != null ? r : null;
-            return r != null ? iconsField.GetValue(r) as List<MinimapIcon> : null;
+            return r != null ? iconsField.GetValue(r) as GameIconList : null;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -549,13 +549,14 @@ namespace ModdingToolkit
         }
 
         /// <summary>The full map's tap: an icon hidden from that map's player can't be picked.</summary>
-        private static void TapPostfix(MinimapIcon minimapIcon, PlayerController ___playerController, ref bool __result)
+        private static void TapPostfix(UIPlayerBasedMapCanvas __instance, MinimapIcon minimapIcon, ref bool __result)
         {
-            if (!__result || Filters.Count == 0 || minimapIcon == null || ___playerController == null) return;
+            if (!__result || Filters.Count == 0 || minimapIcon == null || __instance == null) return;
             try
             {
-                if (!ByIcon.TryGetValue(minimapIcon, out var e) || e.HiddenLocal == 0) return;
-                int id = ___playerController.GetLocalPlayerid();
+                var player = __instance.GetPlayerController();
+                if (player == null || !ByIcon.TryGetValue(minimapIcon, out var e) || e.HiddenLocal == 0) return;
+                int id = player.GetLocalPlayerid();
                 if (id >= 0 && id <= 3 && (e.HiddenLocal & (1 << id)) != 0) __result = false;
             }
             catch (Exception ex) { Warn("tap", "filtering a map tap: " + ex.Message); }

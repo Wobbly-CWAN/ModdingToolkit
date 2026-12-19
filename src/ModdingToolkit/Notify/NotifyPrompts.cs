@@ -28,7 +28,7 @@ namespace ModdingToolkit
 
         internal sealed class Job
         {
-            internal BaseUnityPlugin Mod;
+            internal PluginBase Mod;
             internal ModPlayer Player;
             internal object Controller;          // local player's controller; null for another machine's player
             internal string Title, Text;
@@ -75,7 +75,7 @@ namespace ModdingToolkit
 
         // ---- the API ----
 
-        internal static ModPrompt Prompt(BaseUnityPlugin mod, ModPlayer player, string title, string text, IList<string> choices, Action<ModPromptAnswer> done, ModPromptOptions o)
+        internal static ModPrompt Prompt(PluginBase mod, ModPlayer player, string title, string text, IList<string> choices, Action<ModPromptAnswer> done, ModPromptOptions o)
         {
             var job = new Job { Mod = mod, Player = player, Done = done };
             var handle = new ModPrompt(mod, player, job);

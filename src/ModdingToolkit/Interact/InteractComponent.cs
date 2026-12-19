@@ -9,7 +9,7 @@ namespace ModdingToolkit
     /// Only NoInlining methods in <see cref="InteractFeature"/> name this type, and its Init makes one first, so a game
     /// update that changes these classes switches only ModInteract off.
     /// </summary>
-    internal sealed class InteractComponent : ActionInteractBasic
+    internal sealed partial class InteractComponent : ActionInteractBasic
     {
         internal ModInteractable Handle;
 

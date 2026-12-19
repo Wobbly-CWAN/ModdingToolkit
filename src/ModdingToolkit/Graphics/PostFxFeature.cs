@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using BepInEx;
 using UnityEngine;
@@ -32,11 +33,12 @@ namespace ModdingToolkit
         {
             // Fails here, not at the first AddVolume, if the game's PP DLL lacks what this uses.
             var t = typeof(PostProcessVolume);
-            if (t.GetField("sharedProfile") == null || t.GetField("isGlobal") == null || t.GetField("weight") == null || t.GetField("priority") == null)
+            const BindingFlags F = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
+            if (GameMembers.Field(t, "sharedProfile", F) == null || GameMembers.Field(t, "isGlobal", F) == null || GameMembers.Field(t, "weight", F) == null || GameMembers.Field(t, "priority", F) == null)
                 throw new MissingFieldException("PostProcessVolume", "sharedProfile/isGlobal/weight/priority");
         }
 
-        internal static ModVolume Add(BaseUnityPlugin mod, string name, float priority, Func<ModCamera, ScriptableObject> profileFor)
+        internal static ModVolume Add(PluginBase mod, string name, float priority, Func<ModCamera, ScriptableObject> profileFor)
         {
             var v = new ModVolume(mod, name, priority, profileFor);
             if (!Ready || profileFor == null) return v;

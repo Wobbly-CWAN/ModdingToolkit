@@ -26,11 +26,11 @@ namespace ModdingToolkit
         private readonly List<Action> undo = new List<Action>();
         private readonly WorldConfigFile file;
 
-        private ModScope(BaseUnityPlugin mod, string name, WorldConfigFile file)
+        private ModScope(PluginBase mod, string name, WorldConfigFile file)
         { Mod = mod; Name = name ?? ""; this.file = file; }
 
         /// <summary>The mod that began the scope.</summary>
-        public BaseUnityPlugin Mod { get; }
+        public PluginBase Mod { get; }
 
         /// <summary>The name given to Begin, for logs.</summary>
         public string Name { get; }
@@ -39,7 +39,7 @@ namespace ModdingToolkit
         public bool Ended { get; private set; }
 
         /// <summary>A scope that ends on <see cref="End"/> or when the world unloads.</summary>
-        public static ModScope Begin(BaseUnityPlugin mod, string name)
+        public static ModScope Begin(PluginBase mod, string name)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             var s = new ModScope(mod, name, null);

@@ -39,7 +39,7 @@ namespace ModdingToolkit
         /// later. The options are copied. Dispose the handle to remove the icon, or tie it to a <see cref="ModScope"/>:
         /// <c>scope.OnEnd(icon.Dispose)</c>.
         /// </summary>
-        public static ModMapIcon Add(BaseUnityPlugin mod, string name, Vector3 position, Sprite sprite, ModMapIconOptions options = null) =>
+        public static ModMapIcon Add(PluginBase mod, string name, Vector3 position, Sprite sprite, ModMapIconOptions options = null) =>
             MapFeature.Add(mod, name, position, sprite, options);
 
         /// <summary>
@@ -88,7 +88,7 @@ namespace ModdingToolkit
         /// A rule that throws ends its filter (<see cref="ModMapFilter.Error"/>, logged once) and the icons come back.
         /// </para>
         /// </summary>
-        public static ModMapFilter AddFilter(BaseUnityPlugin mod, string name, Func<ModMapEntry, ModPlayer, bool> hide) =>
+        public static ModMapFilter AddFilter(PluginBase mod, string name, Func<ModMapEntry, ModPlayer, bool> hide) =>
             MapEntries.AddFilter(mod, name, hide);
     }
 
@@ -163,7 +163,7 @@ namespace ModdingToolkit
         internal bool Built;           // Go was made: if it's gone now, something destroyed it (the followed object)
         internal bool Added;
 
-        internal ModMapIcon(BaseUnityPlugin mod, string name, Vector3 position, Sprite sprite, ModMapIconOptions o)
+        internal ModMapIcon(PluginBase mod, string name, Vector3 position, Sprite sprite, ModMapIconOptions o)
         {
             Mod = mod; Name = name ?? ""; Where = position; Sprite = sprite;
             Title = o.Title; Description = o.Description; Category = o.Category; Clamp = o.ClampToMinimapEdge;
@@ -172,7 +172,7 @@ namespace ModdingToolkit
         }
 
         /// <summary>The mod that added it.</summary>
-        public BaseUnityPlugin Mod { get; }
+        public PluginBase Mod { get; }
 
         /// <summary>The name it was added with (used in its log lines).</summary>
         public string Name { get; }

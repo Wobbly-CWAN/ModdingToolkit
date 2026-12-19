@@ -13,15 +13,12 @@ namespace ModdingToolkit
     /// and optionally [TestedGameVersions] on the concrete class.
     /// Setup runs in the constructor, so a subclass may declare its own Awake without breaking anything.
     /// </summary>
-    public abstract class ToolkitMod : BaseUnityPlugin
+    public abstract partial class ToolkitMod : PluginBase
     {
         private static readonly List<ToolkitMod> Registry = new List<ToolkitMod>();
         private bool _loadedRaised;
         private bool _autoPatch;
         private PatchGroup _defaultPatches;
-
-        /// <summary>Log source of this mod.</summary>
-        protected ManualLogSource Log => Logger;
 
         /// <summary>The Harmony instance of this mod (null if setup failed).</summary>
         protected Harmony Harmony { get; private set; }

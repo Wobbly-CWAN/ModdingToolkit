@@ -55,8 +55,8 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Fields()
         {
-            sunField = AccessTools.Field(typeof(DayNightCycle), "sunLight");
-            moonField = AccessTools.Field(typeof(DayNightCycle), "moonLight");
+            sunField = GameMembers.Field(typeof(DayNightCycle), "sunLight");
+            moonField = GameMembers.Field(typeof(DayNightCycle), "moonLight");
         }
 
         // ---- the patches ----

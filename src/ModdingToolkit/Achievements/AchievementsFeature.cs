@@ -53,14 +53,21 @@ namespace ModdingToolkit
                          ?? throw new MissingMethodException("AchievementManager", "UnlockAchievement");
             var lockM = AccessTools.Method(typeof(AchievementManager), "LockAchievement", new[] { typeof(WobblyAchievement), typeof(PlayerController) })
                         ?? throw new MissingMethodException("AchievementManager", "LockAchievement");
-            var token = AccessTools.DeclaredMethod(typeof(SteamAchievementManager), "UpdateAchievementToken", new[] { typeof(WobblyAchievementToken) })
-                        ?? throw new MissingMethodException("SteamAchievementManager", "UpdateAchievementToken");
+            // The platform managers that hand tokens on, by name: Steam has SteamAchievementManager, Game Pass GameCore's and Lite's.
+            var tokens = new List<System.Reflection.MethodInfo>();
+            foreach (var name in Edition.TokenAchievementManagers)
+            {
+                var type = AccessTools.TypeByName(name);
+                var m = type == null ? null : AccessTools.DeclaredMethod(type, "UpdateAchievementToken", new[] { typeof(WobblyAchievementToken) });
+                if (m != null) tokens.Add(m);
+            }
+            if (tokens.Count == 0) throw new MissingMethodException(Edition.TokenAchievementManagers[0], "UpdateAchievementToken");
             var harmony = new Harmony(ModdingToolkitPlugin.PluginGuid + ".achievements");
             try
             {
                 harmony.Patch(unlock, prefix: new HarmonyMethod(typeof(AchievementsFeature), nameof(UnlockPrefix)));
                 harmony.Patch(lockM, prefix: new HarmonyMethod(typeof(AchievementsFeature), nameof(UnlockPrefix)));
-                harmony.Patch(token, prefix: new HarmonyMethod(typeof(AchievementsFeature), nameof(TokenPrefix)));
+                foreach (var token in tokens) harmony.Patch(token, prefix: new HarmonyMethod(typeof(AchievementsFeature), nameof(TokenPrefix)));
             }
             catch { try { harmony.UnpatchSelf(); } catch { } throw; }
         }
@@ -93,7 +100,7 @@ namespace ModdingToolkit
             }
         }
 
-        internal static void SwitchOff(BaseUnityPlugin mod, string reason)
+        internal static void SwitchOff(PluginBase mod, string reason)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             if (!available) { if (Warned.Add("unavailable")) Warn("achievements can't be blocked on this game; " + Id(mod) + " asked to switch them off"); return; }
@@ -114,7 +121,7 @@ namespace ModdingToolkit
             Log("achievements are off in this world for good: " + entry);
         }
 
-        private static string Id(BaseUnityPlugin mod) => Clean(mod.Info.Metadata.GUID);
+        private static string Id(PluginBase mod) => Clean(mod.Info.Metadata.GUID);
 
         private static bool HasEntry(string value, string id)
         {

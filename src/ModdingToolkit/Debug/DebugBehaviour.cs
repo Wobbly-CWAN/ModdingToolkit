@@ -6,7 +6,7 @@ using UnityEngine;
 namespace ModdingToolkit
 {
     /// <summary>Hotkeys, the 4 Hz refresh of the cached text, and the IMGUI drawing. Nothing here may throw into the game's frame.</summary>
-    internal sealed class DebugBehaviour : MonoBehaviour
+    internal sealed partial class DebugBehaviour : MonoBehaviour
     {
         private sealed class Block
         {
@@ -162,6 +162,7 @@ namespace ModdingToolkit
             }
         }
 
+        [HideFromIl2Cpp]
         private void DrawBlock(Block b, Rect area, bool alignRight)
         {
             if (string.IsNullOrEmpty(b.Text)) return;
@@ -183,6 +184,7 @@ namespace ModdingToolkit
         private bool noteLogged;
 
         // The player's viewport in the 1920x1080 virtual GUI space (y down).
+        [HideFromIl2Cpp]
         private Rect ViewRect(Slot slot, int index, int count)
         {
             Rect px;

@@ -20,7 +20,7 @@ namespace ModdingToolkit
     {
         internal sealed class Registration
         {
-            internal BaseUnityPlugin Owner;
+            internal PluginBase Owner;
             internal string Title;
             internal Action<SettingsPage> Build;
             internal bool IsToolkit;
@@ -30,7 +30,7 @@ namespace ModdingToolkit
         /// <summary>One entry of a tab's mod list. A "This world" entry may carry the mod's activation switch (shown first).</summary>
         internal sealed class Entry
         {
-            internal BaseUnityPlugin Owner;
+            internal PluginBase Owner;
             internal string Title;
             internal Action<SettingsPage> Build;     // null: a mod that uses activation but added no world page
             internal bool IsToolkit, IsWorld;
@@ -40,7 +40,7 @@ namespace ModdingToolkit
 
         private sealed class Pending
         {
-            internal BaseUnityPlugin Owner;
+            internal PluginBase Owner;
             internal object Value;
         }
 
@@ -85,7 +85,7 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void InstallHooks(ModdingToolkitPlugin plugin) => ModsWindow.Install(plugin);
 
-        internal static void AddPage(BaseUnityPlugin mod, string title, Action<SettingsPage> build)
+        internal static void AddPage(PluginBase mod, string title, Action<SettingsPage> build)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             if (build == null) throw new ArgumentNullException(nameof(build));
@@ -95,7 +95,7 @@ namespace ModdingToolkit
             registrations.Add(new Registration { Owner = mod, Title = title, Build = build });
         }
 
-        internal static void AddWorldPage(BaseUnityPlugin mod, string title, Action<SettingsPage> build)
+        internal static void AddWorldPage(PluginBase mod, string title, Action<SettingsPage> build)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             if (build == null) throw new ArgumentNullException(nameof(build));
@@ -105,7 +105,7 @@ namespace ModdingToolkit
             registrations.Add(new Registration { Owner = mod, Title = title, Build = build, IsWorld = true });
         }
 
-        internal static void AddConfig(BaseUnityPlugin mod, string title)
+        internal static void AddConfig(PluginBase mod, string title)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             // Read at build time, so entries bound after this call are on the page too.
@@ -128,7 +128,7 @@ namespace ModdingToolkit
         internal static List<Entry> ThisWorldEntries()
         {
             var list = new List<Entry>();
-            var withPage = new HashSet<BaseUnityPlugin>();
+            var withPage = new HashSet<PluginBase>();
             foreach (var r in registrations)
             {
                 if (!r.IsWorld) continue;
@@ -138,9 +138,9 @@ namespace ModdingToolkit
             }
             try
             {
-                foreach (var info in Chainloader.PluginInfos.Values)
+                foreach (var info in PluginTable.All)
                 {
-                    var mod = info?.Instance;
+                    var mod = PluginTable.Instance(info);
                     if (mod == null || withPage.Contains(mod)) continue;
                     var e = new Entry { Owner = mod, Title = Callbacks.Name(mod), IsWorld = true };
                     if (AttachActivation(e)) list.Add(e);
@@ -189,7 +189,7 @@ namespace ModdingToolkit
             return key != null && pending.TryGetValue(key, out var p) ? p.Value : Saved(row);
         }
 
-        internal static void SetPending(BaseUnityPlugin owner, SettingsRow row, object value)
+        internal static void SetPending(PluginBase owner, SettingsRow row, object value)
         {
             var key = Key(row);
             if (key == null) return;
@@ -267,7 +267,7 @@ namespace ModdingToolkit
         /// The Default button: the shown page's rows go back to their defaults, as pending edits. The activation switch
         /// is left alone: turning a mod off in this world isn't a default setting.
         /// </summary>
-        internal static void ResetToDefaults(BaseUnityPlugin owner, SettingsPage shown, object activation)
+        internal static void ResetToDefaults(PluginBase owner, SettingsPage shown, object activation)
         {
             if (shown == null) return;
             foreach (var row in shown.Rows)

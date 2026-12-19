@@ -15,24 +15,24 @@ namespace ModdingToolkit
     public static class ModSettings
     {
         /// <summary>A page built by code. <paramref name="build"/> runs each time the page is shown.</summary>
-        public static void AddPage(BaseUnityPlugin mod, string title, Action<SettingsPage> build) => SettingsFeature.AddPage(mod, title, build);
+        public static void AddPage(PluginBase mod, string title, Action<SettingsPage> build) => SettingsFeature.AddPage(mod, title, build);
 
         /// <summary>A page built from the mod's BepInEx config: bool, enum, and int/float entries with an AcceptableValueRange or AcceptableValueList.</summary>
-        public static void AddConfig(BaseUnityPlugin mod, string title = null) => SettingsFeature.AddConfig(mod, title);
+        public static void AddConfig(PluginBase mod, string title = null) => SettingsFeature.AddConfig(mod, title);
 
         /// <summary>
         /// A "This world" page, built each time it's shown. Bind its rows to <see cref="WorldSetting{T}"/>s from <see cref="WorldConfig"/>.
         /// If the mod uses <see cref="WorldConfigFile.UseActivation(string)"/>, its switch is the page's first row, added by the toolkit; a mod
         /// that uses activation but adds no world page gets a page with just that switch.
         /// </summary>
-        public static void AddWorldPage(BaseUnityPlugin mod, string title, Action<SettingsPage> build) => SettingsFeature.AddWorldPage(mod, title, build);
+        public static void AddWorldPage(PluginBase mod, string title, Action<SettingsPage> build) => SettingsFeature.AddWorldPage(mod, title, build);
     }
 
     /// <summary>The rows of one mod's settings page. Labels are plain text (no localization).</summary>
     public sealed class SettingsPage
     {
-        internal SettingsPage(BaseUnityPlugin owner) { Owner = owner; }
-        internal BaseUnityPlugin Owner { get; }
+        internal SettingsPage(PluginBase owner) { Owner = owner; }
+        internal PluginBase Owner { get; }
         internal readonly List<SettingsRow> Rows = new List<SettingsRow>();
 
         /// <summary>

@@ -261,7 +261,7 @@ namespace ModdingToolkit
         {
             var wp = ((PlayerController)c).GetPlayerControllerWaypoint();
             if (wp == null || !wp.IsWaypointCreated()) return "map marker none";
-            if (!_waypointLooked) { _waypointLooked = true; _waypointIcon = AccessTools.Field(typeof(PlayerControllerWaypoint), "waypointIconLocal"); }
+            if (!_waypointLooked) { _waypointLooked = true; _waypointIcon = GameMembers.Field(typeof(PlayerControllerWaypoint), "waypointIconLocal"); }
             var comp = _waypointIcon?.GetValue(wp) as Component;
             return comp != null ? "map marker " + V(comp.transform.position) : "map marker set";
         }

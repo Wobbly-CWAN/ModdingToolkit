@@ -5,6 +5,7 @@ using HarmonyLib;
 using Rewired;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -27,19 +28,19 @@ namespace ModdingToolkit
         private static readonly HashSet<string> logged = new HashSet<string>();
 
         // ---- private game members, resolved once in Install ----
-        internal static AccessTools.FieldRef<UIOptionsCanvas, Button> CanvasLB, CanvasRB;
+        internal static GameField<UIOptionsCanvas, Button> CanvasLB, CanvasRB;
         internal static FieldInfo CanvasGlyphs;                       // UIOptionsButtonControllerGlypth[] (an internal type)
         internal static FieldInfo GlyphClickButton, GlyphActionName;   // the action name is optional (the confirm dialog's B)
         internal static MethodInfo GlyphUpdate, GlyphPostUpdate, GlyphIsSelected;
-        internal static AccessTools.FieldRef<UIOptionsPage, UIOptionsMenuSettingSelection> PageSelectionPrefab;
-        internal static AccessTools.FieldRef<UIOptionsPage, UIOptionsMenuSettingSlider> PageSliderPrefab;
-        internal static AccessTools.FieldRef<UIOptionsPage, RectTransform> PageLayoutRoot;
-        internal static AccessTools.FieldRef<UIOptionsPage, Button> PageTabButton;
-        internal static AccessTools.FieldRef<UIOptionsPage, Sprite> PageTabShow, PageTabHidden;
-        internal static AccessTools.FieldRef<UIOptionsMenuSettingSelection, TMP_Text> SelectionTitle;
-        internal static AccessTools.FieldRef<UIOptionsMenuSettingSlider, TMP_Text> SliderTitle;
-        private static AccessTools.FieldRef<UIMainMenu, GameObject[]> mainMenuDestroyOnRelease;
-        private static AccessTools.FieldRef<UIPauseMenuCanvas, PlayerController> pausePlayer;
+        internal static GameField<UIOptionsPage, UIOptionsMenuSettingSelection> PageSelectionPrefab;
+        internal static GameField<UIOptionsPage, UIOptionsMenuSettingSlider> PageSliderPrefab;
+        internal static GameField<UIOptionsPage, RectTransform> PageLayoutRoot;
+        internal static GameField<UIOptionsPage, Button> PageTabButton;
+        internal static GameField<UIOptionsPage, Sprite> PageTabShow, PageTabHidden;
+        internal static GameField<UIOptionsMenuSettingSelection, TMP_Text> SelectionTitle;
+        internal static GameField<UIOptionsMenuSettingSlider, TMP_Text> SliderTitle;
+        private static GameField<UIMainMenu, GameObjectArray> mainMenuDestroyOnRelease;
+        private static GameField<UIPauseMenuCanvas, PlayerController> pausePlayer;
 
         internal static bool IsShowing => view && view.IsOpen;
         private static bool built;   // the first build at Install succeeded, so the layout is known to work
@@ -51,12 +52,12 @@ namespace ModdingToolkit
             CanvasRB = Field<UIOptionsCanvas, Button>("rbButton");
             // The bottom buttons' controller glyphs. Games before 1.0 have none: their Options screen reads B itself,
             // and so does the Mods window then (UpdateGlyphs).
-            CanvasGlyphs = AccessTools.DeclaredField(typeof(UIOptionsCanvas), "controllerGlypths");
+            CanvasGlyphs = GameMembers.DeclaredField(typeof(UIOptionsCanvas), "controllerGlypths");
             if (CanvasGlyphs != null)
             {
                 var glyphType = CanvasGlyphs.FieldType.GetElementType() ?? throw new MissingFieldException(nameof(UIOptionsCanvas), "controllerGlypths[]");
-                GlyphClickButton = AccessTools.DeclaredField(glyphType, "clickButton") ?? throw new MissingFieldException(glyphType.Name, "clickButton");
-                GlyphActionName = AccessTools.DeclaredField(glyphType, "actionName");
+                GlyphClickButton = GameMembers.DeclaredField(glyphType, "clickButton") ?? throw new MissingFieldException(glyphType.Name, "clickButton");
+                GlyphActionName = GameMembers.DeclaredField(glyphType, "actionName");
                 GlyphUpdate = AccessTools.DeclaredMethod(glyphType, "Update", new[] { typeof(Player) }) ?? throw new MissingMethodException(glyphType.Name, "Update");
                 GlyphPostUpdate = AccessTools.DeclaredMethod(glyphType, "PostUpdate", Type.EmptyTypes) ?? throw new MissingMethodException(glyphType.Name, "PostUpdate");
                 GlyphIsSelected = AccessTools.DeclaredMethod(glyphType, "IsSelected", new[] { typeof(GameObject) }) ?? throw new MissingMethodException(glyphType.Name, "IsSelected");
@@ -70,7 +71,7 @@ namespace ModdingToolkit
             PageTabHidden = Field<UIOptionsPage, Sprite>("tabButton_Hidden");
             SelectionTitle = Field<UIOptionsMenuSettingSelection, TMP_Text>("titleText");
             SliderTitle = Field<UIOptionsMenuSettingSlider, TMP_Text>("titleText");
-            mainMenuDestroyOnRelease = Field<UIMainMenu, GameObject[]>("destroyOnRelease");
+            mainMenuDestroyOnRelease = Field<UIMainMenu, GameObjectArray>("destroyOnRelease");
             pausePlayer = Field<UIPauseMenuCanvas, PlayerController>("playerController");
             var mainMenuAwake = Declared(typeof(UIMainMenu), "Awake");
             var pauseAwake = Declared(typeof(UIPauseMenuCanvas), "Awake");
@@ -87,12 +88,12 @@ namespace ModdingToolkit
                 harmony.Patch(mainMenuAwake, postfix: Hook(nameof(MainMenuAwakePostfix)));
                 harmony.Patch(pauseAwake, postfix: Hook(nameof(PauseAwakePostfix)));
                 harmony.Patch(togglePause, prefix: Hook(nameof(TogglePausePrefix)));
-                SceneManager.activeSceneChanged += OnActiveSceneChanged;
+                SceneManager.activeSceneChanged += GameDelegate.Keep<UnityAction<Scene, Scene>>((Action<Scene, Scene>)OnActiveSceneChanged);
             }
             catch
             {
                 try { harmony.UnpatchSelf(); } catch { }
-                try { SceneManager.activeSceneChanged -= OnActiveSceneChanged; } catch { }
+                try { SceneManager.activeSceneChanged -= GameDelegate.Keep<UnityAction<Scene, Scene>>((Action<Scene, Scene>)OnActiveSceneChanged); } catch { }
                 if (view) UnityEngine.Object.Destroy(view.gameObject);
                 view = null;
                 throw;
@@ -127,7 +128,7 @@ namespace ModdingToolkit
             {
                 var v = View();
                 if (!v) return;
-                var pc = pausePlayer(pm);
+                var pc = pausePlayer[pm];
                 bool world = WorldTab(pc);
                 // The pause menu greys every player canvas while it shows (PauseInput): hide it first. Closing the
                 // window then goes back to the game, not to the pause menu.
@@ -174,7 +175,7 @@ namespace ModdingToolkit
                 var options = FindOptionsButton(__instance);
                 if (!options) { Once("mainmenu", "No Options button on the main menu; its Mods button is off"); return; }
                 var mm = __instance;
-                var bc = ButtonCloner.Clone(options, ButtonLabel, () => OpenFromMainMenu(mm));
+                var bc = ButtonCloner.Clone(options, ButtonLabel, GameDelegate.Ui(() => OpenFromMainMenu(mm)));
                 mainMenuButtons.Add(new KeyValuePair<UIMainMenu, ClonedButton>(mm, bc));
                 if (logged.Add("mainmenu added")) ModdingToolkitPlugin.LogSource?.LogInfo("Mods window: added the Mods button to the main menu, after " + options.name);
             }
@@ -184,7 +185,7 @@ namespace ModdingToolkit
         private static Button FindOptionsButton(UIMainMenu mm)
         {
             // Awake already called Destroy on these (deferred to the end of the frame), so they're still here: skip them.
-            var doomed = mainMenuDestroyOnRelease(mm);
+            var doomed = mainMenuDestroyOnRelease[mm];
             var roots = new List<Transform> { mm.transform };
             var cv = mm.GetComponentInParent<Canvas>();
             if (cv) roots.Add(cv.rootCanvas.transform);
@@ -194,7 +195,7 @@ namespace ModdingToolkit
                 foreach (var b in r.GetComponentsInChildren<Button>(true))
                 {
                     if (ButtonCloner.IsClone(b) || !ButtonCloner.HasPersistent(b, "OnOptionsButtonClicked")) continue;
-                    if (doomed != null && Array.IndexOf(doomed, b.gameObject) >= 0) continue;
+                    if (doomed != null && GameList.Contains(doomed, b.gameObject)) continue;
                     if (!best || (b.gameObject.activeInHierarchy && !best.gameObject.activeInHierarchy)) best = b;
                 }
                 if (best) return best;
@@ -214,7 +215,7 @@ namespace ModdingToolkit
                           ?? ButtonCloner.FindByPersistent(__instance.transform, "OnResumeButtonClicked");
                 if (!src) { Once("pause", "No Options or Resume button in the pause menu; its Mods button is off"); return; }
                 var pm = __instance;
-                pauseButtons[pm] = ButtonCloner.Clone(src, ButtonLabel, () => OpenFromPause(pm));
+                pauseButtons[pm] = ButtonCloner.Clone(src, ButtonLabel, GameDelegate.Ui(() => OpenFromPause(pm)));
             }
             catch (Exception e) { Once("pause", "Could not add the Mods button to the pause menu: " + e); }
         }
@@ -250,11 +251,7 @@ namespace ModdingToolkit
 
         private static HarmonyMethod Hook(string name) => new HarmonyMethod(AccessTools.Method(typeof(ModsWindow), name));
 
-        private static AccessTools.FieldRef<T, F> Field<T, F>(string name)
-        {
-            if (AccessTools.DeclaredField(typeof(T), name) == null) throw new MissingFieldException(typeof(T).Name, name);
-            return AccessTools.FieldRefAccess<T, F>(name);
-        }
+        private static GameField<T, F> Field<T, F>(string name) where T : class => new GameField<T, F>(name);
 
         private static MethodInfo Declared(Type t, string name) =>
             AccessTools.DeclaredMethod(t, name) ?? throw new MissingMethodException(t.Name, name);

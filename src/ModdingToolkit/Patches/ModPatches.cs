@@ -15,7 +15,7 @@ namespace ModdingToolkit
     /// </summary>
     public static class ModPatches
     {
-        private static readonly Dictionary<BaseUnityPlugin, List<PatchGroup>> ByMod = new Dictionary<BaseUnityPlugin, List<PatchGroup>>();
+        private static readonly Dictionary<PluginBase, List<PatchGroup>> ByMod = new Dictionary<PluginBase, List<PatchGroup>>();
 
         /// <summary>
         /// Runs <paramref name="apply"/> with a new group whose Harmony instance is "&lt;mod GUID&gt;.&lt;name&gt;". Patch with
@@ -25,7 +25,7 @@ namespace ModdingToolkit
         /// that Harmony id, the group is off without running. Throws <see cref="ArgumentException"/> only for a missing name or one
         /// this mod already used (any case); otherwise never throws.
         /// </summary>
-        public static PatchGroup Group(BaseUnityPlugin mod, string name, Action<PatchGroup> apply)
+        public static PatchGroup Group(PluginBase mod, string name, Action<PatchGroup> apply)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             if (string.IsNullOrEmpty(name)) throw new ArgumentException("a patch group needs a name", nameof(name));
@@ -40,7 +40,7 @@ namespace ModdingToolkit
         }
 
         /// <summary>The mod's patch groups, in the order they were made (its default group first, if it has one).</summary>
-        public static IReadOnlyList<PatchGroup> Of(BaseUnityPlugin mod)
+        public static IReadOnlyList<PatchGroup> Of(PluginBase mod)
         {
             lock (ByMod) return mod != null && ByMod.TryGetValue(mod, out var l) ? l.ToList() : new List<PatchGroup>();
         }
@@ -52,7 +52,7 @@ namespace ModdingToolkit
         }
 
         /// <summary>A group around an existing Harmony instance: ToolkitMod's default patches, which keep the GUID as their id.</summary>
-        internal static PatchGroup Default(BaseUnityPlugin mod, Harmony harmony, Action<Harmony> apply)
+        internal static PatchGroup Default(PluginBase mod, Harmony harmony, Action<Harmony> apply)
         {
             var g = new PatchGroup(mod, PatchGroup.DefaultName, null, harmony) { IsDefault = true };
             Register(g);
@@ -75,7 +75,7 @@ namespace ModdingToolkit
         // Two groups on one Harmony id would share patches: one failing would remove the other's while it still reads on. Checks
         // every mod's groups (default ids are GUIDs), the loaded plugins' GUIDs, and ids that already patch something. A mod
         // loaded later whose GUID equals an existing group's id isn't caught: its default group keeps the GUID (PAE needs it).
-        internal static string IdClash(BaseUnityPlugin mod, string id, out bool sameMod)
+        internal static string IdClash(PluginBase mod, string id, out bool sameMod)
         {
             sameMod = false;
             lock (ByMod)
@@ -88,7 +88,7 @@ namespace ModdingToolkit
                         }
             try
             {
-                foreach (var guid in BepInEx.Bootstrap.Chainloader.PluginInfos.Keys)
+                foreach (var guid in PluginTable.Guids)
                     if (string.Equals(guid, id, StringComparison.OrdinalIgnoreCase)) return $"its Harmony id {id} is the mod {guid}'s own";
                 if (Harmony.HasAnyPatches(id)) return $"its Harmony id {id} already has patches from elsewhere";
             }
@@ -114,11 +114,11 @@ namespace ModdingToolkit
         /// <summary>ToolkitMod's automatic patches (<see cref="ToolkitMod.PatchesActive"/>).</summary>
         internal bool IsDefault;
 
-        internal PatchGroup(BaseUnityPlugin mod, string name, PatchGroup parent, Harmony harmony)
+        internal PatchGroup(PluginBase mod, string name, PatchGroup parent, Harmony harmony)
         { Mod = mod; Name = name; Parent = parent; Harmony = harmony; }
 
         /// <summary>The mod that made the group.</summary>
-        public BaseUnityPlugin Mod { get; }
+        public PluginBase Mod { get; }
 
         /// <summary>The group's name, as shown to players ("Teleport").</summary>
         public string Name { get; }
@@ -232,7 +232,7 @@ namespace ModdingToolkit
         private static int refusedCount;
 
         /// <summary>A group refused before it ran: off, not listed, on a Harmony id of its own so patching with it anyway clashes with nothing.</summary>
-        internal static PatchGroup Refused(BaseUnityPlugin mod, string name, PatchGroup parent, string id, string clash)
+        internal static PatchGroup Refused(PluginBase mod, string name, PatchGroup parent, string id, string clash)
         {
             var g = new PatchGroup(mod, name, parent, new Harmony(id + ".refused-" + ++refusedCount)) { ran = true, Error = clash };
             ModdingToolkitPlugin.LogSource?.LogError($"[{Callbacks.Name(mod)}] patch group {g.FullName} is off: {clash}. Give it another name.");

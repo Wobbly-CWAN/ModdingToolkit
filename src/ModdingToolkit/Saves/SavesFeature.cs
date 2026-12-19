@@ -20,7 +20,7 @@ namespace ModdingToolkit
     {
         private sealed class Request
         {
-            internal BaseUnityPlugin Mod; internal Action<bool> Done;
+            internal PluginBase Mod; internal Action<bool> Done;
             internal int Slot; internal int Seq; internal string SlotInfo; internal DateTime SlotInfoTime;
             internal float Asked, Deadline; internal string Waiting;
         }
@@ -57,7 +57,7 @@ namespace ModdingToolkit
 
         // ---- API ----
 
-        internal static string Backup(BaseUnityPlugin mod, string reason)
+        internal static string Backup(PluginBase mod, string reason)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             var who = Callbacks.Name(mod) + (string.IsNullOrEmpty(reason) ? "" : " (" + OneLine(reason) + ")");
@@ -68,7 +68,7 @@ namespace ModdingToolkit
             return SlotBackup.Make(slot, "saves", who + ": backed up slot " + slot, who + ": the backup of slot " + slot + " failed");
         }
 
-        internal static void SaveNow(BaseUnityPlugin mod, Action<bool> done)
+        internal static void SaveNow(PluginBase mod, Action<bool> done)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             var r = new Request { Mod = mod, Done = done, Asked = Time.realtimeSinceStartup };

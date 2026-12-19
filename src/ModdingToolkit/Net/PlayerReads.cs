@@ -154,10 +154,10 @@ namespace ModdingToolkit
             var pc = (PlayerController)controller;
             // The client event comes from an RPC to everyone; the server one from the spawn itself, so the host has it for
             // certain. Both clear the same entry, so either or both firing is fine.
-            pc.onPlayerSpawned -= OnSpawned;
-            pc.onPlayerSpawned += OnSpawned;
-            pc.onServerPlayerSpawned -= OnSpawned;
-            pc.onServerPlayerSpawned += OnSpawned;
+            pc.onPlayerSpawned -= GameDelegate.Keep<GameActionSpawn>((Action<PlayerController, PlayerCharacter>)OnSpawned);
+            pc.onPlayerSpawned += GameDelegate.Keep<GameActionSpawn>((Action<PlayerController, PlayerCharacter>)OnSpawned);
+            pc.onServerPlayerSpawned -= GameDelegate.Keep<GameActionSpawn>((Action<PlayerController, PlayerCharacter>)OnSpawned);
+            pc.onServerPlayerSpawned += GameDelegate.Keep<GameActionSpawn>((Action<PlayerController, PlayerCharacter>)OnSpawned);
             WatchCharacter(pc.GetPlayerCharacter());
             var ch = pc.GetPlayerCharacter();
             if (ch && ch.IsDead()) Remember(pc, true);
@@ -166,8 +166,8 @@ namespace ModdingToolkit
         private static void WatchCharacter(PlayerCharacter ch)
         {
             if (!ch) return;
-            ch.onPlayerCharacterKilled -= OnKilled;
-            ch.onPlayerCharacterKilled += OnKilled;
+            ch.onPlayerCharacterKilled -= GameDelegate.Keep<GameActionCharacter>((Action<PlayerCharacter>)OnKilled);
+            ch.onPlayerCharacterKilled += GameDelegate.Keep<GameActionCharacter>((Action<PlayerCharacter>)OnKilled);
         }
 
         // The death runs on every machine (RPC_CLIENT_DEAD to all); the spawn on every machine through one event or the other.

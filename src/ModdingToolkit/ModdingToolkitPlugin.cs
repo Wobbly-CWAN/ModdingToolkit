@@ -5,12 +5,13 @@ using BepInEx.Configuration;
 using HarmonyLib;
 using BepInEx.Logging;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.SceneManagement;
 
 namespace ModdingToolkit
 {
     [BepInPlugin(PluginGuid, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
-    public sealed class ModdingToolkitPlugin : BaseUnityPlugin
+    public sealed class ModdingToolkitPlugin : PluginBase
     {
         public const string PluginGuid = "cwan.moddingtoolkit";
 
@@ -36,6 +37,7 @@ namespace ModdingToolkit
 
         private void Awake()
         {
+            Injected.Register();   // Game Pass: the toolkit's own components, before any is added; nothing on Steam
             NetFeature.MarkMainThread();
             try
             {
@@ -73,8 +75,8 @@ namespace ModdingToolkit
 
             try
             {
-                SceneManager.sceneLoaded += OnSceneLoaded;
-                Application.quitting += () => quitting = true;
+                SceneManager.sceneLoaded += GameDelegate.Keep<UnityAction<Scene, LoadSceneMode>>((Action<Scene, LoadSceneMode>)OnSceneLoaded);
+                Application.quitting += GameDelegate.Of<GameAction>((Action)(() => quitting = true));
             }
             catch (Exception e) { Logger.LogError("Could not hook sceneLoaded: " + e); }
         }
@@ -109,7 +111,7 @@ namespace ModdingToolkit
                     }
                 }
                 if (mainMenuType == null) { menuVisible = false; return; }
-                var visible = UnityEngine.Object.FindObjectOfType(mainMenuType) != null;
+                var visible = UnityEngine.Object.FindObjectOfType(GameTypes.Of(mainMenuType)) != null;
                 if (visible && labelText == null) labelText = BuildLabelText();
                 if (visible != menuVisible)
                     Logger.LogInfo(visible ? "Main menu open; showing \"" + labelText + "\""
@@ -167,7 +169,7 @@ namespace ModdingToolkit
 
         private void OnDestroy()
         {
-            SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.sceneLoaded -= GameDelegate.Keep<UnityAction<Scene, LoadSceneMode>>((Action<Scene, LoadSceneMode>)OnSceneLoaded);
             if (!quitting)
                 Logger.LogWarning("ModdingToolkit plugin object destroyed before the game quit; scene events stop here");
         }

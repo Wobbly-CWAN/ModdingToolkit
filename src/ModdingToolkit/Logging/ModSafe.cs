@@ -26,7 +26,7 @@ namespace ModdingToolkit
         private static readonly Dictionary<string, int> Failures = new Dictionary<string, int>();
 
         /// <summary>Runs <paramref name="action"/>. Returns false if it threw (logged the first time for this <paramref name="what"/>).</summary>
-        public static bool Run(BaseUnityPlugin mod, string what, Action action)
+        public static bool Run(PluginBase mod, string what, Action action)
         {
             if (action == null) return true;
             try { action(); return true; }
@@ -34,7 +34,7 @@ namespace ModdingToolkit
         }
 
         /// <summary>Returns what <paramref name="f"/> returns, or <paramref name="fallback"/> if it threw (logged the first time).</summary>
-        public static T Get<T>(BaseUnityPlugin mod, string what, Func<T> f, T fallback = default(T))
+        public static T Get<T>(PluginBase mod, string what, Func<T> f, T fallback = default(T))
         {
             if (f == null) return fallback;
             try { return f(); }
@@ -45,15 +45,15 @@ namespace ModdingToolkit
         /// Reports a failure your own catch block caught, the same way <see cref="Run"/> does: logged the first time for this
         /// <paramref name="what"/>, counted every time. Never throws.
         /// </summary>
-        public static void Report(BaseUnityPlugin mod, string what, Exception e) => Failed(mod, what, e);
+        public static void Report(PluginBase mod, string what, Exception e) => Failed(mod, what, e);
 
         /// <summary>How many times <paramref name="what"/> has failed for this mod since the game started. For tests and debug lines.</summary>
-        public static int FailureCount(BaseUnityPlugin mod, string what)
+        public static int FailureCount(PluginBase mod, string what)
         {
             lock (Failures) return Failures.TryGetValue(Key(mod, what), out var n) ? n : 0;
         }
 
-        private static void Failed(BaseUnityPlugin mod, string what, Exception e)
+        private static void Failed(PluginBase mod, string what, Exception e)
         {
             int n;
             if (e == null) e = new Exception("(no exception given)");
@@ -73,7 +73,7 @@ namespace ModdingToolkit
             catch (Exception) { }
         }
 
-        private static string Key(BaseUnityPlugin mod, string what)
+        private static string Key(PluginBase mod, string what)
         {
             string guid;
             try { guid = mod?.Info?.Metadata?.GUID ?? "?"; } catch { guid = "?"; }

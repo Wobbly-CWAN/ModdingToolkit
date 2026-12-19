@@ -13,7 +13,7 @@ namespace ModdingToolkit
     /// </summary>
     internal static partial class AchievementsFeature
     {
-        internal static bool SwitchOffMine(BaseUnityPlugin mod, string reason)
+        internal static bool SwitchOffMine(PluginBase mod, string reason)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             if (!NetFeature.IsOnlineClient())

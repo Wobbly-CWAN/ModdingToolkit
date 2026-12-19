@@ -30,10 +30,10 @@ namespace ModdingToolkit
         internal ToolkitMenuPage Shown { get; private set; }
 
         private KitPageView(UIPlayerBasedSandBoxMenuCanvas canvas, PlayerController pc, UIPlayerBasedSandBoxTextMenu tm, RectTransform content,
-                            UIPlayerBasedSandBoxTextMenuButton prefab, Button back, BepInEx.BaseUnityPlugin plugin)
+                            UIPlayerBasedSandBoxTextMenuButton prefab, Button back, PluginBase plugin)
         {
             Canvas = canvas; Pc = pc; TextMenu = tm; Content = content; ButtonPrefab = prefab; Back = back; Plugin = plugin;
-            Style = KitPrefabs.ButtonTitle(prefab);
+            Style = KitPrefabs.ButtonTitle[prefab];
             rowsScroll = content.GetComponentInParent<ScrollRect>();
             scrollView = rowsScroll ? (RectTransform)rowsScroll.transform : content;
             menuArea = scrollView.parent as RectTransform;
@@ -60,11 +60,11 @@ namespace ModdingToolkit
         }
 
         /// <summary>The kit for one Tab menu, or null (logged once) when its parts aren't there.</summary>
-        internal static KitPageView Make(UIPlayerBasedSandBoxMenuCanvas canvas, PlayerController pc, UIPlayerBasedSandBoxTextMenu tm, BepInEx.BaseUnityPlugin plugin)
+        internal static KitPageView Make(UIPlayerBasedSandBoxMenuCanvas canvas, PlayerController pc, UIPlayerBasedSandBoxTextMenu tm, PluginBase plugin)
         {
-            var content = tm ? KitPrefabs.TextContent(tm) : null;
-            var prefab = tm ? KitPrefabs.TextButtonPrefab(tm) : null;
-            var back = canvas ? KitPrefabs.CanvasBack(canvas) : null;
+            var content = tm ? KitPrefabs.TextContent[tm] : null;
+            var prefab = tm ? KitPrefabs.TextButtonPrefab[tm] : null;
+            var back = canvas ? KitPrefabs.CanvasBack[canvas] : null;
             if (!content || !prefab || !back)
             {
                 Once("parts", $"Mods menu: the Sandbox screen lacks a part the kit needs (content {(bool)content}, button {(bool)prefab}, back {(bool)back}); the menu shows no rows");
@@ -137,18 +137,18 @@ namespace ModdingToolkit
 
         protected override void RememberCursor(string key) { if (Shown != null) Shown.SavedCursor = key; }
 
-        protected override void OpenPage(BepInEx.BaseUnityPlugin owner, string title, Action<MenuPage> build) =>
-            Canvas.DisplayMenu(new ToolkitMenuPage(Canvas, title, owner, Pc, build));
+        protected override void OpenPage(PluginBase owner, string title, Action<MenuPage> build) =>
+            Canvas.DisplayMenu(new ToolkitMenuPage(Canvas, title, owner, Pc, build).Menu);
 
         protected override void OpenRoot(RowSpec s)
         {
             var e = s.Entry;
             if (e == null) return;
-            if (e.Build != null) Canvas.DisplayMenu(new ToolkitMenuPage(Canvas, e.Title, e.Owner, Pc, e.Build));
+            if (e.Build != null) Canvas.DisplayMenu(new ToolkitMenuPage(Canvas, e.Title, e.Owner, Pc, e.Build).Menu);
             else OpenGamePage(e.Owner, e.Title, e.Make);
         }
 
-        protected override void OpenGamePage(BepInEx.BaseUnityPlugin owner, string label, Func<ModPlayer, object> make)
+        protected override void OpenGamePage(PluginBase owner, string label, Func<ModPlayer, object> make)
         {
             var player = Player;
             var made = Callbacks.Guard<object>(owner, $"menu row '{label}'", () => make?.Invoke(player), null);
@@ -160,7 +160,7 @@ namespace ModdingToolkit
         /// <summary>Esc: the game's Back, on a kit page or one of the game's own pages (up a page, or closed at the root).</summary>
         internal override void Escape()
         {
-            var back = KitPrefabs.CanvasBack(Canvas);
+            var back = KitPrefabs.CanvasBack[Canvas];
             if (back && back.gameObject.activeInHierarchy && back.interactable) back.onClick.Invoke();
         }
 

@@ -95,3 +95,20 @@ Game|PlayerControllerInteractor|method|HideInteractNotification|System.Object
 Game|WizardPresentShower|field|presentMinimapIcon|
 Game|PresentManager|field|presentIconSprite|
 Game|PlayerControllerWaypoint|field|localWaypointMinimapIcon|
+#
+# Fields looked up through GameMembers.Field (Runtime/*/GameMembers.*.cs), which RefCheck can't read through: one lookup on
+# both editions (on Game Pass the interop property of that name).
+Game|DayNightCycle|field|sunLight|
+Game|DayNightCycle|field|moonLight|
+Game|MinimapIconRenderer|field|icons|
+Game|MinimapIcon|field|infoData|
+Game|PlayerAmbientManager|field|bUseCustomAmbient|
+Game|PlayerControllerWaypoint|field|waypointIconLocal|
+Game|SaveGameManager|field|saveTime|
+Game|UIOptionsCanvas|field|controllerGlypths|
+Game|UIPromptsCanvas|field|keyboardPrompt|
+Game|UIPlayerBasedPromptCanvas|field|basicPrompt|
+#
+# Achievements/AchievementsFeature.cs, Patch: the token managers by name (Edition.TokenAchievementManagers). Steam lists only
+# SteamAchievementManager; the Game Pass build also tries GameCoreAchievementManager and LiteAchievementManager.
+Game|SteamAchievementManager|method|UpdateAchievementToken|WobblyAchievementToken

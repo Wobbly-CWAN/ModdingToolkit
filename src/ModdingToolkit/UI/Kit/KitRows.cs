@@ -101,16 +101,16 @@ namespace ModdingToolkit
             if (!prefab) return null;
             var b = KitPrefabs.Clone(prefab, host.Content, name);
             v.Root = (RectTransform)b.transform;
-            if (host.Pc) b.Set("", pc => host.Press(v), host.Pc);
+            if (host.Pc) b.Set("", GameDelegate.Of<SandboxMenuItemCallback>((Action<PlayerController>)(pc => host.Press(v))), host.Pc);
             else
             {
                 // The main menu has no player: the button's own callback needs one, so the press is a listener of the kit's.
                 b.Set("", null, null);
                 var btn = b.GetComponent<Button>();
-                if (btn) btn.onClick.AddListener(() => host.Press(v));
+                if (btn) btn.onClick.AddListener(GameDelegate.Ui(() => host.Press(v)));
             }
             v.Sel = b.GetComponent<Selectable>();
-            var title = KitPrefabs.ButtonTitle(b);
+            var title = KitPrefabs.ButtonTitle[b];
             v.LabelText = title;
             if (title)
             {
@@ -325,9 +325,9 @@ namespace ModdingToolkit
             v.Sel = r;
             var fit = r.GetComponent<ContentSizeFitter>();
             if (fit) UnityEngine.Object.DestroyImmediate(fit);   // the row's height is the kit's, not its content's
-            var left = KitPrefabs.SelLeft(r); var right = KitPrefabs.SelRight(r);
-            if (left) { left.onClick = new Button.ButtonClickedEvent(); left.onClick.AddListener(() => host.Move(v, -1)); }
-            if (right) { right.onClick = new Button.ButtonClickedEvent(); right.onClick.AddListener(() => host.Move(v, 1)); }
+            var left = KitPrefabs.SelLeft[r]; var right = KitPrefabs.SelRight[r];
+            if (left) { left.onClick = new Button.ButtonClickedEvent(); left.onClick.AddListener(GameDelegate.Ui(() => host.Move(v, -1))); }
+            if (right) { right.onClick = new Button.ButtonClickedEvent(); right.onClick.AddListener(GameDelegate.Ui(() => host.Move(v, 1))); }
             var hl = r.GetComponent<HorizontalLayoutGroup>();
             if (hl)
             {
@@ -337,7 +337,7 @@ namespace ModdingToolkit
                 hl.spacing = KitLayout.IconGap;
                 hl.padding = new RectOffset((int)KitLayout.LeftInset, (int)KitLayout.RightMargin, 0, 0);
             }
-            var title = KitPrefabs.SelTitle(r);
+            var title = KitPrefabs.SelTitle[r];
             v.LabelText = title;
             if (title)
             {
@@ -351,7 +351,7 @@ namespace ModdingToolkit
                 title.enableWordWrapping = false;
                 title.overflowMode = TextOverflowModes.Ellipsis;
             }
-            v.valueText = KitPrefabs.SelValue(r);
+            v.valueText = KitPrefabs.SelValue[r];
             if (v.valueText)
             {
                 KitText.Style(v.valueText, v.valueText, KitLayout.ArrowValueSize);

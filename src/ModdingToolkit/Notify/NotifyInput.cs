@@ -19,7 +19,7 @@ namespace ModdingToolkit
 
         internal sealed class Line
         {
-            internal BaseUnityPlugin Mod;
+            internal PluginBase Mod;
             internal ModPlayer Player;
             internal object Controller;
             internal string Label;
@@ -46,7 +46,7 @@ namespace ModdingToolkit
             WorldEvents.UnloadingHandlers += _ => { if (open != null) End(open, ModInputEnd.WorldUnloaded, null); };
         }
 
-        internal static ModTextInput Open(BaseUnityPlugin mod, ModPlayer player, string label, Action<ModInputAnswer> done, ModInputOptions o)
+        internal static ModTextInput Open(PluginBase mod, ModPlayer player, string label, Action<ModInputAnswer> done, ModInputOptions o)
         {
             var line = new Line { Mod = mod, Player = player, Done = done, Label = "" };
             var handle = new ModTextInput(mod, player, line);
@@ -188,7 +188,7 @@ namespace ModdingToolkit
     }
 
     /// <summary>Gets IMGUI's key events for the input line.</summary>
-    internal sealed class NotifyInputBehaviour : MonoBehaviour
+    internal sealed partial class NotifyInputBehaviour : MonoBehaviour
     {
         private void Update()
         {

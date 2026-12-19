@@ -77,9 +77,9 @@ namespace ModdingToolkit
             }
             // Optional: only GameSprite needs these.
             const BindingFlags F = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
-            presentShowerSprite = AccessTools.TypeByName("WizardPresentShower")?.GetField("presentMinimapIcon", F);
-            presentManagerSprite = AccessTools.TypeByName("PresentManager")?.GetField("presentIconSprite", F);
-            waypointSprite = typeof(PlayerControllerWaypoint).GetField("localWaypointMinimapIcon", F);
+            presentShowerSprite = GameMembers.Field(AccessTools.TypeByName("WizardPresentShower"), "presentMinimapIcon", F);
+            presentManagerSprite = GameMembers.Field(AccessTools.TypeByName("PresentManager"), "presentIconSprite", F);
+            waypointSprite = GameMembers.Field(typeof(PlayerControllerWaypoint), "localWaypointMinimapIcon", F);
         }
 
         private static void Need(Type t, string name, params Type[] args)
@@ -102,7 +102,7 @@ namespace ModdingToolkit
 
         // ---- adding and removing ----
 
-        internal static ModMapIcon Add(BaseUnityPlugin mod, string name, Vector3 position, Sprite sprite, ModMapIconOptions options)
+        internal static ModMapIcon Add(PluginBase mod, string name, Vector3 position, Sprite sprite, ModMapIconOptions options)
         {
             var o = options ?? new ModMapIconOptions();
             var h = new ModMapIcon(mod, name, position, sprite, o);
@@ -396,12 +396,12 @@ namespace ModdingToolkit
         {
             if (presentShowerSprite != null)
             {
-                var shower = UnityEngine.Object.FindObjectOfType(presentShowerSprite.DeclaringType);
+                var shower = UnityEngine.Object.FindObjectOfType(GameTypes.Of(presentShowerSprite.DeclaringType));
                 if (shower != null && presentShowerSprite.GetValue(shower) is Sprite a && a != null) return a;
             }
             if (presentManagerSprite != null)
             {
-                var manager = UnityEngine.Object.FindObjectOfType(presentManagerSprite.DeclaringType);
+                var manager = UnityEngine.Object.FindObjectOfType(GameTypes.Of(presentManagerSprite.DeclaringType));
                 if (manager != null && presentManagerSprite.GetValue(manager) is Sprite b && b != null) return b;
             }
             return null;

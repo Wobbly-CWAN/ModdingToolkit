@@ -50,7 +50,7 @@ namespace ModdingToolkit
         {
             if (started) return;
             started = true;
-            Application.logMessageReceivedThreaded += OnUnityLog;
+            GameCalls.AddUnityLog(OnUnityLog);
             try { bepinex = new Listener(); BepInEx.Logging.Logger.Listeners.Add(bepinex); }
             catch (Exception e) { bepinex = null; ModdingToolkitPlugin.LogSource?.LogWarning("Console: mods' log lines won't show: " + e.Message); }
         }
@@ -59,7 +59,7 @@ namespace ModdingToolkit
         {
             if (!started) return;
             started = false;
-            Application.logMessageReceivedThreaded -= OnUnityLog;
+            GameCalls.RemoveUnityLog(OnUnityLog);
             try { if (bepinex != null) BepInEx.Logging.Logger.Listeners.Remove(bepinex); } catch (Exception) { }
             bepinex = null;
         }
@@ -109,10 +109,12 @@ namespace ModdingToolkit
 
         private sealed class Listener : ILogListener
         {
+            public LogLevel LogLevelFilter => LogLevel.All;   // BepInEx 6's member; unused on BepInEx 5
+
             public void LogEvent(object sender, LogEventArgs e)
             {
                 // Unity's own lines come through OnUnityLog already; BepInEx re-sends them with a UnityLogSource.
-                if (e == null || e.Source is UnityLogSource || inside) return;
+                if (e == null || LogSources.IsUnity(e.Source) || inside) return;
                 if ((e.Level & (LogLevel.Fatal | LogLevel.Error | LogLevel.Warning | LogLevel.Message | LogLevel.Info)) == 0) return;
                 inside = true;
                 try

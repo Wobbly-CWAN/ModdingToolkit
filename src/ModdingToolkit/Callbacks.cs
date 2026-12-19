@@ -7,19 +7,19 @@ namespace ModdingToolkit
     internal static class Callbacks
     {
         /// <summary>Runs a mod callback; an exception is logged with the mod's name and swallowed.</summary>
-        internal static void Guard(BaseUnityPlugin owner, string what, Action a)
+        internal static void Guard(PluginBase owner, string what, Action a)
         {
             try { a(); }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError($"[{Name(owner)}] {what} failed: {e}"); }
         }
 
-        internal static T Guard<T>(BaseUnityPlugin owner, string what, Func<T> f, T fallback)
+        internal static T Guard<T>(PluginBase owner, string what, Func<T> f, T fallback)
         {
             try { return f(); }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError($"[{Name(owner)}] {what} failed: {e}"); return fallback; }
         }
 
-        internal static string Name(BaseUnityPlugin owner)
+        internal static string Name(PluginBase owner)
         {
             try { return owner?.Info?.Metadata?.Name ?? owner?.GetType().Name ?? "?"; } catch { return "?"; }
         }

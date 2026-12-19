@@ -54,7 +54,7 @@ namespace ModdingToolkit
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         // Plain reflection, not AccessTools: that logs a warning when the field is missing, which is expected on 0.9.6.5.
-        private static FieldInfo ReflectionsField() => typeof(SaveGraphicsData).GetField("bReflections", BindingFlags.Public | BindingFlags.Instance);
+        private static FieldInfo ReflectionsField() => GameMembers.Field(typeof(SaveGraphicsData), "bReflections", BindingFlags.Public | BindingFlags.Instance);
 
         // ---- the patches ----
 

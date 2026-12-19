@@ -189,7 +189,7 @@ namespace ModdingToolkit
                     var rp = host.Pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
                     return rp != null && rp.GetButtonDown(id) && rp.controllers.GetLastActiveController()?.type == Rewired.ControllerType.Joystick;
                 }
-                foreach (var p in Rewired.ReInput.players.Players)
+                foreach (var p in GameList.Items(Rewired.ReInput.players.Players))
                     if (p != null && p.GetButtonDown(id) && p.controllers.GetLastActiveController()?.type == Rewired.ControllerType.Joystick) return true;
             }
             catch { }
@@ -297,7 +297,7 @@ namespace ModdingToolkit
                 {
                     sharedShow = AccessTools.Method(typeof(UIPromptsCanvas), "ShowKeyboard", new[] { sharedDelegate, typeof(int), typeof(string) });
                     sharedHide = AccessTools.Method(typeof(UIPromptsCanvas), "HideKeyboard", Type.EmptyTypes);
-                    sharedPromptField = AccessTools.Field(typeof(UIPromptsCanvas), "keyboardPrompt");
+                    sharedPromptField = GameMembers.Field(typeof(UIPromptsCanvas), "keyboardPrompt");
                 }
             }
             catch { sharedShow = null; }

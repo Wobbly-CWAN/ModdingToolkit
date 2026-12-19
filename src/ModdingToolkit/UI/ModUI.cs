@@ -37,7 +37,7 @@ namespace ModdingToolkit
         /// couldn't be made is an inactive handle with an <see cref="ModUIButton.Error"/>; nothing throws. An exception from
         /// <paramref name="onClick"/> is logged with your mod's name.
         /// </summary>
-        public static ModUIButton CloneButton(BaseUnityPlugin mod, Button source, string label, Action onClick, ModUIPlacement placement = ModUIPlacement.NextToSource)
+        public static ModUIButton CloneButton(PluginBase mod, Button source, string label, Action onClick, ModUIPlacement placement = ModUIPlacement.NextToSource)
         {
             if (mod == null) return new ModUIButton(null, "no mod given");
             if (!source) return new ModUIButton(null, "no source button");
@@ -46,7 +46,7 @@ namespace ModdingToolkit
             try
             {
                 ModUIButton handle = null;
-                var bc = ButtonCloner.Clone(source, label ?? "", () => Callbacks.Guard(mod, "button '" + (handle?.label ?? label) + "'", onClick), placement == ModUIPlacement.NextToSource);
+                var bc = ButtonCloner.Clone(source, label ?? "", GameDelegate.Ui(() => Callbacks.Guard(mod, "button '" + (handle?.label ?? label) + "'", onClick)), placement == ModUIPlacement.NextToSource);
                 handle = new ModUIButton(bc, null) { label = label ?? "" };
                 return handle;
             }
@@ -63,15 +63,15 @@ namespace ModdingToolkit
         /// why). Never throws: a window that can't open comes back inactive, with <see cref="ModWindow.Error"/> and How =
         /// NotShown (and done has run).
         /// </summary>
-        public static ModWindow OpenWindow(BaseUnityPlugin mod, ModPlayer player, string title, Action<MenuPage> build,
+        public static ModWindow OpenWindow(PluginBase mod, ModPlayer player, string title, Action<MenuPage> build,
                                            Action<ModWindow> done = null, ModWindowOptions options = null) =>
             OpenWindow(mod, player, title, build == null ? null : new[] { new ModWindowTab(title, build) }, done, options);
 
         /// <summary>
         /// Opens a window with tabs (LB/RB, Q/E, or a click switch them) in one local player's view, in a loaded world (0.4.7).
-        /// Otherwise as <see cref="OpenWindow(BaseUnityPlugin, ModPlayer, string, Action{MenuPage}, Action{ModWindow}, ModWindowOptions)"/>.
+        /// Otherwise as <see cref="OpenWindow(PluginBase, ModPlayer, string, Action{MenuPage}, Action{ModWindow}, ModWindowOptions)"/>.
         /// </summary>
-        public static ModWindow OpenWindow(BaseUnityPlugin mod, ModPlayer player, string title, IList<ModWindowTab> tabs,
+        public static ModWindow OpenWindow(PluginBase mod, ModPlayer player, string title, IList<ModWindowTab> tabs,
                                            Action<ModWindow> done = null, ModWindowOptions options = null)
         {
             try { return OpenWindowGame(mod, player, title, tabs, done, options); }
@@ -84,7 +84,7 @@ namespace ModdingToolkit
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static ModWindow OpenWindowGame(BaseUnityPlugin mod, ModPlayer player, string title, IList<ModWindowTab> tabs, Action<ModWindow> done, ModWindowOptions options) =>
+        private static ModWindow OpenWindowGame(PluginBase mod, ModPlayer player, string title, IList<ModWindowTab> tabs, Action<ModWindow> done, ModWindowOptions options) =>
             KitWindows.OpenWindow(mod, player, title, tabs, done, options, false);
     }
 

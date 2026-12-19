@@ -45,13 +45,13 @@ namespace ModdingToolkit
         private const float PauseGuard = 0.25f;
 
         // ---- private game members, resolved once in Install ----
-        private static AccessTools.FieldRef<ModdablePlayerController, UIPlayerBasedCanvas> sandboxPrefab;
-        private static AccessTools.FieldRef<UIPlayerBasedSandBoxMenuCanvas, bool> canvasOpen;
-        private static AccessTools.FieldRef<UIPlayerBasedSandBoxMenuCanvas, UIPlayerBasedSandBoxTextMenu> canvasTextMenu;
-        private static AccessTools.FieldRef<UIPlayerBasedSandBoxMenuCanvas, SandboxMenuBase> canvasCurrentMenu;
-        private static AccessTools.FieldRef<UIPlayerBasedSandBoxMenuCanvas, List<SandboxMenuBase>> canvasHistory;
-        private static AccessTools.FieldRef<UIPlayerBasedSandBoxTextMenu, List<UIPlayerBasedSandBoxTextMenuButton>> textMenuButtons;
-        private static AccessTools.FieldRef<UIPlayerBasedSandBoxTextMenuButton, TextMeshProUGUI> buttonTitle;
+        private static GameField<ModdablePlayerController, UIPlayerBasedCanvas> sandboxPrefab;
+        private static GameField<UIPlayerBasedSandBoxMenuCanvas, bool> canvasOpen;
+        private static GameField<UIPlayerBasedSandBoxMenuCanvas, UIPlayerBasedSandBoxTextMenu> canvasTextMenu;
+        private static GameField<UIPlayerBasedSandBoxMenuCanvas, SandboxMenuBase> canvasCurrentMenu;
+        private static GameField<UIPlayerBasedSandBoxMenuCanvas, GameMenuList> canvasHistory;
+        private static GameField<UIPlayerBasedSandBoxTextMenu, GameTextButtonList> textMenuButtons;
+        private static GameField<UIPlayerBasedSandBoxTextMenuButton, TextMeshProUGUI> buttonTitle;
         private static MethodInfo canvasOpenM, canvasCloseM, canvasForceCloseM;
 
         internal static void Install(ModdingToolkitPlugin owner)
@@ -63,8 +63,8 @@ namespace ModdingToolkit
             canvasOpen = Field<UIPlayerBasedSandBoxMenuCanvas, bool>("bOpen");
             canvasTextMenu = Field<UIPlayerBasedSandBoxMenuCanvas, UIPlayerBasedSandBoxTextMenu>("textMenu");
             canvasCurrentMenu = Field<UIPlayerBasedSandBoxMenuCanvas, SandboxMenuBase>("currentMenu");
-            canvasHistory = Field<UIPlayerBasedSandBoxMenuCanvas, List<SandboxMenuBase>>("menuHistory");
-            textMenuButtons = Field<UIPlayerBasedSandBoxTextMenu, List<UIPlayerBasedSandBoxTextMenuButton>>("menuButtons");
+            canvasHistory = Field<UIPlayerBasedSandBoxMenuCanvas, GameMenuList>("menuHistory");
+            textMenuButtons = Field<UIPlayerBasedSandBoxTextMenu, GameTextButtonList>("menuButtons");
             buttonTitle = Field<UIPlayerBasedSandBoxTextMenuButton, TextMeshProUGUI>("titleText");
             canvasOpenM = Method(c, "Open");
             canvasCloseM = Method(c, "Close");
@@ -92,7 +92,7 @@ namespace ModdingToolkit
                 else Once("no pause", "Mods menu: the pause menu has no TogglePauseMenu; a pad's Start opens the pause menu over the mods menu");
                 if (onMove != null) harmony.Patch(onMove, prefix: Hook(nameof(OnMovePrefix)), postfix: Hook(nameof(OnMovePostfix)));
                 else Once("no onmove", "Mods menu: the game's event system has no OnMove; a pad's left/right on a kit row may scroll the page");
-                GameInstance.onUnassignedPlayerController += OnUnassigned;
+                GameInstance.onUnassignedPlayerController += GameDelegate.Keep<GameInstance.OnUnassignedPlayerController>((Action<PlayerController>)OnUnassigned);
                 MenuRunner.Ensure(owner.gameObject);
                 MenuRunner.MenuOn = true;
             }
@@ -100,7 +100,7 @@ namespace ModdingToolkit
             {
                 MenuRunner.MenuOn = false;
                 try { harmony.UnpatchSelf(); } catch { }
-                try { GameInstance.onUnassignedPlayerController -= OnUnassigned; } catch { }
+                try { GameInstance.onUnassignedPlayerController -= GameDelegate.Keep<GameInstance.OnUnassignedPlayerController>((Action<PlayerController>)OnUnassigned); } catch { }
                 throw;
             }
         }
@@ -137,7 +137,7 @@ namespace ModdingToolkit
             foreach (var inst in instances)
             {
                 if (p != null && !ReferenceEquals(inst.Pc, p.GameController)) continue;
-                if (inst.Kit != null && IsOpen(inst) && inst.Kit.Shown is ToolkitMenuPage page && !page.Building) inst.Kit.Dirty = true;
+                if (inst.Kit != null && IsOpen(inst) && inst.Kit.Shown != null && !inst.Kit.Shown.Building) inst.Kit.Dirty = true;
             }
         }
 
@@ -195,7 +195,7 @@ namespace ModdingToolkit
                 var info = RowInfo(v, selected, list.Count);
                 if (info != null) list.Add(info);
             }
-            var back = KitPrefabs.CanvasBack(kit.Canvas);
+            var back = KitPrefabs.CanvasBack[kit.Canvas];
             if (back && back.gameObject.activeInHierarchy)
                 list.Add(new KitProbeInfo { Index = list.Count, Kind = "back", Label = "Back", Value = "", Enabled = true, Focused = back.gameObject == selected, Object = back.gameObject });
             return list;
@@ -261,7 +261,7 @@ namespace ModdingToolkit
             if (inst == null || !IsOpen(inst)) return false;
             if (action == "open")
             {
-                if (!(inst.Kit?.Shown is ToolkitMenuPage shown) || !shown.IsRoot) ShowRoot(inst);
+                if (inst.Kit?.Shown == null || !inst.Kit.Shown.IsRoot) ShowRoot(inst);
                 var kit0 = inst.Kit;
                 if (kit0 == null) return false;
                 foreach (var v in kit0.Views)
@@ -281,7 +281,7 @@ namespace ModdingToolkit
             if (kit == null) return false;
             if (action == "back")
             {
-                var back = KitPrefabs.CanvasBack(kit.Canvas);
+                var back = KitPrefabs.CanvasBack[kit.Canvas];
                 if (!back) return false;
                 back.onClick.Invoke();
                 return true;
@@ -302,7 +302,7 @@ namespace ModdingToolkit
                         // As the game's event system sends a pad's left/right: IUIMove on the row, which submits to an arrow button.
                         var e = new AxisEventData(EventSystem.current) { moveDir = dir < 0 ? MoveDirection.Left : MoveDirection.Right, moveVector = new Vector2(dir < 0 ? -1f : 1f, 0f) };
                         var moves = new List<IUIMove>();
-                        view.Go.GetComponentsInParent(false, moves);
+                        moves.AddRange(GameList.InParent<IUIMove>(view.Go, false));
                         foreach (var m in moves) m.OnUIMove(e);
                     }
                     else kit.Move(view, dir);
@@ -328,7 +328,7 @@ namespace ModdingToolkit
                 // The page showing: a kit page's title, or the game's own page's title.
                 var pi = Find(p?.GameController as PlayerController);
                 if (pi == null || !IsOpen(pi)) return null;
-                return canvasCurrentMenu(pi.Canvas) is SandboxMenuBase m ? m.title : null;
+                return canvasCurrentMenu[pi.Canvas] is SandboxMenuBase m ? m.title : null;
             }
             var kit = OpenKit(p);
             if (kit == null) return null;
@@ -338,7 +338,7 @@ namespace ModdingToolkit
                 case "hints": return kit.HintsText;
                 case "hintsfit": return kit.HintsFit ? "true" : "false";
                 case "infogap": return KitHost.InfoGapText(kit.InfoRoot, kit);
-                case "title": return kit.Shown?.title;
+                case "title": return kit.Shown?.Title;
                 case "infoheight": return KitHost.InfoText(kit.InfoRoot, kit);
                 case "band": return kit.BandShown.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
                 case "ontop": return KitStack.OnTop(kit.Canvas, kit.Pc) ? "true" : "false";
@@ -364,7 +364,7 @@ namespace ModdingToolkit
             return null;
         }
 
-        private static bool IsOpen(Instance inst) => inst.Canvas && canvasOpen(inst.Canvas) && inst.Canvas.gameObject.activeSelf;
+        private static bool IsOpen(Instance inst) => inst.Canvas && canvasOpen[inst.Canvas] && inst.Canvas.gameObject.activeSelf;
 
         /// <summary>Free roam only: not arcade (its ModdablePlayerController keeps the real Sandbox screen), not the main menu, not the arcade lobby.</summary>
         private static bool Eligible(PlayerController pc)
@@ -391,7 +391,7 @@ namespace ModdingToolkit
             // Loaded at startup by the content manager; null until then.
             var pcm = UnitySingleton<PersistentContentManager>.GetRawInstance();
             var mpc = pcm ? pcm.GetModdablePlayerControllerPrefab() : null;
-            return mpc ? sandboxPrefab(mpc) : null;
+            return mpc ? sandboxPrefab[mpc] : null;
         }
 
         private static Instance Create(PlayerController pc)
@@ -430,7 +430,7 @@ namespace ModdingToolkit
         {
             var c = inst.Canvas;
             c.Show();
-            while (c && canvasOpen(c)) yield return null;
+            while (c && canvasOpen[c]) yield return null;
             if (!c) yield break;
             c.Hide();   // kept inactive while closed, so its own Update never reacts to SandboxMenu or UICancel
             inst.Ready = true;
@@ -446,7 +446,7 @@ namespace ModdingToolkit
             if (!Eligible(inst.Pc)) return;
             // The player's UI is hidden (a cutscene, say): Open() would turn their input off with no animation to finish it.
             if (!c.transform.parent || !c.transform.parent.gameObject.activeInHierarchy) return;
-            if (canvasOpen(c) && c.gameObject.activeSelf) return;
+            if (canvasOpen[c] && c.gameObject.activeSelf) return;
             inst.ClosedSince = -1f;
             sandboxKeyLooked = false;   // the player may have rebound the Sandbox key since the last open
             if (!c.gameObject.activeSelf) c.Show();
@@ -458,7 +458,7 @@ namespace ModdingToolkit
         {
             inst.OpenWhenReady = false;
             var c = inst.Canvas;
-            if (!c || !canvasOpen(c)) return;
+            if (!c || !canvasOpen[c]) return;
             if (c.gameObject.activeInHierarchy) Invoke(canvasCloseM, c);   // animates; OnCloseFinished hides it
             else ForceHide(inst);
         }
@@ -467,7 +467,7 @@ namespace ModdingToolkit
         {
             var c = inst.Canvas;
             if (!c) return;
-            if (canvasOpen(c)) Invoke(canvasForceCloseM, c);
+            if (canvasOpen[c]) Invoke(canvasForceCloseM, c);
             inst.Kit?.Hide();
             c.Hide();
             inst.ClosedSince = -1f;
@@ -482,7 +482,7 @@ namespace ModdingToolkit
             if (ReferenceEquals(c, null)) return;
             // Also for a canvas already destroyed with the player's UI: ForceClose gives the player's input and cursor
             // handles back before its visual part touches destroyed objects and throws.
-            try { if (canvasOpen(c)) Invoke(canvasForceCloseM, c); }
+            try { if (canvasOpen[c]) Invoke(canvasForceCloseM, c); }
             catch (Exception e) { if (c) Once("teardown", "Closing a mods menu before removing it failed: " + e); }
             if (c) UnityEngine.Object.Destroy(c.gameObject);
         }
@@ -544,7 +544,7 @@ namespace ModdingToolkit
                 var inst = instances[i];
                 var c = inst.Canvas;
                 if (!inst.Ready || !c) continue;
-                bool open = canvasOpen(c), active = c.gameObject.activeSelf;
+                bool open = canvasOpen[c], active = c.gameObject.activeSelf;
                 if (open && active && !c.gameObject.activeInHierarchy) { ForceHide(inst); continue; }
                 // Closed but still shown: normally the close animation, ended by OnCloseFinished. It runs on Time.time,
                 // so at timeScale 0, or when the animation never started, hide it here.
@@ -614,7 +614,7 @@ namespace ModdingToolkit
             sandboxKey = KeyCode.Tab;
             try
             {
-                foreach (var rp in ReInput.players.Players)
+                foreach (var rp in GameList.Items(ReInput.players.Players))
                 {
                     if (rp == null || !rp.controllers.hasKeyboard) continue;
                     var map = rp.controllers.maps.GetFirstButtonMapWithAction(ControllerType.Keyboard, sandboxActionId, true);
@@ -669,7 +669,7 @@ namespace ModdingToolkit
         private static PlayerController KeyboardOwner()
         {
             if (ReInput.isReady)
-                foreach (var rp in ReInput.players.Players)
+                foreach (var rp in GameList.Items(ReInput.players.Players))
                 {
                     if (rp == null || !rp.controllers.hasKeyboard) continue;
                     foreach (var pc in locals) if (RewiredOf(pc) == rp) return pc;
@@ -688,18 +688,37 @@ namespace ModdingToolkit
             if (inst == null) return true;
             try
             {
-                if (canvasOpen(__instance)) ShowRoot(inst);
+                if (canvasOpen[__instance]) ShowRoot(inst);
             }
             catch (Exception e) { Once("root", "Showing the mods menu failed: " + e); }
             return false;
         }
 
+        /// <summary>Every menu a Sandbox screen shows or keeps in its history (Back can return to it).</summary>
+        internal static List<SandboxMenuBase> ShownMenus()
+        {
+            var r = new List<SandboxMenuBase>();
+            foreach (var inst in instances)
+            {
+                try
+                {
+                    if (!inst.Canvas) continue;
+                    var m = canvasCurrentMenu[inst.Canvas];
+                    if (m != null) r.Add(m);
+                    var history = canvasHistory[inst.Canvas];
+                    if (history != null) foreach (var h in history) if (h != null) r.Add(h);
+                }
+                catch (Exception e) { Once("shown menus", "Reading a Sandbox screen's menus failed: " + e); }
+            }
+            return r;
+        }
+
         private static void ShowRoot(Instance inst)
         {
             var c = inst.Canvas;
-            canvasHistory(c)?.Clear();
-            canvasCurrentMenu(c) = null;
-            c.DisplayMenu(ToolkitMenuPage.Root(c, inst.Pc));
+            canvasHistory[c]?.Clear();
+            canvasCurrentMenu[c] = null;
+            c.DisplayMenu(ToolkitMenuPage.Root(c, inst.Pc).Menu);
         }
 
         /// <summary>
@@ -716,10 +735,10 @@ namespace ModdingToolkit
                     var c = inst.Canvas;
                     // The page shown and every page Back can return to (the root included): one stale page means a fresh root,
                     // or Back would show a mod that's off now, or miss one that's on.
-                    bool stale = canvasCurrentMenu(c) is ToolkitMenuPage shown && shown.Stale();
-                    var history = canvasHistory(c);
+                    bool stale = ToolkitMenuPage.Of(canvasCurrentMenu[c]) is ToolkitMenuPage shown && shown.Stale();
+                    var history = canvasHistory[c];
                     if (!stale && history != null)
-                        foreach (var h in history) if (h is ToolkitMenuPage tp && tp.Stale()) { stale = true; break; }
+                        foreach (var h in history) if (ToolkitMenuPage.Of(h) is ToolkitMenuPage tp && tp.Stale()) { stale = true; break; }
                     if (stale) ShowRoot(inst);
                 }
                 catch (Exception e) { Once("refresh roots", "Updating an open mods menu after an activation change failed: " + e); }
@@ -747,7 +766,7 @@ namespace ModdingToolkit
                 {
                     Player kb = rp != null && rp.controllers.hasKeyboard ? rp : null;
                     if (kb == null && ReInput.isReady)
-                        foreach (var p in ReInput.players.Players) if (p != null && p.controllers.hasKeyboard) { kb = p; break; }
+                        foreach (var p in GameList.Items(ReInput.players.Players)) if (p != null && p.controllers.hasKeyboard) { kb = p; break; }
                     var map = kb?.controllers.maps.GetFirstButtonMapWithAction(ControllerType.Keyboard, sandboxActionId, true);
                     keys = map?.elementIdentifierName;
                 }
@@ -774,9 +793,9 @@ namespace ModdingToolkit
             {
                 var inst = FindCanvas(__instance);
                 if (inst == null) return;
-                if (canvasCurrentMenu(__instance) is ToolkitMenuPage page)
+                if (ToolkitMenuPage.Of(canvasCurrentMenu[__instance]) is ToolkitMenuPage page)
                 {
-                    if (inst.Kit == null) inst.Kit = KitPageView.Make(__instance, inst.Pc, canvasTextMenu(__instance), plugin);
+                    if (inst.Kit == null) inst.Kit = KitPageView.Make(__instance, inst.Pc, canvasTextMenu[__instance], plugin);
                     inst.Kit?.Show(page, false);
                 }
                 else inst.Kit?.Hide();
@@ -805,7 +824,7 @@ namespace ModdingToolkit
             try
             {
                 var inst = FindCanvas(__instance);
-                if (inst == null || !canvasOpen(__instance)) return true;
+                if (inst == null || !canvasOpen[__instance]) return true;
                 return KitStack.OnTop(__instance, inst.Pc);
             }
             catch (Exception e) { Once("update prefix", "Mods menu: checking what's on top failed: " + e); return true; }
@@ -832,10 +851,10 @@ namespace ModdingToolkit
         // A closed canvas skips the open animation's end (it would show the root page), and an open one skips the
         // close animation's end (it would hide the menus), so a fast close-then-open or open-then-close comes out right.
         private static bool OpenFinishedPrefix(UIPlayerBasedSandBoxMenuCanvas __instance) =>
-            FindCanvas(__instance) == null || canvasOpen(__instance);
+            FindCanvas(__instance) == null || canvasOpen[__instance];
 
         private static bool CloseFinishedPrefix(UIPlayerBasedSandBoxMenuCanvas __instance) =>
-            FindCanvas(__instance) == null || !canvasOpen(__instance);
+            FindCanvas(__instance) == null || !canvasOpen[__instance];
 
         // The game's own close paths (Back at the root, SandboxMenu, UICancel) leave the canvas active, and an active
         // closed canvas opens again on Tab/R3 in its own Update: hide it once closed.
@@ -844,7 +863,7 @@ namespace ModdingToolkit
             try
             {
                 var inst = FindCanvas(__instance);
-                if (inst == null || canvasOpen(__instance)) return;
+                if (inst == null || canvasOpen[__instance]) return;
                 inst.Kit?.Hide();
                 __instance.Hide();
                 inst.ClosedSince = -1f;
@@ -858,11 +877,7 @@ namespace ModdingToolkit
 
         private static HarmonyMethod Hook(string name) => new HarmonyMethod(AccessTools.Method(typeof(MenuCanvases), name));
 
-        private static AccessTools.FieldRef<T, F> Field<T, F>(string name)
-        {
-            if (AccessTools.DeclaredField(typeof(T), name) == null) throw new MissingFieldException(typeof(T).Name, name);
-            return AccessTools.FieldRefAccess<T, F>(name);
-        }
+        private static GameField<T, F> Field<T, F>(string name) where T : class => new GameField<T, F>(name);
 
         private static MethodInfo Method(Type t, string name, params Type[] args) =>
             (args.Length == 0 ? AccessTools.DeclaredMethod(t, name, Type.EmptyTypes) : AccessTools.Method(t, name, args))
@@ -881,7 +896,7 @@ namespace ModdingToolkit
     }
 
     /// <summary>Drives the mods menu each frame. Late, so a SandboxMenu press that closed a menu in its own Update can't reopen it.</summary>
-    internal sealed class MenuRunner : MonoBehaviour
+    internal sealed partial class MenuRunner : MonoBehaviour
     {
         /// <summary>The Tab menu is installed (its upkeep runs); windows tick either way.</summary>
         internal static bool MenuOn;

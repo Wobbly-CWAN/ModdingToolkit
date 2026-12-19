@@ -117,7 +117,7 @@ namespace ModdingToolkit
             v.Sel = r;
             var fit = r.GetComponent<ContentSizeFitter>();
             if (fit) UnityEngine.Object.DestroyImmediate(fit);
-            v.bar = KitPrefabs.SliderBar(r);
+            v.bar = KitPrefabs.SliderBar[r];
             var hl = r.GetComponent<HorizontalLayoutGroup>();
             if (hl)
             {
@@ -127,7 +127,7 @@ namespace ModdingToolkit
                 hl.spacing = KitLayout.IconGap;
                 hl.padding = new RectOffset((int)KitLayout.LeftInset, (int)KitLayout.RightMargin, 0, 0);
             }
-            var title = KitPrefabs.SliderTitle(r);
+            var title = KitPrefabs.SliderTitle[r];
             v.LabelText = title;
             if (title)
             {
@@ -157,7 +157,7 @@ namespace ModdingToolkit
                 float h0 = ((RectTransform)v.bar.transform).sizeDelta.y;
                 ble.minHeight = ble.preferredHeight = h0 > 20f ? h0 : KitLayout.SliderBarHeight; ble.flexibleHeight = 0f;
                 v.bar.wholeNumbers = false;
-                v.bar.onValueChanged.AddListener(x => v.OnBar(x));
+                v.bar.onValueChanged.AddListener(GameDelegate.Ui<float>(x => v.OnBar(x)));
             }
             v.valueText = KitText.NewText("Value", v.Root, "", KitLayout.ArrowValueSize, title ? title.color : KitLayout.Ink, TextAlignmentOptions.MidlineRight, title);
             v.valueText.enableWordWrapping = false;
@@ -304,7 +304,7 @@ namespace ModdingToolkit
                     return rp != null && Mathf.Abs(rp.GetAxis("UIHorizontal")) > 0.1f;
                 }
                 if (!ReInput.isReady) return false;
-                foreach (var p in ReInput.players.Players) if (p != null && Mathf.Abs(p.GetAxis("UIHorizontal")) > 0.1f) return true;
+                foreach (var p in GameList.Items(ReInput.players.Players)) if (p != null && Mathf.Abs(p.GetAxis("UIHorizontal")) > 0.1f) return true;
             }
             catch { }
             return false;

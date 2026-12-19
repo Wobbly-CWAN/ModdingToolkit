@@ -22,7 +22,7 @@ namespace ModdingToolkit
         /// the blending happens once per camera per frame, possibly before <see cref="ModCameras.OnBeforeRender"/> (so a change
         /// made there can show a frame late). Dispose the handle to remove every volume, or tie it to a <see cref="ModScope"/>.
         /// </summary>
-        public static ModVolume AddVolume(BaseUnityPlugin mod, string name, float priority, Func<ModCamera, ScriptableObject> profileFor) =>
+        public static ModVolume AddVolume(PluginBase mod, string name, float priority, Func<ModCamera, ScriptableObject> profileFor) =>
             PostFxFeature.Add(mod, name, priority, profileFor);
     }
 
@@ -35,13 +35,13 @@ namespace ModdingToolkit
         private float priority, weight = 1f;
         private bool enabled = true;
 
-        internal ModVolume(BaseUnityPlugin mod, string name, float priority, Func<ModCamera, ScriptableObject> profileFor)
+        internal ModVolume(PluginBase mod, string name, float priority, Func<ModCamera, ScriptableObject> profileFor)
         {
             Mod = mod; Name = name ?? ""; this.priority = priority; ProfileFor = profileFor;
         }
 
         /// <summary>The mod that added it.</summary>
-        public BaseUnityPlugin Mod { get; }
+        public PluginBase Mod { get; }
 
         /// <summary>The name it was added with (its objects are named after it).</summary>
         public string Name { get; }

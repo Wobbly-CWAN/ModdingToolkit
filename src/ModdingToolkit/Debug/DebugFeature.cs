@@ -12,7 +12,7 @@ namespace ModdingToolkit
     {
         internal sealed class Section
         {
-            internal BaseUnityPlugin Mod;
+            internal PluginBase Mod;
             internal string Title;
             internal Func<IEnumerable<string>> Lines;
             internal Func<ModPlayer, IEnumerable<string>> PlayerLines;
@@ -31,13 +31,13 @@ namespace ModdingToolkit
             plugin.gameObject.AddComponent<DebugBehaviour>();
         }
 
-        internal static void AddPlayerSection(BaseUnityPlugin mod, string title, Func<ModPlayer, IEnumerable<string>> lines)
+        internal static void AddPlayerSection(PluginBase mod, string title, Func<ModPlayer, IEnumerable<string>> lines)
         {
             if (lines == null) return;
             lock (Sections) Sections.Add(new Section { Mod = mod, Title = title ?? "", PlayerLines = lines });
         }
 
-        internal static void AddSection(BaseUnityPlugin mod, string title, Func<IEnumerable<string>> lines)
+        internal static void AddSection(PluginBase mod, string title, Func<IEnumerable<string>> lines)
         {
             if (lines == null) return;
             lock (Sections) Sections.Add(new Section { Mod = mod, Title = title ?? "", Lines = lines });

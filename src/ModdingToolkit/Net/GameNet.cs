@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using HarmonyLib;
 using HawkNetworking;
 using UnityEngine;
 
@@ -50,25 +51,38 @@ namespace ModdingToolkit
             return s;
         }
 
+        /// <summary>
+        /// Receives toolkit messages through a prefix on HawkNetworkManager.OnReadMessage, the method that raises the game's
+        /// message event, and hooks the connection events. The event itself can't be used on Game Pass: its delegate has an
+        /// ArraySegment parameter, which Il2CppInterop can't convert. The same prefix runs on both editions.
+        /// </summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void Subscribe()
         {
-            WobblyNetworkManager.onMessageRecieved += OnMessage;
-            WobblyNetworkManager.onServerPlayerConnected += OnPlayerAccepted;
-            WobblyNetworkManager.onServerPlayerDisconnected += OnPlayerLeft;
-            WobblyNetworkManager.onClientConnected += OnClientConnected;
-            WobblyNetworkManager.onClientDisconnected += OnDisconnected;
-            WobblyNetworkManager.onServerDisconnected += OnDisconnected;
+            var read = AccessTools.DeclaredMethod(typeof(HawkNetworkManager), "OnReadMessage", new[] { typeof(HawkConnection), typeof(int), typeof(GameBytes) })
+                       ?? throw new MissingMethodException(nameof(HawkNetworkManager), "OnReadMessage(HawkConnection, int, ArraySegment<byte>)");
+            new Harmony(ModdingToolkitPlugin.PluginGuid + ".net").Patch(read, prefix: new HarmonyMethod(typeof(GameNet), nameof(ReadMessagePrefix)));
+            WobblyNetworkManager.onServerPlayerConnected += GameDelegate.Of<GameActionHawk>((Action<HawkConnection>)OnPlayerAccepted);
+            WobblyNetworkManager.onServerPlayerDisconnected += GameDelegate.Of<GameActionHawk>((Action<HawkConnection>)OnPlayerLeft);
+            WobblyNetworkManager.onClientConnected += GameDelegate.Of<GameAction>((Action)OnClientConnected);
+            WobblyNetworkManager.onClientDisconnected += GameDelegate.Of<GameAction>((Action)OnDisconnected);
+            WobblyNetworkManager.onServerDisconnected += GameDelegate.Of<GameAction>((Action)OnDisconnected);
         }
 
-        private static void OnMessage(HawkConnection sender, int messageid, ArraySegment<byte> data)
+        /// <summary>
+        /// Before the game reads a message: the toolkit's own (id 227) from another machine, on a manager the game wired up (it
+        /// raises its message event only on those), is copied and handed to the network feature. The same filter the event
+        /// subscription had: the game raises the event for every id over 100 once the sender isn't null. Never skips the
+        /// original and never throws, so the game and other listeners still see every message.
+        /// </summary>
+        private static void ReadMessagePrefix(HawkNetworkManager __instance, HawkConnection sender, int messageid, GameBytes data)
         {
-            if (messageid != MessageId || sender == null || sender.Me || data.Array == null) return;
+            if (messageid != MessageId) return;
             try
             {
+                if (sender == null || sender.Me || data.Array == null || __instance == null || __instance.onMessageRecieved == null) return;
                 // The game's buffer is reused, so copy at once.
-                var copy = new byte[data.Count];
-                Buffer.BlockCopy(data.Array, data.Offset, copy, 0, data.Count);
+                var copy = GameTypes.Copy(data);
                 NetFeature.OnPacket(Id(sender), sender.IsHost, sender.Name, copy);
             }
             catch (Exception e) { NetFeature.LogError("receive failed: " + e); }
@@ -114,13 +128,13 @@ namespace ModdingToolkit
             {
                 // 1.0 and later send to one connection; 0.9.6.5 only has the params HawkConnection[] overload.
                 var t = typeof(HawkNetworkManager);
-                var seg = typeof(ArraySegment<byte>);
+                var seg = typeof(GameBytes);
                 sendOne = t.GetMethod("HawkSendMessage", new[] { typeof(HawkDeliveryMethod), typeof(byte), seg, typeof(HawkConnection) }) != null;
                 if (!sendOne) sendMany = t.GetMethod("HawkSendMessage", new[] { typeof(HawkDeliveryMethod), typeof(byte), seg, typeof(HawkConnection[]) });
                 sendChecked = true;
                 if (!sendOne && sendMany == null) throw new MissingMethodException(nameof(HawkNetworkManager), "HawkSendMessage(HawkDeliveryMethod, byte, ArraySegment<byte>, HawkConnection)");
             }
-            var payload = new ArraySegment<byte>(buffer, 0, buffer.Length);
+            var payload = GameTypes.Bytes(buffer, 0, buffer.Length);
             if (sendOne) SendOne(m, payload, target);
             else sendMany.Invoke(m, new object[] { HawkDeliveryMethod.Reliable, MessageId, payload, new[] { target } });
             return true;
@@ -131,7 +145,7 @@ namespace ModdingToolkit
 
         // Its own method: on a game without this overload only this method fails to compile, and it's never called there.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void SendOne(HawkNetworkManager m, ArraySegment<byte> payload, HawkConnection target)
+        private static void SendOne(HawkNetworkManager m, GameBytes payload, HawkConnection target)
         {
             m.HawkSendMessage(HawkDeliveryMethod.Reliable, MessageId, payload, target);
         }

@@ -9,38 +9,67 @@ namespace ModdingToolkit
     /// world) or a mod's page, built for one player. It gives the game's text menu no buttons: the kit (<see cref="KitPageView"/>)
     /// draws its rows into the same list after the game has shown the page, and the build callback runs each time the page
     /// is shown or refreshed. Text goes through <see cref="GameFont.Clean"/>.
+    /// <para>The game sees a plain <c>SandboxTextMenu</c> with no items (<see cref="Menu"/>); the page is found from it through a
+    /// table keyed on the game object (<see cref="Of"/>). Composition, not a subclass: on Game Pass a subclass of the game's
+    /// generic menu class would need class injection. The table keeps only the pages a Sandbox screen can still show.</para>
     /// </summary>
-    internal sealed class ToolkitMenuPage : SandboxTextMenu
+    internal sealed class ToolkitMenuPage
     {
         internal const string RootTitle = "Mods";
         internal const string NoneOn = "No mods are on in this world";
         internal const string NothingHere = "Nothing here.";
 
+        private static readonly Dictionary<object, ToolkitMenuPage> pages = new Dictionary<object, ToolkitMenuPage>();
+
+        /// <summary>What the game shows and keeps in its history: a text menu with no items, titled as the page.</summary>
+        internal readonly SandboxTextMenu Menu;
+        internal string Title => Menu.title;
+
         private readonly UIPlayerBasedSandBoxMenuCanvas canvas;
-        private readonly BaseUnityPlugin owner;
+        private readonly PluginBase owner;
         private readonly PlayerController pc;
         private readonly Action<MenuPage> build;
         private readonly List<MenuFeature.Registration> listed;   // the root: the entries it was made for
         private bool building;
 
         internal bool IsRoot { get; }
-        internal BaseUnityPlugin Owner => owner;
+        internal PluginBase Owner => owner;
         /// <summary>The cursor's row (drawer and label) when another page was pushed over this one; Back puts it there again.</summary>
         internal string SavedCursor;
         /// <summary>Its lists' built-in searches, by list (kept while the page is on the menu's stack).</summary>
         internal readonly Dictionary<int, string> Queries = new Dictionary<int, string>();
         internal bool Building => building;
 
-        internal ToolkitMenuPage(UIPlayerBasedSandBoxMenuCanvas canvas, string title, BaseUnityPlugin owner, PlayerController pc, Action<MenuPage> build)
-            : base(GameFont.Clean(title))
+        internal ToolkitMenuPage(UIPlayerBasedSandBoxMenuCanvas canvas, string title, PluginBase owner, PlayerController pc, Action<MenuPage> build)
         {
+            Menu = new SandboxTextMenu(GameFont.Clean(title));
             this.canvas = canvas; this.owner = owner; this.pc = pc; this.build = build;
+            Add(this);
         }
 
         private ToolkitMenuPage(UIPlayerBasedSandBoxMenuCanvas canvas, PlayerController pc, List<MenuFeature.Registration> listed)
-            : base(RootTitle)
         {
+            Menu = new SandboxTextMenu(RootTitle);
             this.canvas = canvas; this.pc = pc; this.listed = listed; IsRoot = true;
+            Add(this);
+        }
+
+        /// <summary>The kit page a game menu stands for, or null for the game's own menus.</summary>
+        internal static ToolkitMenuPage Of(SandboxMenuBase menu)
+            => menu != null && pages.TryGetValue(GameRef.Key(menu), out var page) ? page : null;
+
+        // A new page drops the pages no Sandbox screen shows or keeps in its history any more, so the table stays small.
+        private static void Add(ToolkitMenuPage page)
+        {
+            if (pages.Count > 0)
+            {
+                var live = new HashSet<object>();
+                foreach (var m in MenuCanvases.ShownMenus()) live.Add(GameRef.Key(m));
+                var gone = new List<object>();
+                foreach (var k in pages.Keys) if (!live.Contains(k)) gone.Add(k);
+                foreach (var k in gone) pages.Remove(k);
+            }
+            pages[GameRef.Key(page.Menu)] = page;
         }
 
         /// <summary>The root list: always shown, even with one entry.</summary>
@@ -58,9 +87,6 @@ namespace ModdingToolkit
             for (int i = 0; i < now.Count; i++) if (!ReferenceEquals(now[i], listed[i])) return true;
             return false;
         }
-
-        /// <summary>The game's text menu makes no buttons for kit pages.</summary>
-        public override SandboxMenuItem[] GetMenu() => new SandboxMenuItem[0];
 
         /// <summary>
         /// Runs the build (or lists the root's entries) and returns the rows; the text area's lines go to <paramref name="info"/>:
@@ -85,7 +111,7 @@ namespace ModdingToolkit
             }
             if (build == null || building) { info.Add(NothingHere); return rows; }
             building = true;
-            try { return KitBuild.Run(owner, Players.For(pc), title, build, null, info); }
+            try { return KitBuild.Run(owner, Players.For(pc), Title, build, null, info); }
             finally { building = false; }
         }
     }
