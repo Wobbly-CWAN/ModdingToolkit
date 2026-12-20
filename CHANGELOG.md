@@ -29,6 +29,7 @@ Builds for Game Pass as well as Steam, `ModRpc`, and `ModInterop`'s helpers for 
   - The Tab menu was off with a loader that refuses shared native code: its close hook now falls back to a method with its own code.
   - `ModInterop.Items` threw on the game's lists.
 - Game Pass fixes that don't change Steam: UI layout, the debug screen's look-at ray and the menus read Unity's results into an IL2CPP array and copy them back (a managed array passed to `GetWorldCorners` or `RaycastNonAlloc` came back empty); `ModInteract`'s `PriorityRange` and its prompt tracking read and write the interactor's target, a game interface, through the object's real wrapper; a player's last active controller (hints, glyphs, the pad-only keys of kit fields and windows, the Mods window) is worked out per controller type, because Rewired's `Player.controllers.GetLastActiveController()` has no code in the Game Pass build.
+- **`ModPostFx` on 1.0.0.3 and 0.9.6.5:** a volume set to weight 0, disabled or disposed could leave its effect on screen, and a weight below 1 drifted toward full strength. Those builds' post-processing rebuilds its effects at most once a second, and without resetting effects the game's base settings leave off, unless the camera's layer is marked dirty; the toolkit now marks it on every volume change and every frame one of its volumes blends on that camera. 1.1 and later: unchanged.
 
 ## 0.4.7 (2026-12-19)
 
