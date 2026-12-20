@@ -192,8 +192,8 @@ namespace ModdingToolkit
                 why = m is LiteNetworkManager ? (m.IsServer() ? "you're hosting a direct-IP game" : "you're in (or joining) a direct-IP game") : "you're in an online game";
                 return DirectIpFeature.Spot.Online;
             }
-            var gi = UnitySingleton<GameInstance>.Instance;
-            if (gi.GetActiveLoadScene() != LoadScene.MainMenu || SceneManager.GetActiveScene().name != "MainMenu") { why = "the game is loading"; return DirectIpFeature.Spot.Busy; }
+            // WorldEvents.ActiveLoadScene: 1.0.0.3 and 0.9.6.5 report the main menu they boot into as Invaild.
+            if (WorldEvents.ActiveLoadScene() != LoadScene.MainMenu || SceneManager.GetActiveScene().name != "MainMenu") { why = "the game is loading"; return DirectIpFeature.Spot.Busy; }
             if (Loading()) { why = "the game is loading"; return DirectIpFeature.Spot.Busy; }
             if (WobblyNetworkManager.Instance.GetServerType() != WobblyNetworkManager.ServerType.None) { why = "the game is starting a game"; return DirectIpFeature.Spot.Busy; }
             return DirectIpFeature.Spot.Menu;
@@ -212,7 +212,7 @@ namespace ModdingToolkit
             if (spot == DirectIpFeature.Spot.OfflineWorld) return "you're in a world";
             if (spot != DirectIpFeature.Spot.Menu) return why;
             var m = HawkNetworkManager.DefaultInstance;
-            if (Count(clientPendScenes, m) > 0) return "the transport is still loading scenes";
+            if (Count(clientPendScenes, m) > 0 && !DropStalePendScenes(m)) return "the transport is still loading scenes";
             // The manager's own handle doesn't count here: its ServerLoading coroutine starts again on the way back to the main
             // menu and, offline, waits for a flush that never comes, so the handle stays (vanilla behaviour, harmless there).
             // Other handles (a mod scene, an arcade game) do.
@@ -221,6 +221,35 @@ namespace ModdingToolkit
         }
 
         private static int Count(FieldInfo f, object o) => f != null && f.GetValue(o) is ICollection c ? c.Count : 0;
+
+        /// <summary>
+        /// Scene loads a client queued from the server, left after the game ended: on the main menu with no connection nothing
+        /// will process them (the list drains only while connected). 1.1 and later clear the list at the disconnect; 0.9.6.5
+        /// keeps what arrived around it, which held the swap back forever. Cleared as the newer game's disconnect does; true
+        /// when the list is empty now.
+        /// </summary>
+        private static bool DropStalePendScenes(HawkNetworkManager m)
+        {
+            if (m.IsConnected() || !(clientPendScenes?.GetValue(m) is IList l)) return false;
+            var what = new List<string>();
+            foreach (var x in l)
+            {
+                string s = "?";
+                try
+                {
+                    var t = x.GetType();
+                    bool load = t.GetField("bLoad", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(x) is bool b && b;
+                    var data = t.GetField("sceneData", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(x);
+                    var path = data?.GetType().GetMethod("GetPathRaw", Type.EmptyTypes)?.Invoke(data, null) as string;
+                    s = (load ? "load " : "unload ") + (path ?? "?");
+                }
+                catch { }
+                what.Add(s);
+            }
+            l.Clear();
+            ModdingToolkitPlugin.LogSource?.LogInfo("Direct IP: dropped " + what.Count + " scene change(s) the game left queued after the game ended: " + string.Join(", ", what));
+            return true;
+        }
 
         private static int OtherHandles(HawkNetworkManager m)
         {
