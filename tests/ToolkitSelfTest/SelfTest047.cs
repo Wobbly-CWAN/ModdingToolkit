@@ -501,10 +501,12 @@ namespace ToolkitSelfTest
                 // A docked window takes under half its view's width: too narrow for list columns in a half-width view (side-by-side
                 // two players, four players), wide enough in a full-width one (the game's top-and-bottom two-player split). A
                 // centred window keeps them in every view.
-                Func<ModPlayer, bool> halfWidth = p => ModCameras.All.FirstOrDefault(c => Equals(c.Player, p))?.Camera is Camera cam && cam && cam.rect.width < 0.75f;
+                // A view wider than 2:1 (a quarter of an ultrawide screen) gives even a docked window room for the columns.
+                Func<ModPlayer, Camera> camOf = p => ModCameras.All.FirstOrDefault(c => Equals(c.Player, p))?.Camera;
+                Func<ModPlayer, bool> halfWidth = p => camOf(p) is Camera cam && cam && cam.rect.width < 0.75f && cam.pixelWidth < 2f * cam.pixelHeight;
                 Check($"windows split: a docked window's list puts its columns on the help line in a half-width view, a centred one keeps them ({n} players)",
                     players.Select((p, i) => KitProbe.Narrow(p) == (i % 2 == 1 && halfWidth(p))).All(x => x),
-                    string.Join(",", players.Select(p => KitProbe.Narrow(p))) + "; views " + ViewportRects());
+                    string.Join(",", players.Select(p => KitProbe.Narrow(p))) + "; views " + ViewportRects() + "; pixels " + string.Join(" ", players.Select(p => camOf(p) is Camera c && c ? c.pixelWidth + "x" + c.pixelHeight : "?")));
                 yield return Shot($"047-split-{n}");
                 if (players.Count > 1)
                 {
