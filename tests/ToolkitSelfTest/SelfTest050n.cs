@@ -65,7 +65,7 @@ namespace ToolkitSelfTest
                 Check("net proxy: off on the Crossplay exe and Game Pass, saying why (or off by the setting)", !on && (off.Contains("Steam exe") || off.Contains("TransportProxy = false")), off);
                 yield break;
             }
-            var baseline = BindConfig("SelfTest", "NetProxyObjects", -1, "Net proxy: the network object count of the offline world in a run with the proxy off (-1: not checked).");
+            var baseline = BindConfig("SelfTest", "NetProxyObjects", -1, "Net proxy: the network object count of the offline world in a run with the proxy off and the same Only setting (the earlier sections of a full run change the save, so a full run's count differs; -1: not checked).");
             var vanilla = BindConfig("SelfTest", "NetProxyVanilla", false, "Net proxy: with the proxy off, also load the offline world and host over Steam, for the vanilla numbers (a full run skips it).");
             if (on)
             {
