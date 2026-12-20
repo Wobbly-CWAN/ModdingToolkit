@@ -13,10 +13,12 @@ namespace ModdingToolkit
 
         private static Exception No() => new NotSupportedException("direct IP isn't available on Game Pass");
 
-        internal static bool IsLite() => false;
+        internal static bool IsDirect() => false;
+        internal static string NotOurs() => "direct IP isn't available on Game Pass";
+        internal static int BindFailures() => 0;
         internal static DirectIpFeature.Spot Where(out string why) { why = "direct IP isn't available on Game Pass"; return DirectIpFeature.Spot.Busy; }
         internal static string Settled() => "direct IP isn't available on Game Pass";
-        internal static string Swap(bool toLite, string by, out string report) { report = null; return "direct IP isn't available on Game Pass"; }
+        internal static string Switch(bool direct, string by, out string report) { report = null; return "direct IP isn't available on Game Pass"; }
         internal static void LeaveToMenu() => throw No();
         internal static void Disconnect() => throw No();
         internal static int CurrentSlot() => 1;

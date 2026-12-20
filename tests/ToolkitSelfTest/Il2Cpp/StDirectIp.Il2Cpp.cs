@@ -20,6 +20,5 @@ namespace ToolkitSelfTest
             internal void Poll() { }
             public void Dispose() { }
         }
-        internal static string FakeSteamInvite() => "no Steam on Game Pass";
     }
 }

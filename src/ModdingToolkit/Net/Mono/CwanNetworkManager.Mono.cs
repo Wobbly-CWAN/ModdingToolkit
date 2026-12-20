@@ -32,6 +32,11 @@ namespace ModdingToolkit
         internal long DirectPacketsSent, DirectBytesSent;
         /// <summary>Sends in direct mode to a connection that isn't the Lite transport's (dropped; should stay 0).</summary>
         internal int WrongConnectionSends;
+        /// <summary>Direct-IP hosts whose UDP port couldn't be opened.</summary>
+        internal int DirectBindFailures;
+
+        /// <summary>True while a Steam invite waits for this direct-IP game to end before going back to Steam lobbies.</summary>
+        internal bool NativePending => nativeAfterDisconnect;
 
         private bool Direct => Mode == TransportProxy.Mode.Direct;
 
@@ -60,8 +65,16 @@ namespace ModdingToolkit
         internal void NativeForInvite()
         {
             if (!Direct) return;
-            if (IsConnected()) { nativeAfterDisconnect = true; TransportProxy.Log("a Steam invite: back to Steam lobbies once this direct-IP game has ended"); }
-            else SwitchTo(TransportProxy.Mode.Native, "for a Steam invite");
+            if (IsConnected())
+            {
+                nativeAfterDisconnect = true;
+                TransportProxy.Invite("A Steam invite: this direct-IP game ends, and the game goes back to Steam lobbies to join it.");
+            }
+            else
+            {
+                SwitchTo(TransportProxy.Mode.Native, "for a Steam invite");
+                TransportProxy.Invite("A Steam invite: back on Steam lobbies to join it.");
+            }
         }
 
         /// <summary>The port the last direct-IP host bound (0 when not hosting).</summary>
@@ -245,7 +258,7 @@ namespace ModdingToolkit
 
         bool CwanLiteTransport.IHost.Joinable() => IsJoinable();
         void CwanLiteTransport.IHost.ServerCreated() => OnServerCreated();
-        void CwanLiteTransport.IHost.ServerBindFailed() => OnServerBindFailed();
+        void CwanLiteTransport.IHost.ServerBindFailed() { DirectBindFailures++; OnServerBindFailed(); }
         void CwanLiteTransport.IHost.Joining() => OnJoining();
         void CwanLiteTransport.IHost.Connected(HawkConnection c) => OnPlayerConnected(c);
         void CwanLiteTransport.IHost.Disconnected(HawkConnection c) => OnPlayerDisconnected(c);

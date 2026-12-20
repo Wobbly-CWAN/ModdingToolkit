@@ -1,5 +1,5 @@
-// Steam build of the direct-IP section's game calls (SelfTest049d.cs): the game's transport, a raw LiteNetLib client that
-// knocks on a direct-IP host, and a Steam invite. Il2Cpp/StDirectIp.Il2Cpp.cs refuses (Game Pass has no direct IP).
+// Steam build of the direct-IP section's game calls (SelfTest049d.cs): the game's network manager and a raw LiteNetLib
+// client that knocks on a direct-IP host. Il2Cpp/StDirectIp.Il2Cpp.cs refuses (Game Pass has no direct IP).
 using System;
 using System.Linq;
 using System.Net.Sockets;
@@ -22,11 +22,12 @@ namespace ToolkitSelfTest
         /// <summary>True once a Unity object the test kept is destroyed.</summary>
         internal static bool Destroyed(object o) => o is UnityEngine.Object u && !u;
 
+        /// <summary>True while this machine hosts a direct-IP game (the toolkit's manager in direct mode, serving online).</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static bool Hosting()
         {
             var m = HawkNetworkManager.InstanceExists ? HawkNetworkManager.DefaultInstance : null;
-            return m is LiteNetworkManager && m.IsConnected() && m.IsServer() && !m.IsOffline();
+            return m != null && ModdingToolkit.Testing.KitProbe.DirectIp("direct") == "true" && m.IsConnected() && m.IsServer() && !m.IsOffline();
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -77,19 +78,6 @@ namespace ToolkitSelfTest
 
             [MethodImpl(MethodImplOptions.NoInlining)]
             public void Dispose() => _net.Stop();
-        }
-
-        /// <summary>What Steam does when the player accepts an invite: WobblyNetworkManagerSteam.OnSteamJoinRequested (with an
-        /// empty lobby, which only matters if the toolkit lets it through).</summary>
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static string FakeSteamInvite()
-        {
-            var steam = AccessTools.TypeByName("WobblyNetworkManagerSteam");
-            var m = steam != null ? AccessTools.Method(steam, "OnSteamJoinRequested") : null;
-            if (m == null) return "no WobblyNetworkManagerSteam.OnSteamJoinRequested";
-            var args = m.GetParameters().Select(p => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null).ToArray();
-            m.Invoke(WobblyNetworkManager.Instance, args);
-            return null;
         }
     }
 }

@@ -12,10 +12,11 @@ namespace ModdingToolkit
 {
     /// <summary>
     /// The direct-IP console commands (owner, 2026-12-19): <c>connect &lt;hostname or IP&gt;[:port] [slot]</c> joins a game
-    /// hosted with <c>host [port] [slot]</c>, over the game's hidden direct-IP transport (LiteNetworkManager, UDP). The
-    /// transport is swapped while the game runs, on the main menu (<see cref="DirectIpGame"/>), and swapped back to Steam
-    /// lobbies once the player is on the main menu again after that game. <c>transport</c> shows or swaps it by hand.
-    /// The Steam exe only for now: on the Crossplay exe and Game Pass the commands say so and do nothing.
+    /// hosted with <c>host [port] [slot]</c>, over direct IP (LiteNetLib, UDP). They switch the toolkit's network manager
+    /// (<see cref="TransportProxy"/>, D97) to direct mode on the main menu (<see cref="DirectIpGame"/>), and back to Steam
+    /// lobbies once the player is on the main menu again after that game. <c>transport</c> shows or switches it by hand.
+    /// The Steam exe only for now: on the Crossplay exe and Game Pass, and with [Network] TransportProxy off, the commands
+    /// say why and do nothing.
     /// </summary>
     internal static class DirectIpFeature
     {
@@ -25,15 +26,14 @@ namespace ModdingToolkit
         internal static string Off { get; private set; } = "Direct IP isn't set up (the toolkit's console or network feature is off).";
         /// <summary>Seconds a join waits for the host's answer. The self-test shortens it.</summary>
         internal static float ConnectSeconds = 20f;
-        /// <summary>The last swap's summary, for the log and the self-test.</summary>
+        /// <summary>The last switch's summary, for the log and the self-test.</summary>
         internal static string LastSwap { get; private set; }
         internal static string BusyWith { get; private set; }
-        /// <summary>True when this feature swapped to direct IP for a game and swaps back once the player is on the main menu.</summary>
+        /// <summary>True when this feature switched to direct IP for a game and switches back once the player is on the main menu.</summary>
         internal static bool AutoRevert { get; private set; }
 
         private static ModdingToolkitPlugin plugin;
         private static string notice;          // shown in the feed once a local player is in the world
-        private static bool bindFailed;
         private static bool revertFailed;
 
         internal static void Init(ModdingToolkitPlugin p)
@@ -42,14 +42,9 @@ namespace ModdingToolkit
             ConsoleFeature.Add(p, "connect", "connect <hostname or IP>[:port] [save slot]: joins a game hosted with the host command, over direct IP (UDP, port 27015 when left out); Steam exe only", Connect);
             ConsoleFeature.Add(p, "host", "host [port] [save slot]: hosts your current save over direct IP on that UDP port (27015) for others to connect to; Steam exe only", Host);
             ConsoleFeature.Add(p, "transport", "transport [steam|directip]: shows the game's network transport, or switches it (main menu only)", Transport);
-            // With the toolkit's own network manager on, the live swap would destroy it: the commands move onto it next (D97).
-            if (TransportProxy.Off == null)
-                Off = "Direct IP commands are off while [Network] TransportProxy is on: they move onto the toolkit's network manager in the next toolkit version.";
-            else
-            {
-                try { Off = InstallGame(p); }
-                catch (Exception e) { Off = "Direct IP is off on this game version: " + e.Message; }
-            }
+            try { Off = InstallGame(p); }
+            catch (Exception e) { Off = "Direct IP is off on this game version: " + e.Message; }
+            if (Off == null) TransportProxy.InviteSwitch += OnInviteSwitch;
             if (Off == null) p.StartCoroutine(Watch());
             else ModdingToolkitPlugin.LogSource?.LogInfo("Direct IP commands: " + Off);
         }
@@ -86,18 +81,18 @@ namespace ModdingToolkit
                 if (Off != null) { c.Reply(Off); return; }
                 c.Reply(Safe(DirectIpGame.Describe) ?? "Transport: unknown");
                 if (BusyWith != null) c.Reply("Running: " + BusyWith);
-                else if (AutoRevert && IsLite()) c.Reply("It goes back to Steam lobbies once you're on the main menu again.");
+                else if (AutoRevert && IsDirect()) c.Reply("It goes back to Steam lobbies once you're on the main menu again.");
                 return;
             }
             if (!Ready(c)) return;
-            bool lite = wish == DirectIpArgs.TransportWish.Direct;
-            if (IsLite() == lite) { c.Reply(lite ? "Already on direct IP." : "Already on Steam lobbies."); return; }
+            bool direct = wish == DirectIpArgs.TransportWish.Direct;
+            if (IsDirect() == direct) { c.Reply(direct ? "Already on direct IP." : "Already on Steam lobbies."); return; }
             string why = Safe(DirectIpGame.Settled);
             if (why != null) { c.Error("Only on the main menu, outside a game: " + why + "."); return; }
-            if (!SwapNow(lite, "by the transport command", c.Error)) return;
+            if (!SwitchNow(direct, "by the transport command", c.Error)) return;
             AutoRevert = false;
             revertFailed = false;
-            c.Reply(lite
+            c.Reply(direct
                 ? $"Switched to direct IP. The game's own Host button now hosts over direct IP (UDP {DirectIpArgs.DefaultPort}) and the lobby list stays empty; 'transport steam' switches back."
                 : "Switched to Steam lobbies.");
         }
@@ -106,6 +101,8 @@ namespace ModdingToolkit
         {
             if (Off != null) { c.Error(Off); return false; }
             if (BusyWith != null) { c.Error("Already running: " + BusyWith + ". Wait for it to finish."); return false; }
+            string not = Safe(DirectIpGame.NotOurs);
+            if (not != null) { c.Error("Direct IP isn't available: " + not + "."); return false; }
             return true;
         }
 
@@ -191,7 +188,7 @@ namespace ModdingToolkit
                 DirectIpGame.PlayTutorialOffline();
                 yield break;
             }
-            if (!SwapNow(true, $"to join {host}:{port}", Error)) yield break;
+            if (!SwitchNow(true, $"to join {host}:{port}", Error)) yield break;
             AutoRevert = true;
             Print($"Joining {(isIp ? ip : host + " (" + ip + ")")}:{port} with save slot {s}...");
             DirectIpGame.Join(ip, port);
@@ -229,15 +226,15 @@ namespace ModdingToolkit
             var tutorial = new Box();
             yield return Tutorial(tutorial, ok);
             if (!ok.Value) yield break;
-            if (!SwapNow(true, $"to host on port {port}", Error)) yield break;
+            if (!SwitchNow(true, $"to host on port {port}", Error)) yield break;
             AutoRevert = true;
             Print($"Hosting save slot {s} over direct IP on UDP port {port}{(tutorial.Value ? " (the tutorial)" : "")}...");
-            bindFailed = false;
+            int binds = DirectIpGame.BindFailures();
             DirectIpGame.Host(port, tutorial.Value);
             float start = Time.realtimeSinceStartup;
             while (!DirectIpGame.Hosting() && Time.realtimeSinceStartup - start < 60f)
             {
-                if (bindFailed) { Error($"UDP port {port} couldn't be opened (another program has it?). Try another port: host <port>."); yield break; }
+                if (DirectIpGame.BindFailures() > binds) { Error($"UDP port {port} couldn't be opened (another program has it?). Try another port: host <port>."); yield break; }
                 if (Time.realtimeSinceStartup - start > 2f && !DirectIpGame.InGame()) { Error("Hosting didn't start (see the game's message)."); yield break; }
                 yield return null;
             }
@@ -303,7 +300,7 @@ namespace ModdingToolkit
         // ================================================================== the watcher
 
         /// <summary>
-        /// Swaps back to Steam lobbies once a game this feature started has ended and the main menu has settled (a second
+        /// Switches back to Steam lobbies once a game this feature started has ended and the main menu has settled (a second
         /// with nothing loading), and puts a line in the feed when that game's world is in.
         /// </summary>
         private static IEnumerator Watch()
@@ -320,7 +317,8 @@ namespace ModdingToolkit
                         NotifyFeature.Show(plugin, Net.LocalPlayers[0], ModNotifyPlace.Feed, notice, new ModNotifyOptions { Seconds = 8f });
                         notice = null;
                     }
-                    if (!AutoRevert || revertFailed || !IsLite()) { settledSince = -1f; waitingSince = -1f; continue; }
+                    if (AutoRevert && !IsDirect() && BusyWith == null) AutoRevert = false;   // back already (a Steam invite, or by hand)
+                    if (!AutoRevert || revertFailed || !IsDirect()) { settledSince = -1f; waitingSince = -1f; continue; }
                     string wait = BusyWith != null ? "busy with " + BusyWith : DirectIpGame.Settled();
                     if (wait != null)
                     {
@@ -338,7 +336,7 @@ namespace ModdingToolkit
                     if (Time.realtimeSinceStartup - settledSince < 1f) continue;
                     settledSince = -1f;
                     notice = null;
-                    if (SwapNow(false, "after the direct-IP game", Error)) { AutoRevert = false; Print("Direct IP is over: back on Steam lobbies."); }
+                    if (SwitchNow(false, "after the direct-IP game", Error)) { AutoRevert = false; Print("Direct IP is over: back on Steam lobbies."); }
                     else revertFailed = true;   // logged; 'transport steam' can try again
                 }
                 catch (Exception e)
@@ -351,32 +349,33 @@ namespace ModdingToolkit
 
         // ================================================================== helpers
 
-        private static bool SwapNow(bool toLite, string why, Action<string> error)
+        private static bool SwitchNow(bool direct, string why, Action<string> error)
         {
             string err;
             string report = null;
-            try { err = DirectIpGame.Swap(toLite, why, out report); }
-            catch (Exception e) { err = e.GetType().Name + ": " + e.Message; ModdingToolkitPlugin.LogSource?.LogError("Direct IP: the swap threw: " + e); }
-            if (err != null) { error($"Couldn't switch to {(toLite ? "direct IP" : "Steam lobbies")}: {err}"); return false; }
+            try { err = DirectIpGame.Switch(direct, why, out report); }
+            catch (Exception e) { err = e.GetType().Name + ": " + e.Message; ModdingToolkitPlugin.LogSource?.LogError("Direct IP: the switch threw: " + e); }
+            if (err != null) { error($"Couldn't switch to {(direct ? "direct IP" : "Steam lobbies")}: {err}"); return false; }
             LastSwap = report;
+            ModdingToolkitPlugin.LogSource?.LogInfo("Direct IP: " + report);
             return true;
         }
 
-        internal static bool IsLite()
+        /// <summary>True when the toolkit's network manager is in direct mode.</summary>
+        internal static bool IsDirect()
         {
             if (Off != null) return false;
-            try { return DirectIpGame.IsLite(); }
+            try { return DirectIpGame.IsDirect(); }
             catch { return false; }
         }
 
-        internal static void SteamInviteRefused()
+        /// <summary>A Steam invite took the game back to Steam lobbies (TransportProxy): say so in the console.</summary>
+        private static void OnInviteSwitch(string message)
         {
-            const string msg = "The Steam invite wasn't taken: this game is on direct IP. Leave the direct-IP game (or type 'transport steam' on the main menu), then accept the invite again.";
-            Error(msg);
-            try { DirectIpGame.Prompt("Direct IP is on", msg); } catch { }
+            AutoRevert = false;
+            notice = null;
+            Print(message);
         }
-
-        internal static void BindFailed() => bindFailed = true;
 
         /// <summary>Null when this PC can open the UDP port, else why not.</summary>
         internal static string PortInUse(int port)

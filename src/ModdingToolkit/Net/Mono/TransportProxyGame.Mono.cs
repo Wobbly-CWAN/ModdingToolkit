@@ -106,8 +106,27 @@ namespace ModdingToolkit
             string s = $"type={m.GetType().Name} connected={m.IsConnected()} server={m.IsServer()} offline={m.IsOffline()} objects={objects}";
             if (m is CwanNetworkManager c)
                 s += $" mode={c.Mode} servers={c.ServersCreated} connects={c.PlayersConnected} disconnects={c.PlayersDisconnected} changes={c.ModeChanges}"
-                   + $" port={c.DirectPort} peers={c.DirectPeers} sent={c.DirectPacketsSent} wrongsends={c.WrongConnectionSends}";
+                   + $" port={c.DirectPort} peers={c.DirectPeers} sent={c.DirectPacketsSent} wrongsends={c.WrongConnectionSends} bindfails={c.DirectBindFailures} pending={c.NativePending}";
             return s;
+        }
+
+        /// <summary>For the self-test: what the Steam-invite prefix does (the invite's own flow loads menus and joins a lobby).</summary>
+        internal static string InviteForTest()
+        {
+            if (!(HawkNetworkManager.InstanceExists && HawkNetworkManager.DefaultInstance is CwanNetworkManager c)) return "not the toolkit's manager";
+            c.NativeForInvite();
+            return null;
+        }
+
+        /// <summary>For the self-test: true when the Steam invite's join carries this feature's prefix.</summary>
+        internal static bool InvitePatched()
+        {
+            var t = AccessTools.TypeByName("WobblyNetworkManagerSteam");
+            var m = t != null ? AccessTools.DeclaredMethod(t, "JoinLobby") : null;
+            var info = m != null ? Harmony.GetPatchInfo(m) : null;
+            if (info == null) return false;
+            foreach (var p in info.Prefixes) if (p.owner == HarmonyId) return true;
+            return false;
         }
 
         /// <summary>WobblyNetworkManager's port (its SetPort), for a direct-IP host or join; 0 when unset.</summary>

@@ -12,5 +12,7 @@ namespace ModdingToolkit
         internal static TransportProxy.Mode CurrentMode() => TransportProxy.Mode.Native;
         internal static string SetMode(TransportProxy.Mode mode, string why) => "not on Game Pass";
         internal static string Describe() => "type=none";
+        internal static string InviteForTest() => "not on Game Pass";
+        internal static bool InvitePatched() => false;
     }
 }

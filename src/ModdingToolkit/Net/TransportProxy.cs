@@ -7,8 +7,8 @@ namespace ModdingToolkit
     /// The toolkit's own network manager (D97, design B in the net-proxy design): CwanNetworkManager subclasses the game's
     /// transport and becomes the game's HawkNetworkManager. In native mode every call goes to the game's transport code
     /// (Steam lobbies), so a vanilla session runs vanilla code; in direct mode the same object carries the game over the
-    /// toolkit's own LiteNetLib transport (direct IP). Off by default ([Network] TransportProxy) until it has run in real
-    /// games. The Steam exe only for now: the Crossplay exe and Game Pass keep the game's manager and log why.
+    /// toolkit's own LiteNetLib transport (direct IP). On by default ([Network] TransportProxy, the off switch). The Steam
+    /// exe only for now: the Crossplay exe and Game Pass keep the game's manager and log why.
     /// This class holds no game types: TransportProxyGame (Net/Mono, Net/Il2Cpp) does.
     /// </summary>
     internal static class TransportProxy
@@ -26,9 +26,11 @@ namespace ModdingToolkit
         /// </summary>
         internal static void Init(ModdingToolkitPlugin plugin)
         {
-            option = plugin.Config.Bind("Network", "TransportProxy", false, new ConfigDescription(
-                "Use the toolkit's own network manager, which plays both over Steam lobbies (the game's own code) and over direct IP. " +
-                "Off until it has run in real games; read at start. Steam exe (Wobbly Life.exe) only for now.", null, new HiddenOption()));
+            // On by default (owner, 2026-12-20, D97): the direct-IP commands run on it, and the type can only be set at start.
+            option = plugin.Config.Bind("Network", "TransportProxy", true, new ConfigDescription(
+                "Use the toolkit's own network manager, which plays both over Steam lobbies (the game's own code) and over direct IP " +
+                "(the connect and host console commands). Off: the game's own manager, and no direct IP. Read at start. Steam exe " +
+                "(Wobbly Life.exe) only for now.", null, new HiddenOption()));
             if (!option.Value) { Off = "off ([Network] TransportProxy = false)"; return; }
             try { Off = InstallGame(); }
             catch (Exception e) { Off = "failed: " + e.GetType().Name + ": " + e.Message; }
@@ -64,6 +66,22 @@ namespace ModdingToolkit
             try { return TransportProxyGame.Describe(); }
             catch (Exception e) { return "error=" + e.GetType().Name; }
         }
+
+        /// <summary>A Steam invite switched (or will switch) the manager back to Steam lobbies: the message for the player.</summary>
+        internal static event Action<string> InviteSwitch;
+
+        internal static void Invite(string message)
+        {
+            Log(message);
+            try { InviteSwitch?.Invoke(message); }
+            catch (Exception e) { LogError("the invite message failed: " + e); }
+        }
+
+        /// <summary>For the self-test: what the Steam-invite prefix does. Null when done, else why not.</summary>
+        internal static string InviteForTest() => Off != null ? Off : TransportProxyGame.InviteForTest();
+
+        /// <summary>For the self-test: the Steam invite's join is patched.</summary>
+        internal static bool InvitePatched() => Off == null && Safe(TransportProxyGame.InvitePatched);
 
         private static bool Safe(Func<bool> f)
         {

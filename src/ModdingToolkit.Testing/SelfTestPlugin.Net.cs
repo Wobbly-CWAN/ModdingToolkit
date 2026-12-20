@@ -731,7 +731,7 @@ namespace ModdingToolkit.Testing
             {
                 string off = KitProbe.DirectIp("off");
                 Check("console: the toolkit's direct-IP commands work here", off.Length == 0, off);
-                Check("console: the game starts on Steam lobbies", !DirectIp.IsLite(), DirectIp.TransportName());
+                Check("console: the game starts on Steam lobbies", KitProbe.DirectIp("direct") == "false", DirectIp.TransportName() + " " + KitProbe.NetProxy("mode"));
                 if (off.Length > 0) { Finish(); yield break; }
             }
             else
@@ -780,7 +780,8 @@ namespace ModdingToolkit.Testing
 
         /// <summary>
         /// Enters the session through the toolkit's console commands (NetTransport = console): the game is on Steam lobbies,
-        /// "host" or "connect" switches it to direct IP live, and the slot's tutorial question gets No as a player would.
+        /// "host" or "connect" switches the toolkit's network manager to direct IP, and the slot's tutorial question gets No as a
+        /// player would.
         /// </summary>
         private IEnumerator ConsoleEnter(bool host, int slot)
         {
@@ -791,10 +792,10 @@ namespace ModdingToolkit.Testing
             var o = new Outcome();
             yield return UntilInWorld(host ? 180f : 300f, o);
             Check(host ? "host: the island and a local character load, online, after 'host'" : "client: 'connect' joins the host and the island and a local character load", o.Ok, o.Detail ?? $"{o.Seconds:F0} s");
-            if (!o.Ok) { Info("direct IP: " + KitProbe.DirectIp("state") + "; last swap: " + KitProbe.DirectIp("swap")); yield break; }
-            Check("console: the transport is LiteNetworkManager, switched live", DirectIp.IsLite(), DirectIp.TransportName());
+            if (!o.Ok) { Info("direct IP: " + KitProbe.DirectIp("state") + "; last switch: " + KitProbe.DirectIp("swap")); yield break; }
+            Check("console: the toolkit's network manager is in direct mode, switched on the menu", KitProbe.DirectIp("direct") == "true", DirectIp.TransportName() + " " + KitProbe.NetProxy("mode"));
             Check("console: the game's manager is still the Steam exe's WobblyNetworkManagerSteam", DirectIp.ManagerName() == "WobblyNetworkManagerSteam", DirectIp.ManagerName());
-            Info("direct IP: " + KitProbe.DirectIp("state") + "; last swap: " + KitProbe.DirectIp("swap"));
+            Info("direct IP: " + KitProbe.DirectIp("state") + "; last switch: " + KitProbe.DirectIp("swap"));
             yield return Until(() => DocksLoaded, 30f);
             yield return Wait(10f);
             yield return SkipDialogs();
@@ -1006,7 +1007,7 @@ namespace ModdingToolkit.Testing
             {
                 // The toolkit went back to Steam lobbies on the menu; connect switches again.
                 var back = new Outcome();
-                yield return Until(() => !DirectIp.IsLite(), 30f, back);
+                yield return Until(() => KitProbe.DirectIp("direct") == "false", 30f, back);
                 Check("client rejoin: back on Steam lobbies on the main menu", back.Ok, $"{DirectIp.TransportName()} after {back.Seconds:F0} s");
                 ConsoleFeature.RunTyped($"connect {NetHostIp.Value}:{NetPort.Value} {SaveSlot.Value}");
             }

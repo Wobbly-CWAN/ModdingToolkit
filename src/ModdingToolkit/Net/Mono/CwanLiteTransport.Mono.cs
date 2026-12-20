@@ -1,6 +1,6 @@
 // Steam build: the toolkit's direct-IP transport, over the game's own LiteNetLib (HawkNetworkingPlugins). Modelled on the
 // game's HawkNetworking.LiteNetworkManager and the same on the wire (key, delivery methods, LiteConnection), so a player
-// on the game's Lite transport (the live swap, the self-test's NetRole runs) and one on this can play together.
+// on the game's Lite transport (the self-test's NetRole runs, toolkit 0.4.9's live swap) and one on this can play together.
 using System;
 using System.Net;
 using System.Net.Sockets;
@@ -66,7 +66,7 @@ namespace ModdingToolkit
             else
             {
                 // The game's Lite transport keeps its socket here, so the game thinks it's still connected and never hosts
-                // again (the live swap patches that): this one closes it before the game hears of the failure.
+                // again (toolkit 0.4.9 patched that): this one closes it before the game hears of the failure.
                 TransportProxy.LogWarn($"UDP port {port} couldn't be opened for a direct-IP host");
                 Stop();
                 host.ServerBindFailed();

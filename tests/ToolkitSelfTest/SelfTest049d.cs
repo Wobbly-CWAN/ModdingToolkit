@@ -1,7 +1,8 @@
-// ToolkitSelfTest: the direct-IP console commands (toolkit 0.4.9): connect, host and transport. What one PC can check: the
-// commands are there, their refusals, the live swap of the game's transport on the main menu (Steam lobbies to
-// LiteNetworkManager and back, with the game's state carried over), a join that gets no answer, and a host on a free UDP
-// port that a bare LiteNetLib client can connect to. Joining a real host is the two-PC run (tools/selftest/run
+// ToolkitSelfTest: the direct-IP console commands (toolkit 0.4.9, on the toolkit's network manager since 0.5.0): connect,
+// host and transport. What one PC can check: the commands are there, their refusals, the switch of the toolkit's network
+// manager on the main menu (Steam lobbies to direct mode and back; the same manager, the game's wiring untouched), a Steam
+// invite taking it back to Steam lobbies, a join that gets no answer, and a host on a free UDP port that a bare LiteNetLib
+// client can connect to. Joining a real host is the two-PC run (tools/selftest/run
 // tests/TwoPcTest --transport console). The Crossplay exe and Game Pass only check that the commands refuse.
 using System;
 using System.Collections;
@@ -27,7 +28,7 @@ namespace ToolkitSelfTest
             DebugLogConsole.ExecuteCommand(line);
         }
 
-        /// <summary>"LiteNetworkManager prefabs=12+12 subscribers=30 ..." as a dictionary (the type under "type").</summary>
+        /// <summary>"CwanNetworkManager mode=Native prefabs=12+12 subscribers=30 ..." as a dictionary (the type under "type").</summary>
         private static Dictionary<string, string> DipState()
         {
             var d = new Dictionary<string, string>();
@@ -80,10 +81,11 @@ namespace ToolkitSelfTest
                 Check("direct IP: nothing started", KitProbe.DirectIp("busy").Length == 0 && KitProbe.DirectIp("lite") == "false");
                 yield break;
             }
-            if (KitProbe.NetProxy("off").Length == 0)
+            string proxyOff = KitProbe.NetProxy("off");
+            if (proxyOff.Length > 0)
             {
-                // [Network] TransportProxy on (0.5.0 net proxy): the live swap stands down until the commands move onto it.
-                Check("direct IP: with the toolkit's network manager on, the commands are off and say why", off.Contains("TransportProxy"), off);
+                // [Network] TransportProxy = false: no toolkit network manager, so no direct IP.
+                Check("direct IP: with the toolkit's network manager off, the commands are off and say why", off.Contains("network manager") && off.Contains(proxyOff), off);
                 yield break;
             }
             Check("direct IP: on the Steam exe the commands work", off.Length == 0, off);
@@ -92,7 +94,7 @@ namespace ToolkitSelfTest
             Check("direct IP: the main menu is settled (nothing loading, no game)", KitProbe.DirectIp("settled").Length == 0, KitProbe.DirectIp("settled"));
             var s0 = DipState();
             Info("direct IP: at start " + KitProbe.DirectIp("state"));
-            Check("direct IP: the game starts on Steam lobbies (SteamP2PNetworkManager)", Get(s0, "type") == "SteamP2PNetworkManager" && KitProbe.DirectIp("lite") == "false", Get(s0, "type"));
+            Check("direct IP: the game starts on Steam lobbies (the toolkit's manager, native mode)", Get(s0, "type") == "CwanNetworkManager" && Get(s0, "mode") == "Native" && KitProbe.DirectIp("lite") == "false", KitProbe.DirectIp("state"));
             string steamName = StDirectIp.MyName();
 
             // ---- refusals: nothing swaps, nothing starts ----
@@ -115,66 +117,60 @@ namespace ToolkitSelfTest
                 string said = DipSince(m);
                 Check($"direct IP: '{line}' is refused with a reason and its use line", said.Contains("ERROR:") && said.Contains(expect), said);
             }
-            Check("direct IP: after the refusals nothing runs and the transport is still Steam lobbies", KitProbe.DirectIp("busy").Length == 0 && KitProbe.DirectIp("lite") == "false");
+            Check("direct IP: after the refusals nothing runs and the manager is still on Steam lobbies", KitProbe.DirectIp("busy").Length == 0 && KitProbe.DirectIp("lite") == "false");
             {
                 int m = DipMark;
                 DipRun("connect nosuchhost.invalid:27015");
                 yield return WaitFor(() => KitProbe.DirectIp("busy").Length == 0, 15f);
                 string said = DipSince(m);
-                Check("direct IP: a name that doesn't resolve is refused after the lookup, without a swap", said.Contains("Couldn't find nosuchhost.invalid") && KitProbe.DirectIp("lite") == "false", said);
+                Check("direct IP: a name that doesn't resolve is refused after the lookup, without a switch", said.Contains("Couldn't find nosuchhost.invalid") && KitProbe.DirectIp("lite") == "false", said);
             }
 
-            // ---- the live swap, by hand ----
-            var steamMgr = StDirectIp.Transport();
+            // ---- the switch, by hand ----
+            var mgr = StDirectIp.Transport();
             {
                 int m = DipMark;
                 DipRun("transport directip");
                 yield return Frames(3);
-                Info("direct IP: swap: " + KitProbe.DirectIp("swap"));
+                Info("direct IP: switch: " + KitProbe.DirectIp("swap"));
                 var s1 = DipState();
-                Check("direct IP: 'transport directip' makes the transport LiteNetworkManager", Get(s1, "type") == "LiteNetworkManager" && KitProbe.DirectIp("lite") == "true", KitProbe.DirectIp("state") + " | " + DipSince(m));
-                Check("direct IP: the Steam transport is destroyed and only one manager is left", StDirectIp.Destroyed(steamMgr) && Get(s1, "managers") == "1", Get(s1, "managers"));
-                Check("direct IP: the registered network prefabs came over", Get(s1, "prefabs") == Get(s0, "prefabs"), $"{Get(s0, "prefabs")} -> {Get(s1, "prefabs")}");
-                Check("direct IP: the event subscribers came over", Get(s1, "subscribers") == Get(s0, "subscribers"), $"{Get(s0, "subscribers")} -> {Get(s1, "subscribers")}");
-                Check("direct IP: WobblyNetworkManager and GameInstance hold the new transport", Get(s1, "wobbly") == "True" && Get(s1, "gameinstance") == "True", KitProbe.DirectIp("state"));
+                Check("direct IP: 'transport directip' puts the toolkit's manager in direct mode", Get(s1, "type") == "CwanNetworkManager" && Get(s1, "mode") == "Direct" && KitProbe.DirectIp("lite") == "true", KitProbe.DirectIp("state") + " | " + DipSince(m));
+                Check("direct IP: the same manager object, still the only one", ReferenceEquals(StDirectIp.Transport(), mgr) && Get(s1, "managers") == "1", Get(s1, "managers"));
+                Check("direct IP: the registered network prefabs and event subscribers are untouched", Get(s1, "prefabs") == Get(s0, "prefabs") && Get(s1, "subscribers") == Get(s0, "subscribers"), $"{KitProbe.DirectIp("state")} (at start {Get(s0, "prefabs")}, {Get(s0, "subscribers")})");
+                Check("direct IP: WobblyNetworkManager and GameInstance hold the manager", Get(s1, "wobbly") == "True" && Get(s1, "gameinstance") == "True", KitProbe.DirectIp("state"));
                 Check("direct IP: the game's manager is still WobblyNetworkManagerSteam", Get(s1, "wobblytype") == "WobblyNetworkManagerSteam", Get(s1, "wobblytype"));
-                Check("direct IP: the player's name over direct IP is the Steam name, not \"Developer\"", StDirectIp.MyName() == steamName && steamName != "Developer", $"{StDirectIp.MyName()} (Steam: {steamName})");
+                Check("direct IP: the player's name in direct mode is the Steam name, not \"Developer\"", StDirectIp.MyName() == steamName && steamName != "Developer", $"{StDirectIp.MyName()} (Steam: {steamName})");
                 Check("direct IP: a manual switch doesn't switch back by itself", KitProbe.DirectIp("autorevert") == "false");
                 int m2 = DipMark;
                 DipRun("transport");
                 yield return Frames(2);
-                Check("direct IP: 'transport' says direct IP", DipSince(m2).Contains("direct IP (LiteNetworkManager"), DipSince(m2));
+                Check("direct IP: 'transport' says direct IP", DipSince(m2).Contains("Transport: direct IP"), DipSince(m2));
                 int m3 = DipMark;
                 DipRun("transport directip");
                 yield return Frames(2);
                 Check("direct IP: switching to what's on already says so", DipSince(m3).Contains("Already on direct IP"), DipSince(m3));
             }
 
-            // ---- a Steam invite while on direct IP is refused, not crashed ----
             {
-                int m = DipMark;
-                string why = null;
-                try { why = StDirectIp.FakeSteamInvite(); } catch (Exception ex) { why = ex.GetBaseException().GetType().Name + ": " + ex.GetBaseException().Message; }
-                yield return Frames(3);
-                string said = DipSince(m);
-                Check("direct IP: a Steam invite while on direct IP is refused with a message", why == null && said.Contains("Steam invite wasn't taken"), why ?? said);
-                string prompt = MenuPromptText();
-                Check("direct IP: and a prompt tells the player", prompt != null && prompt.Contains("Direct IP is on"), prompt ?? "no prompt");
-                ClickMenuPrompt(0);
-                yield return Wait(0.5f);
-                Check("direct IP: still on direct IP, nothing joining", KitProbe.DirectIp("lite") == "true" && KitProbe.DirectIp("settled").Length == 0, KitProbe.DirectIp("settled"));
-            }
-
-            {
-                var lite = StDirectIp.Transport();
                 int m = DipMark;
                 DipRun("transport steam");
                 yield return Frames(3);
                 var s2 = DipState();
-                Check("direct IP: 'transport steam' brings back SteamP2PNetworkManager", Get(s2, "type") == "SteamP2PNetworkManager" && KitProbe.DirectIp("lite") == "false", KitProbe.DirectIp("state") + " | " + DipSince(m));
-                Check("direct IP: the direct-IP transport is destroyed, one manager left", StDirectIp.Destroyed(lite) && Get(s2, "managers") == "1", Get(s2, "managers"));
-                Check("direct IP: prefabs and subscribers are as at the start", Get(s2, "prefabs") == Get(s0, "prefabs") && Get(s2, "subscribers") == Get(s0, "subscribers"), KitProbe.DirectIp("state"));
-                Check("direct IP: WobblyNetworkManager and GameInstance hold the Steam transport again", Get(s2, "wobbly") == "True" && Get(s2, "gameinstance") == "True", KitProbe.DirectIp("state"));
+                Check("direct IP: 'transport steam' puts it back in native mode (Steam lobbies)", Get(s2, "mode") == "Native" && KitProbe.DirectIp("lite") == "false", KitProbe.DirectIp("state") + " | " + DipSince(m));
+                Check("direct IP: the same manager, prefabs and subscribers as at the start", ReferenceEquals(StDirectIp.Transport(), mgr) && Get(s2, "managers") == "1" && Get(s2, "prefabs") == Get(s0, "prefabs") && Get(s2, "subscribers") == Get(s0, "subscribers"), KitProbe.DirectIp("state"));
+            }
+
+            // ---- a Steam invite while on direct IP goes back to Steam lobbies (the invite's join needs them) ----
+            {
+                Check("direct IP: the Steam invite's join carries the toolkit's prefix", KitProbe.NetProxyInvitePatched);
+                DipRun("transport directip");
+                yield return Frames(3);
+                int m = DipMark;
+                string why = KitProbe.NetProxyInvite();   // what the prefix does; the invite itself would load menus and join a lobby
+                yield return Frames(3);
+                string said = DipSince(m);
+                Check("direct IP: a Steam invite on the main menu switches back to Steam lobbies at once, and says so", why == null && KitProbe.DirectIp("lite") == "false" && said.Contains("Steam invite"), (why ?? "") + " | " + KitProbe.DirectIp("state") + " | " + said);
+                Check("direct IP: no prompt (nothing was refused)", MenuPromptText() == null, MenuPromptText());
             }
 
             // ---- connect to a port nobody hosts on: a clean failure, then back to Steam ----
@@ -232,6 +228,12 @@ namespace ToolkitSelfTest
                     }
                     yield return Wait(2f);
                     Check("direct IP: the host is still hosting after the bare client left", StDirectIp.Hosting());
+                    // A Steam invite now: the game keeps going on direct IP; the switch back waits for it to end.
+                    int mi = DipMark;
+                    string why = KitProbe.NetProxyInvite();
+                    yield return Frames(3);
+                    Check("direct IP: a Steam invite while hosting leaves this game on direct IP and says it ends first", why == null && KitProbe.DirectIp("lite") == "true"
+                        && KitProbe.NetProxy("state").Contains("pending=True") && DipSince(mi).Contains("Steam invite"), (why ?? "") + " | " + KitProbe.NetProxy("state") + " | " + DipSince(mi));
                 }
                 yield return SkipDialogs();
                 yield return Shot("direct-ip-host");
@@ -239,14 +241,14 @@ namespace ToolkitSelfTest
                 var back = new Outcome();
                 yield return Until(() => OnMainMenu && KitProbe.DirectIp("lite") == "false" && KitProbe.DirectIp("settled").Length == 0, 180f, back);
                 var s3 = DipState();
-                Check("direct IP: after leaving the hosted game the transport is back on Steam lobbies", back.Ok && Get(s3, "type") == "SteamP2PNetworkManager", $"{KitProbe.DirectIp("state")} after {back.Seconds:F0} s; busy '{KitProbe.DirectIp("busy")}', autorevert {KitProbe.DirectIp("autorevert")}, settled '{KitProbe.DirectIp("settled")}', main menu {OnMainMenu}");
-                Check("direct IP: back on Steam: prefabs, subscribers and holders as at the start", Get(s3, "type") == "SteamP2PNetworkManager" && Get(s3, "prefabs") == Get(s0, "prefabs") && Get(s3, "subscribers") == Get(s0, "subscribers")
+                Check("direct IP: after leaving the hosted game the manager is back on Steam lobbies", back.Ok && Get(s3, "mode") == "Native" && !KitProbe.NetProxy("state").Contains("pending=True"), $"{KitProbe.DirectIp("state")} after {back.Seconds:F0} s; busy '{KitProbe.DirectIp("busy")}', autorevert {KitProbe.DirectIp("autorevert")}, settled '{KitProbe.DirectIp("settled")}', main menu {OnMainMenu}");
+                Check("direct IP: back on Steam: prefabs, subscribers and holders as at the start", ReferenceEquals(StDirectIp.Transport(), mgr) && Get(s3, "prefabs") == Get(s0, "prefabs") && Get(s3, "subscribers") == Get(s0, "subscribers")
                     && Get(s3, "wobbly") == "True" && Get(s3, "gameinstance") == "True" && Get(s3, "managers") == "1", KitProbe.DirectIp("state"));
                 Check("direct IP: the port is free again", !StDirectIp.PortTaken(port));
                 Check("direct IP: the player's name is the Steam name again", StDirectIp.MyName() == steamName, StDirectIp.MyName());
             }
             string errors = string.Join("\n", _dipLog.Where(l => l.Contains("Exception") && !l.Contains("ThreadAbortException")).Take(5));
-            Check("direct IP: no exceptions in the log during the section (the old transport's worker thread abort aside)", errors.Length == 0, errors);
+            Check("direct IP: no exceptions in the log during the section", errors.Length == 0, errors);
         }
     }
 }

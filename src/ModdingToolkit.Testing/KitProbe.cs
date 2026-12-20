@@ -104,7 +104,7 @@ namespace ModdingToolkit.Testing
         /// <summary>
         /// The direct-IP console commands (toolkit 0.4.9): "off" why they refuse here (empty when they work), "lite" true while
         /// the transport is direct IP, "busy" the command running (empty when none), "autorevert" true while the toolkit will
-        /// switch back to Steam lobbies on the main menu, "swap" the last swap's summary, "settled" why the transport can't be swapped now (empty when it can), "state" the transport now (its type,
+        /// switch back to Steam lobbies on the main menu, "swap" the last switch's summary, "settled" why the transport can't be switched now (empty when it can), "state" the transport now (its type,
         /// prefab and event-subscriber counts, whether WobblyNetworkManager and GameInstance hold it, how many exist).
         /// </summary>
         public static string DirectIp(string what)
@@ -112,7 +112,7 @@ namespace ModdingToolkit.Testing
             switch (what)
             {
                 case "off": return DirectIpFeature.Off ?? "";
-                case "lite": return DirectIpFeature.IsLite() ? "true" : "false";
+                case "lite": case "direct": return DirectIpFeature.IsDirect() ? "true" : "false";   // "lite": its name before 0.5.0
                 case "busy": return DirectIpFeature.BusyWith ?? "";
                 case "autorevert": return DirectIpFeature.AutoRevert ? "true" : "false";
                 case "swap": return DirectIpFeature.LastSwap ?? "";
@@ -136,6 +136,13 @@ namespace ModdingToolkit.Testing
                 default: return "unknown: " + what;
             }
         }
+
+        /// <summary>Does what the Steam invite's join does to the toolkit's network manager (back to Steam lobbies, at once on the
+        /// menu or after the direct-IP game ends). Null when done, else why not.</summary>
+        public static string NetProxyInvite() => TransportProxy.InviteForTest();
+
+        /// <summary>True when the Steam invite's join carries the toolkit's network-manager prefix.</summary>
+        public static bool NetProxyInvitePatched => TransportProxy.InvitePatched();
 
         /// <summary>Switches the toolkit's network manager to direct IP (true) or Steam lobbies. Null when done, else why not.</summary>
         public static string NetProxyDirect(bool direct)

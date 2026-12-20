@@ -1,5 +1,5 @@
-// ToolkitSelfTest: the toolkit's own network manager (D97, [Network] TransportProxy; the net-proxy design's "first proof
-// run"). With the proxy on (--guest-cfg 'cwan.moddingtoolkit|[Network]\nTransportProxy = true'):
+// ToolkitSelfTest: the toolkit's own network manager (D97, [Network] TransportProxy, on by default; the net-proxy design's
+// "first proof run"). With the proxy on:
 //   1. on the main menu the game's manager is CwanNetworkManager, in native mode;
 //   2. an offline world and back, with the network object count of a vanilla run ([SelfTest] NetProxyObjects, from a run
 //      with the proxy off, which logs it);
@@ -7,7 +7,8 @@
 //   4. direct mode and a host over direct IP: a bare LiteNetLib client gets the server information (16) and the join check
 //      (0), answers it wrongly and gets the reject (1) and a disconnect, with no Steam code on the Lite connection;
 //   5. back to native mode and a second Steam host.
-// With the proxy off the same section checks that nothing changed (the game's SteamP2PNetworkManager); with
+// With the proxy off (--guest-cfg 'cwan.moddingtoolkit|[Network]\nTransportProxy = false') the same section checks that
+// the game keeps its own SteamP2PNetworkManager; with
 // [SelfTest] NetProxyVanilla = true it also runs steps 2 and 3 on the game's own manager and logs the baseline count. The Crossplay exe and Game Pass only check that the proxy stays off and says why.
 using System;
 using System.Collections;
@@ -73,11 +74,11 @@ namespace ToolkitSelfTest
                 Check("net proxy 1: the game's network manager is the toolkit's CwanNetworkManager", Get(s, "type") == "CwanNetworkManager", KitProbe.NetProxy("state"));
                 Check("net proxy 1: it starts in native mode (Steam lobbies)", KitProbe.NetProxy("mode") == "Native", KitProbe.NetProxy("mode"));
                 string dip = KitProbe.DirectIp("off");
-                Check("net proxy 1: the live-swap direct-IP commands are off while the proxy is on, saying why", dip.Contains("TransportProxy"), dip);
+                Check("net proxy 1: the direct-IP commands run on it", dip.Length == 0, dip);
             }
             else
             {
-                Check("net proxy: off by default, saying so", off.Contains("TransportProxy = false"), off);
+                Check("net proxy: off by the setting, saying so", off.Contains("TransportProxy = false"), off);
                 Check("net proxy: off leaves the game's own SteamP2PNetworkManager", Get(NpState(), "type") == "SteamP2PNetworkManager", KitProbe.NetProxy("state"));
                 if (!vanilla.Value) yield break;
             }
