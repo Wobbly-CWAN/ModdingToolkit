@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.8 (2026-12-20)
 
 Builds for Game Pass as well as Steam, `ModRpc`, and `ModInterop`'s helpers for code that runs on both. Additions only: nothing a mod built on 0.4.7 uses changed.
 
