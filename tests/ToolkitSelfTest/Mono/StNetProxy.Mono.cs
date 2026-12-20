@@ -45,6 +45,24 @@ namespace ToolkitSelfTest
             m.onServerCreated = (Action<bool>)Delegate.Remove(m.onServerCreated, a);
         }
 
+        /// <summary>
+        /// What HostTools' live cap does (it writes every maxPlayers field of the manager's type chain): sets the Steam
+        /// transport's maxPlayers to <paramref name="cap"/>, reads GetMaxPlayerCount, and puts the old value back. The count read.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static int CapThroughSteamField(int cap)
+        {
+            var m = HawkNetworkManager.DefaultInstance;
+            var f = Traverse.Create(m).Field("maxPlayers");
+            int old = f.GetValue<int>();
+            f.SetValue(cap);
+            try { return m.GetMaxPlayerCount(); }
+            finally { f.SetValue(old); }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static int MaxPlayers() => HawkNetworkManager.DefaultInstance.GetMaxPlayerCount();
+
         /// <summary>True when the manager's Steam lobby is a real one (SteamP2PNetworkManager.GetLobby().Id.IsValid).</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static bool LobbyValid()

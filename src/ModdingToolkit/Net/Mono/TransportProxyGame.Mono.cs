@@ -24,6 +24,9 @@ namespace ModdingToolkit
 
         private static FieldInfo wobblyPort, wobblyIp;
 
+        /// <summary>SteamP2PNetworkManager.maxPlayers: the cap its GetMaxPlayerCount returns. Direct mode hosts with it too.</summary>
+        internal static AccessTools.FieldRef<SteamP2PNetworkManager, int> SteamMaxPlayers;
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static string Install()
         {
@@ -41,6 +44,9 @@ namespace ModdingToolkit
 
             string missing = HawkBase.Bind() ?? Overridden();
             if (missing != null) return "this game has no " + missing;
+            if (AccessTools.DeclaredField(typeof(SteamP2PNetworkManager), "maxPlayers")?.FieldType != typeof(int))
+                return "this game has no int SteamP2PNetworkManager.maxPlayers";
+            SteamMaxPlayers = AccessTools.FieldRefAccess<SteamP2PNetworkManager, int>("maxPlayers");
             var wobbly = typeof(WobblyNetworkManager);
             wobblyPort = AccessTools.Field(wobbly, "port");
             wobblyIp = AccessTools.Field(wobbly, "ipAddress");

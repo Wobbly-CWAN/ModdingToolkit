@@ -137,6 +137,11 @@ namespace ToolkitSelfTest
                 Check("net proxy 4: the direct-IP world loads with the host's character", world.Ok, world.Detail ?? $"{world.Seconds:F0} s");
                 Check("net proxy 4: the player's name over direct IP is the Steam name", StDirectIp.MyName() == steamName && steamName != "Developer", $"{StDirectIp.MyName()} (Steam: {steamName})");
                 int conns0 = StDirectIp.Connections();
+                {
+                    int max = StNetProxy.MaxPlayers(), probe = max + 3;
+                    int got = StNetProxy.CapThroughSteamField(probe);
+                    Check("net proxy 4: a cap written to the Steam transport's maxPlayers applies over direct IP (HostTools' live cap)", max > 0 && got == probe && StNetProxy.MaxPlayers() == max, $"cap {max}, wrote {probe}, read {got}, after {StNetProxy.MaxPlayers()}");
+                }
 
                 if (hosting.Ok)
                 {

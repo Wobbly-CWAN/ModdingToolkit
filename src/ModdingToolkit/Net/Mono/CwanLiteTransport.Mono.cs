@@ -46,14 +46,12 @@ namespace ModdingToolkit
 
         internal bool Active => socket != null;
         internal bool IsServer { get; private set; }
-        internal int MaxPlayers { get; private set; }
         internal int Port { get; private set; }
         internal int PeerCount => socket?.PeersCount ?? 0;
 
-        internal void Host(int maxPlayers, int port)
+        internal void Host(int port)
         {
             if (socket != null) return;
-            MaxPlayers = maxPlayers;
             socket = new NetManager(Listener(true)) { AutoRecycle = true };
             if (socket.Start(port))
             {

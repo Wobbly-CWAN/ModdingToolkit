@@ -88,8 +88,11 @@ namespace ModdingToolkit
         public override void HostServer(int maxPlayers)
         {
             if (!Direct) { base.HostServer(maxPlayers); return; }
+            // The cap goes in the Steam transport's own field, which its GetMaxPlayerCount reads in both modes: a mod that
+            // changes the cap of a running game there (HostTools' live cap) works over direct IP too.
+            TransportProxyGame.SteamMaxPlayers(this) = maxPlayers;
             int port = TransportProxyGame.Port();
-            lite.Host(maxPlayers, port > 0 ? port : DirectIpArgs.DefaultPort);
+            lite.Host(port > 0 ? port : DirectIpArgs.DefaultPort);
         }
 
         public override void JoinServer()
@@ -131,8 +134,6 @@ namespace ModdingToolkit
 
         /// <summary>The Steam name in both modes (the game's own Lite transport says "Developer").</summary>
         public override string GetMyPlayerName() => base.GetMyPlayerName();
-
-        public override int GetMaxPlayerCount() => Direct ? lite.MaxPlayers : base.GetMaxPlayerCount();
 
         public override void RequestLobbies(params string[] filters)
         {

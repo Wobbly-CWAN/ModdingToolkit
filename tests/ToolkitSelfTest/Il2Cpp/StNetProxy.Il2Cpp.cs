@@ -12,6 +12,8 @@ namespace ToolkitSelfTest
         internal static void WatchServerCreated(Action<bool> a) { }
         internal static void UnwatchServerCreated(Action<bool> a) { }
         internal static bool LobbyValid() => false;
+        internal static int CapThroughSteamField(int cap) => -1;
+        internal static int MaxPlayers() => -1;
         internal sealed class AuthKnock : IDisposable
         {
             internal int Connected = 0, Disconnected = 0, Packets = 0;
