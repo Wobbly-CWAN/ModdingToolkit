@@ -289,7 +289,25 @@ namespace ToolkitSelfTest
                 yield return Capture(t => shot = t);
                 var m1b = MeanColor(shot, c1.Camera.rect);
                 UnityEngine.Object.Destroy(shot);
-                Check("postfx: SetWeight 0 on that camera removes the tint there", ((PostProcessVolume)v1).weight == 0f && (m1b.g > 0.1f || m1b.b > 0.1f), $"player 2 view {m1b}");
+                var pv1 = (PostProcessVolume)v1;
+                string early = $"after 5 frames {m1b}";
+                if (!(m1b.g > 0.1f || m1b.b > 0.1f))
+                {
+                    // A second look a second later: a slow update, or the tint really stays.
+                    yield return new WaitForSecondsRealtime(1f);
+                    yield return Capture(t => shot = t);
+                    m1b = MeanColor(shot, c1.Camera.rect);
+                    UnityEngine.Object.Destroy(shot);
+                    early += $", after 1 s more {m1b}";
+                    foreach (var cam in Camera.allCameras)
+                    {
+                        var ppl = cam.GetComponent<PostProcessLayer>();
+                        Info($"postfx: camera {cam.name} (id {cam.GetInstanceID()}, parent {(cam.transform.parent ? cam.transform.parent.name : "-")}): rect {cam.rect}, depth {cam.depth}, target {(cam.targetTexture ? cam.targetTexture.name : "screen")}, " +
+                             $"layer {(ppl ? (ppl.enabled ? "on" : "off") + " volumeLayer " + ppl.volumeLayer.value : "none")}, ModCamera {ModCameras.All.FirstOrDefault(m => m.Camera == cam)?.LocalPlayerId.ToString() ?? "-"}, c1 {cam == c1.Camera}");
+                    }
+                }
+                Check("postfx: SetWeight 0 on that camera removes the tint there", pv1.weight == 0f && (m1b.g > 0.1f || m1b.b > 0.1f),
+                    $"player 2 view {early}; weight {pv1.weight}, enabled {pv1.enabled}, layer {LayerMask.LayerToName(pv1.gameObject.layer)}, volumes on that layer: {string.Join(" | ", UnityEngine.Object.FindObjectsOfType<PostProcessVolume>().Where(x => x.gameObject.layer == pv1.gameObject.layer && x.isActiveAndEnabled).Select(x => $"{x.name} (parent {(x.transform.parent ? x.transform.parent.name : "-")}, profile {(x.sharedProfile ? x.sharedProfile.name : "-")}{(x.sharedProfile == red ? " =red" : "")}, weight {x.weight}, global {x.isGlobal}, priority {x.priority}, ours {x == pv1})"))}");
 
                 // The leave.
                 ev.Clear();
