@@ -309,6 +309,17 @@ namespace ToolkitSelfTest
                 Check("postfx: SetWeight 0 on that camera removes the tint there", pv1.weight == 0f && (m1b.g > 0.1f || m1b.b > 0.1f),
                     $"player 2 view {early}; weight {pv1.weight}, enabled {pv1.enabled}, layer {LayerMask.LayerToName(pv1.gameObject.layer)}, volumes on that layer: {string.Join(" | ", UnityEngine.Object.FindObjectsOfType<PostProcessVolume>().Where(x => x.gameObject.layer == pv1.gameObject.layer && x.isActiveAndEnabled).Select(x => $"{x.name} (parent {(x.transform.parent ? x.transform.parent.name : "-")}, profile {(x.sharedProfile ? x.sharedProfile.name : "-")}{(x.sharedProfile == red ? " =red" : "")}, weight {x.weight}, global {x.isGlobal}, priority {x.priority}, ours {x == pv1})"))}");
 
+                // Half weight tints part of the way and stays there. On 1.0.0.3 and 0.9.6.5 the game's post-processing blends
+                // again from its last result once a second unless the layer is marked dirty, so it crept to full red.
+                vol.SetWeight(c1, 0.5f);
+                yield return new WaitForSecondsRealtime(3f);
+                yield return Capture(t => shot = t);
+                var mHalf = MeanColor(shot, c1.Camera.rect);
+                UnityEngine.Object.Destroy(shot);
+                float gb0 = m1b.g + m1b.b, gbHalf = mHalf.g + mHalf.b;
+                Check("postfx: SetWeight 0.5 tints part of the way, and stays there", gbHalf > 0.35f * gb0 && gbHalf < 0.92f * gb0,
+                    $"player 2 view at weight 0 {m1b}, at 0.5 after 3 s {mHalf}");
+
                 // The leave.
                 ev.Clear();
                 var dropped = new Outcome();
