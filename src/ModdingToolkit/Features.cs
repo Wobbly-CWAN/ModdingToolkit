@@ -7,6 +7,9 @@ namespace ModdingToolkit
     {
         internal static void Init(ModdingToolkitPlugin plugin)
         {
+            // First: the game makes its network manager the first time anything asks for it, and with [Network]
+            // TransportProxy on, the type must be the toolkit's by then.
+            Start("transport proxy", () => TransportProxy.Init(plugin));
             Start("network", () => NetFeature.Init(plugin));
             Start("per-world settings", () => WorldFeature.Init(plugin));
             Start("world events", () => WorldEvents.Init(plugin));

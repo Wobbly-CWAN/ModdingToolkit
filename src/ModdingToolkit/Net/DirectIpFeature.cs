@@ -42,8 +42,14 @@ namespace ModdingToolkit
             ConsoleFeature.Add(p, "connect", "connect <hostname or IP>[:port] [save slot]: joins a game hosted with the host command, over direct IP (UDP, port 27015 when left out); Steam exe only", Connect);
             ConsoleFeature.Add(p, "host", "host [port] [save slot]: hosts your current save over direct IP on that UDP port (27015) for others to connect to; Steam exe only", Host);
             ConsoleFeature.Add(p, "transport", "transport [steam|directip]: shows the game's network transport, or switches it (main menu only)", Transport);
-            try { Off = InstallGame(p); }
-            catch (Exception e) { Off = "Direct IP is off on this game version: " + e.Message; }
+            // With the toolkit's own network manager on, the live swap would destroy it: the commands move onto it next (D97).
+            if (TransportProxy.Off == null)
+                Off = "Direct IP commands are off while [Network] TransportProxy is on: they move onto the toolkit's network manager in the next toolkit version.";
+            else
+            {
+                try { Off = InstallGame(p); }
+                catch (Exception e) { Off = "Direct IP is off on this game version: " + e.Message; }
+            }
             if (Off == null) p.StartCoroutine(Watch());
             else ModdingToolkitPlugin.LogSource?.LogInfo("Direct IP commands: " + Off);
         }

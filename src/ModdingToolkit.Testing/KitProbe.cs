@@ -122,6 +122,25 @@ namespace ModdingToolkit.Testing
             }
         }
 
+        /// <summary>
+        /// The toolkit's network manager (D97): "off" (why it isn't the game's manager, "" when it is), "mode" (Native or
+        /// Direct), "state" (key=value words: type, mode, connected, server, offline, objects and its counters).
+        /// </summary>
+        public static string NetProxy(string what)
+        {
+            switch (what)
+            {
+                case "off": return TransportProxy.Off ?? "";
+                case "mode": return TransportProxy.Current.ToString();
+                case "state": return TransportProxy.Describe();
+                default: return "unknown: " + what;
+            }
+        }
+
+        /// <summary>Switches the toolkit's network manager to direct IP (true) or Steam lobbies. Null when done, else why not.</summary>
+        public static string NetProxyDirect(bool direct)
+            => TransportProxy.SetMode(direct ? TransportProxy.Mode.Direct : TransportProxy.Mode.Native, "by the self-test");
+
         /// <summary>How long connect waits for the host's answer (20 s); a test of the failure shortens it.</summary>
         public static float DirectIpConnectSeconds { get => DirectIpFeature.ConnectSeconds; set => DirectIpFeature.ConnectSeconds = value; }
 
