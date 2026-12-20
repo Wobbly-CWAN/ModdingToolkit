@@ -80,6 +80,12 @@ namespace ToolkitSelfTest
                 Check("direct IP: nothing started", KitProbe.DirectIp("busy").Length == 0 && KitProbe.DirectIp("lite") == "false");
                 yield break;
             }
+            if (KitProbe.NetProxy("off").Length == 0)
+            {
+                // [Network] TransportProxy on (0.5.0 net proxy): the live swap stands down until the commands move onto it.
+                Check("direct IP: with the toolkit's network manager on, the commands are off and say why", off.Contains("TransportProxy"), off);
+                yield break;
+            }
             Check("direct IP: on the Steam exe the commands work", off.Length == 0, off);
             if (off.Length > 0) yield break;
             yield return WaitFor(() => KitProbe.DirectIp("settled").Length == 0, 30f);
