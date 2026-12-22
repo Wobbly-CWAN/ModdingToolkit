@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Game Pass:** modded games keep their saves as local files in `LocalLow\RubberBandGames\Wobbly Life\CWAN\<id>\Save\` (installs without CWAN: `CWAN\GamePass\Save\`), apart from the Xbox cloud saves, which the modded game no longer opens, changes or deletes. The first modded start has no worlds and default options (display settings are copied once); worlds saved before, including worlds played modded on 0.4.8, are still in the unmodded game. The toolkit keeps 20 rolling backups of the modded saves. `ModSaves.SaveNow` and per-world mod settings work as on Steam there. If the toolkit can't keep the saves apart, it says so in a message box and the game closes before loading any save.
+- **ModdingToolkit.Testing:** self-tests: a new world's intro pages are pressed through while waiting for the character (they hold the character back until closed).
 
 ## 0.4.8 (2026-12-20)
 
