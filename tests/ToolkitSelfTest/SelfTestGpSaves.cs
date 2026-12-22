@@ -60,11 +60,13 @@ namespace ToolkitSelfTest
             if (File.Exists(Unmodded + "DEVELOPER/Settings/Graphics.sav"))
                 Check("gp saves: the unmodded display settings were copied", File.Exists(Path.Combine(_gpBase, "DEVELOPER", "Settings", "Graphics.sav")));
             else Skip("gp saves: the unmodded display settings were copied", "there is no unmodded Graphics.sav");
+            yield return WaitFor(() => File.Exists(_gpBase + "CWAN-gp-note.txt"), 5f);   // the plugin's menu check polls once a second
             string log = ReadLog() ?? "";
+            bool earlier = log.Contains("one-time note already shown");
             bool shown = log.Contains("showed the one-time note"), skipped = log.Contains("one-time note skipped");
             bool marker = File.Exists(_gpBase + "CWAN-gp-note.txt");
-            Check("gp saves: the one-time note was handled", marker && (shown || skipped), $"marker {marker}, shown {shown}, skipped {skipped}");
-            Info("gp saves: the one-time note was " + (shown ? "shown this session" : skipped ? "skipped (the folder already has worlds)" : "handled by an earlier run"));
+            Check("gp saves: the one-time note was handled", marker && (shown || skipped || earlier), $"marker {marker}, shown {shown}, skipped {skipped}, shown in an earlier start {earlier}");
+            Info("gp saves: the one-time note was " + (shown ? "shown this session" : skipped ? "skipped (the folder already has worlds)" : earlier ? "already shown in an earlier start" : "not mentioned in the log"));
             _gpUnmodded = HashList(Unmodded);
             var early = ContainerLines();
             Check("gp saves: no Xbox container before sign-in", early.Count == 0, string.Join(" | ", early.Take(5)));

@@ -328,7 +328,7 @@ namespace ModdingToolkit
             {
                 saveRoot = root;
                 notePending = !File.Exists(root + NoteMarker);
-                if (!notePending) return;
+                if (!notePending) { Info("Game Pass: one-time note already shown in an earlier start"); return; }
                 var saves = root + UserFolder + "/GameSaves";
                 if (!Directory.Exists(saves) || !Directory.GetDirectories(saves, "SaveSlot_*").Any(d => File.Exists(Path.Combine(d, "SlotInfo.sav")))) return;
                 notePending = false;
