@@ -60,7 +60,8 @@ namespace ToolkitSelfTest
 
         private IEnumerator CheatsMenuChecks049()
         {
-            Refused049("cheats: on the main menu, money says there's no free-roam world", "money 5", "Not in a free-roam world.");
+            if (OldCheatsMenu049()) Skip("cheats: on the main menu, money says there's no free-roam world", "Cheats Menu below 0.5.2 has money");
+            else Refused049("cheats: on the main menu, money says there's no free-roam world", "money 5", "Not in a free-roam world.");
             Refused049("cheats: on the main menu, cheats on asks for a world", "cheats on", "Cheats are switched per world: load a world first.");
             Check("cheats: ModCheats.On is false on the main menu", !ModCheats.On);
             var can = ModPermissions.Can(null, Money049);
@@ -238,10 +239,16 @@ namespace ToolkitSelfTest
                 Check("money API: adding 0 is Unchanged", r.Status == ModMoneyStatus.Unchanged, r.ToString());
                 Check("money API: Money is the save's money", me.Money == SaveMoney049(me), $"{me.Money} vs {SaveMoney049(me)}");
 
-                // 9. the counter
+                // 9. the counter. The HUD plays each change as its own +N/-N popup, one after another, and sets the number
+                // when that popup ends (UIPlayerBasedGameplayMoney queues them; about 1 s each). Steps 6-8 queued about ten
+                // in one frame, so let it catch up first, then time one change on its own.
+                string queued = me.Money.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                yield return WaitFor(() => Digits049(CounterText049()) == queued, 30f);
+                Check("money: the counter catches up with the earlier changes", Digits049(CounterText049()) == queued, $"counter '{CounterText049()}', money {queued}");
                 me.SetMoney(this, 4321);
+                float t9 = Time.realtimeSinceStartup;
                 yield return WaitFor(() => Digits049(CounterText049()) == "4321", 5f);
-                Check("money: the counter shows the new value", Digits049(CounterText049()) == "4321", $"counter '{CounterText049()}'");
+                Check("money: the counter shows the new value", Digits049(CounterText049()) == "4321", $"counter '{CounterText049()}' after {Time.realtimeSinceStartup - t9:F1} s");
 
                 // 10. the policy
                 me.SetMoney(this, 100);
