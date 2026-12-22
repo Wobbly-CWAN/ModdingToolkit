@@ -118,3 +118,8 @@ HawkNetworking|HawkNetworking.HawkNetworkObject|field|currentRPCIndex|
 HawkNetworking|HawkNetworking.HawkNetworkObject|field|rpcCallbacks|
 HawkNetworking|HawkNetworking.HawkNetworkObject|field|rpcInfoCache|
 HawkNetworking|HawkNetworking.HawkNetReader|field|m_Buffer|
+#
+# Runtime/Il2Cpp/LocalSaves.Il2Cpp.cs (Game Pass only; allow.txt for the Steam builds): the tripwire and the delete. Its
+# Save/Load/SaveLocal/LoadLocal<T> are read by name from the interop's NativeMethodInfoPtr_{Save,Load,SaveLocal,LoadLocal}_* fields.
+Game|GameCoreSaveGameManager|method|GetOrCreateContainer|*
+Game|GameCoreSaveGameManager|method|DeleteDirectory|System.String,System.Action
