@@ -90,6 +90,7 @@ namespace ModdingToolkit
 
         private void Update()
         {
+            CommandsTick.Run();
             InteractFeature.Tick();
             MapFeature.Tick();
             MapEntries.Tick();

@@ -1,0 +1,179 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using BepInEx;
+using UnityEngine;
+
+namespace ModdingToolkit
+{
+    /// <summary>The toolkit's per-frame work for console commands and cheats.</summary>
+    internal static class CommandsTick
+    {
+        private static bool permissionsWarned;
+
+        internal static void Run()
+        {
+            try { PermissionsFeature.Tick(); }
+            catch (Exception e) { if (!permissionsWarned) { permissionsWarned = true; ModdingToolkitPlugin.LogSource?.LogWarning("[permissions] update failed (later failures aren't logged): " + e); } }
+        }
+    }
+
+    internal sealed class Capability { internal string Name; internal bool NeedsCheats; internal ModAudience Audience; internal string Label; }
+
+    /// <summary>
+    /// The capability registry and the answers behind <see cref="ModPermissions"/>. The host (or offline play) evaluates
+    /// its policies; an online client waits for the host.
+    /// </summary>
+    internal static class PermissionsFeature
+    {
+        internal const string WaitingForHost = "Waiting for the host.";
+
+        private const int MaxName = 64, MaxReason = 200, MaxDepth = 2;
+        private const float Interval = 2f;
+
+        private sealed class Policy { internal PluginBase Owner; internal Func<ModPermissionAsk, ModVerdict> Run; internal bool Warned; }
+
+        private static readonly Dictionary<string, Capability> Capabilities = new Dictionary<string, Capability>(StringComparer.OrdinalIgnoreCase);
+        private static readonly List<Capability> Ordered = new List<Capability>();
+        private static readonly List<Policy> Policies = new List<Policy>();
+        private static readonly HashSet<string> UnknownWarned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly ModPlayer[] NoTargets = new ModPlayer[0];
+
+        private static bool ready, dirty, checkWarned, nestWarned;
+        private static float nextCheck;
+        private static int depth;
+        private static string lastKey = "";
+
+        internal static bool Available => ready;
+        /// <summary>The declared capabilities, in the order they were declared.</summary>
+        internal static IReadOnlyList<Capability> Declared => Ordered;
+
+        private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning("[permissions] " + s);
+
+        internal static void Init(ModdingToolkitPlugin plugin)
+        {
+            if (!NetFeature.Ready) throw new InvalidOperationException("the network feature is off, so the host can't be known");
+            Declare("moddingtoolkit.money", true, ModAudience.Everyone, "changing your money");
+            Declare("moddingtoolkit.money.take", true, ModAudience.Everyone, "taking money");
+            Declare("moddingtoolkit.cheats", false, ModAudience.HostOnly, "switching cheats");
+            WorldConfig.For(plugin).WorldChanged += MarkDirty;
+            NetFeature.PeerReady += _ => MarkDirty();
+            NetFeature.SessionChanged += MarkDirty;
+            ready = true;
+        }
+
+        internal static void Declare(string name, bool needsCheats, ModAudience audience, string label)
+        {
+            if (string.IsNullOrEmpty(name) || name.Length > MaxName || name.IndexOfAny(new[] { ' ', '\t', '\r', '\n' }) >= 0)
+                throw new ArgumentException("a capability name is 1 to 64 characters without spaces", nameof(name));
+            if (Capabilities.ContainsKey(name)) return;
+            var c = new Capability { Name = name, NeedsCheats = needsCheats, Audience = audience, Label = label };
+            Capabilities[name] = c;
+            Ordered.Add(c);
+            MarkDirty();
+        }
+
+        internal static void MarkDirty() => dirty = true;
+
+        internal static void AddPolicy(PluginBase mod, Func<ModPermissionAsk, ModVerdict> policy)
+        {
+            if (mod == null) throw new ArgumentNullException(nameof(mod));
+            if (policy == null) throw new ArgumentNullException(nameof(policy));
+            Policies.Add(new Policy { Owner = mod, Run = policy });
+            MarkDirty();
+        }
+
+        internal static ModPermission Can(ModPlayer player, string capability)
+        {
+            try
+            {
+                if (!ready) return No("Permissions are off on this game version (see the log).");
+                if (player == null) return No("No player.");
+                if (string.IsNullOrEmpty(capability)) return No("No capability.");
+                if (!NetFeature.OnMain) return Unknown("Ask from the main thread.");
+                if (!Net.InSession) return No("Not in a world.");
+                if (Net.IsAuthority) return Evaluate(player, capability, NoTargets);
+                if (!player.IsLocal) return Unknown("Only the host knows about other machines' players.");
+                return Unknown(WaitingForHost);
+            }
+            catch (Exception e)
+            {
+                if (!checkWarned) { checkWarned = true; Warn("a permission couldn't be checked (later failures aren't logged): " + e); }
+                return Unknown("That couldn't be checked (see the log).");
+            }
+        }
+
+        /// <summary>The host's answer. On the authority, main thread.</summary>
+        internal static ModPermission Evaluate(ModPlayer p, string cap, IReadOnlyList<ModPlayer> targets)
+        {
+            if (!Capabilities.TryGetValue(cap, out var c))
+            {
+                if (UnknownWarned.Add(cap)) Warn("no such capability: " + cap);
+                return No("No such capability: " + cap + ".");
+            }
+            if (c.NeedsCheats && !CheatsOn) return No(CheatsOffReason);
+            if (!c.NeedsCheats && c.Audience == ModAudience.HostOnly && p.CanChangeHostRules) return Yes();
+            if (depth >= MaxDepth)
+            {
+                if (!nestWarned) { nestWarned = true; Warn("a policy asked about itself (" + cap + ")"); }
+                return Unknown("A policy asked about itself.");
+            }
+            bool allowed = false;
+            depth++;
+            try
+            {
+                for (int i = 0; i < Policies.Count; i++)
+                {
+                    var policy = Policies[i];
+                    ModVerdict v;
+                    try { v = policy.Run(new ModPermissionAsk(p, c.Name, c.NeedsCheats, c.Audience, targets)); }
+                    catch (Exception e)
+                    {
+                        if (!policy.Warned) { policy.Warned = true; Warn($"[{Callbacks.Name(policy.Owner)}] permission policy failed (counts as no opinion; later failures aren't logged): {e}"); }
+                        continue;
+                    }
+                    if (v.Kind == 2) return No(CleanReason(v.Reason));
+                    if (v.Kind == 1) allowed = true;
+                }
+            }
+            finally { depth--; }
+            if (c.Audience == ModAudience.Everyone || p.CanChangeHostRules || allowed) return Yes();
+            return No("Only the host's player 1 can do that.");
+        }
+
+        internal const string CheatsOffReason = "Cheats are off in this world. The host turns them on with cheats on.";
+
+        private static bool CheatsOn => false;
+
+        private static string CleanReason(string reason)
+        {
+            var s = (reason ?? "").Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ').Trim();
+            if (s.Length > MaxReason) s = s.Substring(0, MaxReason);
+            return s.Length == 0 ? "Not allowed here." : s;
+        }
+
+        private static ModPermission Yes() => new ModPermission(ModPermissionState.Yes, "");
+        private static ModPermission No(string reason) => new ModPermission(ModPermissionState.No, reason);
+        private static ModPermission Unknown(string reason) => new ModPermission(ModPermissionState.Unknown, reason);
+
+        /// <summary>Every frame: raises <see cref="ModPermissions.Changed"/> when an answer for this PC's players differs.</summary>
+        internal static void Tick()
+        {
+            if (!ready) return;
+            if (!dirty && Time.unscaledTime < nextCheck) return;
+            dirty = false;
+            nextCheck = Time.unscaledTime + Interval;
+            var sb = new StringBuilder();
+            foreach (var player in Net.LocalPlayers)
+                foreach (var c in Ordered)
+                {
+                    var a = Can(player, c.Name);
+                    sb.Append(player.NetworkId).Append('|').Append(a.State).Append('|').Append(a.Reason).Append('\n');
+                }
+            var key = sb.ToString();
+            if (key == lastKey) return;
+            lastKey = key;
+            ModPermissions.RaiseChanged();
+        }
+    }
+}
