@@ -20,6 +20,15 @@ namespace ToolkitSelfTest
         /// <summary>This build is the Game Pass one.</summary>
         internal static bool GamePass => true;
 
+        /// <summary>The game's user folder under the save root.</summary>
+        internal static string UserPath() => SaveGameManager.Instance.GetUserPath();
+
+        /// <summary>The entry names of a zip.</summary>
+        internal static List<string> ZipEntries(string path)
+        {
+            using (var z = System.IO.Compression.ZipFile.OpenRead(path)) return z.Entries.Select(e => e.FullName.Replace('\\', '/')).ToList();
+        }
+
         /// <summary>Runs <paramref name="a"/> on a .NET worker thread attached to IL2CPP first: an unattached thread that calls
         /// game or Unity code (Debug.Log included) crashes the game with an access violation.</summary>
         internal static void OnWorkerThread(Action a)

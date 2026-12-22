@@ -139,6 +139,7 @@ namespace ToolkitSelfTest
         {
             yield return Guard("0.4.8 plugin base, flavour and Guid", PluginBaseChecks048(), 60f);
             yield return Guard("main menu", MainMenuChecks());
+            yield return Guard("gp local saves", GpSavesMenuChecks(), 30f);
             yield return Guard("0.4 main menu", MenuChecks04());
             yield return Guard("0.4.3 map on the main menu", MenuMapChecks043());
             yield return Guard("0.4.5 cloned buttons", CloneButtonChecks045());
@@ -152,7 +153,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.5.0 interop: calls", CallChecks050(), 30f);
             yield return Guard("0.5.0 patchcheck", PatchCheckChecks050(), 30f);
             yield return Guard("0.5.0 keep", KeepChecks050(), 10f);
-            yield return Guard("0.5.0 deleted world", DeleteHookChecks050(), 30f);   // its world part checks the sprites after the load
+            yield return Guard("0.4.9 deleted world", DeleteHookChecks050(), 30f);
             yield return Guard("0.4.9 direct IP", DirectIpChecks049(), 600f);   // last on the menu: it hosts a world and leaves it
             yield return Guard("0.5.0 net proxy", NetProxyChecks050(), 1200f);   // with the proxy on: three hosted worlds and an offline one
         }
@@ -186,6 +187,7 @@ namespace ToolkitSelfTest
             yield return Guard("channel", ChannelChecks());
             yield return Guard("achievements", AchievementChecks());
             yield return Guard("saves and the own-world mark", SavesChecks());
+            yield return Guard("gp local saves, world", GpSavesWorldChecks(), 90f);
             yield return Guard("0.4 world", WorldChecks04());
             yield return Guard("0.4.1 cameras, graphics, time", Checks042());
             yield return Guard("0.4.1 split-screen", SplitChecks042());
@@ -263,10 +265,6 @@ namespace ToolkitSelfTest
             Func<int> count = () => Directory.Exists(backups) ? Directory.GetDirectories(backups, "SaveSlot_" + slot + "-*").Length : 0;
             Func<string, string[]> files = d => Directory.GetFiles(d, "*", SearchOption.AllDirectories)
                 .Select(f => f.Substring(d.Length).TrimStart('/', '\\').Replace('\\', '/')).OrderBy(x => x, StringComparer.Ordinal).ToArray();
-            // Game Pass keeps the world in its Xbox cloud containers: the slot folder holds only the mods' files, and no
-            // SlotInfo.sav is written until the toolkit's own save layer (plan step 8) keeps modded saves as local files.
-            const string NoSlotFiles = "Game Pass: the world is in the Xbox cloud, so the slot folder has no SlotInfo.sav until step 8's local saves";
-
             // ---- BackupMyWorld ----
             string b = ModSaves.BackupMyWorld(this, "self-test backup");
             bool bOk = b != null && Directory.Exists(b);
@@ -274,8 +272,7 @@ namespace ToolkitSelfTest
             if (bOk)
             {
                 string[] want = files(slotDir), got = files(b);
-                if (StGame.GamePass) Skip("saves: the backup holds the slot's files, SlotInfo.sav included", NoSlotFiles);
-                else Check("saves: the backup holds the slot's files, SlotInfo.sav included", got.SequenceEqual(want) && got.Contains("SlotInfo.sav"), $"{got.Length} files, the slot has {want.Length}");
+                Check("saves: the backup holds the slot's files, SlotInfo.sav included", got.SequenceEqual(want) && got.Contains("SlotInfo.sav"), $"{got.Length} files, the slot has {want.Length}");
                 Check("saves: the backup is CWAN-backups/SaveSlot_N-<time>, outside GameSaves",
                     System.IO.Path.GetFileName(b).StartsWith("SaveSlot_" + slot + "-") && System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(b)) == "CWAN-backups"
                     && !b.Replace('\\', '/').Contains("/GameSaves/"), b);
@@ -302,11 +299,9 @@ namespace ToolkitSelfTest
             yield return new WaitForSecondsRealtime(1.5f);
             Check("saves: SaveNow never calls back inside the call", !sync);
             Check("saves: SaveNow calls back true within 30 s in a loaded world", n1 >= 1 && r1 && t1 - a1 <= 30.5f, n1 == 0 ? "no callback" : $"{r1} after {t1 - a1:F1} s");
-            if (StGame.GamePass) Skip("saves: that save rewrote the slot's SlotInfo.sav", NoSlotFiles);
-            else Check("saves: that save rewrote the slot's SlotInfo.sav", n1 >= 1 && m1 != m0, $"{m0:HH:mm:ss.fff} -> {m1:HH:mm:ss.fff}");
+            Check("saves: that save rewrote the slot's SlotInfo.sav", n1 >= 1 && m1 != m0, $"{m0:HH:mm:ss.fff} -> {m1:HH:mm:ss.fff}");
             Check("saves: a second SaveNow right after (from the callback) also ends true within 30 s", n2 >= 1 && r2 && t2 - a2 <= 30.5f, n2 == 0 ? "no callback" : $"{r2} after {t2 - a2:F1} s");
-            if (StGame.GamePass) Skip("saves: the second is a new save (SlotInfo.sav newer again)", NoSlotFiles);
-            else Check("saves: the second is a new save (SlotInfo.sav newer again)", n2 >= 1 && m2 > m1, $"{m1:HH:mm:ss.fff} -> {m2:HH:mm:ss.fff}");
+            Check("saves: the second is a new save (SlotInfo.sav newer again)", n2 >= 1 && m2 > m1, $"{m1:HH:mm:ss.fff} -> {m2:HH:mm:ss.fff}");
             Check("saves: each callback ran exactly once", n1 == 1 && n2 == 1, $"{n1}, {n2}");
             Info($"saves: the second save took {t2 - a2:F1} s (about 10 s expected on game 0.9 and 1.0, 1 to 2 s on 1.1 and later)");
 
@@ -336,7 +331,7 @@ namespace ToolkitSelfTest
                 Achievements.Changed -= h;
                 Check("own-world mark (host): returns true and the loaded world is marked", marked && Achievements.OffInThisWorld, $"{marked}, {Achievements.OffInThisWorld}");
                 Check("own-world mark (host): the reason is kept, after the earlier marks", Achievements.OffReason.Contains("cwan.moddingtoolkit: self-test my world") && Achievements.OffReason.StartsWith(before), Achievements.OffReason);
-                // Game Pass keeps the slot's mod settings between runs (the cloud slot isn't restored), so the mark can be there from before.
+                // A Game Pass run with --keep-copy-saves leaves the slot's mod settings behind, so the mark can be there from before.
                 if (before.Contains("cwan.moddingtoolkit: self-test my world")) Check("own-world mark (host): already marked by an earlier run, so Changed didn't fire", changed == 0, changed + "x");
                 else Check("own-world mark (host): Changed fired", changed > 0, changed + "x");
                 Check("own-world mark (host): a backup only if the world wasn't marked yet", count() == nb + (wasOff ? 0 : 1), $"{nb} -> {count()} (already marked: {wasOff})");
@@ -348,12 +343,6 @@ namespace ToolkitSelfTest
             }
 
             // ---- the online client's writer, on a backup copy of the slot (the client branch itself needs two PCs) ----
-            if (StGame.GamePass)
-            {
-                Skip("own-world mark (client writer): marks in a copy of the slot, refuses a slot without SlotInfo.sav and the loaded world", NoSlotFiles);
-                Skip("own-world mark and saves on an online client: the client branch, the client's own slot, the host's mark kept for the session, the mark read when the client next loads that world; SaveNow and BackupMyWorld writing the client's slot", "needs two PCs");
-                yield break;
-            }
             var markOnDisk = HarmonyLib.AccessTools.Method(typeof(Achievements).Assembly.GetType("ModdingToolkit.AchievementsFeature"), "MarkOnDisk",
                 new[] { typeof(string), typeof(string), typeof(int), typeof(string), typeof(string), typeof(bool) });
             Check("own-world mark (client writer): the writer was found", markOnDisk != null);

@@ -202,17 +202,8 @@ namespace ToolkitSelfTest
             _wsActive.Value = wasActive;
             yield return Frames(2);
 
-            // Values the settings don't accept, loaded from the file. On Game Pass the toolkit replaced the file at the load: a
-            // slot folder without SlotInfo.sav reads as an abandoned world's (the world is in the Xbox cloud until step 8).
-            if (StGame.GamePass)
-            {
-                Skip("world values: values the settings don't accept load from the world's file as the default, and a value set is written back",
-                    "Game Pass: the world is in the Xbox cloud, so the slot folder has no SlotInfo.sav and the toolkit replaces the world's file at every load, until step 8's local saves");
-                _wsOutOfRange.Value = 50;
-                Check("world values: setting a value out of range still clamps", _wsOutOfRange.Value == 10, _wsOutOfRange.Value.ToString());
-                _wsOutOfRange.Value = 5;
-            }
-            else yield return WorldFileValueChecks04();
+            // Values the settings don't accept, loaded from the file.
+            yield return WorldFileValueChecks04();
 
             // Players and peers
             var me = Net.LocalPlayers.FirstOrDefault();
