@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using BepInEx;
 using UnityEngine;
 
@@ -35,6 +36,30 @@ namespace ModdingToolkit
         public bool TryInt(int index, out int value) => ConsoleFeature.TryInt(Args, index, out value);
         /// <summary>Three numbers from <paramref name="start"/> on.</summary>
         public bool TryVector3(int start, out Vector3 value) => ConsoleFeature.TryVector3(Args, start, out value);
+
+        // Internal until the next slice: commands added with ConsoleFeature.AddWords get these.
+        internal IReadOnlyList<string> Words { get; set; } = new string[0];
+        internal bool Confirmed { get; set; }
+        internal int ExplicitPlayer { get; set; } = -1;
+
+        /// <summary>True when <see cref="Player"/> may use the capability now; otherwise prints why not.</summary>
+        internal bool Require(string capability)
+        {
+            var can = ModPermissions.Can(Player, capability);
+            if (can.State == ModPermissionState.Yes) return true;
+            Error(can.State == ModPermissionState.Unknown ? "Waiting for the host (try again in a moment): " + can.Reason : can.Reason);
+            return false;
+        }
+
+        /// <summary>Says <paramref name="text"/>, then the line to type to go ahead.</summary>
+        internal void AskConfirm(string text)
+        {
+            Reply(text);
+            var line = new StringBuilder(Name);
+            foreach (var w in Words) line.Append(' ').Append(w.IndexOf(' ') >= 0 ? "\"" + w + "\"" : w);
+            if (ExplicitPlayer >= 0) line.Append(" p").Append(ExplicitPlayer + 1);
+            Reply("To go ahead: " + line.Append(" confirm"));
+        }
 
         public void Reply(string text) => ConsoleFeature.Print(text);
         public void Error(string text) => ConsoleFeature.PrintError(text);

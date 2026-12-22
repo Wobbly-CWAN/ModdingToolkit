@@ -206,7 +206,13 @@ namespace ModdingToolkit
             st.Dirty = true;
             HostSendDelta(st, id);
             s.RaiseChanged(v);
+            try { SettingSet?.Invoke(s); }
+            catch (Exception e) { if (!settingSetWarned) { settingSetWarned = true; Warn("a SettingSet handler failed (later failures aren't logged): " + e); } }
         }
+
+        /// <summary>A setting was changed on the authority by code or a player. World loads and unloads don't raise it.</summary>
+        internal static event Action<IWorldSetting> SettingSet;
+        private static bool settingSetWarned;
 
         private static T SafeDefault<T>(WorldSetting<T> s)
         {

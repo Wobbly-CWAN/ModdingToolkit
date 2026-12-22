@@ -26,7 +26,13 @@ namespace ModdingToolkit
     /// </summary>
     internal static class PermissionsFeature
     {
+        // Why a client can't know or use anything yet, as far as its host goes.
         internal const string WaitingForHost = "Waiting for the host.";
+        internal const string HostWithoutToolkit = "This host doesn't have ModdingToolkit, so cheats are off.";
+        internal const string HostTooOld = "The host's ModdingToolkit is too old for console cheats (it needs 0.4.9).";
+        internal const string WaitingForSettings = "Waiting for the host's world settings.";
+
+        internal static bool IsHostReason(string r) => r == WaitingForHost || r == HostWithoutToolkit || r == HostTooOld || r == WaitingForSettings;
 
         private const int MaxName = 64, MaxReason = 200, MaxDepth = 2;
         private const float Interval = 2f;
@@ -143,7 +149,7 @@ namespace ModdingToolkit
 
         internal const string CheatsOffReason = "Cheats are off in this world. The host turns them on with cheats on.";
 
-        private static bool CheatsOn => false;
+        private static bool CheatsOn => CheatsSwitch.On;
 
         private static string CleanReason(string reason)
         {

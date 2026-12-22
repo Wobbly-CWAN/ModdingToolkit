@@ -22,6 +22,7 @@ namespace ModdingToolkit
             internal string Name, Help; internal PluginBase Owner;
             internal Action<ConsoleCall> Run;
             internal Action<string[]> RawRun;   // built-ins that read the library's arguments as given (quotes kept, no p1-p4)
+            internal Action<ConsoleCall> WordsRun;   // whole words (no comma splitting), with trailing p1-p4 and confirm
         }
 
         internal const string ConfigSection = "Console";
@@ -102,7 +103,7 @@ namespace ModdingToolkit
         private static bool Register(Entry e)
         {
             var who = Callbacks.Name(e.Owner);
-            try { ConsoleGame.Register(e.Name, (string.IsNullOrEmpty(e.Help) ? "" : e.Help + " ") + "[" + who + "]", raw => { if (e.RawRun != null) DispatchRaw(e, raw); else Dispatch(e, raw); }); return true; }
+            try { ConsoleGame.Register(e.Name, (string.IsNullOrEmpty(e.Help) ? "" : e.Help + " ") + "[" + who + "]", raw => { if (e.RawRun != null) DispatchRaw(e, raw); else if (e.WordsRun != null) DispatchWords(e, raw); else Dispatch(e, raw); }); return true; }
             catch (Exception ex)
             {
                 ModdingToolkitPlugin.LogSource?.LogWarning($"[{who}] console command '{e.Name}' could not be registered: {ex.GetType().Name}: {ex.Message}");
@@ -126,6 +127,10 @@ namespace ModdingToolkit
         /// <summary>A toolkit built-in that reads the library's arguments as typed (quoted groups kept, no player argument).</summary>
         internal static bool AddRaw(PluginBase mod, string name, string help, Action<string[]> run)
             => run != null && Add(new Entry { Name = name, Help = help ?? "", Owner = mod, RawRun = run });
+
+        /// <summary>A toolkit command that reads whole words: quoted groups kept, no comma splitting, trailing p1-p4 and "confirm".</summary>
+        internal static bool AddWords(PluginBase mod, string name, string help, Action<ConsoleCall> run)
+            => run != null && Add(new Entry { Name = name, Help = help ?? "", Owner = mod, WordsRun = run });
 
         private static bool Add(Entry e)
         {
@@ -168,19 +173,54 @@ namespace ModdingToolkit
                 explicitPlayer = true;
                 args.RemoveAt(args.Count - 1);
             }
-            ModPlayer player = null;
+            var player = LocalPlayer(playerIndex);
+            if (player == null && explicitPlayer) { PrintError("There is no local player p" + (playerIndex + 1)); return; }
+
+            Invoke(e, e.Run, new ConsoleCall(e.Name, args, player));
+        }
+
+        private static void DispatchWords(Entry e, string[] raw)
+        {
+            var words = new List<string>();
+            foreach (var r in raw ?? new string[0])
+            {
+                var w = r?.Trim();
+                if (!string.IsNullOrEmpty(w)) words.Add(w);
+            }
+            bool confirmed = false;
+            int explicitIndex = -1;
+            for (int pass = 0; pass < 2 && words.Count > 0; pass++)
+            {
+                var last = words[words.Count - 1];
+                if (!confirmed && string.Equals(last, "confirm", StringComparison.OrdinalIgnoreCase)) confirmed = true;
+                else if (explicitIndex < 0 && PlayerArg.IsMatch(last)) explicitIndex = last[1] - '1';
+                else break;
+                words.RemoveAt(words.Count - 1);
+            }
+            int playerIndex = explicitIndex < 0 ? 0 : explicitIndex;
+            var player = LocalPlayer(playerIndex);
+            if (player == null && explicitIndex >= 0) { PrintError("There is no local player p" + (playerIndex + 1)); return; }
+
+            var call = new ConsoleCall(e.Name, Tokens(words), player) { Words = words, Confirmed = confirmed, ExplicitPlayer = explicitIndex };
+            Invoke(e, e.WordsRun, call);
+        }
+
+        private static ModPlayer LocalPlayer(int index)
+        {
             try
             {
                 var locals = Net.LocalPlayers;
-                if (playerIndex < locals.Count) player = locals[playerIndex];
+                if (index < locals.Count) return locals[index];
             }
             catch (Exception) { }
-            if (player == null && explicitPlayer) { PrintError("There is no local player p" + (playerIndex + 1)); return; }
+            return null;
+        }
 
-            var call = new ConsoleCall(e.Name, args, player);
+        private static void Invoke(Entry e, Action<ConsoleCall> run, ConsoleCall call)
+        {
             Callbacks.Guard(e.Owner, "console command '" + e.Name + "'", () =>
             {
-                try { e.Run(call); }
+                try { run(call); }
                 catch (Exception ex) { PrintError(e.Name + " failed: " + ex.GetType().Name + ": " + ex.Message); throw; }
             });
         }

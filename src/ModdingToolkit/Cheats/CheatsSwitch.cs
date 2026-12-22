@@ -1,0 +1,150 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace ModdingToolkit
+{
+    /// <summary>
+    /// The per-world cheats switch: the bool setting Cheats.On in the toolkit's own per-world file, beside the achievements
+    /// mark. The host (or offline play) changes it; clients get the host's value with the other per-world settings.
+    /// </summary>
+    internal static class CheatsSwitch
+    {
+        private const string ConfirmText = "Turning cheats on switches achievements off in this world for good (it's backed up first). Type cheats confirm to go ahead.";
+
+        /// <summary>How long cheats confirm stays valid, in seconds.</summary>
+        internal static float ConfirmSeconds = 60f;
+
+        private static ModdingToolkitPlugin toolkit;
+        private static WorldConfigFile file;
+        private static WorldSetting<bool> cheatsOn;
+        private static bool lastRaised;
+        private static int worldLoadCount;
+
+        private sealed class Pending { internal uint Actor; internal string Name; internal int Slot, Load; internal float Until; }
+        private static Pending pending;
+
+        internal static bool On => cheatsOn != null && file.IsLoaded && cheatsOn.Value;
+        internal static event Action Changed;
+
+        /// <summary>What switching on asks first in a world that still earns achievements; null when there is nothing to ask.</summary>
+        internal static string ConfirmTextNow => Achievements.Available && !Achievements.OffInThisWorld ? ConfirmText : null;
+
+        private static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo("[cheats] " + s);
+
+        internal static void Init(ModdingToolkitPlugin plugin)
+        {
+            if (!NetFeature.Ready) throw new InvalidOperationException("the network feature is off, so the per-world file can't load");
+            toolkit = plugin;
+            file = WorldConfig.For(plugin);
+            var setting = file.Bind("Cheats", "On", false, "Whether cheats are on in this world (console: cheats on, cheats off). Set by the toolkit only.");
+            setting.ReadOnly = true;   // config shows it, never writes it: the confirm can't be skipped
+            setting.Changed += _ => RaiseIfChanged();
+            file.WorldChanged += () => { worldLoadCount++; RaiseIfChanged(); };
+            cheatsOn = setting;
+            Changed += PermissionsFeature.MarkDirty;
+            WorldFeature.SettingSet += _ => PermissionsFeature.MarkDirty();
+            DebugScreen.AddSection(plugin, "Cheats", () => new[] { "cheats: " + (On ? "on" : "off") });
+        }
+
+        private static void RaiseIfChanged()
+        {
+            bool on = On;
+            if (on == lastRaised) return;
+            lastRaised = on;
+            Callbacks.Guard(null, "ModCheats.Changed", () => Changed?.Invoke());
+        }
+
+        /// <summary>Switches cheats in the loaded world. On the authority only; the only writer of the setting.</summary>
+        internal static bool SetOn(bool on, string why)
+        {
+            if (cheatsOn == null || !file.CanEdit) return false;
+            if (on && Achievements.Available && !Achievements.OffInThisWorld)
+                Achievements.SwitchOffInThisWorld(toolkit, "cheats were turned on");   // backs the slot up first
+            cheatsOn.Value = on;
+            Log((on ? "on" : "off") + " in this world (" + why + ")");
+            return true;
+        }
+
+        // ---- the cheats command ----
+
+        internal static void Command(ConsoleCall c)
+        {
+            var word = c.Words.Count > 0 ? c.Words[0].ToLowerInvariant() : null;
+            if (word == null && !c.Confirmed) { State(c); return; }
+            if (word != null && word != "on" && word != "off" && word != "confirm") { c.Error("Use: cheats, cheats on, cheats confirm or cheats off."); return; }
+
+            if (Net.IsOnlineClient) { c.Error("Only the host can switch cheats."); return; }
+            if (file == null || !file.CanEdit) { c.Error("Cheats are switched per world: load a world first."); return; }
+            if (!c.Require("moddingtoolkit.cheats")) return;
+
+            if (word == "off")
+            {
+                pending = null;
+                if (!On) { c.Reply("Cheats are already off in this world."); return; }
+                if (!SetOn(false, "cheats off by " + c.Player.Name)) return;
+                c.Reply("Cheats are off in this world." + (Achievements.OffInThisWorld ? " Achievements stay off here (the mark is for good)." : ""));
+                return;
+            }
+            if (word == "on")
+            {
+                if (On) { c.Reply("Cheats are already on in this world."); return; }
+                if (!Achievements.Available || Achievements.OffInThisWorld || c.Confirmed) { TurnOn(c); return; }
+                pending = new Pending { Actor = c.Player.NetworkId, Name = c.Player.Name, Slot = file.Slot, Load = worldLoadCount, Until = Time.unscaledTime + ConfirmSeconds };
+                c.Reply(ConfirmText);
+                return;
+            }
+
+            // confirm
+            if (pending == null) { c.Error("Nothing to confirm: type cheats on first."); return; }
+            if (pending.Slot != file.Slot || pending.Load != worldLoadCount || Time.unscaledTime > pending.Until)
+            {
+                pending = null;
+                c.Error("That was too long ago or in another world: type cheats on again.");
+                return;
+            }
+            if (pending.Actor != c.Player.NetworkId) { c.Error("cheats confirm must come from " + pending.Name + ", who typed cheats on."); return; }
+            TurnOn(c);
+        }
+
+        private static void TurnOn(ConsoleCall c)
+        {
+            pending = null;
+            bool marked = Achievements.OffInThisWorld;
+            if (!SetOn(true, "cheats on by " + c.Player.Name)) return;
+            var reply = "Cheats are on in this world.";
+            if (!Achievements.Available) reply += " This game version's achievements can't be blocked, so they're left alone.";
+            else if (!marked && Achievements.OffInThisWorld) reply += " Achievements are off here for good; the world was backed up first.";
+            c.Reply(reply);
+        }
+
+        private static void State(ConsoleCall c)
+        {
+            if (file == null || !file.IsLoaded)
+            {
+                if (Net.IsOnlineClient && c.Player != null)
+                {
+                    var can = ModPermissions.Can(c.Player, "moddingtoolkit.money");
+                    if (can.State != ModPermissionState.Yes && PermissionsFeature.IsHostReason(can.Reason)) { c.Reply(can.Reason); return; }
+                }
+                c.Reply("Cheats are switched per world: load a world first.");
+                return;
+            }
+            var line = On
+                ? "Cheats are on in this world." + (Achievements.OffInThisWorld ? " Achievements are off here for good (" + Achievements.OffReason + ")." : "")
+                : "Cheats are off in this world. The host's player 1 turns them on with cheats on.";
+            if (Net.IsOnlineClient) line += " (the host's setting)";
+            c.Reply(line);
+            foreach (var p in Net.LocalPlayers)
+            {
+                var parts = new List<string>();
+                foreach (var cap in PermissionsFeature.Declared)
+                {
+                    var a = ModPermissions.Can(p, cap.Name);
+                    parts.Add(cap.Label + (a.State == ModPermissionState.Yes ? " yes" : a.State == ModPermissionState.No ? " no (" + a.Reason + ")" : " waiting for the host"));
+                }
+                c.Reply(p.Name + " (p" + (p.LocalIndex + 1) + "): " + string.Join("; ", parts.ToArray()));
+            }
+        }
+    }
+}
