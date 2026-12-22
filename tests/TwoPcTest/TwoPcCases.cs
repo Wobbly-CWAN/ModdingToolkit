@@ -95,6 +95,7 @@ namespace TwoPcTest
             if (Want("big")) yield return Guard("big", BigRound(10, (1 << 20) - 64, "big"), SectionLimit);
             if (Want("cap")) yield return Guard("cap", HostCap(), SectionLimit);
             if (Want("drops")) yield return Guard("drops", HostDrops(), SectionLimit);
+            if (Want("cheats")) yield return Guard("cheats", HostCheats(), SectionLimit);
             yield return Guard("leave", HostLeave(), SectionLimit);
         }
 
@@ -445,6 +446,9 @@ namespace TwoPcTest
                         $"{string.Join(", ", all)}, added {_camAdded}");
                     break;
                 }
+                case "cheats-off": case "allowed": case "refused": case "add-confirm": case "saved-set": case "saved-check": case "off-again":
+                    yield return ClientCheats(name);
+                    break;
                 case "leave":
                     break;
                 default:

@@ -31,6 +31,23 @@ namespace ModdingToolkit
         }
 
         /// <summary>
+        /// Whether the world this machine keeps its local players' characters in is marked already: the loaded world's mark on the
+        /// host or offline, the client's own slot on disk on an online client; null when that can't be found or read.
+        /// </summary>
+        internal static bool? MineMarked()
+        {
+            if (!NetFeature.IsOnlineClient()) return Off;
+            try
+            {
+                int slot = GameWorld.ActiveSlot();
+                string root = GameWorld.SaveRoot();
+                if (slot < 1 || root == null) return null;
+                return !string.IsNullOrEmpty(WorldFeature.ReadDirect(root + "GameSaves/SaveSlot_" + slot, ModdingToolkitPlugin.PluginGuid, "Achievements", "OffBy"));
+            }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>
         /// Adds "id: reason" to Achievements.OffBy in a slot folder's toolkit file, keeping every other entry and key. The first
         /// mark backs the slot up first, unless a backup made since the game's last save exists. True when the file holds the
         /// entry (now or from before). The self-test drives this on a backup copy.

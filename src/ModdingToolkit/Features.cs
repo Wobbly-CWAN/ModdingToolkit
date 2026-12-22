@@ -28,6 +28,9 @@ namespace ModdingToolkit
             Start("custom multiplayer game", () => HostSetupFeature.Init(plugin));
             Start("debug screen", () => DebugFeature.Init(plugin));
             Start("achievements switch-off", () => AchievementsFeature.Init(plugin));
+            Start("cheats switch", () => CheatsSwitch.Init(plugin));
+            Start("permissions", () => PermissionsFeature.Init(plugin));
+            Start("money", () => PlayerMoney.Init(plugin));
             Start("saves", () => SavesFeature.Init(plugin));
             Start("console commands", () => ConsoleFeature.Init(plugin));
             Start("direct IP commands", () => DirectIpFeature.Init(plugin));

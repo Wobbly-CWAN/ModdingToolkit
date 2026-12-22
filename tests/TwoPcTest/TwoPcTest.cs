@@ -42,7 +42,7 @@ namespace TwoPcTest
         public TwoPc()
         {
             _ordered = BindConfig("TwoPc", "Ordered", "", "on or off: sets the toolkit's hidden Network/OrderedDelivery before the session (the runner puts the config back afterwards); empty leaves it.");
-            _peerMode = BindConfig("TwoPc", "PeerMode", "", "old: the client uses only the API toolkit 0.4.4 has (raw channel bytes), so it can run on the released 0.4.4; the host runs the old-peer cases.");
+            _peerMode = BindConfig("TwoPc", "PeerMode", "", "old: the client uses only the API toolkit 0.4.4 has (raw channel bytes), so it can run on the released 0.4.4; the host runs the old-peer cases. oldhost or vanillahost: the client checks money against a host with toolkit 0.4.8 or none (tests/NetPartner).");
             _only = BindConfig("TwoPc", "Only", "", "Run only the cases whose names contain one of these comma-separated words (empty: all).");
         }
 
@@ -64,7 +64,12 @@ namespace TwoPcTest
 #if OLDCLIENT
             OldClientSetUp();
 #else
-            if (OldPeer && !IsNetHost) OldClientSetUp(); else SetUp();
+            if (OldPeer && !IsNetHost) OldClientSetUp();
+            else
+            {
+                SetUp();
+                if (!OldPeer) SetUpCheats();
+            }
 #endif
         }
 

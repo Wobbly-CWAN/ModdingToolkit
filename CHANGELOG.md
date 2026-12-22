@@ -1,10 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.4.9
 
 - **Game Pass:** modded games keep their saves as local files in `LocalLow\RubberBandGames\Wobbly Life\CWAN\<id>\Save\` (installs without CWAN: `CWAN\GamePass\Save\`), apart from the Xbox cloud saves, which the modded game no longer opens, changes or deletes. The first modded start has no worlds and default options (display settings are copied once); worlds saved before, including worlds played modded on 0.4.8, are still in the unmodded game. The toolkit keeps 20 rolling backups of the modded saves. `ModSaves.SaveNow` and per-world mod settings work as on Steam there. If the toolkit can't keep the saves apart, it says so in a message box and the game closes before loading any save.
 - **ModdingToolkit.Testing:** self-tests: a new world's intro pages are pressed through while waiting for the character (they hold the character back until closed).
 - **Steam not running:** when the Steam client isn't running as the game starts, the game never loaded its saves and the save list waited forever. The toolkit now says so on screen, keeps trying to connect, and loads the saves once Steam is started (offline mode is fine). Steam builds only.
+- **Added:** the `cheats` console command. Cheats are switched per world: `cheats` shows the state and what you may do, `cheats on`, `cheats confirm` and `cheats off` switch them (the host's player 1). In a world that still earns achievements, switching on asks first; it backs the world up and switches its achievements off for good.
+- **Added:** the `money` console command: `money` shows your money, `money 500` sets it, `money +500` adds, `money -500` takes away (cheats must be on). It works for a modded player joined to a host, on their own money.
+- **Added:** `WorldConfigFile.UseCheatsSwitch()`, `ModCheats.On` and `Changed`.
+- **Added:** `ModPermissions.AddPolicy`, `Can` and `Changed`, with `ModPermissionAsk`, `ModVerdict`, `ModAudience`, `ModPermissionState` and `ModPermission`.
+- **Added:** `ModPlayer.Money`, `AddMoney` and `SetMoney`, with `ModMoneyStatus` and `ModMoneyResult`. In this version they change this PC's own players only.
+- **Note:** a Cheats Menu below 0.5.2 keeps its own `money` command on its PC. Any other mod's `money` or `cheats` command is refused.
 
 ## 0.4.8 (2026-12-20)
 

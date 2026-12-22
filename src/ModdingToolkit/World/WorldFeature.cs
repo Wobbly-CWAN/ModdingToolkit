@@ -30,6 +30,7 @@ namespace ModdingToolkit
             internal int Failures; internal float RetryAt;
             internal readonly HashSet<string> Warned = new HashSet<string>();
             internal WorldSetting<bool> Activation; internal string ActivationLabel; internal string ActivationConfirm; internal string ChangesConfirm;
+            internal bool CheatsSwitch;   // the activation follows the toolkit's cheats switch
         }
 
         private static readonly Dictionary<string, FileState> ByGuid = new Dictionary<string, FileState>();
@@ -144,11 +145,26 @@ namespace ModdingToolkit
             return st.Activation;
         }
 
+        internal static void UseCheatsSwitch(WorldConfigFile f)
+        {
+            var st = ByFile[f];
+            if (st.CheatsSwitch) return;
+            if (st.Activation != null) throw new InvalidOperationException("UseActivation was called first: a mod uses UseActivation or UseCheatsSwitch, not both");
+            st.CheatsSwitch = true;
+            st.ActivationLabel = "Cheats on in this world";
+            st.Activation = Bind<bool>(f, "Toolkit", "Active", () => false, "Whether " + st.Guid + " is on in this world (follows the toolkit's cheats switch)");
+            ModdingToolkit.CheatsSwitch.Register(f);
+        }
+
         internal static WorldSetting<bool> Activation(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) ? st.Activation : null;
         internal static string ActivationLabel(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) ? st.ActivationLabel : null;
 
         /// <summary>The text to confirm before switching the mod on in a world, or null if it switches on without asking.</summary>
-        internal static string ActivationConfirm(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) ? st.ActivationConfirm : null;
+        internal static string ActivationConfirm(WorldConfigFile f)
+        {
+            if (!ByFile.TryGetValue(f, out var st)) return null;
+            return st.CheatsSwitch ? ModdingToolkit.CheatsSwitch.ConfirmTextNow : st.ActivationConfirm;
+        }
 
         internal static void ConfirmChanges(WorldConfigFile f, string text)
         {
@@ -161,7 +177,10 @@ namespace ModdingToolkit
         internal static bool IsActivated(WorldConfigFile f)
         {
             if (!ByFile.TryGetValue(f, out var st) || !st.Active) return false;
-            return st.Activation == null || st.Activation.Value;
+            if (!st.CheatsSwitch) return st.Activation == null || st.Activation.Value;
+            // A client stays off against a host without the mod, whose features it couldn't use.
+            if (NetFeature.IsOnlineClient() && st.File.Owner is ToolkitMod && !Net.HostHasMod(st.Guid)) return false;
+            return st.Activation.Value || ModdingToolkit.CheatsSwitch.On;
         }
 
         /// <summary>The mod's per-world file if it has one; never creates it.</summary>
@@ -206,7 +225,13 @@ namespace ModdingToolkit
             st.Dirty = true;
             HostSendDelta(st, id);
             s.RaiseChanged(v);
+            try { SettingSet?.Invoke(s); }
+            catch (Exception e) { if (!settingSetWarned) { settingSetWarned = true; Warn("a SettingSet handler failed (later failures aren't logged): " + e); } }
         }
+
+        /// <summary>A setting was changed on the authority by code or a player. World loads and unloads don't raise it.</summary>
+        internal static event Action<IWorldSetting> SettingSet;
+        private static bool settingSetWarned;
 
         private static T SafeDefault<T>(WorldSetting<T> s)
         {

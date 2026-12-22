@@ -9,7 +9,7 @@ namespace ModdingToolkit.Testing
     /// of reading the game's menu buttons, which kit pages don't make. Every call is for an open menu: open it with
     /// ModMenu.Open and wait for the open animation (about 0.3 s) first. Main thread.
     /// </summary>
-    public static class KitProbe
+    public static partial class KitProbe
     {
         /// <summary>
         /// The page on screen, top to bottom: one "info" entry per text-area line (Info, and Text lines before the first row),
