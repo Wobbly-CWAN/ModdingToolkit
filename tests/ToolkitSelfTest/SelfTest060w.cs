@@ -49,7 +49,42 @@ namespace ToolkitSelfTest
                 _wo6Recording = false;
                 ModWorldObjects.Appeared -= seen;
             }
+            yield return Guard("0.6.0 worldobjects: store over a world reload", Wo6StoreReload(), 300f);
         }
+
+        /// <summary>The store's own subscriptions: a real unload and load, with a save from a mod's Unloading handler.</summary>
+        private IEnumerator Wo6StoreReload()
+        {
+            const string name = "cwan.toolkitselftest.world.txt";
+            var s = ModWorldStore.For(this, name, Wo6Verdict);
+            if (!s.Loaded) { Check("worldobjects store: loaded before the world reload", false); yield break; }
+            string file = Wo6Path(s, "FilePath"), backups = Wo6Path(s, "BackupDir");
+            if (!File.Exists(Wo6Info(file))) { Skip("worldobjects store: over a world reload", "no local SlotInfo.sav (Game Pass before gpsaves)"); yield break; }
+            bool saved = false;
+            Action<WorldKind> leaving = k => saved = s.Save("GOOD world");
+            ModWorld.Unloading += leaving;
+            try
+            {
+                var reached = new Outcome();
+                yield return ReloadWorld(reached);
+                ModWorld.Unloading -= leaving;
+                yield return WaitFor(() => s.Loaded, 10f);
+                Check("worldobjects store: a save from a ModWorld.Unloading handler is there after a world reload",
+                    reached.Ok && saved && s.Loaded && s.Text == "GOOD world" && s.State == ModStoreState.Ok && Wo6Read(file) == "GOOD world",
+                    $"reloaded {reached.Ok}, saved {saved}, loaded {s.Loaded}, {s.State}, text {s.Text}, file {Wo6Read(file)}");
+            }
+            finally
+            {
+                ModWorld.Unloading -= leaving;
+                Wo6Do(s, "UnloadNow");
+                Wo6Clean(file, backups);
+            }
+        }
+
+        private static ModStoreVerdict Wo6Verdict(string t) =>
+            t.StartsWith("GOOD") ? ModStoreVerdict.Good : t.StartsWith("NEW") ? ModStoreVerdict.Newer : ModStoreVerdict.Damaged;
+
+        private static string Wo6Info(string file) => Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(file)), "SlotInfo.sav");
 
         // What each scene's file has, read as the kit sees the scene load: the reference for ModWorldObjects.Origins.
         protected override void SceneLoaded(Scene scene, LoadSceneMode mode)
@@ -89,8 +124,9 @@ namespace ToolkitSelfTest
 
             var here = ModWorldObjects.All.Where(o => o.Origin.Scene == wScene).ToList();
             var wrong = here.Where(o => _wo6Appeared.Count(a => a.o == o) != 1).ToList();
-            Check("worldobjects: Appeared fired once for each object", here.Count > 0 && wrong.Count == 0, $"{here.Count} objects, {wrong.Count} not once");
             var origins = ModWorldObjects.Origins(wScene);
+            Check("worldobjects: Appeared fired once for each object", here.Count > 0 && here.Count == origins.Count && wrong.Count == 0,
+                $"{here.Count} objects, {origins.Count} origins, {wrong.Count} not once");
             var tracked = new[] { Wo6CouchW, Wo6Couch1, Wo6Table, Wo6Lamp, Wo6Chair };
             var file = _wo6Loaded.TryGetValue(wScene, out var l) ? l.Where(x => tracked.Contains(x.id)).ToList() : new List<(string id, Vector3 p, Quaternion q)>();
             int matched = origins.Count(o => file.Any(f => f.id == o.PrefabId && Vector3.Distance(f.p, o.Position) <= 0.001f && Quaternion.Angle(f.q, o.Rotation) <= 0.1f));
@@ -171,14 +207,21 @@ namespace ToolkitSelfTest
             yield return Wait(1f);
             mark = _wo6Appeared.Count;
             ModWorldObject spawned = null;
-            bool done = false;
-            ModWorldObjects.Respawn(origin, o => { spawned = o; done = true; });
+            bool done = false, seenBefore = false;
+            var room = new Bounds(Wo6At + Vector3.up * 0.5f, new Vector3(3f, 2f, 3f));
+            var toy = "in its place: " + string.Join(", ", UnityEngine.Object.FindObjectsOfType<DynamicObject>()
+                .Where(x => room.Contains(x.gameObject.transform.position)).Select(x => x.name + " " + x.gameObject.transform.position.ToString("F2")).ToArray());
+            ModWorldObjects.Respawn(origin, o => { spawned = o; seenBefore = _wo6Appeared.Skip(mark).Any(a => a.o == o); done = true; });
             yield return WaitFor(() => done, 25f);
-            float off = spawned != null && spawned.IsValid ? Vector3.Distance(spawned.GameObject.transform.position, origin.Position) : -1f;
-            Check("worldobjects: Respawn puts one back at the origin, with the same Origin",
-                done && spawned != null && spawned.Origin == origin && off >= 0f && off <= 0.10f && Wo6CouchesNear(Wo6At) == 1,
-                $"done {done}, {off:F3} m off, {Wo6CouchesNear(Wo6At)} couch(es) within 3 m");
-            Check("worldobjects: Appeared fired once for the respawned one, before done", _wo6Appeared.Skip(mark).Count(a => a.o == spawned) == 1);
+            yield return Wait(3f);   // held for 1 s, then let loose
+            bool there = spawned != null && spawned.IsValid;
+            float off = there ? Vector3.Distance(spawned.GameObject.transform.position, origin.Position) : -1f;
+            float tilt = there ? Quaternion.Angle(spawned.GameObject.transform.rotation, origin.Rotation) : -1f;
+            bool loose = there && !spawned.GameObject.GetComponent<DynamicObject>().GetRigidbody().isKinematic;
+            Check("worldobjects: Respawn puts one back at the origin though a toy fell into its place, with the same Origin, and lets it loose",
+                done && there && spawned.Origin == origin && off <= 0.10f && tilt <= 2f && loose && Wo6CouchesNear(Wo6At) == 1,
+                $"done {done}, off {(there ? (spawned.GameObject.transform.position - origin.Position).ToString("F3") : "-")} = {off:F3} m, {tilt:F1} deg, loose {loose}, {Wo6CouchesNear(Wo6At)} couch(es) within 3 m; {toy}");
+            Check("worldobjects: Appeared fired once for the respawned one, before done", seenBefore && _wo6Appeared.Skip(mark).Count(a => a.o == spawned) == 1);
             done = false;
             var nowhere = Wo6Origin(Wo6Couch1, "NoSuchScene", Wo6At);
             ModWorldObject none = null;
@@ -190,7 +233,8 @@ namespace ToolkitSelfTest
         private static ModWorldOrigin Wo6Origin(string prefab, string scene, Vector3 at)
         {
             var o = (ModWorldOrigin)Activator.CreateInstance(typeof(ModWorldOrigin), true);
-            o.PrefabId = prefab; o.Scene = scene; o.Position = at; o.Rotation = Quaternion.identity;
+            void Set(string name, object value) => typeof(ModWorldOrigin).GetProperty(name).SetValue(o, value, null);
+            Set("PrefabId", prefab); Set("Scene", scene); Set("Position", at); Set("Rotation", Quaternion.identity);
             return o;
         }
 
@@ -248,8 +292,10 @@ namespace ToolkitSelfTest
                 var middle = (cl + cr) * 0.5f - hips;
                 middle.y = 0f;
                 var past = hips + Quaternion.Euler(0f, 2f, 0f) * middle;
+                var without = Wo6Face(player, past, null);
                 var kept = Wo6Face(player, past, left);
-                Check("worldobjects: a small camera turn past the middle keeps the pick", kept == left, "picked " + Wo6Name(kept));
+                Check("worldobjects: a small camera turn past the middle keeps the pick", without == right && kept == left,
+                    $"with no current: {Wo6Name(without)}{(without == right ? " (right)" : "")}, with the left one current: {(kept == left ? "left" : "not left")}");
 
                 // ---- a wall between ----
                 var before = Wo6Face(player, (cl + cr) * 0.5f, null);
@@ -333,14 +379,14 @@ namespace ToolkitSelfTest
         private IEnumerator Wo6Store()
         {
             const string name = "cwan.toolkitselftest.store.txt";
-            Func<string, ModStoreVerdict> check = t => t.StartsWith("GOOD") ? ModStoreVerdict.Good : t.StartsWith("NEW") ? ModStoreVerdict.Newer : ModStoreVerdict.Damaged;
+            Func<string, ModStoreVerdict> check = Wo6Verdict;
             var s = ModWorldStore.For(this, name, check);
             int changed = 0;
             s.Changed += () => changed++;
             Check("worldobjects store: For gives the same store again, loaded in a world", ReferenceEquals(s, ModWorldStore.For(this, name, check)) && s.Loaded);
             if (!s.Loaded) yield break;
             string file = Wo6Path(s, "FilePath"), temp = Wo6Path(s, "TempPath"), backups = Wo6Path(s, "BackupDir");
-            string info = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(file)), "SlotInfo.sav");
+            string info = Wo6Info(file);
             if (!File.Exists(info)) { Skip("worldobjects store: every case", "no local SlotInfo.sav (Game Pass before gpsaves)"); yield break; }
             try
             {
@@ -430,6 +476,19 @@ namespace ToolkitSelfTest
                 }
                 yield return WaitFor(() => Wo6Read(file) == "GOOD 5", 25f);
                 Check("worldobjects store: the retry writes it, and the state clears", Wo6Read(file) == "GOOD 5" && s.State == ModStoreState.Ok && changed > 0, $"file {Wo6Read(file)}, {s.State}, Changed {changed}x");
+
+                // ---- the world is deleted while a write waits: the next world in the slot must not get it ----
+                using (new FileStream(temp, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+                {
+                    s.Save("GOOD deleted");
+                    Wo6Do(s, "UnloadNow");
+                    File.Move(info, info + ".sttest");
+                    try { yield return Frames(2); }
+                    finally { File.Move(info + ".sttest", info); }
+                }
+                Wo6Do(s, "LoadNow");
+                Check("worldobjects store: a write still waiting when its world is deleted is dropped",
+                    s.Text == "GOOD 5" && s.State == ModStoreState.Ok && Wo6Read(file) == "GOOD 5", $"{s.State}, text {s.Text}, file {Wo6Read(file)}");
 
                 // ---- pruning: two backups on each of the last 10 days, then one more from a write ----
                 Wo6Do(s, "UnloadNow");

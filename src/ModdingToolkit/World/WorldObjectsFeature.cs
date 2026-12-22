@@ -33,7 +33,8 @@ namespace ModdingToolkit
             internal ModWorldOrigin Origin;
             internal ModWorldObject Object;
             internal int RegisteredFrame;
-            internal bool Announced, Gone, Fixed, MovedBefore, Refixed;
+            internal bool Announced, Gone, Fixed, MovedBefore, Refixed, DeleteWhenSeen, FixWhenSeen;
+            internal float HoldUntil;
 
             internal bool Alive() => Wdo != null;
             internal GameObject GameObject() => Wdo.gameObject;
@@ -70,6 +71,9 @@ namespace ModdingToolkit
 
         private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning(Log + s);
         private static void Error(string s) => ModdingToolkitPlugin.LogSource?.LogError(Log + s);
+
+        /// <summary>For the calls mods make: a game exception is logged, never thrown into the mod.</summary>
+        internal static T Safe<T>(string what, Func<T> f, T fallback) => Callbacks.Guard(toolkit, what, f, fallback);
 
         internal static void Init(ModdingToolkitPlugin plugin)
         {
@@ -189,7 +193,9 @@ namespace ModdingToolkit
                 if (w.GetInstanceID() == key) return;
                 old.Gone = true;
                 Live.Remove(key);
-                Add(w, old.Origin, null);
+                var h = Add(w, old.Origin, null);
+                h.DeleteWhenSeen = old.DeleteWhenSeen;
+                h.FixWhenSeen = old.Fixed;
             }
             catch (Exception e) { Error("following a replaced object failed: " + e); }
         }
@@ -225,6 +231,7 @@ namespace ModdingToolkit
                 try
                 {
                     Drain();
+                    Release();
                     for (int i = Spawns.Count - 1; i >= 0; i--)
                     {
                         var s = Spawns[i];
@@ -256,6 +263,8 @@ namespace ModdingToolkit
             foreach (var q in due)
             {
                 if (!q.H.Object.IsValid) { Report(q.Done, null); continue; }
+                if (q.H.DeleteWhenSeen) { Delete(q.H.Object); Report(q.Done, null); continue; }
+                if (q.H.FixWhenSeen) Fix(q.H.Object, null, null);
                 q.H.Announced = true;
                 var handlers = AppearedHandlers;
                 if (handlers != null)
@@ -341,9 +350,17 @@ namespace ModdingToolkit
             var net = d.networkObject;
             if (net == null) return false;
             d.ForceUngrabAll();
-            net.Destroy();
+            if (o.H.Wdo.IsReplaced())
+            {
+                // Its replacement is still loading; destroying this one now would break the hand-over. The new one goes instead.
+                o.H.DeleteWhenSeen = true;
+                o.H.Gone = true;
+                return true;
+            }
+            int key = o.H.Wdo.GetInstanceID();
             o.H.Gone = true;
-            Live.Remove(o.H.Wdo.GetInstanceID());
+            Live.Remove(key);
+            net.Destroy();
             return true;
         }
 
@@ -388,9 +405,55 @@ namespace ModdingToolkit
                     if (!late) Report(s.Done, null);
                     return;
                 }
-                Add(w, s.Origin, s.Done);
+                Hold(Add(w, s.Origin, s.Done));
             }
             catch (Exception e) { Error("taking over a spawned object failed: " + e); }
+        }
+
+        private const float HoldTime = 1f;
+
+        /// <summary>Holds a respawned object at its place for a moment, so what fell there is pushed out and not the object.</summary>
+        private static void Hold(Handle h)
+        {
+            var d = h.Wdo.GetComponent<DynamicObject>();
+            var body = d == null ? null : d.GetRigidbody();
+            if (body == null || body.isKinematic) return;
+            var t = h.Wdo.gameObject.transform;
+            body.velocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+            t.SetPositionAndRotation(h.Origin.Position, h.Origin.Rotation);
+            if (body.transform == t) { body.position = h.Origin.Position; body.rotation = h.Origin.Rotation; }
+            body.isKinematic = true;
+            h.HoldUntil = Time.time + HoldTime;
+            // A sleeping body doesn't notice something that appears inside it.
+            Physics.SyncTransforms();
+            Bounds? box = null;
+            foreach (var c in h.Wdo.gameObject.GetComponentsInChildren<Collider>())
+            {
+                if (c == null || c.isTrigger || !c.enabled) continue;
+                if (box == null) box = c.bounds; else { var b = box.Value; b.Encapsulate(c.bounds); box = b; }
+            }
+            if (box == null) return;
+            foreach (var c in Physics.OverlapBox(box.Value.center, box.Value.extents, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore))
+            {
+                var other = c == null ? null : c.attachedRigidbody;
+                if (other != null && other != body && !other.isKinematic) other.WakeUp();
+            }
+        }
+
+        private static void Release()
+        {
+            foreach (var h in Live.Values)
+            {
+                if (h.HoldUntil <= 0f || h.Wdo == null || Time.time < h.HoldUntil) continue;
+                h.HoldUntil = 0f;
+                if (h.Fixed) continue;   // a mod fixed it meanwhile
+                var d = h.Wdo.GetComponent<DynamicObject>();
+                var body = d == null ? null : d.GetRigidbody();
+                if (body == null) continue;
+                body.isKinematic = false;
+                body.WakeUp();
+            }
         }
 
         // ------------------------------------------------------------------ pointing

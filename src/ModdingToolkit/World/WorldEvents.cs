@@ -117,6 +117,7 @@ namespace ModdingToolkit
                 Raise(UnloadingHandlers, was, "ModWorld.Unloading");
                 ModScope.EndAllForUnload();
                 MapFeature.EndAllForUnload(); MapEntries.EndAllForUnload();
+                ModWorldStore.UnloadAll();
             }
             finally
             {
