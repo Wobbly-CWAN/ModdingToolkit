@@ -39,6 +39,9 @@ namespace ModdingToolkit
 
         private static readonly Dictionary<string, Entry> Table = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         private static readonly HashSet<string> Reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "help", "sysinfo", "logs.save" };
+        // Names a released Cheats Menu registered before the toolkit had them: below 0.5.2 it keeps them on that PC (D105).
+        private static readonly HashSet<string> CheatsMenuNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "money", "time", "weather", "noclip", "speed", "jump", "tp", "spawn", "clearspawned" };
         private static readonly Regex PlayerArg = new Regex("^[pP][1-4]$", RegexOptions.Compiled);
         private static bool available, tried;
 
@@ -150,7 +153,7 @@ namespace ModdingToolkit
                 return false;
             }
             if (!Ready()) return false;
-            if (Table.TryGetValue(name, out var owner))
+            if (Table.TryGetValue(name, out var owner) && !GiveBack(owner, mod))
             {
                 ModdingToolkitPlugin.LogSource?.LogWarning($"[{who}] console command '{name}' refused: already added by {Callbacks.Name(owner.Owner)}");
                 return false;
@@ -160,6 +163,29 @@ namespace ModdingToolkit
             if (!started) { Pending.Add(e); return true; }
             if (!Register(e)) { Table.Remove(name); return false; }
             return true;
+        }
+
+        /// <summary>Removes the toolkit's own queued command when an old Cheats Menu registers the same name.</summary>
+        private static bool GiveBack(Entry mine, PluginBase mod)
+        {
+            if (started || !(mine.Owner is ModdingToolkitPlugin) || !KeepsOldName(mod, mine.Name)) return false;
+            Table.Remove(mine.Name);
+            Pending.Remove(mine);
+            ModdingToolkitPlugin.LogSource?.LogInfo($"[console] '{mine.Name}' stays Cheats Menu {mod.Info.Metadata.Version}'s own command on this PC (Cheats Menu below 0.5.2 has its own; update it for the toolkit's {mine.Name})");
+            return true;
+        }
+
+        private static bool KeepsOldName(PluginBase mod, string name)
+        {
+            try
+            {
+                if (mod.Info.Metadata.GUID != "cwan.cheatsmenu" || !CheatsMenuNames.Contains(name)) return false;
+                var m = Regex.Match(mod.Info.Metadata.Version.ToString(), @"^(\d+)\.(\d+)\.(\d+)");
+                if (!m.Success) return false;
+                int Part(int i) => int.Parse(m.Groups[i].Value, CultureInfo.InvariantCulture);
+                return new Version(Part(1), Part(2), Part(3)) < new Version(0, 5, 2);
+            }
+            catch (Exception) { return false; }
         }
 
         private static void Dispatch(Entry e, string[] raw)
