@@ -86,14 +86,21 @@ namespace ModdingToolkit
                 ModdingToolkitPlugin.LogSource.LogWarning("Steam isn't running, so the game can't load its saves. Start Steam (offline mode is fine); the toolkit will connect and load them.");
             }
 
-            try { init.Invoke(null, new object[] { AppId, true }); }
-            catch (TargetInvocationException e)
+            // Success is IsValid after the attempt: Init can return and leave it false, or throw after it's already true.
+            if (!valid)
             {
-                failedTries++;
-                var message = e.InnerException != null ? e.InnerException.Message : e.Message;
-                if (message != lastError) ModdingToolkitPlugin.LogSource.LogInfo("Steam isn't there yet: " + message);
-                lastError = message;
-                return;
+                string message = null;
+                try { init.Invoke(null, new object[] { AppId, true }); }
+                catch (TargetInvocationException e) { message = "Steam isn't there yet: " + (e.InnerException != null ? e.InnerException.Message : e.Message); }
+                valid = (bool)isValid.Invoke(null, null);
+                if (!valid)
+                {
+                    failedTries++;
+                    if (message == null) message = "Steam answered but isn't connected yet";
+                    if (message != lastError) ModdingToolkitPlugin.LogSource.LogInfo(message);
+                    lastError = message;
+                    return;
+                }
             }
 
             ModdingToolkitPlugin.LogSource.LogInfo("Steam is running now; loading the saves");
