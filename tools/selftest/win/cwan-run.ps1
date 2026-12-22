@@ -13,7 +13,7 @@
 #   both: the game's prefs key HKCU\Software\RubberBandGames\Wobbly Life (exported; imported back when a run changed it).
 # State files: go\tmp\state.json (Steam, shared with Graphics Overhaul's go.ps1 and the toolkit's go-tk.ps1) and
 # go\gp\tmp\state.json (Game Pass, shared with gp.ps1): a run of any of them refuses while another's state exists.
-# Actions: pre <name>, launch, status, post, shot <tag>, keys <text>, signin <secs>, loaderprep <stage>, loader <stage>,
+# Actions: pre <name>, launch, status, post, shot <tag>, keys <text>, closebox, signin <secs>, loaderprep <stage>, loader <stage>,
 #          loaderback, stagebak <stage>.
 # -GameName and -SteamName: what counts as a game and as the Steam client; test-laptop.sh points them at other names to
 # see the refusals without a game.
@@ -618,6 +618,40 @@ foreach (`$ch in '$Arg1'.ToCharArray()) {
 Set-Content '$done' ("posted {0} messages to Unity window {1} (pid {2})" -f `$ok, `$h, `$p.Id)
 "@ | Set-Content $ps -Encoding ascii
   if (AsUser $ps $done 30) { Say "keys '$Arg1': $(Get-Content $done)" } else { Say 'keys did not run' }
+}
+
+'closebox' {   # Game Pass: close the toolkit's message box in the copy (WM_CLOSE, which an MB_OK box answers with IDOK)
+  if ($Edition -ne 'gp') { Say 'REFUSED: closebox is for Game Pass runs'; exit 2 }
+  New-Item -ItemType Directory -Force $Tmp | Out-Null
+  $ps = "$Root\scripts\runner-closebox.ps1"; $done = "$Tmp\closebox.done"; Remove-Item $done -ErrorAction SilentlyContinue
+  @"
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class B {
+  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder b, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder b, int n);
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+  public static int Close(uint[] pids) {
+    int n = 0;
+    EnumWindows((h, l) => {
+      uint p; GetWindowThreadProcessId(h, out p);
+      if (Array.IndexOf(pids, p) < 0) return true;
+      var c = new System.Text.StringBuilder(256); GetClassNameW(h, c, 256);
+      var t = new System.Text.StringBuilder(256); GetWindowTextW(h, t, 256);
+      if (c.ToString() == "#32770" && t.ToString() == "Wobbly Life mods" && PostMessageW(h, 0x0010, IntPtr.Zero, IntPtr.Zero)) n++;
+      return true;
+    }, IntPtr.Zero);
+    return n;
+  }
+}
+'@
+`$ids = [uint32[]]@(Get-Process -ErrorAction SilentlyContinue | Where-Object { `$_.Path -and `$_.Path.StartsWith('$Copy\', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { `$_.Id })
+Set-Content '$done' ([B]::Close(`$ids))
+"@ | Set-Content $ps -Encoding ascii
+  if (AsUser $ps $done 30) { Say "closed $(Get-Content $done) message box(es)" } else { Say 'closebox did not run' }
 }
 
 'signin' {   # Game Pass, --gp-signin: the Xbox sign-in watcher (signin-watch.ps1) as the logged-in user, for <secs>

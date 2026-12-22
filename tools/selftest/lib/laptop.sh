@@ -178,7 +178,7 @@ LIMWAIT=120 wl_lim launch; [ "$WL_RC" = 0 ] || { echo "launch failed ($WL_RC)"; 
 if [ "$edition" = gp ] && [ "${R_GP_SIGNIN:-0}" = 1 ]; then
   LIMWAIT=60 wl_lim signin "${R_GP_SIGNIN_SECS:-900}" | tail -2; [ "$WL_RC" = 0 ] || echo "!!! the sign-in watcher didn't start ($WL_RC): the owner signs in by hand"
 fi
-start=$(date +%s); empties=0; ready_done=0; done_s=""; done_k=""; fail_seen=""; fail_shot=""
+start=$(date +%s); empties=0; ready_done=0; done_s=""; done_k=""; fail_seen=""; fail_shot=""; box_closed=""
 while true; do
   sleep 3; el=$(( $(date +%s) - start ))
   st=$(WL_TIMEOUT=60 wl_ro status)
@@ -201,6 +201,12 @@ while true; do
   [ "$chain" = 1 ] && [ "$loaded" = 0 ] && { result="ABORTED: the test plugin ($test_plugin) didn't load: no 'Loading [$test_plugin ...]' by the end of the chainloader"; break; }
   [ $el -ge "$redirect_wait" ] && [ "$saves" != 1 ] && { result="ABORTED: no 'saves go to' line ${redirect_wait}s after launch (the toolkit didn't load?)"; break; }
   for s in ${R_SHOTS:-}; do if [ $el -ge "$s" ] && [[ " $done_s " != *" $s "* ]]; then done_s="$done_s $s"; LIMWAIT=60 wl_lim shot "$N-${el}s" | tail -1; fi; done
+  # one poll after the shot of the message box: close it, and the game has 30 s to quit by itself
+  if [ -n "$box_closed" ]; then
+    [ "${running:-1}" = 0 ] && { result="the game quit $((el - box_closed))s after its message box closed"; break; }
+    [ $el -ge $((box_closed + 30)) ] && { result="ABORTED: the game didn't quit within 30 s after its message box closed"; break; }
+  elif [ -n "$fail_shot" ]; then LIMWAIT=60 wl_lim closebox | tail -1; box_closed=$el
+  fi
   [ -n "$fail_seen" ] && [ -z "$fail_shot" ] && [ $el -ge $((fail_seen + 5)) ] && { fail_shot=1; LIMWAIT=60 wl_lim shot "$N-failbox-${el}s" | tail -1; }
   for kv in ${R_KEYS:-}; do s=${kv%%:*}; if [ $el -ge "$s" ] && [[ " $done_k " != *" $s "* ]]; then
     done_k="$done_k $s"
