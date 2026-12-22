@@ -45,6 +45,13 @@
     <GameReference Include="Rewired_Core;UnityEngine.UI;Unity.TextMeshPro;Unity.Addressables;Unity.ResourceManager;Unity.Localization;Unity.Postprocessing.Runtime" />
   </ItemGroup>
 
+  <!-- Game Pass only, compile reference: INativeDetour (Runtime/Il2Cpp/LocalSaves) derives from MonoMod's IDetour. BepInEx 6
+       ships the DLL, so it's downloaded, never a dependency, as the SDK does with BepInEx.Unity.IL2CPP. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net6.0'">
+    <PackageDownload Include="MonoMod.RuntimeDetour" Version="[22.7.31.1]" />
+    <Reference Include="MonoMod.RuntimeDetour" HintPath="$(NuGetPackageRoot)monomod.runtimedetour/22.7.31.1/lib/netstandard2.0/MonoMod.RuntimeDetour.dll" Private="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="../../README.md" Pack="true" PackagePath="/" />
   </ItemGroup>

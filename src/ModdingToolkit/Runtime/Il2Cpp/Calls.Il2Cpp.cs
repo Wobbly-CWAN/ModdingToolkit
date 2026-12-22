@@ -277,6 +277,8 @@ namespace ModdingToolkit
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning($"[{Callbacks.Name(g.Mod)}] {g.FullName}: checking its patch targets failed: {e.Message}"); }
         }
 
+        internal static int CodeSharers(IntPtr code) => Sharers(code);
+
         // How many distinct methods have this native code: 0 when none is listed, -1 when the map isn't available.
         private static int Sharers(IntPtr code)
         {
