@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using BepInEx;
 using UnityEngine;
 
 namespace ModdingToolkit
@@ -24,6 +25,9 @@ namespace ModdingToolkit
         private sealed class Pending { internal uint Actor; internal string Name; internal int Slot, Load; internal float Until; }
         private static Pending pending;
 
+        private static readonly List<WorldConfigFile> Switches = new List<WorldConfigFile>();   // UseCheatsSwitch mods
+        internal static bool CarryPending;
+
         internal static bool On => cheatsOn != null && file.IsLoaded && cheatsOn.Value;
         internal static event Action Changed;
 
@@ -40,10 +44,10 @@ namespace ModdingToolkit
             var setting = file.Bind("Cheats", "On", false, "Whether cheats are on in this world (console: cheats on, cheats off). Set by the toolkit only.");
             setting.ReadOnly = true;   // config shows it, never writes it: the confirm can't be skipped
             setting.Changed += _ => RaiseIfChanged();
-            file.WorldChanged += () => { worldLoadCount++; RaiseIfChanged(); };
+            file.WorldChanged += () => { worldLoadCount++; CarryPending = true; RaiseIfChanged(); };
             cheatsOn = setting;
             Changed += PermissionsFeature.MarkDirty;
-            WorldFeature.SettingSet += _ => PermissionsFeature.MarkDirty();
+            WorldFeature.SettingSet += OnSettingSet;
             DebugScreen.AddSection(plugin, "Cheats", () => new[] { "cheats: " + (On ? "on" : "off") });
         }
 
@@ -62,8 +66,64 @@ namespace ModdingToolkit
             if (on && Achievements.Available && !Achievements.OffInThisWorld)
                 Achievements.SwitchOffInThisWorld(toolkit, "cheats were turned on");   // backs the slot up first
             cheatsOn.Value = on;
+            // Write-through: each switch mod's own Toolkit.Active says the same, for clients with an older version of the mod.
+            foreach (var f in Switches.ToArray())
+                if (f.IsLoaded && f.Activation.Value != on) f.Activation.Value = on;
             Log((on ? "on" : "off") + " in this world (" + why + ")");
             return true;
+        }
+
+        /// <summary>A mod called UseCheatsSwitch. Safe when the cheats switch is off.</summary>
+        internal static void Register(WorldConfigFile f)
+        {
+            if (!Switches.Contains(f)) Switches.Add(f);
+        }
+
+        // A mod's switch was flipped by its code, the Mods window or config: the cheats switch follows.
+        private static void OnSettingSet(IWorldSetting s)
+        {
+            PermissionsFeature.MarkDirty();
+            if (!NetFeature.IsAuthority()) return;
+            var f = s.File;
+            if (!Switches.Contains(f) || !ReferenceEquals(s, f.Activation)) return;
+            bool value = f.Activation.Value;
+            if (value != On) SetOn(value, Callbacks.Name(f.Owner) + "'s switch");
+        }
+
+        /// <summary>Every frame: once per world load on the authority, a switch that was on before the toolkit had this one carries over.</summary>
+        internal static void Tick()
+        {
+            if (!CarryPending || cheatsOn == null) return;
+            if (NetFeature.IsOnlineClient()) { CarryPending = false; return; }
+            if (!NetFeature.IsAuthority() || !file.IsLoaded) return;
+            foreach (var f in Switches) if (!f.IsLoaded) return;
+            CarryPending = false;
+            if (!On)
+            {
+                foreach (var f in Switches)
+                {
+                    if (!f.Activation.Value) continue;
+                    var name = Callbacks.Name(f.Owner);
+                    bool markedByAnother = MarkedByAnother(f.Owner);
+                    if (!SetOn(true, "carried over from " + name + "'s switch")) return;
+                    Log("cheats carried over from " + name + "'s switch" + (markedByAnother
+                        ? "; this world was already marked, so if cheats off was typed while " + name + " was uninstalled, this is its old switch"
+                        : ""));
+                    break;
+                }
+            }
+            if (On)
+                foreach (var f in Switches.ToArray())
+                    if (!f.Activation.Value) f.Activation.Value = true;
+        }
+
+        private static bool MarkedByAnother(PluginBase mod)
+        {
+            string guid;
+            try { guid = mod.Info.Metadata.GUID; } catch { return false; }
+            foreach (var entry in Achievements.OffReason.Split(new[] { "; " }, StringSplitOptions.RemoveEmptyEntries))
+                if (!entry.StartsWith(guid + ":", StringComparison.Ordinal)) return true;
+            return false;
         }
 
         // ---- the cheats command ----

@@ -9,10 +9,12 @@ namespace ModdingToolkit
     /// <summary>The toolkit's per-frame work for console commands and cheats.</summary>
     internal static class CommandsTick
     {
-        private static bool permissionsWarned;
+        private static bool cheatsWarned, permissionsWarned;
 
         internal static void Run()
         {
+            try { CheatsSwitch.Tick(); }
+            catch (Exception e) { if (!cheatsWarned) { cheatsWarned = true; ModdingToolkitPlugin.LogSource?.LogWarning("[cheats] update failed (later failures aren't logged): " + e); } }
             try { PermissionsFeature.Tick(); }
             catch (Exception e) { if (!permissionsWarned) { permissionsWarned = true; ModdingToolkitPlugin.LogSource?.LogWarning("[permissions] update failed (later failures aren't logged): " + e); } }
         }
