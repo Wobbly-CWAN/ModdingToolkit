@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Added:** the `cheats` console command. Cheats are switched per world: `cheats` shows the state and what you may do, `cheats on`, `cheats confirm` and `cheats off` switch them (the host's player 1). In a world that still earns achievements, switching on asks first; it backs the world up and switches its achievements off for good.
+- **Added:** the `money` console command: `money` shows your money, `money 500` sets it, `money +500` adds, `money -500` takes away (cheats must be on). It works for a modded player joined to a host, on their own money.
+- **Added:** `WorldConfigFile.UseCheatsSwitch()`, `ModCheats.On` and `Changed`.
+- **Added:** `ModPermissions.AddPolicy`, `Can` and `Changed`, with `ModPermissionAsk`, `ModVerdict`, `ModAudience`, `ModPermissionState` and `ModPermission`.
+- **Added:** `ModPlayer.Money`, `AddMoney` and `SetMoney`, with `ModMoneyStatus` and `ModMoneyResult`. In this version they change this PC's own players only.
+- **Note:** a Cheats Menu below 0.5.2 keeps its own `money` command on its PC. Any other mod's `money` or `cheats` command is refused.
+
 ## 0.4.8 (2026-12-20)
 
 Builds for Game Pass as well as Steam, `ModRpc`, and `ModInterop`'s helpers for code that runs on both. Additions only: nothing a mod built on 0.4.7 uses changed.
