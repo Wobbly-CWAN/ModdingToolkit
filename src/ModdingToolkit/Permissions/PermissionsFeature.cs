@@ -51,6 +51,7 @@ namespace ModdingToolkit
         private static float nextCheck;
         private static int depth;
         private static string lastKey = "";
+        private static ModdingToolkitPlugin toolkit;
 
         internal static bool Available => ready;
         /// <summary>The declared capabilities, in the order they were declared.</summary>
@@ -64,6 +65,8 @@ namespace ModdingToolkit
             Declare("moddingtoolkit.money", true, ModAudience.Everyone, "changing your money");
             Declare("moddingtoolkit.money.take", true, ModAudience.Everyone, "taking money");
             Declare("moddingtoolkit.cheats", false, ModAudience.HostOnly, "switching cheats");
+            toolkit = plugin;
+            GrantsNet.Init(plugin);
             WorldConfig.For(plugin).WorldChanged += MarkDirty;
             NetFeature.PeerReady += _ => MarkDirty();
             NetFeature.SessionChanged += MarkDirty;
@@ -102,13 +105,31 @@ namespace ModdingToolkit
                 if (!Net.InSession) return No("Not in a world.");
                 if (Net.IsAuthority) return Evaluate(player, capability, NoTargets);
                 if (!player.IsLocal) return Unknown("Only the host knows about other machines' players.");
-                return Unknown(WaitingForHost);
+                return HostsAnswer(player, capability);
             }
             catch (Exception e)
             {
                 if (!checkWarned) { checkWarned = true; Warn("a permission couldn't be checked (later failures aren't logged): " + e); }
                 return Unknown("That couldn't be checked (see the log).");
             }
+        }
+
+        // An online client: what the host said about one of this PC's players.
+        private static ModPermission HostsAnswer(ModPlayer player, string capability)
+        {
+            var host = Net.HostToolkit;
+            if (host == PeerState.Unknown) return Unknown(WaitingForHost);
+            if (host == PeerState.Absent) return No(HostWithoutToolkit);
+            var channel = GrantsNet.HostHasChannel;
+            if (channel == PeerState.Absent) return No(HostTooOld);
+            if (channel == PeerState.Unknown) return Unknown(WaitingForHost);
+            if (!Capabilities.TryGetValue(capability, out var c)) return No("No such capability: " + capability + ".");
+            if (!WorldConfig.For(toolkit).IsLoaded) return Unknown(WaitingForSettings);
+            // Before the list: one from before cheats off can't say yes.
+            if (c.NeedsCheats && !CheatsOn) return No(CheatsOffReason);
+            var row = GrantsNet.Inbox.Row(player.NetworkId);
+            if (row == null) return Unknown(WaitingForHost);
+            return row.TryGetValue(c.Name, out var answer) ? answer : No("No such capability: " + capability + ".");
         }
 
         /// <summary>The host's answer. On the authority, main thread.</summary>
@@ -169,8 +190,8 @@ namespace ModdingToolkit
         {
             if (!ready) return;
             if (!dirty && Time.unscaledTime < nextCheck) return;
-            dirty = false;
             nextCheck = Time.unscaledTime + Interval;
+            if (Net.IsAuthority && !Net.IsOffline && Net.InSession) GrantsNet.HostPass();
             var sb = new StringBuilder();
             foreach (var player in Net.LocalPlayers)
                 foreach (var c in Ordered)
@@ -178,6 +199,7 @@ namespace ModdingToolkit
                     var a = Can(player, c.Name);
                     sb.Append(player.NetworkId).Append('|').Append(a.State).Append('|').Append(a.Reason).Append('\n');
                 }
+            dirty = false;
             var key = sb.ToString();
             if (key == lastKey) return;
             lastKey = key;

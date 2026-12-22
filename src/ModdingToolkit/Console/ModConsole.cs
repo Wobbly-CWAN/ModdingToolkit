@@ -57,10 +57,17 @@ namespace ModdingToolkit
         internal void AskConfirm(string text)
         {
             Reply(text);
+            Reply("To go ahead: " + Line(withConfirm: true));
+        }
+
+        /// <summary>The command as it would be typed: name, words, the player option and, when asked for, confirm.</summary>
+        internal string Line(bool withConfirm)
+        {
             var line = new StringBuilder(Name);
             foreach (var w in Words) line.Append(' ').Append(w.IndexOf(' ') >= 0 ? "\"" + w + "\"" : w);
             if (ExplicitPlayer >= 0) line.Append(" p").Append(ExplicitPlayer + 1);
-            Reply("To go ahead: " + line.Append(" confirm"));
+            if (withConfirm) line.Append(" confirm");
+            return line.ToString();
         }
 
         public void Reply(string text) => ConsoleFeature.Print(text);

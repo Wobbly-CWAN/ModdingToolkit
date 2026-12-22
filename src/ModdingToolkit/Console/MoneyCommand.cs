@@ -75,11 +75,16 @@ namespace ModdingToolkit
                 return;
             }
 
-            Reply(c, target, set, amount, PlayerMoney.ApplyHere(target, toolkit, set, amount, out var markFailed), markFailed);
+            var result = PlayerMoney.ApplyHere(target, toolkit, set, amount, out var markFailed);
+            var text = Describe(target, set, amount, result, markFailed, out bool error);
+            if (error) c.Error(text);
+            else c.Reply(text);
+            if (Net.IsOnlineClient) GrantsNet.SendDid(c.Player, c.Line(c.Confirmed), text);
         }
 
-        private static void Reply(ConsoleCall c, ModPlayer target, bool set, int amount, ModMoneyResult r, bool markFailed)
+        private static string Describe(ModPlayer target, bool set, int amount, ModMoneyResult r, bool markFailed, out bool error)
         {
+            error = false;
             switch (r.Status)
             {
                 case ModMoneyStatus.Done:
@@ -90,17 +95,15 @@ namespace ModdingToolkit
                     else what = after == int.MaxValue && before + amount > int.MaxValue ? "added " + N(after - before) + ", the most the game can hold" : "added " + N(after - before);
                     var line = target.Name + (InSpace ? " (Space money)" : "") + ": " + N(before) + " \u2192 " + N(after) + " (" + what + ").";
                     if (!set && amount > 0 && !Achievements.Available) line += " Achievements can't be blocked on this game version.";
-                    c.Reply(line);
-                    break;
+                    return line;
                 case ModMoneyStatus.Unchanged:
-                    c.Reply(target.Name + "'s money didn't change; another mod is holding it (Cheats Menu's Infinite money?).");
-                    break;
+                    return target.Name + "'s money didn't change; another mod is holding it (Cheats Menu's Infinite money?).";
                 case ModMoneyStatus.NoSave:
-                    c.Error(target.Name + "'s save hasn't loaded yet.");
-                    break;
+                    error = true;
+                    return target.Name + "'s save hasn't loaded yet.";
                 default:
-                    c.Error(markFailed ? "Your own world couldn't be marked (see the log), so no money was added." : "That didn't work (see the log).");
-                    break;
+                    error = true;
+                    return markFailed ? "Your own world couldn't be marked (see the log), so no money was added." : "That didn't work (see the log).";
             }
         }
 
