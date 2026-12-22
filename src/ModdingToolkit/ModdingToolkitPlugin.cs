@@ -62,6 +62,7 @@ namespace ModdingToolkit
                 Application.Quit();
                 return;
             }
+            SteamWait.Enable();
 
             // Every BepInEx plugin is a component on one manager GameObject. Wobbly Life
             // destroys that object during startup unless it is hidden, which silently stops
@@ -102,6 +103,7 @@ namespace ModdingToolkit
             MapEntries.Tick();
             KeyboardHold.Tick();
             NotifyFeature.Tick();
+            SteamWait.Tick();
             bool label = showModdedLabel != null && showModdedLabel.Value;
             if (labelBroken || (!label && LocalSaves.NoteText == null)) { menuVisible = false; return; }
             if (Time.unscaledTime < nextMenuCheck) return;
@@ -151,6 +153,7 @@ namespace ModdingToolkit
 
         private void OnGUI()
         {
+            SteamWait.OnGUI();
             if (!menuVisible || labelBroken || labelText == null) return;
             try
             {

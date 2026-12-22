@@ -123,3 +123,11 @@ HawkNetworking|HawkNetworking.HawkNetReader|field|m_Buffer|
 # Save/Load/SaveLocal/LoadLocal<T> are read by name from the interop's NativeMethodInfoPtr_{Save,Load,SaveLocal,LoadLocal}_* fields.
 Game|GameCoreSaveGameManager|method|GetOrCreateContainer|*
 Game|GameCoreSaveGameManager|method|DeleteDirectory|System.String,System.Action
+#
+# SteamWait.cs, Lookup: the types are looked up by name (none of this exists on Game Pass)
+Game|SaveGameManager|method|get_InstanceExists|
+Game|SaveGameManager|method|get_InstanceRaw|
+Game|SaveGameManager|method|GetSaveInfoData|
+Game|SaveGameManager|method|LoadAll|
+Facepunch.Steamworks.Win64|Steamworks.SteamClient|method|get_IsValid|
+Facepunch.Steamworks.Win64|Steamworks.SteamClient|method|Init|System.UInt32,System.Boolean
