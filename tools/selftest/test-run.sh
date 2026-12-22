@@ -88,6 +88,8 @@ cat > "$T/fakelaptop.sh" <<'EOF'
 echo "fake laptop: $R_EDITION $R_GUID exe '$R_EXE' slot $R_SLOT loader '$R_GP_LOADER' signin $R_GP_SIGNIN shots '$R_SHOTS' cfg: $(echo "$R_CFG" | tr '\n' '|')"
 ok=1
 for v in SLOT GP_LOADER GP_SIGNIN EXE SHOTS REDIRECT_WAIT KEEP_COPY_SAVES GP_NO_INSTANCE; do w="WANT_$v"; r="R_$v"; [ -n "${!w:-}" ] && [ "${!w}" != "${!r:-}" ] && { echo "R_$v is '${!r:-}', wanted '${!w}'"; ok=0; }; done
+# SINGLE=1: a one-machine laptop run, judged by the WANT_ values alone
+if [ "${SINGLE:-}" = 1 ]; then [ $ok = 1 ] && { echo "RUNNER RESULT: PASS"; exit 0; } || { echo "RUNNER RESULT: FAIL"; exit 1; }; fi
 if [ -n "${R_READY_FILE:-}" ]; then
   [[ "$R_CFG" == *"NetRole = host"* && "$R_CFG" == *"NetTransport = eos"* ]] || ok=0
   { date +%s; echo "invite code XYZ789"; } > "$R_READY_FILE.tmp"; mv "$R_READY_FILE.tmp" "$R_READY_FILE"; sleep 8
@@ -208,10 +210,10 @@ run bad-transport 2 MODE=pass -- --partner laptop --transport lan
 run partner-loader-steam 2 MODE=pass -- --partner laptop --partner-gp-loader fork794
 run signin-no-gp 2 MODE=pass -- --partner laptop --gp-signin
 # Game Pass save options and the redirect wait's default per edition (REDIRECT_WAIT= : not given)
-run redirect-wait-gp 0 MODE=pass REDIRECT_WAIT= WANT_REDIRECT_WAIT=180 CWAN_RUN_LAPTOP_BACKEND="$T/fakelaptop.sh" R_READY_FILE= -- --on laptop --edition gp --tk "$T/tk.dll" --online
-run redirect-wait-steam 0 MODE=pass REDIRECT_WAIT= WANT_REDIRECT_WAIT=90 CWAN_RUN_LAPTOP_BACKEND="$T/fakelaptop.sh" -- --on laptop --tk "$T/tk.dll" --online
-run keep-copy-saves 0 MODE=pass WANT_KEEP_COPY_SAVES=1 WANT_GP_NO_INSTANCE=0 CWAN_RUN_LAPTOP_BACKEND="$T/fakelaptop.sh" -- --on laptop --edition gp --tk "$T/tk.dll" --keep-copy-saves --online
-run gp-no-instance 0 MODE=pass WANT_GP_NO_INSTANCE=1 WANT_KEEP_COPY_SAVES=0 CWAN_RUN_LAPTOP_BACKEND="$T/fakelaptop.sh" -- --on laptop --edition gp --tk "$T/tk.dll" --gp-no-instance --online
+run redirect-wait-gp 0 MODE=pass SINGLE=1 REDIRECT_WAIT= WANT_REDIRECT_WAIT=180 CWAN_RUN_LAPTOP_BACKEND="$T/fakelaptop.sh" -- --on laptop --edition gp --tk "$T/tk.dll"
+run redirect-wait-steam 0 MODE=pass SINGLE=1 REDIRECT_WAIT= WANT_REDIRECT_WAIT=90 CWAN_RUN_LAPTOP_BACKEND="$T/fakelaptop.sh" -- --on laptop --tk "$T/tk.dll"
+run keep-copy-saves 0 MODE=pass SINGLE=1 WANT_KEEP_COPY_SAVES=1 WANT_GP_NO_INSTANCE=0 CWAN_RUN_LAPTOP_BACKEND="$T/fakelaptop.sh" -- --on laptop --edition gp --tk "$T/tk.dll" --keep-copy-saves
+run gp-no-instance 0 MODE=pass SINGLE=1 WANT_GP_NO_INSTANCE=1 WANT_KEEP_COPY_SAVES=0 CWAN_RUN_LAPTOP_BACKEND="$T/fakelaptop.sh" -- --on laptop --edition gp --tk "$T/tk.dll" --gp-no-instance
 run keep-copy-saves-partner 2 MODE=pass -- --on laptop --partner desktop --keep-copy-saves
 run keep-copy-saves-desktop 2 MODE=pass -- --keep-copy-saves
 run gp-no-instance-steam 2 MODE=pass -- --on laptop --gp-no-instance
