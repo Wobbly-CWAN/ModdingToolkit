@@ -118,3 +118,11 @@ HawkNetworking|HawkNetworking.HawkNetworkObject|field|currentRPCIndex|
 HawkNetworking|HawkNetworking.HawkNetworkObject|field|rpcCallbacks|
 HawkNetworking|HawkNetworking.HawkNetworkObject|field|rpcInfoCache|
 HawkNetworking|HawkNetworking.HawkNetReader|field|m_Buffer|
+#
+# SteamWait.cs, Lookup: the types are looked up by name (none of this exists on Game Pass)
+Game|SaveGameManager|method|get_InstanceExists|
+Game|SaveGameManager|method|get_InstanceRaw|
+Game|SaveGameManager|method|GetSaveInfoData|
+Game|SaveGameManager|method|LoadAll|
+Facepunch.Steamworks.Win64|Steamworks.SteamClient|method|get_IsValid|
+Facepunch.Steamworks.Win64|Steamworks.SteamClient|method|Init|System.UInt32,System.Boolean
