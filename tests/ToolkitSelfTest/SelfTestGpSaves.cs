@@ -86,9 +86,17 @@ namespace ToolkitSelfTest
                 yield return WaitFor(() => saved.HasValue, 35f);
                 Check("saves: SaveNow for the save folder check reports true", saved == true, saved?.ToString() ?? "no callback");
                 string slotDir = "GameSaves/SaveSlot_" + _wc.Slot + "/";
-                var want = new[] { "Settings/Options.sav", "GameSaves/SaveInfo.sav", slotDir + "SlotInfo.sav", slotDir + "PlayerData_1.sav",
+                var want = new[] { "Settings/Options.sav", "GameSaves/SaveInfo.sav", slotDir + "SlotInfo.sav",
                                    slotDir + "MissionData.sav", slotDir + "WorldData.sav" };
                 var bad = want.Where(f => !File.Exists(Path.Combine(root, f)) || File.GetLastWriteTimeUtc(Path.Combine(root, f)) < asked.AddSeconds(-2)).ToList();
+                // the game rewrites only the selected character's PlayerData_N
+                string slotPath = Path.Combine(root, slotDir);
+                var players = Directory.Exists(slotPath)
+                    ? Directory.GetFiles(slotPath, "PlayerData_*.sav").Where(f => Regex.IsMatch(Path.GetFileName(f), @"^PlayerData_\d+\.sav$")).ToList()
+                    : new List<string>();
+                var fresh = players.Where(f => File.GetLastWriteTimeUtc(f) >= asked.AddSeconds(-2)).Select(Path.GetFileName).ToList();
+                if (fresh.Count == 0) bad.Add(slotDir + "PlayerData_N.sav (none of " + players.Count + " rewritten)");
+                else Info("saves: the save rewrote " + string.Join(", ", fresh));
                 Check("saves: the save wrote its files under the save folder", bad.Count == 0, "missing or old: " + string.Join(", ", bad));
                 if (Directory.Exists(root))
                     Info("saves: .sav files under " + root + ": " + string.Join(", ", Directory.GetFiles(root, "*.sav", SearchOption.AllDirectories)
