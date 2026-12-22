@@ -11,7 +11,9 @@ namespace ModdingToolkit
     /// </summary>
     internal static class CheatsSwitch
     {
-        private const string ConfirmText = "Turning cheats on switches achievements off in this world for good (it's backed up first). Type cheats confirm to go ahead.";
+        // Shown by the Mods window dialog (Turn on / Cancel) and by config; the console adds how to confirm by typing.
+        private const string Warning = "Turning cheats on switches achievements off in this world for good, even if you turn cheats off later. The world is backed up first.";
+        private const string ConsoleConfirm = Warning + " Type cheats confirm to go ahead.";
 
         /// <summary>How long cheats confirm stays valid, in seconds.</summary>
         internal static float ConfirmSeconds = 60f;
@@ -32,7 +34,7 @@ namespace ModdingToolkit
         internal static event Action Changed;
 
         /// <summary>What switching on asks first in a world that still earns achievements; null when there is nothing to ask.</summary>
-        internal static string ConfirmTextNow => Achievements.Available && !Achievements.OffInThisWorld ? ConfirmText : null;
+        internal static string ConfirmTextNow => Achievements.Available && !Achievements.OffInThisWorld ? Warning : null;
 
         private static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo("[cheats] " + s);
 
@@ -66,6 +68,7 @@ namespace ModdingToolkit
             if (on && Achievements.Available && !Achievements.OffInThisWorld)
                 Achievements.SwitchOffInThisWorld(toolkit, "cheats were turned on");   // backs the slot up first
             cheatsOn.Value = on;
+            pending = null;
             // Write-through: each switch mod's own Toolkit.Active says the same, for clients with an older version of the mod.
             foreach (var f in Switches.ToArray())
                 if (f.IsLoaded && f.Activation.Value != on) f.Activation.Value = on;
@@ -128,12 +131,15 @@ namespace ModdingToolkit
 
         // ---- the cheats command ----
 
+        private const string CannotSwitch = "Cheats can't be switched on this game version (see the log).";
+
         internal static void Command(ConsoleCall c)
         {
             var word = c.Words.Count > 0 ? c.Words[0].ToLowerInvariant() : null;
             if (word == null && !c.Confirmed) { State(c); return; }
             if (word != null && word != "on" && word != "off" && word != "confirm") { c.Error("Use: cheats, cheats on, cheats confirm or cheats off."); return; }
 
+            if (cheatsOn == null) { c.Error(CannotSwitch); return; }
             if (Net.IsOnlineClient) { c.Error("Only the host can switch cheats."); return; }
             if (file == null || !file.CanEdit) { c.Error("Cheats are switched per world: load a world first."); return; }
             if (!c.Require("moddingtoolkit.cheats")) return;
@@ -151,11 +157,12 @@ namespace ModdingToolkit
                 if (On) { c.Reply("Cheats are already on in this world."); return; }
                 if (!Achievements.Available || Achievements.OffInThisWorld || c.Confirmed) { TurnOn(c); return; }
                 pending = new Pending { Actor = c.Player.NetworkId, Name = c.Player.Name, Slot = file.Slot, Load = worldLoadCount, Until = Time.unscaledTime + ConfirmSeconds };
-                c.Reply(ConfirmText);
+                c.Reply(ConsoleConfirm);
                 return;
             }
 
             // confirm
+            if (On) { pending = null; c.Reply("Cheats are already on in this world."); return; }
             if (pending == null) { c.Error("Nothing to confirm: type cheats on first."); return; }
             if (pending.Slot != file.Slot || pending.Load != worldLoadCount || Time.unscaledTime > pending.Until)
             {
@@ -180,6 +187,7 @@ namespace ModdingToolkit
 
         private static void State(ConsoleCall c)
         {
+            if (cheatsOn == null) { c.Error(CannotSwitch); return; }
             if (file == null || !file.IsLoaded)
             {
                 if (Net.IsOnlineClient && c.Player != null)
@@ -190,10 +198,10 @@ namespace ModdingToolkit
                 c.Reply("Cheats are switched per world: load a world first.");
                 return;
             }
+            var host = Net.IsOnlineClient ? " (the host's setting)" : "";
             var line = On
-                ? "Cheats are on in this world." + (Achievements.OffInThisWorld ? " Achievements are off here for good (" + Achievements.OffReason + ")." : "")
-                : "Cheats are off in this world. The host's player 1 turns them on with cheats on.";
-            if (Net.IsOnlineClient) line += " (the host's setting)";
+                ? "Cheats are on in this world" + host + "." + (Achievements.OffInThisWorld ? " Achievements are off here for good (" + Achievements.OffReason + ")." : "")
+                : "Cheats are off in this world" + host + ". The host's player 1 turns them on with cheats on.";
             c.Reply(line);
             foreach (var p in Net.LocalPlayers)
             {

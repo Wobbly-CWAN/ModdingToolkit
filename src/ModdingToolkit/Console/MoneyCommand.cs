@@ -107,6 +107,7 @@ namespace ModdingToolkit
         // money alone: works with cheats off.
         private static void List(ConsoleCall c)
         {
+            if (!PlayerMoney.Available) { c.Error("Money can't be changed on this game version (see the log)."); return; }
             if (!InWorld) { c.Error(NoWorld); return; }
             var players = c.ExplicitPlayer >= 0 ? new[] { c.Player } : Net.LocalPlayers;
             foreach (var p in players)

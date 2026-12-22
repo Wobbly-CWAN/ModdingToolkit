@@ -47,7 +47,9 @@ namespace ModdingToolkit
         {
             var can = ModPermissions.Can(Player, capability);
             if (can.State == ModPermissionState.Yes) return true;
-            Error(can.State == ModPermissionState.Unknown ? "Waiting for the host (try again in a moment): " + can.Reason : can.Reason);
+            if (can.State != ModPermissionState.Unknown) Error(can.Reason);
+            else if (can.Reason == PermissionsFeature.WaitingForHost) Error("Waiting for the host; try again in a moment.");
+            else Error("Waiting for the host (try again in a moment): " + can.Reason);
             return false;
         }
 
