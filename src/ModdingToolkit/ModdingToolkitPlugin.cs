@@ -102,7 +102,8 @@ namespace ModdingToolkit
             MapEntries.Tick();
             KeyboardHold.Tick();
             NotifyFeature.Tick();
-            if (labelBroken || showModdedLabel == null || !showModdedLabel.Value) { menuVisible = false; return; }
+            bool label = showModdedLabel != null && showModdedLabel.Value;
+            if (labelBroken || (!label && LocalSaves.NoteText == null)) { menuVisible = false; return; }
             if (Time.unscaledTime < nextMenuCheck) return;
             nextMenuCheck = Time.unscaledTime + 1f;
             try
@@ -120,10 +121,12 @@ namespace ModdingToolkit
                 if (mainMenuType == null) { menuVisible = false; return; }
                 var visible = UnityEngine.Object.FindObjectOfType(GameTypes.Of(mainMenuType)) != null;
                 if (visible && labelText == null) labelText = BuildLabelText();
+                bool opened = visible && !menuVisible;
                 if (visible != menuVisible)
-                    Logger.LogInfo(visible ? "Main menu open; showing \"" + labelText + "\""
-                                           : "Main menu closed; label hidden");
+                    Logger.LogInfo(!visible ? "Main menu closed; label hidden"
+                                   : label ? "Main menu open; showing \"" + labelText + "\"" : "Main menu open");
                 menuVisible = visible;
+                if (opened) LocalSaves.MenuShown();
             }
             catch (Exception e)
             {
@@ -159,6 +162,8 @@ namespace ModdingToolkit
                     shadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.9f);
                 }
                 var size = labelStyle.CalcSize(new GUIContent(labelText));
+                if (LocalSaves.NoteText != null) DrawNote(LocalSaves.NoteText, Screen.height - size.y - 14f);
+                if (showModdedLabel == null || !showModdedLabel.Value) return;
                 var box = new Rect(8f, Screen.height - size.y - 14f, size.x + 12f, size.y + 6f);
                 var old = GUI.color;
                 GUI.color = new Color(0f, 0f, 0f, 0.5f);
@@ -173,6 +178,23 @@ namespace ModdingToolkit
                 labelBroken = true;
                 Logger.LogWarning("Modded label turned off after an error: " + e);
             }
+        }
+
+        // The one-time note about separate worlds (Game Pass), lower left, above the label's place.
+        private void DrawNote(string note, float bottom)
+        {
+            var wrap = new GUIStyle(labelStyle) { fontStyle = FontStyle.Normal, wordWrap = true };
+            var shadow = new GUIStyle(shadowStyle) { fontStyle = FontStyle.Normal, wordWrap = true };
+            float width = Mathf.Min(Screen.width - 40, 900);
+            float height = wrap.CalcHeight(new GUIContent(note), width);
+            var box = new Rect(8f, bottom - height - 14f, width + 12f, height + 6f);
+            var old = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.5f);
+            GUI.DrawTexture(box, Texture2D.whiteTexture);
+            GUI.color = old;
+            var text = new Rect(box.x + 6f, box.y + 3f, width, height);
+            GUI.Label(new Rect(text.x + 1f, text.y + 1f, text.width, text.height), note, shadow);
+            GUI.Label(text, note, wrap);
         }
 
         private void OnDestroy()
