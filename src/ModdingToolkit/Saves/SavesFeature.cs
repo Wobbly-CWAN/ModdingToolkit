@@ -15,8 +15,7 @@ namespace ModdingToolkit
     /// SaveAll returns early, silently, during a loading screen, while IsSaving (1.1 and later), within 10 s of the last save
     /// (0.9 and 1.0), while quitting, and when Steam or the settings aren't ready; the pump tries again until 30 s have passed.
     /// One save covers every request waiting at the time.
-    /// Game Pass saves into the Xbox cloud, not into SlotInfo.sav, and its save ends later, at onPostSave: there a request is
-    /// done once a save that started after it has ended, wrote the request's slot and finished every part (CloudSaves).
+    /// Game Pass keeps modded saves as local files too (LocalSaves), so the same check holds.
     /// </summary>
     internal static class SavesFeature
     {
@@ -32,9 +31,6 @@ namespace ModdingToolkit
         private static ModdingToolkitPlugin plugin;
         private static bool ready;
         private static int saves;   // onPreSave count since start
-        // Game Pass: the slot the running save writes (0: none, with the game's reason), and the last save that ended
-        private static int savingSlot; private static string savingSkip;
-        private static int ended; private static int endedSlot; private static string endedSkip, endedWhy;
         private static float nextTry;
         private static readonly List<Request> Pending = new List<Request>();
         private static readonly HashSet<string> Warned = new HashSet<string>();
@@ -52,30 +48,13 @@ namespace ModdingToolkit
         {
             plugin = p;
             GameSaves.Init(OnPreSave);
-            if (CloudSaves.On) CloudSaves.Init(OnPostSave);
             ready = true;
             p.StartCoroutine(Pump());
-            Log("on: SaveNow " + (GameSaves.HasIsSaving ? "waits while the game finishes a save" : "waits out the game's 10 s between saves")
-                + (CloudSaves.On ? "; a save is done at the game's onPostSave (Game Pass saves to the Xbox cloud)" : ""));
+            Log("on: SaveNow " + (GameSaves.HasIsSaving ? "waits while the game finishes a save" : "waits out the game's 10 s between saves"));
         }
 
         // Runs inside the game's SaveAll, before it writes anything. Never throws: a throw here would stop the game's save.
-        private static void OnPreSave()
-        {
-            unchecked { saves++; }
-            if (!CloudSaves.On) return;
-            try { savingSlot = CloudSaves.SlotToSave(out savingSkip); }
-            catch (Exception e) { savingSlot = 0; savingSkip = "the toolkit couldn't read the game's active slot: " + e.Message; }
-        }
-
-        // Game Pass: the save that onPreSave last counted has ended. Never throws, as above.
-        private static void OnPostSave()
-        {
-            try { endedWhy = CloudSaves.Unfinished(); }
-            catch (Exception e) { endedWhy = "the toolkit couldn't read the game's save state: " + e.Message; }
-            endedSlot = savingSlot; endedSkip = savingSkip;
-            ended = saves;
-        }
+        private static void OnPreSave() { unchecked { saves++; } }
 
         // ---- API ----
 
@@ -152,17 +131,6 @@ namespace ModdingToolkit
             {
                 bool? ok = null; string why = null;
                 if (r.Slot < 1 || r.SlotInfo == null) { ok = false; why = "no save slot is active, so there's no world to save"; }
-                else if (saves != r.Seq && CloudSaves.On)
-                {
-                    // A save started after the request; on Game Pass it's done when the game says so (onPostSave).
-                    if (ended - r.Seq > 0)
-                    {
-                        if (endedSlot != r.Slot) why = endedSkip ?? "the game's save wrote slot " + endedSlot + ", not slot " + r.Slot;
-                        else why = endedWhy;
-                        ok = why == null;
-                    }
-                    else if (now >= r.Deadline) { ok = false; why = "the game started a save but didn't finish it within " + Timeout + " s"; }
-                }
                 else if (saves != r.Seq)
                 {
                     // A save started after the request. It ran to the end inside SaveAll, so its files are on disk now.
@@ -179,10 +147,7 @@ namespace ModdingToolkit
                 else Warn($"{Callbacks.Name(r.Mod)}: SaveNow reports false: {why}");
             }
 
-            // Game Pass: the save's progress, for its end (CloudSaves.Unfinished).
-            if (CloudSaves.On && ended != saves) CloudSaves.Sample();
-
-            // A request still waiting for a save to start needs one (on Game Pass the others wait for theirs to end).
+            // A request still waiting for a save to start needs one.
             if (Pending.Exists(r => r.Seq == saves) && now >= nextTry)
             {
                 var reason = GameSaves.SkipReason();
