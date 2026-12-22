@@ -35,6 +35,7 @@ namespace ModdingToolkit
             Start("console commands", () => ConsoleFeature.Init(plugin));
             Start("direct IP commands", () => DirectIpFeature.Init(plugin));
             Start("world stores", () => ModWorldStore.Init(plugin));
+            Start("world objects", () => WorldObjectsFeature.Init(plugin));
         }
 
         // Each Init is a separate method so a missing game type fails only that feature's JIT, inside this try.

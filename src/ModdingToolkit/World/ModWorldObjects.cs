@@ -1,0 +1,110 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using BepInEx;
+using UnityEngine;
+
+namespace ModdingToolkit
+{
+    /// <summary>
+    /// The world's own loose objects (furniture): find them again after a reload, hold them in place, delete them, point at
+    /// them. A mod names the prefabs it cares about with <see cref="Track"/>. All of it works on the machine that owns the
+    /// world. Main thread.
+    /// </summary>
+    public static class ModWorldObjects
+    {
+        /// <summary>This game version has what the toolkit patches, and this machine owns the world.</summary>
+        public static bool Available => WorldObjectsFeature.Active && Net.IsAuthority;
+
+        /// <summary>
+        /// Tracks the objects of these prefabs (32 hex digit asset ids). Call it once at startup: a scene that loaded earlier
+        /// has no origins recorded.
+        /// </summary>
+        public static void Track(PluginBase mod, IEnumerable<string> prefabIds) => WorldObjectsFeature.Track(mod, prefabIds);
+
+        /// <summary>The tracked objects that exist now.</summary>
+        public static IReadOnlyList<ModWorldObject> All => WorldObjectsFeature.All();
+
+        /// <summary>Every tracked object the scene's file has, where the file puts it. Empty when the scene isn't loaded.</summary>
+        public static IReadOnlyList<ModWorldOrigin> Origins(string scene) => WorldObjectsFeature.Origins(scene);
+
+        /// <summary>A new number each time the scene loads; 0 when it isn't loaded.</summary>
+        public static int SceneLoad(string scene) => WorldObjectsFeature.SceneLoad(scene);
+
+        /// <summary>A tracked object appeared: one frame after it registered, or after the game replaced it with a new one.</summary>
+        public static event Action<ModWorldObject> Appeared
+        {
+            add { WorldObjectsFeature.AppearedHandlers += value; }
+            remove { WorldObjectsFeature.AppearedHandlers -= value; }
+        }
+
+        /// <summary>
+        /// The tracked object this player is facing, within <paramref name="range"/> metres along the ground of their
+        /// character, or null. Pass what it returned last as <paramref name="current"/> so the choice doesn't flicker.
+        /// </summary>
+        public static ModWorldObject Near(ModPlayer player, float range, ModWorldObject current = null) =>
+            WorldObjectsFeature.Near(player, range, current);
+
+        /// <summary>
+        /// Spawns the origin's prefab at its place. <paramref name="done"/> gets the new object (after its
+        /// <see cref="Appeared"/>), or null when it failed: no answer in 20 s, or the scene unloaded meanwhile.
+        /// </summary>
+        public static void Respawn(ModWorldOrigin origin, Action<ModWorldObject> done) => WorldObjectsFeature.Respawn(origin, done);
+    }
+
+    /// <summary>Where a scene's file puts a tracked object. It's the same after every load, so it names the object.</summary>
+    public sealed class ModWorldOrigin
+    {
+        /// <summary>The scene's name.</summary>
+        public string Scene;
+
+        /// <summary>The prefab's asset id, 32 hex digits, lower case.</summary>
+        public string PrefabId;
+
+        /// <summary>The game's scene code, once the object has registered. For bug reports: it isn't a stable name.</summary>
+        public int Code;
+
+        /// <summary>The position in the scene's file.</summary>
+        public Vector3 Position;
+
+        /// <summary>The rotation in the scene's file.</summary>
+        public Quaternion Rotation;
+
+        internal ModWorldOrigin() { }
+    }
+
+    /// <summary>One tracked object that's in the world now.</summary>
+    public sealed class ModWorldObject
+    {
+        internal readonly WorldObjectsFeature.Handle H;
+
+        internal ModWorldObject(WorldObjectsFeature.Handle h) { H = h; }
+
+        /// <summary>Where its scene's file puts it. An object the game replaced keeps the same origin.</summary>
+        public ModWorldOrigin Origin => H.Origin;
+
+        /// <summary>The object, or null once it's gone.</summary>
+        public GameObject GameObject => IsValid ? H.GameObject() : null;
+
+        /// <summary>It still exists. A replaced or deleted object stays invalid.</summary>
+        public bool IsValid => !H.Gone && H.Alive();
+
+        /// <summary><see cref="Fix"/> holds it and <see cref="Loosen"/> hasn't let it go.</summary>
+        public bool IsFixed => H.Fixed && IsValid;
+
+        /// <summary>It's in the same 100 m map square as its origin.</summary>
+        public bool InHomeArea => IsValid && WorldObjectsFeature.InHomeArea(this, GameObject.transform.position);
+
+        /// <summary>
+        /// Holds it where it is, or at the place given: it can't be pushed, grabbed loose, or removed by water. False outside
+        /// its home area (both where it is and where it should go), or when this machine doesn't own the world.
+        /// </summary>
+        public bool Fix(Vector3? position = null, Quaternion? rotation = null) => WorldObjectsFeature.Fix(this, position, rotation);
+
+        /// <summary>Lets a fixed object loose again. False when it isn't fixed.</summary>
+        public bool Loosen() => WorldObjectsFeature.Loosen(this);
+
+        /// <summary>Removes it until its area loads again. False in the frame it appeared, or when this machine doesn't own the world.</summary>
+        public bool Delete() => WorldObjectsFeature.Delete(this);
+    }
+}

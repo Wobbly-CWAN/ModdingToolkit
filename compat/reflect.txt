@@ -131,3 +131,5 @@ Game|SaveGameManager|method|GetSaveInfoData|
 Game|SaveGameManager|method|LoadAll|
 Facepunch.Steamworks.Win64|Steamworks.SteamClient|method|get_IsValid|
 Facepunch.Steamworks.Win64|Steamworks.SteamClient|method|Init|System.UInt32,System.Boolean
+# World/WorldObjectsFeature.cs, Respawn: ModInterop.Method, which RefCheck can't read
+Game|NetworkPrefab|method|SpawnNetworkPrefab|*

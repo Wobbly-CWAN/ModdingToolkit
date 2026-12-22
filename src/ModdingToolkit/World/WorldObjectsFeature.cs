@@ -1,0 +1,487 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using BepInEx;
+using HarmonyLib;
+using HawkNetworking;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.SceneManagement;
+
+namespace ModdingToolkit
+{
+    /// <summary>
+    /// Behind <see cref="ModWorldObjects"/>. Origins are read when a scene loads, before physics runs (the furniture is still
+    /// switched off then); objects are picked up when the game registers them (WorldDynamicObject.NetworkPost) and carried
+    /// over when the game replaces them (OnReplacement, on a first grab). A WorldDynamicObject's place is always read from
+    /// gameObject.transform: its own field of that name is null until it has started.
+    /// </summary>
+    internal static class WorldObjectsFeature
+    {
+        private const string Log = "[world objects] ";
+        private const float RespawnWait = 20f;
+        // Near: the measure of InteractFeature.Distance, and the choice among what's in reach.
+        private const float BandBelow = 0.6f, BandAbove = 1.2f, EyeAbove = 0.4f;
+        private const float MaxAngle = 60f, InsideAngle = 30f, PerMetre = 8f, Stickiness = 10f, FarSlack = 6f;
+
+        /// <summary>One object's record; <see cref="Object"/> is what mods see.</summary>
+        internal sealed class Handle
+        {
+            internal WorldDynamicObject Wdo;
+            internal ModWorldOrigin Origin;
+            internal ModWorldObject Object;
+            internal int RegisteredFrame;
+            internal bool Announced, Gone, Fixed, MovedBefore, Refixed;
+
+            internal bool Alive() => Wdo != null;
+            internal GameObject GameObject() => Wdo.gameObject;
+        }
+
+        private struct Scanned { internal WorldDynamicObject Wdo; internal ModWorldOrigin Origin; }
+        private sealed class SceneData { internal int Load; internal readonly List<ModWorldOrigin> Origins = new List<ModWorldOrigin>(); }
+        private struct Queued { internal Handle H; internal int Frame; internal Action<ModWorldObject> Done; }
+        private sealed class Respawning
+        {
+            internal ModWorldOrigin Origin;
+            internal Action<ModWorldObject> Done;
+            internal float Deadline;
+            internal int Load;
+            internal bool Over;
+        }
+        private struct Candidate { internal Handle H; internal float Score; }
+
+        internal static bool Active => group != null && group.Active;
+        internal static Action<ModWorldObject> AppearedHandlers;
+
+        private static PatchGroup group;
+        private static PluginBase toolkit;
+        private static readonly HashSet<string> Tracked = new HashSet<string>(StringComparer.Ordinal);
+        private static readonly Dictionary<int, Scanned> ByScan = new Dictionary<int, Scanned>();
+        private static readonly Dictionary<int, Handle> Live = new Dictionary<int, Handle>();
+        private static readonly Dictionary<string, SceneData> Scenes = new Dictionary<string, SceneData>(StringComparer.Ordinal);
+        private static readonly List<Queued> Queue = new List<Queued>();
+        private static readonly List<Respawning> Spawns = new List<Respawning>();
+        private static readonly RaycastHit[] Hits = new RaycastHit[32];
+        private static int loads, scanMask;
+        private static bool noOriginLogged;
+        private static MethodInfo spawn;
+
+        private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning(Log + s);
+        private static void Error(string s) => ModdingToolkitPlugin.LogSource?.LogError(Log + s);
+
+        internal static void Init(ModdingToolkitPlugin plugin)
+        {
+            toolkit = plugin;
+            group = ModPatches.Group(plugin, "world objects", g =>
+            {
+                g.Patch(g.Method(typeof(WorldDynamicObject), "NetworkPost", typeof(HawkNetworkObject)),
+                    postfix: new HarmonyMethod(typeof(WorldObjectsFeature), nameof(NetworkPostPostfix)));
+                g.Patch(g.Method(typeof(WorldDynamicObject), "OnReplacement", typeof(HawkNetworkObject)),
+                    postfix: new HarmonyMethod(typeof(WorldObjectsFeature), nameof(OnReplacementPostfix)));
+            });
+            if (!group.Active) return;
+            SceneManager.sceneLoaded += GameDelegate.Keep<UnityAction<Scene, LoadSceneMode>>((Action<Scene, LoadSceneMode>)OnSceneLoaded);
+            ModWorld.Unloading += OnWorldUnloading;
+            plugin.StartCoroutine(Pump());
+        }
+
+        // ------------------------------------------------------------------ what's tracked
+
+        internal static void Track(PluginBase mod, IEnumerable<string> prefabIds)
+        {
+            if (mod == null) throw new ArgumentNullException(nameof(mod));
+            if (prefabIds == null) throw new ArgumentNullException(nameof(prefabIds));
+            foreach (var id in prefabIds)
+            {
+                var n = Normalize(id);
+                if (n.Length == 32 && n.All(Uri.IsHexDigit)) Tracked.Add(n);
+                else Warn($"{Callbacks.Name(mod)} asked to track '{id}', which isn't a 32 hex digit asset id");
+            }
+        }
+
+        private static string Normalize(string id) => (id ?? "").Replace("-", "").ToLowerInvariant();
+
+        private static string PrefabIdOf(Component on)
+        {
+            var nb = on.GetComponent<HawkNetworkBehaviour>();
+            return nb == null ? "" : Normalize(nb.GetAssetIdRaw());
+        }
+
+        private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            if (Tracked.Count == 0) return;
+            try
+            {
+                foreach (var dead in ByScan.Where(kv => kv.Value.Wdo == null).Select(kv => kv.Key).ToList()) ByScan.Remove(dead);
+                var data = new SceneData { Load = ++loads };
+                Scenes[scene.name] = data;
+                foreach (var root in scene.GetRootGameObjects())
+                    foreach (var w in root.GetComponentsInChildren<WorldDynamicObject>(true))
+                    {
+                        var id = PrefabIdOf(w);
+                        if (!Tracked.Contains(id)) continue;
+                        var t = w.gameObject.transform;
+                        var origin = new ModWorldOrigin { Scene = scene.name, PrefabId = id, Position = t.position, Rotation = t.rotation };
+                        data.Origins.Add(origin);
+                        ByScan[w.GetInstanceID()] = new Scanned { Wdo = w, Origin = origin };
+                    }
+            }
+            catch (Exception e) { Error($"reading scene {scene.name} failed: {e}"); }
+        }
+
+        private static bool SceneIsLoaded(string name)
+        {
+            var s = SceneManager.GetSceneByName(name);
+            return s.IsValid() && s.isLoaded;
+        }
+
+        internal static int SceneLoad(string scene) =>
+            scene != null && Scenes.TryGetValue(scene, out var d) && SceneIsLoaded(scene) ? d.Load : 0;
+
+        internal static IReadOnlyList<ModWorldOrigin> Origins(string scene) =>
+            SceneLoad(scene) == 0 ? new List<ModWorldOrigin>() : new List<ModWorldOrigin>(Scenes[scene].Origins);
+
+        internal static IReadOnlyList<ModWorldObject> All()
+        {
+            var r = new List<ModWorldObject>();
+            foreach (var h in Live.Values)
+                if (h.Announced && h.Object.IsValid) r.Add(h.Object);
+            return r;
+        }
+
+        // ------------------------------------------------------------------ the game's side
+
+        private static void NetworkPostPostfix(WorldDynamicObject __instance, HawkNetworkObject __0)
+        {
+            try
+            {
+                if (Tracked.Count == 0 || !Net.IsAuthority || __0 == null || !__0.IsSceneNetworkObject()) return;
+                if (!Tracked.Contains(PrefabIdOf(__instance))) return;
+                var go = __instance.gameObject;
+                var d = go.GetComponent<DynamicObject>();
+                if (d == null || d.GetRigidbody() == null || go.GetComponentsInChildren<Rigidbody>(true).Length != 1) return;
+                if (go.GetComponentInChildren<Umbrella>(true) != null || go.GetComponentInChildren<TurnOffKinematicWhenGrabbed>(true) != null
+                    || go.GetComponentInChildren<Door>(true) != null) return;
+                int key = __instance.GetInstanceID();
+                if (!ByScan.TryGetValue(key, out var scanned) || scanned.Wdo != __instance)
+                {
+                    if (!noOriginLogged) Warn($"{go.name} has no recorded origin, so it isn't tracked (only the first is logged)");
+                    noOriginLogged = true;
+                    return;
+                }
+                scanned.Origin.Code = go.GetComponent<HawkNetworkBehaviour>().GetUniqueSceneCode();
+                Add(__instance, scanned.Origin, null);
+            }
+            catch (Exception e) { Error("picking up an object failed: " + e); }
+        }
+
+        private static void OnReplacementPostfix(WorldDynamicObject __instance, HawkNetworkObject __0)
+        {
+            try
+            {
+                int key = __instance.GetInstanceID();
+                if (!Live.TryGetValue(key, out var old)) return;
+                var nb = __0 == null ? null : __0.GetNetworkBehaviour();
+                var w = nb == null ? null : nb.GetComponent<WorldDynamicObject>();
+                if (w == null) { Warn("an object was replaced by one that isn't a world object; it's no longer tracked"); return; }
+                if (w.GetInstanceID() == key) return;
+                old.Gone = true;
+                Live.Remove(key);
+                Add(w, old.Origin, null);
+            }
+            catch (Exception e) { Error("following a replaced object failed: " + e); }
+        }
+
+        private static Handle Add(WorldDynamicObject w, ModWorldOrigin origin, Action<ModWorldObject> done)
+        {
+            var h = new Handle { Wdo = w, Origin = origin, RegisteredFrame = Time.frameCount };
+            h.Object = new ModWorldObject(h);
+            Live[w.GetInstanceID()] = h;
+            Queue.Add(new Queued { H = h, Frame = Time.frameCount, Done = done });
+            return h;
+        }
+
+        private static void OnWorldUnloading(WorldKind kind)
+        {
+            var waiting = Spawns.Where(s => !s.Over).ToList();
+            var queued = Queue.Where(q => q.Done != null).ToList();
+            foreach (var h in Live.Values) h.Gone = true;
+            Live.Clear(); ByScan.Clear(); Scenes.Clear(); Queue.Clear(); Spawns.Clear();
+            foreach (var s in waiting) { s.Over = true; Report(s.Done, null); }
+            foreach (var q in queued) Report(q.Done, null);
+        }
+
+        // ------------------------------------------------------------------ each frame
+
+        private static IEnumerator Pump()
+        {
+            float nextSecond = 0f;
+            bool failed = false;
+            while (true)
+            {
+                yield return null;
+                try
+                {
+                    Drain();
+                    for (int i = Spawns.Count - 1; i >= 0; i--)
+                    {
+                        var s = Spawns[i];
+                        if (!s.Over && Time.realtimeSinceStartup < s.Deadline) continue;
+                        Spawns.RemoveAt(i);
+                        if (!s.Over) { s.Over = true; Report(s.Done, null); }
+                    }
+                    if (Time.realtimeSinceStartup >= nextSecond)
+                    {
+                        nextSecond = Time.realtimeSinceStartup + 1f;
+                        Second();
+                    }
+                }
+                catch (Exception e)
+                {
+                    if (!failed) Error("update failed (later failures aren't logged): " + e);
+                    failed = true;
+                }
+            }
+        }
+
+        private static void Drain()
+        {
+            if (Queue.Count == 0) return;
+            int now = Time.frameCount;
+            var due = Queue.Where(q => q.Frame < now).ToList();
+            if (due.Count == 0) return;
+            Queue.RemoveAll(q => q.Frame < now);
+            foreach (var q in due)
+            {
+                if (!q.H.Object.IsValid) { Report(q.Done, null); continue; }
+                q.H.Announced = true;
+                var handlers = AppearedHandlers;
+                if (handlers != null)
+                    foreach (var d in handlers.GetInvocationList())
+                    {
+                        try { ((Action<ModWorldObject>)d)(q.H.Object); }
+                        catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError($"[{WorldEvents.Owner(d)}] ModWorldObjects.Appeared handler failed: {e}"); }
+                    }
+                Report(q.Done, q.H.Object);
+            }
+        }
+
+        private static void Report(Action<ModWorldObject> done, ModWorldObject result)
+        {
+            if (done != null) Callbacks.Guard(toolkit, $"a ModWorldObjects.Respawn callback of {WorldEvents.Owner(done)}", () => done(result));
+        }
+
+        private static void Second()
+        {
+            foreach (var kv in Live.Where(kv => kv.Value.Wdo == null).ToList()) { kv.Value.Gone = true; Live.Remove(kv.Key); }
+            // The game sets isKinematic itself while it unloads a scene, so a fixed object is only ever made kinematic again.
+            foreach (var h in Live.Values)
+            {
+                if (!h.Fixed || !h.Wdo.gameObject.scene.isLoaded) continue;
+                var d = h.Wdo.GetComponent<DynamicObject>();
+                var body = d == null ? null : d.GetRigidbody();
+                if (body == null || body.isKinematic) continue;
+                body.isKinematic = true;
+                if (!h.Refixed) Warn($"something let the fixed {h.Wdo.name} loose; held again (only the first time is logged per object)");
+                h.Refixed = true;
+            }
+        }
+
+        // ------------------------------------------------------------------ fix, loosen, delete
+
+        internal static bool InHomeArea(ModWorldObject o, Vector3 position) =>
+            WorldManager.WorldToChunkSpace(position) == WorldManager.WorldToChunkSpace(o.H.Origin.Position);
+
+        private static bool CanChange(ModWorldObject o, out DynamicObject d, out Rigidbody body)
+        {
+            d = null; body = null;
+            if (!Net.IsAuthority || !o.IsValid) return false;
+            d = o.H.Wdo.GetComponent<DynamicObject>();
+            body = d == null ? null : d.GetRigidbody();
+            return body != null;
+        }
+
+        internal static bool Fix(ModWorldObject o, Vector3? position, Quaternion? rotation)
+        {
+            if (!CanChange(o, out var d, out var body)) return false;
+            var t = o.H.Wdo.gameObject.transform;
+            if (!InHomeArea(o, t.position) || position.HasValue && !InHomeArea(o, position.Value)) return false;
+            d.ForceUngrabAll();
+            body.velocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+            var p = position ?? t.position;
+            var r = rotation ?? t.rotation;
+            t.SetPositionAndRotation(p, r);
+            if (body.transform == t) { body.position = p; body.rotation = r; }
+            body.isKinematic = true;
+            d.SetOverrideDestroyInWater(true);
+            if (!o.H.Fixed) o.H.MovedBefore = o.H.Wdo.IsMoveSceneOnChunkChanged();
+            o.H.Wdo.SetMoveSceneOnChunkChanged(false);
+            o.H.Fixed = true;
+            return true;
+        }
+
+        internal static bool Loosen(ModWorldObject o)
+        {
+            if (!o.H.Fixed || !CanChange(o, out var d, out var body)) return false;
+            o.H.Fixed = false;
+            o.H.Wdo.SetMoveSceneOnChunkChanged(o.H.MovedBefore);
+            d.SetOverrideDestroyInWater(false);
+            body.isKinematic = false;
+            body.WakeUp();
+            return true;
+        }
+
+        internal static bool Delete(ModWorldObject o)
+        {
+            // A destroy inside the frame the object registered never reaches players who join later.
+            if (!CanChange(o, out var d, out _) || Time.frameCount <= o.H.RegisteredFrame) return false;
+            var net = d.networkObject;
+            if (net == null) return false;
+            d.ForceUngrabAll();
+            net.Destroy();
+            o.H.Gone = true;
+            Live.Remove(o.H.Wdo.GetInstanceID());
+            return true;
+        }
+
+        // ------------------------------------------------------------------ respawn
+
+        internal static void Respawn(ModWorldOrigin origin, Action<ModWorldObject> done)
+        {
+            if (origin == null) throw new ArgumentNullException(nameof(origin));
+            if (!Active || !Net.IsAuthority || !SceneIsLoaded(origin.Scene)) { Report(done, null); return; }
+            var s = new Respawning
+            {
+                Origin = origin, Done = done, Load = SceneLoad(origin.Scene), Deadline = Time.realtimeSinceStartup + RespawnWait,
+            };
+            try
+            {
+                if (spawn == null)
+                    spawn = ModInterop.Method(typeof(NetworkPrefab), "SpawnNetworkPrefab",
+                        typeof(string), typeof(Action<HawkNetworkBehaviour>), typeof(Vector3?), typeof(Quaternion?));
+                if (spawn == null) { Report(done, null); return; }
+                Spawns.Add(s);
+                ModInterop.Call(spawn, null, origin.PrefabId, (Action<HawkNetworkBehaviour>)(nb => Spawned(s, nb)), origin.Position, origin.Rotation);
+            }
+            catch (Exception e)
+            {
+                Error($"spawning {origin.PrefabId} failed: {e}");
+                if (!s.Over) { s.Over = true; Spawns.Remove(s); Report(done, null); }
+            }
+        }
+
+        private static void Spawned(Respawning s, HawkNetworkBehaviour nb)
+        {
+            try
+            {
+                var w = nb == null ? null : nb.GetComponent<WorldDynamicObject>();
+                bool late = s.Over;
+                bool unloaded = !SceneIsLoaded(s.Origin.Scene) || SceneLoad(s.Origin.Scene) != s.Load;
+                s.Over = true;
+                if (late || unloaded || w == null)
+                {
+                    // Already answered with null, or about to be: nobody knows about this one, so it goes.
+                    if (nb != null && nb.networkObject != null) nb.networkObject.Destroy();
+                    if (!late) Report(s.Done, null);
+                    return;
+                }
+                Add(w, s.Origin, s.Done);
+            }
+            catch (Exception e) { Error("taking over a spawned object failed: " + e); }
+        }
+
+        // ------------------------------------------------------------------ pointing
+
+        internal static ModWorldObject Near(ModPlayer player, float range, ModWorldObject current)
+        {
+            if (player == null || !player.IsLocal || !player.IsValid) return null;
+            var controller = player.GameController as PlayerController ?? ModInterop.As<PlayerController>(player.GameController);
+            if (controller == null) return null;
+            var character = controller.GetPlayerTransform();
+            if (character == null) return null;
+            var hips = character.position;
+
+            Vector3? forward = null;
+            foreach (var cam in ModCameras.All)
+                if (cam.IsValid && player.Equals(cam.Player)) { forward = cam.Camera.transform.forward; break; }
+            if (forward == null) return null;
+            var look = new Vector3(forward.Value.x, 0f, forward.Value.z);
+            if (scanMask == 0) scanMask = ~LayerMask.GetMask("Audio", "Ragdoll", "OnlyRagdoll", "Tunnel");
+
+            Candidate? best = null, kept = null;
+            foreach (var h in Live.Values)
+            {
+                if (!h.Announced || !h.Object.IsValid) continue;
+                var go = h.Wdo.gameObject;
+                if ((go.transform.position - hips).sqrMagnitude > (range + FarSlack) * (range + FarSlack)) continue;
+                if (!Score(go, hips, look, range, out float score)) continue;
+                var c = new Candidate { H = h, Score = score };
+                if (best == null || score < best.Value.Score) best = c;
+                if (current != null && h.Object == current) kept = c;
+            }
+            if (best == null) return null;
+            if (kept != null && best.Value.Score > kept.Value.Score - Stickiness) return kept.Value.H.Object;
+            return best.Value.H.Object;
+        }
+
+        private static bool Score(GameObject go, Vector3 hips, Vector3 look, float range, out float score)
+        {
+            score = 0f;
+            float d = float.MaxValue;
+            var nearest = Vector3.zero;
+            Bounds? box = null;
+            foreach (var c in go.GetComponentsInChildren<Collider>())
+            {
+                if (c == null || !c.enabled || !c.gameObject.activeInHierarchy) continue;
+                var b = c.bounds;
+                if (!c.isTrigger)
+                {
+                    if (box == null) box = b;
+                    else { var all = box.Value; all.Encapsulate(b); box = all; }
+                }
+                if ((scanMask & (1 << c.gameObject.layer)) == 0) continue;
+                if (b.max.y < hips.y - BandBelow || b.min.y > hips.y + BandAbove) continue;
+                var probe = new Vector3(hips.x, Mathf.Clamp(hips.y, b.min.y, b.max.y), hips.z);
+                Vector3 q;
+                var mesh = ModInterop.As<MeshCollider>(c);
+                try { q = mesh != null && !mesh.convex ? b.ClosestPoint(probe) : c.ClosestPoint(probe); }
+                catch { q = b.ClosestPoint(probe); }
+                float dx = q.x - hips.x, dz = q.z - hips.z;
+                float away = Mathf.Sqrt(dx * dx + dz * dz);
+                if (away < d) { d = away; nearest = q; }
+            }
+            if (d > range) return false;
+
+            var centre = box?.center ?? go.transform.position;
+            float angle;
+            bool over = box != null && hips.x >= box.Value.min.x && hips.x <= box.Value.max.x
+                        && hips.z >= box.Value.min.z && hips.z <= box.Value.max.z && hips.y >= box.Value.min.y;
+            if (over) angle = InsideAngle;
+            else angle = Vector3.Angle(look, new Vector3(centre.x - hips.x, 0f, centre.z - hips.z));
+            if (angle > MaxAngle) return false;
+
+            var eye = hips + Vector3.up * EyeAbove;
+            if (!Clear(eye, centre, go.transform) && !Clear(eye, nearest, go.transform)) return false;
+            score = angle + PerMetre * d;
+            return true;
+        }
+
+        private static bool Clear(Vector3 from, Vector3 to, Transform own)
+        {
+            var way = to - from;
+            float length = way.magnitude;
+            if (length < 0.01f) return true;
+            int n = GameArrays.RaycastNonAlloc(new Ray(from, way / length), Hits, length, scanMask & ~(1 << 2), QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                var c = Hits[i].collider;
+                if (c == null || c.transform.IsChildOf(own) || c.GetComponentInParent<PlayerCharacter>() != null) continue;
+                return false;
+            }
+            return true;
+        }
+    }
+}
