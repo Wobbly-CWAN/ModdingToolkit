@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using BepInEx;
 
 namespace ModdingToolkit
 {
@@ -89,6 +90,28 @@ namespace ModdingToolkit
         /// without it.
         /// </summary>
         public bool ShakeCamera(float seconds, float strength, float buildUp = 0f) => PlayerActions.Shake(this, seconds, strength, buildUp);
+
+        // ---- money ----
+
+        /// <summary>
+        /// The player's money as this machine knows it: on the player's own PC their real balance (Space's balance in Space); on the host,
+        /// for a remote player, the host's copy, which lags behind purchases made on that player's PC. Null on a client for another
+        /// machine's player, outside a free-roam world, before the save has loaded, or off the main thread. In Space with another mod
+        /// holding the balance shown (Cheats Menu's Infinite money), the value shown.
+        /// </summary>
+        public int? Money => PlayerMoney.Read(this);
+
+        /// <summary>
+        /// Adds amount (negative takes away) to the money of one of this PC's players; the balance stays within 0..2,147,483,647.
+        /// An increase switches achievements off for good (D44): on the host or offline in the loaded world, on an online client in the
+        /// player's own world (backed up first; if that world can't be marked, nothing changes and the result is Failed). Taking never
+        /// does. Another machine's player: Unavailable in 0.4.9 (a later toolkit adds them). <paramref name="done"/> runs exactly once,
+        /// before this returns. Never throws. Doesn't check <see cref="ModPermissions"/>: that is the caller's job.
+        /// </summary>
+        public void AddMoney(PluginBase mod, int amount, Action<ModMoneyResult> done = null) => PlayerMoney.Change(this, mod, false, amount, done);
+
+        /// <summary>Sets the money (0..2,147,483,647) of one of this PC's players. Same rules as <see cref="AddMoney"/>; a negative amount is Failed.</summary>
+        public void SetMoney(PluginBase mod, int amount, Action<ModMoneyResult> done = null) => PlayerMoney.Change(this, mod, true, amount, done);
 
         // ---- state reads: null means this machine can't know (read them on the main thread) ----
 
