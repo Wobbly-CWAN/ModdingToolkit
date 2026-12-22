@@ -32,5 +32,6 @@
     <Reference Include="HawkNetworking" HintPath="$(GameManaged)/HawkNetworking.dll" Private="false" Publicize="true" />
     <Reference Include="UnityEngine.UI" HintPath="$(GameManaged)/UnityEngine.UI.dll" Private="false" />
     <Reference Include="Unity.TextMeshPro" HintPath="$(GameManaged)/Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="IngameDebugConsole.Runtime" HintPath="$(GameManaged)/IngameDebugConsole.Runtime.dll" Private="false" />
   </ItemGroup>
 </Project>
