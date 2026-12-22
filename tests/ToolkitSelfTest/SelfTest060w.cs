@@ -146,10 +146,11 @@ namespace ToolkitSelfTest
 
             // ---- delete, then the area again ----
             var origin = next.Origin;
+            var lay = next.GameObject.transform.position;
             bool deleted = next.Delete();
             yield return Wait(1f);
-            Check("worldobjects: Delete removes it", deleted && !next.IsValid && Wo6W() == null && Wo6CouchesNear(Wo6At) == 0,
-                $"returned {deleted}, {Wo6CouchesNear(Wo6At)} couch(es) within 3 m");
+            Check("worldobjects: Delete removes it", deleted && !next.IsValid && Wo6W() == null && Wo6CouchesNear(lay) == 0,
+                $"returned {deleted}, {Wo6CouchesNear(lay)} couch(es) within 3 m of where it lay");
             int load = ModWorldObjects.SceneLoad(wScene);
             yield return Wo6ToFar(wScene, reached);
             if (!reached.Ok) { Check("worldobjects: the couch's area unloads", false, reached.Detail); yield break; }
