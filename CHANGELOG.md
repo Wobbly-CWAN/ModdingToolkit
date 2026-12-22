@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Steam not running:** when the Steam client isn't running as the game starts, the game never loaded its saves and the save list waited forever. The toolkit now says so on screen, keeps trying to connect, and loads the saves once Steam is started (offline mode is fine). Steam builds only.
+
 ## 0.4.8 (2026-12-20)
 
 Builds for Game Pass as well as Steam, `ModRpc`, and `ModInterop`'s helpers for code that runs on both. Additions only: nothing a mod built on 0.4.7 uses changed.
