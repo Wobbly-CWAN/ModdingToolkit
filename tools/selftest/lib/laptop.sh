@@ -21,8 +21,8 @@
 #   snapshot   Steam: the real saves (zip + hashes, the counts must match), the copy's saves, config, toolkit folder;
 #              Game Pass: LocalLow\RubberBandGames and the package folder (zip + hashes), config, toolkit folder;
 #              both: the game's prefs key (reg export)
-#   redirect   Steam: the game is ended when "saves go to" is missing after R_REDIRECT_WAIT or a plugin failed to load.
-#              Game Pass is exempt until plan step 8 routes its saves (cloud saves on the owner's account, D93)
+#   redirect   both editions: the game is ended when "saves go to" is missing after R_REDIRECT_WAIT or a plugin failed to
+#              load. Game Pass also fails (and is ended at once) on an Xbox save container line in Player.log
 #   verify     on every exit: post ends the game, deletes the tasks, removes the deployed plugins, puts the toolkit,
 #              config and copy saves back (hash-checked), checks the real saves (Steam: restores changed files and fails
 #              the run; Game Pass: LocalLow put back, the package folder verify-only), imports the prefs back when they
@@ -86,6 +86,8 @@ done
 printf '%s' "$exe" > "$S/exe.txt"
 printf '%s' "$edition" > "$S/edition.txt"
 printf '%s' "${R_RESULT_TAG:-selftest}" > "$S/tag.txt"
+[ "${R_KEEP_COPY_SAVES:-0}" = 1 ] && : > "$S/keep-copy-saves.txt"
+[ "${R_GP_NO_INSTANCE:-0}" = 1 ] && [ "$edition" = gp ] && : > "$S/no-instance.txt"
 write_cfg "$S/selftest.cfg"
 printf '%s' "$guid" > "$S/selftest-guid.txt"
 while IFS= read -r entry; do
@@ -191,7 +193,7 @@ while true; do
     [ -n "${R_READY_FILE:-}" ] && { { date +%s; [ -n "$invite" ] && echo "invite code $invite"; } > "$R_READY_FILE.tmp"; mv "$R_READY_FILE.tmp" "$R_READY_FILE"; }
     echo "ready line at ${el}s${invite:+ (invite code $invite)}"; fi
   [ "$chain" = 1 ] && [ "$loaded" = 0 ] && { result="ABORTED: the test plugin ($test_plugin) didn't load: no 'Loading [$test_plugin ...]' by the end of the chainloader"; break; }
-  [ "$edition" = steam ] && [ $el -ge "$redirect_wait" ] && [ "$saves" != 1 ] && { result="ABORTED: no 'saves go to' line ${redirect_wait}s after launch (the toolkit didn't load?)"; break; }
+  [ $el -ge "$redirect_wait" ] && [ "$saves" != 1 ] && { result="ABORTED: no 'saves go to' line ${redirect_wait}s after launch (the toolkit didn't load?)"; break; }
   for s in ${R_SHOTS:-}; do if [ $el -ge "$s" ] && [[ " $done_s " != *" $s "* ]]; then done_s="$done_s $s"; LIMWAIT=60 wl_lim shot "$N-${el}s" | tail -1; fi; done
   for kv in ${R_KEYS:-}; do s=${kv%%:*}; if [ $el -ge "$s" ] && [[ " $done_k " != *" $s "* ]]; then
     done_k="$done_k $s"

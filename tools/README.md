@@ -76,6 +76,10 @@ outside git. `--help` lists every option; the old variables (`TK`, `KIT`, `PLUGI
     tools/selftest/run tests/ToolkitSelfTest --matrix
     # a Game Pass title-screen probe on our Il2CppInterop fork's loader (no RESULT line: run 220 s, judge the log)
     tools/selftest/run GpProbe.dll --on laptop --edition gp --tk none --gp-loader fork794 --no-result --secs 220 --expect '...'
+    # make a Game Pass test world once: the copy's saves stay as the run leaves them
+    tools/selftest/run tests/ToolkitSelfTest --on laptop --edition gp --gp-loader fork-d96 --keep-copy-saves
+    # the by-hand install's path: the Game Pass copy without CWAN/instance.json
+    tools/selftest/run tests/ToolkitSelfTest --on laptop --edition gp --gp-loader fork-d96 --gp-no-instance --only 'gp local saves'
     # two machines: the desktop hosts, the laptop joins (ask the owner first)
     tools/selftest/run HostToolsNetTest.dll --partner laptop --tk ModdingToolkit.dll --plugin HostTools=HostTools.dll
 
@@ -88,9 +92,9 @@ Each safety guard of the old scripts is kept; `lib/desktop.sh` and `lib/laptop.s
 | Steam client | refuses when it isn't running; `--online` also needs connection_log's `[Logged On` | refuses when it isn't running | not needed |
 | Leftovers | parked plugins from an earlier run | a state file (any runner's), plugins besides ModdingToolkit | a state file, any plugins or patchers |
 | `IgnoresAccessChecksTo` | refuses such a toolkit or kit | same | same |
-| Snapshot and verify | real Steam saves (tar + hashes), the copy's saves and config, put back and compared on every exit | real saves (zip + hashes, counts must match), copy saves, config, toolkit folder, the game's prefs key | LocalLow (restored), the package folder (the Xbox save cache: verify-only, D93), config, prefs key |
+| Snapshot and verify | real Steam saves (tar + hashes), the copy's saves and config, put back and compared on every exit | real saves (zip + hashes, counts must match), copy saves, config, toolkit folder, the game's prefs key | LocalLow without `Wobbly Life\CWAN\` (restored; a change besides Player.log fails the run), the copy's saves (put back; `--keep-copy-saves` leaves them), the package folder (the Xbox save cache: verify-only, D93; a change under `wgs\` fails the run), config, prefs key; `CWAN\instance.json` required (`--gp-no-instance` moves it aside for the run) |
 | Plugins | every plugin but the toolkit parked and put back | the deployed ones removed, the toolkit folder put back | same |
-| Save redirect | ends the game without "saves go to" or when a plugin fails to load | same | exempt until plan step 8 routes Game Pass saves |
+| Save redirect | ends the game without "saves go to" or when a plugin fails to load | same | the same (also on Game Pass); Game Pass also fails, and ends the game at once, on an Xbox save container line in Player.log (`Container ... obtained or created`, `Loading/Saving X. Container:` ...) |
 | Other | NVRM lines in the kernel log end the run | the prefs key imported back when the run changed it; the newest 10 backup sets kept | the copy's loader and interop put back after `--gp-loader`; keys only after "sign-in guard on" |
 
 ## selftest/ (the old scripts, kept until the runner above replaces them everywhere)

@@ -52,6 +52,15 @@ $Deployed = @($Pairs | ForEach-Object { $_[0] })
 # A staged no-toolkit.txt: no toolkit in this run (the copy's ModdingToolkit folder, if any, is zipped, removed, put back).
 $NoTk = Test-Path "$Run\no-toolkit.txt"
 $Places = [ordered]@{ 'pkg' = "$env:LOCALAPPDATA\Packages\$PFN"; 'locallow' = $LLRoot }
+# What a place leaves out, wherever it is listed, zipped or compared: CWAN\ under LocalLow holds the modded copies' own saves,
+# which the copy-saves snapshot and restore own (both editions).
+$PlaceSkip = @{ 'locallow' = 'Wobbly Life\CWAN\' }
+# What the game writes to Player.log for every use of an Xbox save container (case-sensitive; a modded Game Pass run has none)
+$ContainerRe = 'Container \S+ obtained or created|^(Loading|Saving) \S+\. Container: |Saved data succesfully on container|Update process submitted'
+# Game Pass modes staged by the runner
+$KeepSaves = Test-Path "$Run\keep-copy-saves.txt"
+$NoInstance = ($Edition -eq 'gp') -and (Test-Path "$Run\no-instance.txt")
+$Aside = "$Tmp\instance.json.aside"
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 
 function Say($m) { Write-Output $m }
@@ -62,10 +71,13 @@ function SafeRm([string]$p, [string]$allowedExact = '') {
   if (-not $ok) { throw "REFUSED to delete outside $Root : $full" }
   if (Test-Path -LiteralPath $full) { Remove-Item -LiteralPath $full -Recurse -Force }
 }
-function HashList([string]$dir) {
+# $skip: relative paths starting with it (case-insensitive) are left out
+function HashList([string]$dir, [string]$skip = '') {
   if (-not (Test-Path -LiteralPath $dir)) { return @() }
   $base = (Resolve-Path -LiteralPath $dir).Path.TrimEnd('\')
-  Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue | Sort-Object FullName | ForEach-Object {
+  Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue |
+    Where-Object { -not $skip -or -not $_.FullName.Substring($base.Length + 1).StartsWith($skip, [StringComparison]::OrdinalIgnoreCase) } |
+    Sort-Object FullName | ForEach-Object {
     $h = try { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower() } catch { 'UNREADABLE' }
     "{0}  {1}" -f $h, $_.FullName.Substring($base.Length + 1)
   }
@@ -78,13 +90,14 @@ function ZipTree([string]$dir, [string]$zip) {
 }
 # ZipFiles: the folder's files by relative path, each read shared (files another process holds open still go in);
 # returns the count, reports misses
-function ZipFiles([string]$dir, [string]$zip) {
+function ZipFiles([string]$dir, [string]$zip, [string]$skip = '') {
   if (Test-Path -LiteralPath $zip) { throw "zip exists: $zip" }
   $base = (Resolve-Path -LiteralPath $dir).Path.TrimEnd('\'); $n = 0
   $z = [IO.Compression.ZipFile]::Open($zip, 'Create')
   try {
     foreach ($f in Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue) {
       $rel = $f.FullName.Substring($base.Length + 1)
+      if ($skip -and $rel.StartsWith($skip, [StringComparison]::OrdinalIgnoreCase)) { continue }
       try {
         $fs = [IO.File]::Open($f.FullName, 'Open', 'Read', 'ReadWrite')
         try { $e = $z.CreateEntry($rel, 'Optimal'); $es = $e.Open(); $fs.CopyTo($es); $es.Dispose(); $n++ } finally { $fs.Dispose() }
@@ -103,6 +116,29 @@ function TaskExists([string]$t) { (Schtasks "/query /tn $t") -eq 0 }
 function GameProcs { Get-Process -Name $GameName -ErrorAction SilentlyContinue }
 function CopyProcs { Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$Copy\", [StringComparison]::OrdinalIgnoreCase) } }
 function InstanceId { (Get-Content "$Copy\CWAN\instance.json" -Raw | ConvertFrom-Json).id }
+# The copy's own saves (LocalLow\...\CWAN\<id>): snapshot before the run, put back after it
+function CopySavesPre([string]$sd, [string]$pfx, $st) {
+  $st.copySavesExisted = Test-Path $sd
+  if ($st.copySavesExisted) {
+    SaveList $sd "$Bak\${pfx}copysaves-$($st.ts).sha256"; ZipTree $sd "$Bak\${pfx}copysaves-$($st.ts).zip"
+    Say "copy saves: $(ZipFileCount "$Bak\${pfx}copysaves-$($st.ts).zip") files"
+  } else { Say 'copy saves: folder not there yet (it is removed again after the run)' }
+}
+function CopySavesPost([string]$sd, [string]$pfx, $st) {
+  try {
+    if ($st.copySavesExisted) {
+      SafeRm $sd $sd; [IO.Compression.ZipFile]::ExtractToDirectory("$Bak\${pfx}copysaves-$($st.ts).zip", "$LL\CWAN")
+      $d2 = Compare-Object @(Get-Content "$Bak\${pfx}copysaves-$($st.ts).sha256") @(HashList $sd)
+      if ($d2) { Say "!!! the copy's saves differ from the snapshot after the restore"; $script:rc = 1 } else { Say "put the copy's saves back (hashes match)" }
+    } else { SafeRm $sd $sd; Say "removed the copy's save folder the run created" }
+  } catch { Say "!!! copy saves restore: $_"; $script:rc = 1 }
+}
+# Player.log's container lines; only a log written since pre (an older one is an earlier run's)
+function ContainerLines([string]$log) {
+  if (-not (Test-Path -LiteralPath $log) -or -not (Test-Path $State)) { return }
+  if ((Get-Item -LiteralPath $log).LastWriteTime -lt (Get-Item $State).LastWriteTime) { return }
+  (ReadShared $log) -split "`r?`n" | Where-Object { $_ -cmatch $ContainerRe }
+}
 function ReadShared([string]$p) {
   if (-not (Test-Path -LiteralPath $p)) { return '' }
   $fs = [IO.File]::Open($p, 'Open', 'Read', 'ReadWrite'); $sr = New-Object IO.StreamReader($fs)
@@ -155,7 +191,7 @@ function CurrentLoader {
 function LoaderList {
   $van = @{}; foreach ($l in Get-Content "$GP\copy-vanilla.files") { $van[$l] = 1 }
   Get-ChildItem $Copy -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($Copy.Length + 1) } |
-    Where-Object { -not $van.ContainsKey($_) -and $_ -notmatch '^BepInEx\\(config|interop|unity-libs|cache|plugins)\\' -and $_ -notmatch '\.log$' } |
+    Where-Object { -not $van.ContainsKey($_) -and $_ -notmatch '^BepInEx\\(config|interop|unity-libs|cache|plugins)\\' -and $_ -notmatch '^CWAN\\' -and $_ -notmatch '\.log$' } |
     Sort-Object | ForEach-Object { "$((Get-FileHash -LiteralPath "$Copy\$_").Hash) $_" }
 }
 function BakInterop([string]$tag) {
@@ -186,7 +222,7 @@ function RestoreInterop([string]$tag) {
 }
 function UnBep {
   $van = @{}; foreach ($l in Get-Content "$GP\copy-vanilla.files") { $van[$l] = 1 }
-  $extra = @(Get-ChildItem $Copy -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($Copy.Length + 1) } | Where-Object { -not $van.ContainsKey($_) })
+  $extra = @(Get-ChildItem $Copy -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($Copy.Length + 1) } | Where-Object { -not $van.ContainsKey($_) -and $_ -notmatch '^CWAN\\' })
   foreach ($r in $extra) { SafeRm "$Copy\$r" }
   foreach ($d in 'BepInEx', 'dotnet') { if ((Test-Path "$Copy\$d") -and -not @(Get-ChildItem "$Copy\$d" -Recurse -File -Force).Count) { SafeRm "$Copy\$d" } }
   Say "  removed the loader: $($extra.Count) files not in the vanilla copy"
@@ -224,8 +260,9 @@ switch ($Action) {
   if ($Edition -eq 'steam' -and -not (Get-Process $SteamName -ErrorAction SilentlyContinue)) { Say 'REFUSED: Steam is not running'; exit 2 }
   if (-not (Get-Process explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ge 1 })) { Say 'REFUSED: nobody is logged in to a desktop session'; exit 2 }
   if (-not (Test-Path "$Copy\$Exe")) { Say "REFUSED: no $Exe in the copy ($Copy)"; exit 2 }
+  if ($NoInstance -and (Test-Path $Aside)) { Say 'REFUSED: instance.json from an earlier no-instance run is still aside in tmp; run post first'; exit 2 }
+  if (-not $NoInstance -and -not (Test-Path "$Copy\CWAN\instance.json")) { Say 'REFUSED: no CWAN/instance.json in the copy'; exit 2 }
   if ($Edition -eq 'steam') {
-    if (-not (Test-Path "$Copy\CWAN\instance.json")) { Say 'REFUSED: no CWAN/instance.json in the copy'; exit 2 }
     if (-not (Test-Path "$Plug\ModdingToolkit\ModdingToolkit.dll")) { Say 'REFUSED: the copy has no ModdingToolkit'; exit 2 }
     if (-not (Test-Path $Real)) { Say "REFUSED: no real saves folder $Real"; exit 2 }
   } else {
@@ -253,18 +290,18 @@ switch ($Action) {
     $zc = ZipFileCount "$Bak\real-saves-$ts.zip"
     if ($zc -ne $rh.Count) { Remove-Item "$Bak\real-saves-$ts.zip", "$Bak\real-$ts.sha256"; Say "REFUSED: real saves zip has $zc files, the folder $($rh.Count)"; exit 1 }
     Say "real saves: $($rh.Count) files in $Bak\real-saves-$ts.zip"
-    $id = InstanceId; $sd = "$LL\CWAN\$id"; $st.id = $id
-    $st.copySavesExisted = Test-Path $sd
-    if ($st.copySavesExisted) {
-      SaveList $sd "$Bak\copysaves-$ts.sha256"; ZipTree $sd "$Bak\copysaves-$ts.zip"
-      Say "copy saves: $(ZipFileCount "$Bak\copysaves-$ts.zip") files"
-    } else { Say 'copy saves: folder not there yet (it is removed again after the run)' }
+    $st.id = InstanceId
+    CopySavesPre "$LL\CWAN\$($st.id)" $Pfx $st
   } else {
+    $st.id = if ($NoInstance) { 'GamePass' } else { InstanceId }
+    if (-not $st.id) { Say 'REFUSED: CWAN/instance.json has no id'; exit 2 }
+    $st.instanceAside = $NoInstance -and (Test-Path "$Copy\CWAN\instance.json")
+    CopySavesPre "$LL\CWAN\$($st.id)" $Pfx $st
     foreach ($k in $Places.Keys) {
       $p = $Places[$k]
       if (-not (Test-Path -LiteralPath $p)) { Say "$k : not present ($p)"; continue }
-      $h = @(HashList $p); [IO.File]::WriteAllLines("$Bak\gp-$k-$ts.sha256", [string[]]$h)
-      $n = ZipFiles $p "$Bak\gp-$k-$ts.zip"
+      $h = @(HashList $p $PlaceSkip[$k]); [IO.File]::WriteAllLines("$Bak\gp-$k-$ts.sha256", [string[]]$h)
+      $n = ZipFiles $p "$Bak\gp-$k-$ts.zip" $PlaceSkip[$k]
       $bad = @($h | Where-Object { $_ -like 'UNREADABLE*' }).Count
       Say "$k : $($h.Count) files listed ($bad unreadable), $n zipped -> $Bak\gp-$k-$ts.zip"
       if ($n -ne $h.Count) { Say "REFUSED: $k zip count $n differs from file count $($h.Count)"; exit 1 }
@@ -277,6 +314,8 @@ switch ($Action) {
   $null = cmd /c "reg export `"$PrefsKey`" `"$Bak\${Pfx}prefs-$ts.reg`" /y >nul 2>&1"
   Say "game display prefs (HKCU registry key of the game) exported: $(Test-Path "$Bak\${Pfx}prefs-$ts.reg")"
   $st | ConvertTo-Json | Set-Content $State
+  # after the state file: post puts it back whatever happens from here
+  if ($st.instanceAside) { Move-Item "$Copy\CWAN\instance.json" $Aside; Say 'no-instance mode: CWAN\instance.json moved aside' }
   # deploy
   New-Item -ItemType Directory -Force $Plug | Out-Null
   if ($NoTk) { SafeRm "$Plug\ModdingToolkit"; Say 'no toolkit in this run' }
@@ -332,9 +371,11 @@ switch ($Action) {
   # an EOS host's ready line carries its invite code (SelfTestPlugin.InviteMarker)
   $invite = ''; if ($txt -match 'TWOPC READY[^\r\n]*invite code ([A-Z0-9]{4,16})') { $invite = $Matches[1] }
   $failLine = ''
-  foreach ($l in ($txt -split "`n")) {
-    if ($l -match 'Could not load \[|Skipping \[|Skipping type \[|Could not redirect saves|Save redirect patch did not register|has no valid id|Could not read CWAN/instance.json') { $failLine = $l.Trim(); break }
-  }
+  $used = if ($Edition -eq 'gp') { @(ContainerLines "$LL\Player.log") | Select-Object -First 1 }
+  if ($used) { $failLine = "Xbox save container used: $($used.Trim())" }
+  else { foreach ($l in ($txt -split "`n")) {
+    if ($l -match 'Could not load \[|Skipping \[|Skipping type \[|Could not redirect saves|Save redirect patch did not register|has no valid id|Could not read CWAN/instance.json|Game Pass local saves failed|can''t be redirected on Game Pass') { $failLine = $l.Trim(); break }
+  } }
   $tp = ''; $f = "$Run\testplugin.txt"; if (Test-Path $f) { $tp = (Get-Content $f -Raw).Trim() }
   $loaded = if (-not $tp) { 'na' } elseif ($txt.Contains("Loading [$tp ")) { '1' } else { '0' }
   $res = ''; foreach ($l in ($txt -split "`n")) { if ($l.Contains("[$Tag] RESULT")) { $res = $l.Trim(); break } }
@@ -347,6 +388,16 @@ switch ($Action) {
 'post' {
   $rc = 0
   if (-not (Test-Path $State)) { Say 'no state file: pre never completed, nothing to put back' }
+  # first of all, before anything can fail: the instance.json a no-instance run moved aside
+  else {
+    try {
+      if ((Get-Content $State -Raw | ConvertFrom-Json).instanceAside) {
+        if (Test-Path $Aside) { Move-Item $Aside "$Copy\CWAN\instance.json"; Say 'put CWAN\instance.json back' }
+        elseif (Test-Path "$Copy\CWAN\instance.json") { Say 'CWAN\instance.json is already back' }
+        else { Say "!!! the instance.json moved aside for this run is missing ($Aside)"; $rc = 1 }
+      }
+    } catch { Say "!!! putting instance.json back: $_"; $rc = 1 }
+  }
   # 1. end this copy's game (only processes whose exe is in the copy)
   $ps = @(CopyProcs)
   if ($ps) {
@@ -388,16 +439,11 @@ switch ($Action) {
     $left = @(Get-ChildItem $Plug -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'ModdingToolkit' })
     if ($left) { Say "!!! plugins left after the restore: $($left.Name -join ', ')"; $rc = 1 }
   } catch { Say "!!! plugins/config restore: $_"; $rc = 1 }
+  # 5. the copy's own saves back (both editions)
+  if (-not $st.id) { }
+  elseif ($KeepSaves) { Say 'kept the copy''s saves as the run left them (--keep-copy-saves)' }
+  else { CopySavesPost "$LL\CWAN\$($st.id)" $Pfx $st }
   if ($Edition -eq 'steam') {
-    # 5. the copy's own saves back
-    $sd = "$LL\CWAN\$($st.id)"
-    try {
-      if ($st.copySavesExisted) {
-        SafeRm $sd $sd; [IO.Compression.ZipFile]::ExtractToDirectory("$Bak\copysaves-$ts.zip", "$LL\CWAN")
-        $d2 = Compare-Object @(Get-Content "$Bak\copysaves-$ts.sha256") @(HashList $sd)
-        if ($d2) { Say "!!! the copy's saves differ from the snapshot after the restore"; $rc = 1 } else { Say "put the copy's saves back (hashes match)" }
-      } else { SafeRm $sd $sd; Say "removed the copy's save folder the run created" }
-    } catch { Say "!!! copy saves restore: $_"; $rc = 1 }
     # 6. the real saves: hashes must be what they were
     try {
       $now = @(HashList $Real); $was = @(Get-Content "$Bak\real-$ts.sha256")
@@ -424,15 +470,23 @@ switch ($Action) {
       }
     } catch { Say "!!! real saves check: $_"; $rc = 1 }
   } else {
-    # 5-6. Game Pass: LocalLow put back from the backup; the package folder (the Xbox save cache) verify-only
+    # 6. Game Pass: LocalLow put back from the backup; the package folder (the Xbox save cache) verify-only
     foreach ($k in $Places.Keys) {
       try {
         $p = $Places[$k]; $was = "$Bak\gp-$k-$ts.sha256"
         if (-not (Test-Path $was)) { if (Test-Path $p) { Say "!!! $k appeared during the run: $p (left in place)"; $rc = 1 }; continue }
-        $before = @(Get-Content $was); $now = @(HashList $p)
+        $before = @(Get-Content $was); $now = @(HashList $p $PlaceSkip[$k])
         $d = @(Compare-Object $before $now)
         if (-not $d) { Say "$k unchanged ($($now.Count) files)"; continue }
         Say "$k CHANGED during the run (<= before, => now):"; $d | Select-Object -First 30 | ForEach-Object { Say "    $($_.SideIndicator) $($_.InputObject)" }
+        $paths = @($d | ForEach-Object { $_.InputObject.Substring($_.InputObject.IndexOf('  ') + 2) } | Sort-Object -Unique)
+        if ($k -eq 'locallow') {
+          $mine = @($paths | Where-Object { $_ -ne 'Wobbly Life\Player.log' -and $_ -ne 'Wobbly Life\Player-prev.log' })
+          if ($mine) { Say "!!! the unmodded local saves changed: $($mine -join ', ')"; $rc = 1 }
+        } elseif ($k -eq 'pkg') {
+          $wgs = @($paths | Where-Object { $_.StartsWith('SystemAppData\wgs\', [StringComparison]::OrdinalIgnoreCase) })
+          if ($wgs) { Say "!!! the Xbox save cache (wgs) changed during a modded run: $(@($wgs | ForEach-Object { Split-Path $_ -Parent } | Sort-Object -Unique) -join ', ')"; $rc = 1 }
+        }
         $bmap = @{}; foreach ($l in $before) { $i = $l.IndexOf('  '); $bmap[$l.Substring($i + 2)] = $l.Substring(0, $i) }
         $nmap = @{}; foreach ($l in $now) { $i = $l.IndexOf('  '); $nmap[$l.Substring($i + 2)] = $l.Substring(0, $i) }
         $keep = "$o\changed-$k"
@@ -465,10 +519,15 @@ switch ($Action) {
             }
           }
         } finally { $z.Dispose() }
-        $again = @(Compare-Object $before @(HashList $p) | Where-Object { $_.SideIndicator -eq '<=' })
+        $again = @(Compare-Object $before @(HashList $p $PlaceSkip[$k]) | Where-Object { $_.SideIndicator -eq '<=' })
         if ($again) { Say "!!! $k still differs from the backup:"; $again | Select-Object -First 10 | ForEach-Object { Say "    $($_.InputObject)" }; $rc = 1 } else { Say "$k back to its backed-up state (extra new files, if any, listed above)" }
       } catch { Say "!!! $k check: $_"; $rc = 1 }
     }
+  }
+  if ($Edition -eq 'gp') {
+    $used = @(ContainerLines "$o\Player.log")
+    if ($used) { Say "!!! the game used an Xbox save container (Player.log):"; $used | Select-Object -First 5 | ForEach-Object { Say "    $_" }; $rc = 1 }
+    else { Say 'Player.log: no Xbox save container was used' }
   }
   # 7. the game's display prefs (HKCU key shared by every Wobbly Life exe): put back what they were
   try {

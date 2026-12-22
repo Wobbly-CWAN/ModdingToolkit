@@ -94,6 +94,22 @@ before=$(snapshot)
 stage steam deployed.txt; check no-deployed 2 'no deployed.txt' steam pre rtest
 stage steam selftest.cfg; check staged-file-missing 2 'missing staged file' steam pre rtest
 stage gp; check edition-mismatch 2 'the stage is for gp' steam pre rtest
+# Game Pass: without CWAN\instance.json pre refuses, and a no-instance run refuses while an earlier one's file is aside
+I="$G\\gp\\copy\\CWAN\\instance.json"
+ps_ok "Move-Item '$I' '$G\\gp\\tmp\\instance.json.runnertest'" >/dev/null; before=$(snapshot)
+stage gp; check gp-no-instance-json 2 'no CWAN/instance.json' gp pre rtest
+ps_ok "Move-Item '$G\\gp\\tmp\\instance.json.runnertest' '$I'" >/dev/null
+ps_ok "Set-Content '$G\\gp\\tmp\\instance.json.aside' 'runnertest'" >/dev/null; before=$(snapshot)
+stage gp; : > "$stage_dir/runner/no-instance.txt"; wl_stage "$stage_dir/runner"
+check gp-aside-left 2 'still aside' gp pre rtest
+ps_ok "if ((Get-Content '$G\\gp\\tmp\\instance.json.aside' -Raw) -match 'runnertest') { Remove-Item '$G\\gp\\tmp\\instance.json.aside' }" >/dev/null
+# Game Pass: pre and post with no game run leave instance.json in place, and LocalLow is listed without the copies' saves
+stage gp; o=$(LIMWAIT=600 wl_lim pre rtestprepost; LIMWAIT=600 wl_lim post)
+if grep -q 'pre done' <<< "$o" && grep -q 'post done, rc=0' <<< "$o" && ps_ok "Test-Path '$I'" | grep -q True \
+    && ps_ok "\$f = Get-ChildItem '$G\\backups' -Filter 'gp-locallow-*.sha256' | Sort-Object Name | Select-Object -Last 1; @(Get-Content \$f.FullName | Where-Object { \$_ -match '  Wobbly Life\\\\CWAN\\\\' }).Count" | grep -qx 0; then
+  pass=$((pass+1)); echo "ok   gp-pre-post"
+else fail=$((fail+1)); echo "FAIL gp-pre-post"; echo "$o" | sed 's/^/     | /' | tail -15; fi
+before=$(snapshot)
 # Game Pass: keys need the sign-in guard line; loaders
 if ps_ok "if (Test-Path '$G\\gp\\copy\\BepInEx\\LogOutput.log') { (Get-Content '$G\\gp\\copy\\BepInEx\\LogOutput.log' -Raw).Contains('sign-in guard on') } else { 'False' }" | grep -q True; then
   echo "skip keys-guard: the Game Pass copy's last log has the guard line"

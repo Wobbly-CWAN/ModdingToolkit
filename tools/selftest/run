@@ -27,7 +27,7 @@
 #   --guest-cfg '<guid>|<lines>'  a cfg file for another plugin of this run (printf %b); repeat it
 # Running:
 #   --timeout <s>              wait this long for the RESULT line (1200; laptop 2400)
-#   --redirect-wait <s>        end the game when the save redirect isn't logged by then (90; not on Game Pass)
+#   --redirect-wait <s>        end the game when the save redirect isn't logged by then (90; 180 on Game Pass)
 #   --result-tag <tag>         the tag of the RESULT line (selftest; Multiple Houses: mhtest)
 #   --no-result --secs <s>     a probe without a RESULT line: run <s> seconds, then judge by --expect and --reject
 #   --expect <regex>, --reject <regex>   must / must not be in the log; repeat them
@@ -49,6 +49,9 @@
 #                              2026-12-19: "I don't want to do this manually every time"), except with --keys. It also
 #                              sets [SelfTest] BlockSignIn = false on that side. The kit answers the tutorial question No.
 #   --no-gp-signin             leave the Game Pass copy at the title screen
+#   --keep-copy-saves          keep the copy's saves as the run leaves them (to make a test world once); not with --partner
+#   --gp-no-instance           run the Game Pass copy without CWAN/instance.json (the by-hand install's fallback folder);
+#                              --edition gp
 # Two machines (asks the owner first: both test slots, an online game):
 #   --partner <machine>[:<edition>]  a network run: this side hosts, the partner joins once the host logs "TWOPC READY".
 #                              The host gets NetRole/NetPort/NetWaitSeconds, the client NetRole/NetHostIp/NetPort.
@@ -82,10 +85,11 @@ bad() { echo "run: $*" >&2; exit 2; }
 test_arg=""; on=desktop; edition=steam; guid=""; exe_opt=""; matrix=0; dry=0; online=0; lock_wait=""
 declare -a copies=() plugins=() cfgs=() guests=() expects=() rejects=() props=() gp_plugins=() p_plugins=() p_cfgs=() p_guests=()
 tk=${TK:-}; kit=${KIT-__unset__}; section=SelfTest; only=""; slot=${SLOT:-5}; auto=${AUTO:-true}
-timeout=${TIMEOUT:-}; redirect_wait=${REDIRECT_WAIT:-90}; result_tag=selftest; no_result=0; secs=0; game_args=""; seed=""; out=${OUT:-}
+timeout=${TIMEOUT:-}; redirect_wait=${REDIRECT_WAIT:-}; result_tag=selftest; no_result=0; secs=0; game_args=""; seed=""; out=${OUT:-}
 gp_test=""; gp_tk=""; gp_kit=""; gp_loader=""; gp_dlls=""; keys=""; shots=""
 partner=""; p_test=""; p_tk=""; p_kit=""; p_exe=""; p_guid=""; port=27015; wait_client=600; ready_wait=900
 transport=direct; p_slot=""; p_shots=""; p_gp_loader=""; gp_signin=auto
+keep_saves=0; gp_no_instance=0
 [ -n "${PLUGINS:-}" ] && while IFS= read -r x; do plugins+=("$x"); done < <(split_list "$PLUGINS")
 [ -n "${CFG:-}" ] && cfgs+=("$CFG")
 [ -n "${GUEST_CFG:-}" ] && while IFS= read -r x; do guests+=("$x"); done < <(guest_entries "$GUEST_CFG")
@@ -147,6 +151,8 @@ while [ $# -gt 0 ]; do
     --partner-gp-loader) need "$@"; p_gp_loader=$2; shift;;
     --transport) need "$@"; transport=$2; shift;;
     --gp-signin) gp_signin=1;;
+    --keep-copy-saves) keep_saves=1;;
+    --gp-no-instance) gp_no_instance=1;;
     --no-gp-signin) gp_signin=0;;
     --port) need "$@"; port=$2; shift;;
     --wait-client) need "$@"; wait_client=$2; shift;;
@@ -161,13 +167,17 @@ case "$on" in desktop|laptop) ;; *) bad "--on is desktop or laptop";; esac
 case "$edition" in steam|gp|both) ;; *) bad "--edition is steam, gp or both";; esac
 case "$auto" in true|false) ;; *) bad "AUTO must be true or false";; esac
 [ "$on" = desktop ] && [ "$edition" != steam ] && bad "Game Pass runs only on the laptop (--on laptop)"
-for n in "$slot" "$redirect_wait" "$secs" "$port" "$wait_client" "$ready_wait" ${timeout:+"$timeout"} ${lock_wait:+"$lock_wait"} ${p_slot:+"$p_slot"}; do
+for n in "$slot" ${redirect_wait:+"$redirect_wait"} "$secs" "$port" "$wait_client" "$ready_wait" ${timeout:+"$timeout"} ${lock_wait:+"$lock_wait"} ${p_slot:+"$p_slot"}; do
   [[ "$n" =~ ^[0-9]+$ ]] || bad "'$n' isn't a number"; done
 [ $no_result = 1 ] && [ "$secs" = 0 ] && bad "--no-result needs --secs (how long the probe runs)"
 [ "$secs" != 0 ] && [ $no_result = 0 ] && bad "--secs is for probes: add --no-result"
 [ -n "$keys$gp_loader$gp_dlls" ] && [ "$edition" = steam ] && bad "--keys, --gp-loader and --gp-interop-dlls are Game Pass options"
 [ -n "$shots$gp_loader$gp_dlls$keys" ] && [ "$on" = desktop ] && bad "--shots and the Game Pass options are laptop options"
 [ -n "$game_args$seed" ] && [ "$on" = laptop ] && bad "--args and --seed are desktop options for now"
+[ $keep_saves = 1 ] && [ "$on" != laptop ] && bad "--keep-copy-saves is a laptop option"
+[ $keep_saves = 1 ] && [ -n "$partner" ] && bad "--keep-copy-saves is refused with --partner"
+[ $gp_no_instance = 1 ] && { [ "$on" != laptop ] || [ "$edition" != gp ]; } && bad "--gp-no-instance is a laptop Game Pass option (--on laptop --edition gp)"
+[ $gp_no_instance = 1 ] && [ $keep_saves = 1 ] && bad "--gp-no-instance and --keep-copy-saves don't go together"
 [ -n "$gp_dlls" ] && [ -z "$gp_loader" ] && bad "--gp-interop-dlls needs --gp-loader (the stage they go into)"
 [ -n "$partner" ] && { [ "$edition" = both ] || [ ${#copies[@]} -gt 1 ] || [ $matrix = 1 ]; } && bad "--partner runs one pairing: no --edition both, matrix or several copies"
 case "$transport" in direct|console|eos) ;; *) bad "--transport is direct, console or eos";; esac
@@ -240,7 +250,9 @@ signin_for() { [ "$1" = gp ] && [ "$gp_signin" != 0 ] && { [ "$gp_signin" = 1 ] 
 export_run() {
   export R_ON=$1 R_EDITION=$2 R_EXE=$4 R_OUT=$5 R_GUID=$6 R_TEST=$t_test R_TK=$t_tk R_KIT=$t_kit R_PLUGINS=$t_plugins
   export R_COPY=$3 R_SECTION=$section R_ONLY=$only R_SLOT=$slot R_AUTO=$auto R_RESULT_TAG=$result_tag R_NO_RESULT=$no_result
-  export R_SECS=$secs R_REDIRECT_WAIT=$redirect_wait R_ARGS=$game_args R_SEED=$seed R_ONLINE=$online
+  export R_KEEP_COPY_SAVES=$keep_saves R_GP_NO_INSTANCE=$gp_no_instance
+  # Game Pass: Cpp2IL's first start takes 60 to 70 s
+  export R_SECS=$secs R_REDIRECT_WAIT=${redirect_wait:-$([ "$2" = gp ] && echo 180 || echo 90)} R_ARGS=$game_args R_SEED=$seed R_ONLINE=$online
   export R_EXPECT="$(printf '%s\n' "${expects[@]}")" R_REJECT="$(printf '%s\n' "${rejects[@]}")"
   export R_TIMEOUT=${timeout:-$([ "$1" = laptop ] && echo 2400 || echo 1200)}
   export R_SHOTS=$shots R_GP_LOADER=$gp_loader R_GP_DLLS=$gp_dlls R_KEYS=$keys R_GP_SIGNIN=$(signin_for "$2")
