@@ -145,6 +145,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.1 world settings sync", SyncChecks041());
             yield return Guard("0.4.7 custom game", HostSetupChecks047(), 120f);
             yield return Guard("0.4.7b main menu confirm", MainMenuConfirmChecks047b(), 90f);
+            yield return Guard("0.4.9 cheats and money, main menu", CheatsMenuChecks049(), 30f);
             yield return Guard("0.4.7 input after the main-menu windows", InputAfterWindowsChecks047(), 120f);
             yield return Guard("0.5.0 hasrefs probe", HasRefsProbe050(), 60f);
             yield return Guard("0.5.0 interop: hooks", HookChecks050(), 60f);
@@ -195,6 +196,8 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.5 typed messages", TypedChecks045());
             yield return Guard("0.4.8 ModRpc", RpcChecks048(), 60f);
             yield return Guard("0.4.8 ModRpc, a game handler", RpcGameChecks048(), 60f);
+            yield return Guard("0.4.9 cheats switch, permissions and money", CheatsChecks049(), 300f);
+            yield return Guard("0.4.9 money, split-screen", CheatsSplitChecks049(), 300f);
             yield return Guard("0.4.5 game exceptions keep their trace", TraceChecks045());
             yield return Guard("0.4.5 on-screen text", NotifyChecks045(), 240f);
             yield return Guard("0.4.5 on-screen text, split-screen", NotifySplitChecks045(), 240f);

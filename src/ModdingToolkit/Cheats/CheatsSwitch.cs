@@ -76,6 +76,12 @@ namespace ModdingToolkit
             return true;
         }
 
+        /// <summary>For tests: the toolkit's per-world achievements mark, in the same file.</summary>
+        internal static WorldSetting<string> MarkSetting => file.Bind("Achievements", "OffBy", "", "");
+
+        /// <summary>For tests: the value alone, without the write-through or the mark.</summary>
+        internal static void SetRaw(bool on) { if (cheatsOn != null && file.CanEdit) cheatsOn.Value = on; }
+
         /// <summary>A mod called UseCheatsSwitch. Safe when the cheats switch is off.</summary>
         internal static void Register(WorldConfigFile f)
         {
