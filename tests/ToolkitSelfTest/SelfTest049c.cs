@@ -242,13 +242,18 @@ namespace ToolkitSelfTest
                 // 9. the counter. The HUD plays each change as its own +N/-N popup, one after another, and sets the number
                 // when that popup ends (UIPlayerBasedGameplayMoney queues them; about 1 s each). Steps 6-8 queued about ten
                 // in one frame, so let it catch up first, then time one change on its own.
+                // Cheats Menu's Infinite money draws ∞ instead of the number for local players, so there is nothing to read.
+                Func<bool> drawn = () => CounterText049()?.Contains("∞") == true;
+                const string OtherCounter = "another mod draws the money counter (∞)";
                 string queued = me.Money.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                yield return WaitFor(() => Digits049(CounterText049()) == queued, 30f);
-                Check("money: the counter catches up with the earlier changes", Digits049(CounterText049()) == queued, $"counter '{CounterText049()}', money {queued}");
+                yield return WaitFor(() => drawn() || Digits049(CounterText049()) == queued, 30f);
+                if (drawn()) Skip("money: the counter catches up with the earlier changes", OtherCounter);
+                else Check("money: the counter catches up with the earlier changes", Digits049(CounterText049()) == queued, $"counter '{CounterText049()}', money {queued}");
                 me.SetMoney(this, 4321);
                 float t9 = Time.realtimeSinceStartup;
-                yield return WaitFor(() => Digits049(CounterText049()) == "4321", 5f);
-                Check("money: the counter shows the new value", Digits049(CounterText049()) == "4321", $"counter '{CounterText049()}' after {Time.realtimeSinceStartup - t9:F1} s");
+                yield return WaitFor(() => drawn() || Digits049(CounterText049()) == "4321", 5f);
+                if (drawn()) Skip("money: the counter shows the new value", OtherCounter);
+                else Check("money: the counter shows the new value", Digits049(CounterText049()) == "4321", $"counter '{CounterText049()}' after {Time.realtimeSinceStartup - t9:F1} s");
 
                 // 10. the policy
                 me.SetMoney(this, 100);
