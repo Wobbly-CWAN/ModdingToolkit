@@ -51,7 +51,14 @@ namespace ModdingToolkit
             // modded game write into the Steam-synced saves.
             if (!SaveIsolation.Apply(Logger))
             {
-                Logger.LogFatal("This is a CWAN modded copy, but its saves could not be kept separate. Quitting before the game loads any save.");
+                if (LocalSaves.Required)
+                {
+                    Logger.LogFatal("Game Pass: modded saves could not be kept apart from the Xbox cloud saves. Quitting before the game loads any save.");
+                    LocalSaves.Tell("Your mods can't keep their worlds apart from your Xbox cloud worlds on this version of Wobbly Life, so the game will close now. Your Xbox worlds haven't been touched.\n\n"
+                        + "This usually happens after a game update. Update your mods, or remove them (in CWAN: Unmod) to play without mods.\n\n"
+                        + "Details: " + SaveIsolation.FailReason + " (full log: BepInEx\\LogOutput.log)");
+                }
+                else Logger.LogFatal("This is a CWAN modded copy, but its saves could not be kept separate. Quitting before the game loads any save.");
                 Application.Quit();
                 return;
             }
@@ -132,7 +139,8 @@ namespace ModdingToolkit
         /// </summary>
         private static string BuildLabelText()
         {
-            if (GameInfo.InstanceId == null) return "Modded";
+            // Game Pass: one install per Windows user, and the in-place folder is called Content.
+            if (LocalSaves.Required || GameInfo.InstanceId == null) return "Modded";
             var name = System.IO.Path.GetFileName(
                 Paths.GameRootPath.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar));
             return string.IsNullOrEmpty(name) ? "Modded" : "Modded \u00B7 " + name;
