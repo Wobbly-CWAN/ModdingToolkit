@@ -431,15 +431,33 @@ namespace ModdingToolkit.Testing
         /// <summary>
         /// Until the island and a local character are in. A slot that asks "do you want the tutorial?" gets No, as a player who
         /// skips it; any other prompt of the game's on the main menu ends the wait with its text as the reason.
+        /// On a new world the island's intro pages hold back the character until they're closed; they get continue, as a player
+        /// would.
         /// </summary>
         protected IEnumerator UntilInWorld(float timeout, Outcome result)
         {
             result.Ok = false; result.Detail = null;
             float t0 = Time.realtimeSinceStartup;
             bool answeredTutorial = false;
+            bool pressedIntro = false;
+            float lastPress = -10f;
             while (Time.realtimeSinceStartup - t0 < timeout)
             {
                 if (IslandLoaded && GameReady.LocalCharacter(0) != null) { result.Ok = true; break; }
+                if (IslandLoaded && Time.realtimeSinceStartup - lastPress >= 1f)
+                {
+                    lastPress = Time.realtimeSinceStartup;
+                    int n = 0;
+                    try { n = GameReady.PressContinue(); }
+                    catch (Exception e) { L.LogWarning($"{Prefix}pressing continue before the character spawned failed: {e.Message}"); }
+                    if (n > 0)
+                    {
+                        if (!pressedIntro) Info($"the world shows {n} mission page(s)/dialog(s) before the character spawns (a new world's intro): pressed continue, as a player would");
+                        pressedIntro = true;
+                        yield return Wait(1f);
+                        continue;
+                    }
+                }
                 string text = null; int buttons = 0;
                 try { if (OnMainMenu && KitPrompts.GenericShowing()) { text = KitPrompts.GenericText(); buttons = KitPrompts.GenericButtons(); } }
                 catch (Exception e) { L.LogWarning($"{Prefix}reading the game's prompt failed: {e.Message}"); }

@@ -46,6 +46,8 @@ namespace ModdingToolkit
         /// <summary>
         /// Id of the CWAN modded copy this game runs from (from <c>CWAN/instance.json</c>), or null when
         /// the game isn't running from a CWAN copy. Saves of a copy live in their own folder, keyed by this id.
+        /// On Game Pass saves are always kept apart: in <c>CWAN/&lt;id&gt;/Save/</c> with this id, else in
+        /// <c>CWAN/GamePass/Save/</c>, and this is null.
         /// </summary>
         public static string InstanceId => SaveIsolation.InstanceId;
 

@@ -16,6 +16,12 @@ namespace ToolkitSelfTest
         /// <summary>This build is the Game Pass one.</summary>
         internal static bool GamePass => false;
 
+        /// <summary>The game's user folder under the save root.</summary>
+        internal static string UserPath() => SaveGameManager.Instance.GetUserPath();
+
+        /// <summary>The entry names of a zip (the rolling backups' check is Game Pass only).</summary>
+        internal static System.Collections.Generic.List<string> ZipEntries(string path) => null;
+
         /// <summary>Runs <paramref name="a"/> on a .NET worker thread.</summary>
         internal static void OnWorkerThread(Action a) { var t = new System.Threading.Thread(() => a()); t.Start(); t.Join(); }
 

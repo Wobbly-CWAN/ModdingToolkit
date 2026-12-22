@@ -21,8 +21,9 @@
 #   snapshot   Steam: the real saves (zip + hashes, the counts must match), the copy's saves, config, toolkit folder;
 #              Game Pass: LocalLow\RubberBandGames and the package folder (zip + hashes), config, toolkit folder;
 #              both: the game's prefs key (reg export)
-#   redirect   Steam: the game is ended when "saves go to" is missing after R_REDIRECT_WAIT or a plugin failed to load.
-#              Game Pass is exempt until plan step 8 routes its saves (cloud saves on the owner's account, D93)
+#   redirect   both editions: the game is ended when "saves go to" is missing after R_REDIRECT_WAIT or a plugin failed to
+#              load. Game Pass also fails (and is ended at once) on an Xbox save container line in Player.log;
+#              a --no-result probe keeps going on a fail line its own --expect matches (run 6's message box)
 #   verify     on every exit: post ends the game, deletes the tasks, removes the deployed plugins, puts the toolkit,
 #              config and copy saves back (hash-checked), checks the real saves (Steam: restores changed files and fails
 #              the run; Game Pass: LocalLow put back, the package folder verify-only), imports the prefs back when they
@@ -36,6 +37,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 . "$here/common.sh"
 die() { echo "REFUSED: $*" >&2; echo "RUNNER RESULT: REFUSED"; exit 2; }
+expected_fail() { local p; while IFS= read -r p; do [ -n "$p" ] && grep -qE -- "$p" <<<"$1" && return 0; done < <(split_list "${R_EXPECT:-}"); return 1; }
 
 N=${R_NAME:?}; edition=${R_EDITION:?}; out=${R_OUT:?}; guid=${R_GUID:?}; DLL=${R_TEST:?}
 TO=${R_TIMEOUT:-2400}; redirect_wait=${R_REDIRECT_WAIT:-90}; secs=${R_SECS:-0}
@@ -86,6 +88,8 @@ done
 printf '%s' "$exe" > "$S/exe.txt"
 printf '%s' "$edition" > "$S/edition.txt"
 printf '%s' "${R_RESULT_TAG:-selftest}" > "$S/tag.txt"
+[ "${R_KEEP_COPY_SAVES:-0}" = 1 ] && : > "$S/keep-copy-saves.txt"
+[ "${R_GP_NO_INSTANCE:-0}" = 1 ] && [ "$edition" = gp ] && : > "$S/no-instance.txt"
 write_cfg "$S/selftest.cfg"
 printf '%s' "$guid" > "$S/selftest-guid.txt"
 while IFS= read -r entry; do
@@ -174,7 +178,7 @@ LIMWAIT=120 wl_lim launch; [ "$WL_RC" = 0 ] || { echo "launch failed ($WL_RC)"; 
 if [ "$edition" = gp ] && [ "${R_GP_SIGNIN:-0}" = 1 ]; then
   LIMWAIT=60 wl_lim signin "${R_GP_SIGNIN_SECS:-900}" | tail -2; [ "$WL_RC" = 0 ] || echo "!!! the sign-in watcher didn't start ($WL_RC): the owner signs in by hand"
 fi
-start=$(date +%s); empties=0; ready_done=0; done_s=""; done_k=""
+start=$(date +%s); empties=0; ready_done=0; done_s=""; done_k=""; fail_seen=""; fail_shot=""; box_closed=""
 while true; do
   sleep 3; el=$(( $(date +%s) - start ))
   st=$(WL_TIMEOUT=60 wl_ro status)
@@ -183,7 +187,11 @@ while true; do
   val() { sed -n "s/.* $1=\([A-Za-z0-9]*\).*/\1/p" <<<" $st" | head -1; }
   running=$(val running); saves=$(val saves); chain=$(val chain); loaded=$(val loaded); task=$(val task); ready=$(val ready); guard=$(val guard); invite=$(val invite)
   fail=$(sed -n 's/^fail=//p' <<<"$st" | head -1)
-  [ -n "$fail" ] && { result="ABORTED: a plugin didn't load or the save redirect failed: ${fail:0:200}"; break; }
+  if [ -n "$fail" ]; then
+    if [ "${R_NO_RESULT:-0}" = 1 ] && expected_fail "$fail"; then
+      [ -z "$fail_seen" ] && { fail_seen=$el; echo "expected fail line at ${el}s (an --expect matches it): ${fail:0:200}"; }
+    else result="ABORTED: a plugin didn't load or the save redirect failed: ${fail:0:200}"; break; fi
+  fi
   [ "${R_NO_RESULT:-0}" != 1 ] && grep -q '^result=' <<<"$st" && { result="RESULT after ${el}s"; break; }
   if [ $ready_done = 0 ] && [ "$ready" = 1 ]; then
     ready_done=1
@@ -191,8 +199,15 @@ while true; do
     [ -n "${R_READY_FILE:-}" ] && { { date +%s; [ -n "$invite" ] && echo "invite code $invite"; } > "$R_READY_FILE.tmp"; mv "$R_READY_FILE.tmp" "$R_READY_FILE"; }
     echo "ready line at ${el}s${invite:+ (invite code $invite)}"; fi
   [ "$chain" = 1 ] && [ "$loaded" = 0 ] && { result="ABORTED: the test plugin ($test_plugin) didn't load: no 'Loading [$test_plugin ...]' by the end of the chainloader"; break; }
-  [ "$edition" = steam ] && [ $el -ge "$redirect_wait" ] && [ "$saves" != 1 ] && { result="ABORTED: no 'saves go to' line ${redirect_wait}s after launch (the toolkit didn't load?)"; break; }
+  [ $el -ge "$redirect_wait" ] && [ "$saves" != 1 ] && { result="ABORTED: no 'saves go to' line ${redirect_wait}s after launch (the toolkit didn't load?)"; break; }
   for s in ${R_SHOTS:-}; do if [ $el -ge "$s" ] && [[ " $done_s " != *" $s "* ]]; then done_s="$done_s $s"; LIMWAIT=60 wl_lim shot "$N-${el}s" | tail -1; fi; done
+  # one poll after the shot of the message box: close it, and the game has 30 s to quit by itself
+  if [ -n "$box_closed" ]; then
+    [ "${running:-1}" = 0 ] && { result="the game quit $((el - box_closed))s after its message box closed"; break; }
+    [ $el -ge $((box_closed + 30)) ] && { result="ABORTED: the game didn't quit within 30 s after its message box closed"; break; }
+  elif [ -n "$fail_shot" ]; then LIMWAIT=60 wl_lim closebox | tail -1; box_closed=$el
+  fi
+  [ -n "$fail_seen" ] && [ -z "$fail_shot" ] && [ $el -ge $((fail_seen + 5)) ] && { fail_shot=1; LIMWAIT=60 wl_lim shot "$N-failbox-${el}s" | tail -1; }
   for kv in ${R_KEYS:-}; do s=${kv%%:*}; if [ $el -ge "$s" ] && [[ " $done_k " != *" $s "* ]]; then
     done_k="$done_k $s"
     if [ "$guard" = 1 ]; then echo "keys at ${el}s"; LIMWAIT=60 wl_lim keys "${kv#*:}" | tail -1

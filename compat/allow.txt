@@ -23,3 +23,5 @@ UIPlayerBasedPromptCanvas::GetKeyboardPrompt()
 UIPlayerBasedPromptKeyboard
 # 1.0 and later. ModHostSetup's Start hosts the slot's last scene through a guarded call, and Wobbly Island on 0.9.6.5, as its own Host button does (0.4.7).
 SaveGameManager::GetLastLoadedScene()
+# Game Pass only (reflect.txt): the class of its saves, reached by Runtime/Il2Cpp/LocalSaves, which the Steam builds leave out.
+GameCoreSaveGameManager

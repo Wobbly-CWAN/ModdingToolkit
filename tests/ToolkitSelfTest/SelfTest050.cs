@@ -678,25 +678,26 @@ namespace ToolkitSelfTest
 
         // ================================================================== Keep (main menu, then the world)
 
-        // ---- Game Pass: when the game deletes a world, the toolkit backs up the slot's local folder and removes its Mods
-        // folder (the cloud save has no local SlotInfo.sav to tell an abandoned slot). Slot 9 is one the game's menu never
-        // offers, so the test world is untouched; its Mods folder holds only the test's own marker. ----
+        // ---- A deleted world's slot folder is gone, mod settings included. Game Pass: the toolkit replaces the game's delete (of
+        // an Xbox container) with a local one, after a backup; Steam: the game's own delete. Slot 9 is one the game's menu never
+        // offers, so the test world is untouched; its folder holds only the test's own two files. ----
         private IEnumerator DeleteHookChecks050()
         {
-            if (!StGame.GamePass) { Skip("deleted world: mod settings leave the slot", "Game Pass only: on Steam WorldFeature tells an abandoned slot by its SlotInfo.sav"); yield break; }
             const int slot = 9;
             var root = SaveGameManager.Instance.GetFullSavePath().TrimEnd('/', '\\') + "/";
             var dir = root + "GameSaves/SaveSlot_" + slot;
-            var mods = dir + "/Mods";
-            var marker = mods + "/cwan.toolkitselftest/delete-hook-marker.txt";
+            var marker = dir + "/Mods/cwan.toolkitselftest/delete-hook-marker.txt";
+            var slotInfo = dir + "/SlotInfo.sav";
             var backups = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(root.TrimEnd('/', '\\')), "CWAN-backups");
-            // Only the marker may be there already (a run that stopped half way); anything else and the slot isn't the test's.
-            if (System.IO.Directory.Exists(dir) && System.IO.Directory.GetFiles(dir, "*", System.IO.SearchOption.AllDirectories).Any(f => !f.Replace('\\', '/').EndsWith("/delete-hook-marker.txt")))
-            { Skip("deleted world: mod settings leave the slot", "slot 9 holds files the test didn't write"); yield break; }
+            // Only the test's files may be there already (a run that stopped half way); anything else and the slot isn't the test's.
+            if (System.IO.Directory.Exists(dir) && System.IO.Directory.GetFiles(dir, "*", System.IO.SearchOption.AllDirectories)
+                    .Any(f => !f.Replace('\\', '/').EndsWith("/delete-hook-marker.txt") && !f.Replace('\\', '/').EndsWith("/SaveSlot_" + slot + "/SlotInfo.sav")))
+            { Skip("deleted world: the slot's whole folder is gone", "slot 9 holds files the test didn't write"); yield break; }
             string[] Ours() => System.IO.Directory.Exists(backups) ? System.IO.Directory.GetDirectories(backups, "SaveSlot_" + slot + "-*") : new string[0];
             var before = new HashSet<string>(Ours());
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(marker));
             System.IO.File.WriteAllText(marker, "ToolkitSelfTest: the delete hook's marker");
+            System.IO.File.WriteAllText(slotInfo, "ToolkitSelfTest: not a real SlotInfo.sav");
 
             var delete = ModInterop.Method(typeof(SaveGameManager), "DeleteSlot", typeof(int), typeof(Action));
             Check("deleted world: the game's DeleteSlot(int, Action) is found", delete != null);
@@ -706,16 +707,19 @@ namespace ToolkitSelfTest
             try { ModInterop.Call(delete, SaveGameManager.Instance, slot, (Action)(() => done = true)); }
             catch (Exception e) { err = e; }
             Check("deleted world: the game's DeleteSlot runs", err == null, err?.GetType().Name + ": " + err?.Message);
-            yield return WaitFor(() => done, 15f);
-            Info("deleted world: the game's delete " + (done ? "finished" : "didn't report finishing in 15 s (an empty slot has no cloud container)"));
+            yield return WaitFor(() => done, 2f);
+            Check("deleted world: the game's delete reports done within 2 s", done);
 
             var made = Ours().Where(d => !before.Contains(d)).ToList();
-            Check("deleted world: the slot's Mods folder is removed", !System.IO.Directory.Exists(mods), mods);
-            Check("deleted world: a backup of the slot was made first, with the mod settings in it",
-                made.Count == 1 && System.IO.File.Exists(made[0] + "/Mods/cwan.toolkitselftest/delete-hook-marker.txt"), string.Join(", ", made));
-            // The test's own files: the backup it caused and the slot folder it made.
+            Check("deleted world: the slot's whole folder is gone", !System.IO.Directory.Exists(dir), dir);
+            if (StGame.GamePass)
+                Check("deleted world: a backup with the slot's files (the marker and SlotInfo.sav) was made first in CWAN-backups",
+                    made.Count == 1 && System.IO.File.Exists(made[0] + "/Mods/cwan.toolkitselftest/delete-hook-marker.txt") && System.IO.File.Exists(made[0] + "/SlotInfo.sav"),
+                    string.Join(", ", made));
+            else Check("deleted world: Steam's own delete, no toolkit backup", made.Count == 0, string.Join(", ", made));
+            // The test's own files: the backup it caused, and the slot folder if the delete left it.
             foreach (var d in made) try { System.IO.Directory.Delete(d, true); } catch (Exception e) { Info("deleted world: cleaning up " + d + ": " + e.Message); }
-            try { if (System.IO.Directory.Exists(mods)) System.IO.Directory.Delete(mods, true); if (System.IO.Directory.Exists(dir) && !System.IO.Directory.EnumerateFileSystemEntries(dir).Any()) System.IO.Directory.Delete(dir); }
+            try { if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true); }
             catch (Exception e) { Info("deleted world: cleaning up " + dir + ": " + e.Message); }
         }
 
