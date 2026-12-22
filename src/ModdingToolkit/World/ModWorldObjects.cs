@@ -13,8 +13,11 @@ namespace ModdingToolkit
     /// </summary>
     public static class ModWorldObjects
     {
-        /// <summary>This game version has what the toolkit patches, and this machine owns the world.</summary>
-        public static bool Available => WorldObjectsFeature.Active && Net.IsAuthority;
+        /// <summary>
+        /// False when this game version lacks what the toolkit patches. Changes also need the machine that owns the world:
+        /// see <see cref="Net.IsAuthority"/>.
+        /// </summary>
+        public static bool Available => WorldObjectsFeature.Active;
 
         /// <summary>
         /// Tracks the objects of these prefabs (32 hex digit asset ids). Call it once at startup: a scene that loaded earlier
@@ -47,12 +50,15 @@ namespace ModdingToolkit
         /// <summary>
         /// The tracked object this player is facing, within <paramref name="range"/> metres along the ground of their
         /// character, or null. Pass what it returned last as <paramref name="current"/> so the choice doesn't flicker.
+        /// <paramref name="accept"/> limits it to the objects it returns true for (null: every tracked object, other mods' too).
+        /// Null on a guest: only the machine that owns the world tracks objects.
         /// </summary>
-        public static ModWorldObject Near(ModPlayer player, float range, ModWorldObject current = null) =>
-            WorldObjectsFeature.Safe("ModWorldObjects.Near", () => WorldObjectsFeature.Near(player, range, current), (ModWorldObject)null);
+        public static ModWorldObject Near(ModPlayer player, float range, ModWorldObject current = null, Func<ModWorldObject, bool> accept = null) =>
+            WorldObjectsFeature.Safe("ModWorldObjects.Near", () => WorldObjectsFeature.Near(player, range, current, accept), (ModWorldObject)null);
 
         /// <summary>
-        /// Spawns the origin's prefab at its place. <paramref name="done"/> is always called exactly once, with what happened
+        /// Spawns the origin's prefab at its place. <paramref name="done"/> is always called exactly once, never before Respawn
+        /// returns and at the latest when the world unloads, with what happened
         /// and, only for <see cref="ModRespawnResult.Done"/>, the new object (after its <see cref="Appeared"/>).
         /// <see cref="ModRespawnResult.Blocked"/>: a player, a vehicle or a fixed piece is in the way, or there's no room
         /// above. Nothing has moved, and trying again later can work. <see cref="ModRespawnResult.Failed"/>: everything else
@@ -64,17 +70,17 @@ namespace ModdingToolkit
         public static void Respawn(ModWorldOrigin origin, Action<ModRespawnResult, ModWorldObject> done) => WorldObjectsFeature.Respawn(origin, done);
     }
 
-    /// <summary>What <see cref="ModWorldObjects.Respawn"/> did. More values may be added: treat unknown ones as <see cref="Failed"/>.</summary>
+    /// <summary>What <see cref="ModWorldObjects.Respawn"/> did. This enum may gain values: treat unknown ones as <see cref="Failed"/>.</summary>
     public enum ModRespawnResult
     {
+        /// <summary>It didn't work, for a reason other than <see cref="Blocked"/>. Also what a variable holds before it's set.</summary>
+        Failed = 0,
+
         /// <summary>The object is back.</summary>
-        Done,
+        Done = 1,
 
         /// <summary>Something that can't be moved is in the way, or there's no room above. Nothing has moved.</summary>
-        Blocked,
-
-        /// <summary>It didn't work for any other reason.</summary>
-        Failed,
+        Blocked = 2,
     }
 
     /// <summary>
@@ -101,7 +107,10 @@ namespace ModdingToolkit
         internal ModWorldOrigin() { }
     }
 
-    /// <summary>One tracked object that's in the world now.</summary>
+    /// <summary>
+    /// One tracked object that's in the world now. Its state isn't per mod: the last call wins, and any mod's
+    /// <see cref="Loosen"/> lets go of a <see cref="Fix"/>.
+    /// </summary>
     public sealed class ModWorldObject
     {
         internal readonly WorldObjectsFeature.Handle H;

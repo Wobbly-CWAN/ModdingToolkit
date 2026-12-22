@@ -57,7 +57,7 @@ namespace ToolkitSelfTest
         {
             const string name = "cwan.toolkitselftest.world.txt";
             var s = ModWorldStore.For(this, name, Wo6Verdict);
-            if (!s.Loaded) { Check("worldobjects store: loaded before the world reload", false); yield break; }
+            if (!s.IsLoaded) { Check("worldobjects store: loaded before the world reload", false); yield break; }
             string file = Wo6Path(s, "FilePath"), backups = Wo6Path(s, "BackupDir");
             if (!File.Exists(Wo6Info(file))) { Skip("worldobjects store: over a world reload", "no local SlotInfo.sav (Game Pass before gpsaves)"); yield break; }
             bool saved = false;
@@ -69,10 +69,10 @@ namespace ToolkitSelfTest
                 var reached = new Outcome();
                 yield return ReloadWorld(reached);
                 ModWorld.Unloading -= leaving;
-                yield return WaitFor(() => s.Loaded, 10f);
+                yield return WaitFor(() => s.IsLoaded, 10f);
                 Check("worldobjects store: a save from a ModWorld.Unloading handler is there after a world reload",
-                    reached.Ok && saved && s.Loaded && s.Text == "GOOD world" && s.State == ModStoreState.Ok && Wo6Read(file) == "GOOD world",
-                    $"reloaded {reached.Ok}, saved {saved}, loaded {s.Loaded}, {s.State}, text {s.Text}, file {Wo6Read(file)}");
+                    reached.Ok && saved && s.IsLoaded && s.Text == "GOOD world" && s.State == ModWorldStoreState.Ok && Wo6Read(file) == "GOOD world",
+                    $"reloaded {reached.Ok}, saved {saved}, loaded {s.IsLoaded}, {s.State}, text {s.Text}, file {Wo6Read(file)}");
             }
             finally
             {
@@ -82,8 +82,11 @@ namespace ToolkitSelfTest
             }
         }
 
-        private static ModStoreVerdict Wo6Verdict(string t) =>
-            t.StartsWith("GOOD") ? ModStoreVerdict.Good : t.StartsWith("NEW") ? ModStoreVerdict.Newer : ModStoreVerdict.Damaged;
+        private static bool _wo6CheckThrows;
+
+        private static ModWorldStoreVerdict Wo6Verdict(string t) =>
+            _wo6CheckThrows ? throw new InvalidOperationException("the self-test's check throws on purpose") :
+            t.StartsWith("GOOD") ? ModWorldStoreVerdict.Good : t.StartsWith("NEW") ? ModWorldStoreVerdict.Newer : ModWorldStoreVerdict.Damaged;
 
         private static string Wo6Info(string file) => Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(file)), "SlotInfo.sav");
 
@@ -123,12 +126,13 @@ namespace ToolkitSelfTest
             wScene = w.Origin.Scene;
             yield return Wait(2f);
 
-            var here = ModWorldObjects.All.Where(o => o.Origin.Scene == wScene).ToList();
+            // Another mod in the run (MapOverlay) may track more prefabs: only this test's count.
+            var tracked = new[] { Wo6CouchW, Wo6Couch1, Wo6Table, Wo6Lamp, Wo6Chair };
+            var here = ModWorldObjects.All.Where(o => o.Origin.Scene == wScene && tracked.Contains(o.Origin.PrefabId)).ToList();
             var wrong = here.Where(o => _wo6Appeared.Count(a => a.o == o) != 1).ToList();
-            var origins = ModWorldObjects.Origins(wScene);
+            var origins = ModWorldObjects.Origins(wScene).Where(o => tracked.Contains(o.PrefabId)).ToList();
             Check("worldobjects: Appeared fired once for each object", here.Count > 0 && here.Count == origins.Count && wrong.Count == 0,
                 $"{here.Count} objects, {origins.Count} origins, {wrong.Count} not once");
-            var tracked = new[] { Wo6CouchW, Wo6Couch1, Wo6Table, Wo6Lamp, Wo6Chair };
             var file = _wo6Loaded.TryGetValue(wScene, out var l) ? l.Where(x => tracked.Contains(x.id)).ToList() : new List<(string id, Vector3 p, Quaternion q)>();
             int matched = origins.Count(o => file.Any(f => f.id == o.PrefabId && Vector3.Distance(f.p, o.Position) <= 0.001f && Quaternion.Angle(f.q, o.Rotation) <= 0.1f));
             Check("worldobjects: the origins are the positions at sceneLoaded", file.Count > 0 && origins.Count == file.Count && matched == origins.Count,
@@ -235,10 +239,11 @@ namespace ToolkitSelfTest
             ModWorldObject none = null;
             int answers = 0;
             ModWorldObjects.Respawn(nowhere, (r, o) => { result = r; none = o; done = true; answers++; });
+            bool inline = done;
             yield return WaitFor(() => done, 25f);
             yield return Wait(1f);
-            Check("worldobjects: Respawn into a scene that isn't loaded answers Failed, once, with no object",
-                done && answers == 1 && result == ModRespawnResult.Failed && none == null, $"{answers}x, {result}");
+            Check("worldobjects: Respawn into a scene that isn't loaded answers Failed, once, after the call returned, with no object",
+                done && !inline && answers == 1 && result == ModRespawnResult.Failed && none == null, $"{answers}x, {result}, before Respawn returned {inline}");
         }
 
         private static ModWorldOrigin Wo6Origin(string prefab, string scene, Vector3 at)
@@ -294,6 +299,8 @@ namespace ToolkitSelfTest
                 Check("worldobjects: facing a lamp on a table picks the lamp", onIt && atLamp == lamp,
                     $"picked {Wo6Name(atLamp)}; lamp on the table {onIt}, lamp {lb.center:F2}, table {tb.center:F2}, eye {eye:F2}, on the line: {between}");
                 Check("worldobjects: facing the table picks the table", atTable == table, "picked " + Wo6Name(atTable));
+                var noLamp = Wo6Face(player, lb.center, null, o => o != lamp);
+                Check("worldobjects: with accept refusing the lamp, facing it picks the table", noLamp == table, "picked " + Wo6Name(noLamp));
 
                 // ---- a fixed piece in the place, then a player: the piece doesn't come, and nothing moves ----
                 var tableAt = table.GameObject.transform.position;
@@ -383,7 +390,7 @@ namespace ToolkitSelfTest
         }
 
         /// <summary>Turns player 1's camera towards a point and asks Near in the same frame, before the game turns it back.</summary>
-        private static ModWorldObject Wo6Face(ModPlayer player, Vector3 at, ModWorldObject current)
+        private static ModWorldObject Wo6Face(ModPlayer player, Vector3 at, ModWorldObject current, Func<ModWorldObject, bool> accept = null)
         {
             var cam = ModCameras.All.FirstOrDefault(c => player.Equals(c.Player));
             if (cam == null) return null;
@@ -394,7 +401,7 @@ namespace ToolkitSelfTest
             var heading = at - hips;
             heading.y = 0f;
             t.rotation = Quaternion.LookRotation(heading);
-            try { return ModWorldObjects.Near(player, 2.5f, current); }
+            try { return ModWorldObjects.Near(player, 2.5f, current, accept); }
             finally { t.rotation = was; }
         }
 
@@ -438,29 +445,33 @@ namespace ToolkitSelfTest
         private IEnumerator Wo6Store()
         {
             const string name = "cwan.toolkitselftest.store.txt";
-            Func<string, ModStoreVerdict> check = Wo6Verdict;
+            Func<string, ModWorldStoreVerdict> check = Wo6Verdict;
             var s = ModWorldStore.For(this, name, check);
             int changed = 0;
             s.Changed += () => changed++;
-            Check("worldobjects store: For gives the same store again, loaded in a world", ReferenceEquals(s, ModWorldStore.For(this, name, check)) && s.Loaded);
-            if (!s.Loaded) yield break;
+            Check("worldobjects store: For gives the same store again, loaded in a world", ReferenceEquals(s, ModWorldStore.For(this, name, check)) && s.IsLoaded);
+            if (!s.IsLoaded) yield break;
             string file = Wo6Path(s, "FilePath"), temp = Wo6Path(s, "TempPath"), backups = Wo6Path(s, "BackupDir");
             string info = Wo6Info(file);
             if (!File.Exists(info)) { Skip("worldobjects store: every case", "no local SlotInfo.sav (Game Pass before gpsaves)"); yield break; }
             try
             {
+                bool refusedCheck = false;
+                try { ModWorldStore.For(this, name, t => ModWorldStoreVerdict.Good); }
+                catch (ArgumentException) { refusedCheck = true; }
+                Check("worldobjects store: For with another check for the same file throws", refusedCheck);
                 Wo6Do(s, "UnloadNow");
-                Check("worldobjects store: unloaded, it holds nothing and refuses to save", !s.Loaded && s.Text == null && !s.CanSave && !s.Save("GOOD x"));
+                Check("worldobjects store: unloaded, it holds nothing and refuses to save", !s.IsLoaded && s.Text == null && !s.CanSave && !s.Save("GOOD x"));
                 Wo6Clean(file, backups);
                 changed = 0;
                 Wo6Do(s, "LoadNow");
-                Check("worldobjects store: no file yet: loaded, Ok, no text, Changed fired", s.Loaded && s.State == ModStoreState.Ok && s.Text == null && s.CanSave && changed > 0, $"{s.State}, {changed}x");
+                Check("worldobjects store: no file yet: loaded, Ok, no text, Changed fired", s.IsLoaded && s.State == ModWorldStoreState.Ok && s.Text == null && s.CanSave && changed > 0, $"{s.State}, {changed}x");
 
                 bool saved = s.Save("GOOD 1");
                 s.Flush();
                 Check("worldobjects store: Save and Flush write the file", saved && Wo6Read(file) == "GOOD 1", Wo6Read(file));
                 Wo6Reload(s);
-                Check("worldobjects store: it loads what was written", s.Text == "GOOD 1" && s.State == ModStoreState.Ok, $"{s.State} {s.Text}");
+                Check("worldobjects store: it loads what was written", s.Text == "GOOD 1" && s.State == ModWorldStoreState.Ok, $"{s.State} {s.Text}");
                 s.Save("GOOD 2");
                 string atOnce = Wo6Read(file);
                 yield return Wait(3.5f);
@@ -472,14 +483,15 @@ namespace ToolkitSelfTest
                 Wo6Reload(s);
                 var damaged = Wo6Beside(file, ".damaged-");
                 Check("worldobjects store: a damaged file: Recovered from the backup, written back at once",
-                    s.State == ModStoreState.Recovered && s.Text == "GOOD 1" && Wo6Read(file) == "GOOD 1" && s.Detail == Path.GetFileName(made[0]), $"{s.State}, {s.Text}, file {Wo6Read(file)}, {s.Detail}");
+                    s.State == ModWorldStoreState.Recovered && s.Text == "GOOD 1" && Wo6Read(file) == "GOOD 1" && s.RecoveredFrom != null && name + "." + s.RecoveredFrom.Value.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) == Path.GetFileName(made[0]) && s.KeptAs == null,
+                    $"{s.State}, {s.Text}, file {Wo6Read(file)}, from {s.RecoveredFrom:yyyyMMdd-HHmmss}, backup {Path.GetFileName(made[0])}");
                 Check("worldobjects store: the damaged file is kept", damaged.Count == 1 && Wo6Read(damaged[0]) == "junk");
                 Wo6Reload(s);
-                Check("worldobjects store: unloaded without saving and loaded again: same text, Ok", s.State == ModStoreState.Ok && s.Text == "GOOD 1", $"{s.State} {s.Text}");
+                Check("worldobjects store: unloaded without saving and loaded again: same text, Ok", s.State == ModWorldStoreState.Ok && s.Text == "GOOD 1", $"{s.State} {s.Text}");
 
                 File.Delete(file);
                 Wo6Reload(s);
-                Check("worldobjects store: a missing file with a good backup: Recovered", s.State == ModStoreState.Recovered && s.Text == "GOOD 1" && Wo6Read(file) == "GOOD 1", $"{s.State} {s.Text}");
+                Check("worldobjects store: a missing file with a good backup: Recovered", s.State == ModWorldStoreState.Recovered && s.Text == "GOOD 1" && Wo6Read(file) == "GOOD 1", $"{s.State} {s.Text}");
 
                 Wo6Do(s, "UnloadNow");
                 Wo6Clean(file, backups);
@@ -487,14 +499,29 @@ namespace ToolkitSelfTest
                 File.WriteAllText(file, "junk");
                 Wo6Do(s, "LoadNow");
                 Check("worldobjects store: damaged with no good backup: Damaged, no text, saving allowed, the file kept",
-                    s.State == ModStoreState.Damaged && s.Text == null && s.CanSave && Wo6Beside(file, ".damaged-").Count == 1 && s.Detail.StartsWith(name + ".damaged-"), $"{s.State}, {s.Detail}");
+                    s.State == ModWorldStoreState.Damaged && s.Text == null && s.CanSave && Wo6Beside(file, ".damaged-").Count == 1 && s.KeptAs != null && s.KeptAs.StartsWith(name + ".damaged-") && s.RecoveredFrom == null, $"{s.State}, kept as {s.KeptAs}");
 
                 File.WriteAllText(file, "NEW 9");
                 Wo6Reload(s);
                 bool refused = !s.Save("GOOD no");
                 s.Flush();
                 Check("worldobjects store: a newer file: Newer, saving refused, the file untouched",
-                    s.State == ModStoreState.Newer && !s.CanSave && refused && Wo6Read(file) == "NEW 9", $"{s.State}, file {Wo6Read(file)}");
+                    s.State == ModWorldStoreState.Newer && !s.CanSave && refused && Wo6Read(file) == "NEW 9", $"{s.State}, file {Wo6Read(file)}");
+
+                // ---- a check that throws says nothing about the file ----
+                Wo6Do(s, "UnloadNow");
+                File.WriteAllText(file, "GOOD kept");
+                int asideBefore = Wo6Beside(file, ".damaged-").Count;
+                bool savedThrowing;
+                _wo6CheckThrows = true;
+                try { Wo6Do(s, "LoadNow"); savedThrowing = s.Save("GOOD no"); }
+                finally { _wo6CheckThrows = false; }
+                var throwing = s.State;
+                Check("worldobjects store: a check that throws: Blocked, saving refused, the file left alone",
+                    throwing == ModWorldStoreState.Blocked && !savedThrowing && !s.CanSave && Wo6Read(file) == "GOOD kept" && Wo6Beside(file, ".damaged-").Count == asideBefore,
+                    $"{throwing}, saved {savedThrowing}, file {Wo6Read(file)}, set aside {asideBefore} -> {Wo6Beside(file, ".damaged-").Count}");
+                Wo6Reload(s);
+                Check("worldobjects store: once the check works again the same file loads", s.State == ModWorldStoreState.Ok && s.Text == "GOOD kept", $"{s.State} {s.Text}");
 
                 Wo6Do(s, "UnloadNow");
                 File.WriteAllText(file, "GOOD 3");
@@ -502,11 +529,11 @@ namespace ToolkitSelfTest
                 using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 {
                     Wo6Do(s, "LoadNow");
-                    yield return WaitFor(() => s.Loaded, 6f);
+                    yield return WaitFor(() => s.IsLoaded, 6f);
                 }
                 float took = Time.realtimeSinceStartup - t0;
                 Check("worldobjects store: a locked file: Blocked after about 2 s of tries, no text, saving refused",
-                    s.Loaded && s.State == ModStoreState.Blocked && s.Text == null && !s.CanSave && took > 1.5f, $"{s.State} after {took:F1} s");
+                    s.IsLoaded && s.State == ModWorldStoreState.Blocked && s.Text == null && !s.CanSave && took > 1.5f, $"{s.State} after {took:F1} s");
                 Check("worldobjects store: the locked file wasn't touched", Wo6Read(file) == "GOOD 3" && Wo6Beside(file, ".damaged-").Count == 1, Wo6Read(file));
 
                 Wo6Do(s, "UnloadNow");
@@ -518,7 +545,7 @@ namespace ToolkitSelfTest
                 var oldFiles = Wo6Beside(file, ".old-");
                 var oldBackups = Directory.GetDirectories(backups, "old-*").SelectMany(d => Directory.GetFiles(d, name + "*")).ToList();
                 Check("worldobjects store: no SlotInfo.sav: file and backups set aside, nothing recovered",
-                    s.State == ModStoreState.Ok && s.Text == null && !File.Exists(file) && oldFiles.Count == 1 && Wo6Backups(backups, name).Count == 0 && oldBackups.Count == 1,
+                    s.State == ModWorldStoreState.Ok && s.Text == null && !File.Exists(file) && oldFiles.Count == 1 && Wo6Backups(backups, name).Count == 0 && oldBackups.Count == 1,
                     $"{s.State}, old files {oldFiles.Count}, old backups {oldBackups.Count}");
 
                 File.WriteAllText(file + ".abandoned", "");
@@ -526,7 +553,7 @@ namespace ToolkitSelfTest
                 s.Save("GOOD 4");
                 s.Flush();
                 Wo6Reload(s);
-                Check("worldobjects store: a leftover .abandoned marker doesn't cost the next world its file", s.Text == "GOOD 4" && s.State == ModStoreState.Ok && Wo6Read(file) == "GOOD 4", $"{s.State}, text {s.Text}, file {Wo6Read(file)}");
+                Check("worldobjects store: a leftover .abandoned marker doesn't cost the next world its file", s.Text == "GOOD 4" && s.State == ModWorldStoreState.Ok && Wo6Read(file) == "GOOD 4", $"{s.State}, text {s.Text}, file {Wo6Read(file)}");
                 using (new FileStream(temp, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
                 {
                     s.Save("GOOD 5");
@@ -534,11 +561,11 @@ namespace ToolkitSelfTest
                     string during = Wo6Read(file);
                     Wo6Do(s, "LoadNow");
                     Check("worldobjects store: a write that fails while unloading is kept, and its text is what loads",
-                        during == "GOOD 4" && s.Text == "GOOD 5" && s.State == ModStoreState.WriteFailing && s.CanSave, $"file {during}, text {s.Text}, {s.State}");
+                        during == "GOOD 4" && s.Text == "GOOD 5" && s.State == ModWorldStoreState.WriteFailing && s.CanSave, $"file {during}, text {s.Text}, {s.State}");
                     changed = 0;
                 }
                 yield return WaitFor(() => Wo6Read(file) == "GOOD 5", 25f);
-                Check("worldobjects store: the retry writes it, and the state clears", Wo6Read(file) == "GOOD 5" && s.State == ModStoreState.Ok && changed > 0, $"file {Wo6Read(file)}, {s.State}, Changed {changed}x");
+                Check("worldobjects store: the retry writes it, and the state clears", Wo6Read(file) == "GOOD 5" && s.State == ModWorldStoreState.Ok && changed > 0, $"file {Wo6Read(file)}, {s.State}, Changed {changed}x");
 
                 // ---- the world is deleted while a write waits: the next world in the slot must not get it ----
                 using (new FileStream(temp, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
@@ -551,7 +578,7 @@ namespace ToolkitSelfTest
                 }
                 Wo6Do(s, "LoadNow");
                 Check("worldobjects store: a write still waiting when its world is deleted is dropped",
-                    s.Text == "GOOD 5" && s.State == ModStoreState.Ok && Wo6Read(file) == "GOOD 5", $"{s.State}, text {s.Text}, file {Wo6Read(file)}");
+                    s.Text == "GOOD 5" && s.State == ModWorldStoreState.Ok && Wo6Read(file) == "GOOD 5", $"{s.State}, text {s.Text}, file {Wo6Read(file)}");
 
                 // ---- pruning: two backups on each of the last 10 days, then one more from a write ----
                 Wo6Do(s, "UnloadNow");

@@ -51,6 +51,7 @@ namespace ModdingToolkit
             internal int Load;
             internal bool Over;
         }
+        private struct Answer { internal Action<ModRespawnResult, ModWorldObject> Done; internal int Frame; }
         private struct Candidate { internal Handle H; internal float Score; }
 
         internal static bool Active => group != null && group.Active;
@@ -64,6 +65,7 @@ namespace ModdingToolkit
         private static readonly Dictionary<string, SceneData> Scenes = new Dictionary<string, SceneData>(StringComparer.Ordinal);
         private static readonly List<Queued> Queue = new List<Queued>();
         private static readonly List<Respawning> Spawns = new List<Respawning>();
+        private static readonly List<Answer> Answers = new List<Answer>();   // Failed, told from the next frame on
         private static readonly RaycastHit[] Hits = new RaycastHit[32];
         private static int loads, scanMask;
         private static bool noOriginLogged;
@@ -213,10 +215,12 @@ namespace ModdingToolkit
         {
             var waiting = Spawns.Where(s => !s.Over).ToList();
             var queued = Queue.Where(q => q.Done != null).ToList();
+            var answers = Answers.ToList();
             foreach (var h in Live.Values) h.Gone = true;
-            Live.Clear(); ByScan.Clear(); Scenes.Clear(); Queue.Clear(); Spawns.Clear();
+            Live.Clear(); ByScan.Clear(); Scenes.Clear(); Queue.Clear(); Spawns.Clear(); Answers.Clear();
             foreach (var s in waiting) { s.Over = true; Report(s.Done, ModRespawnResult.Failed, null); }
             foreach (var q in queued) Report(q.Done, ModRespawnResult.Failed, null);
+            foreach (var a in answers) Report(a.Done, ModRespawnResult.Failed, null);
         }
 
         // ------------------------------------------------------------------ each frame
@@ -231,6 +235,7 @@ namespace ModdingToolkit
                 try
                 {
                     Drain();
+                    TellFailed();
                     for (int i = Spawns.Count - 1; i >= 0; i--)
                     {
                         var s = Spawns[i];
@@ -281,6 +286,21 @@ namespace ModdingToolkit
         private static void Report(Action<ModRespawnResult, ModWorldObject> done, ModRespawnResult result, ModWorldObject o)
         {
             if (done != null) Callbacks.Guard(toolkit, $"a ModWorldObjects.Respawn callback of {WorldEvents.Owner(done)}", () => done(result, o));
+        }
+
+        /// <summary>Answers Failed from the pump, a frame later at the earliest: the caller of Respawn has returned by then.</summary>
+        private static void ReportFailedLater(Action<ModRespawnResult, ModWorldObject> done)
+        {
+            if (done != null) Answers.Add(new Answer { Done = done, Frame = Time.frameCount });
+        }
+
+        private static void TellFailed()
+        {
+            if (Answers.Count == 0) return;
+            int now = Time.frameCount;
+            var due = Answers.Where(a => a.Frame < now).ToList();
+            Answers.RemoveAll(a => a.Frame < now);
+            foreach (var a in due) Report(a.Done, ModRespawnResult.Failed, null);
         }
 
         private static void Second()
@@ -379,7 +399,7 @@ namespace ModdingToolkit
         internal static void Respawn(ModWorldOrigin origin, Action<ModRespawnResult, ModWorldObject> done)
         {
             if (origin == null) throw new ArgumentNullException(nameof(origin));
-            if (!Active || !Net.IsAuthority || !SceneIsLoaded(origin.Scene)) { Report(done, ModRespawnResult.Failed, null); return; }
+            if (!Active || !Net.IsAuthority || !SceneIsLoaded(origin.Scene)) { ReportFailedLater(done); return; }
             var s = new Respawning
             {
                 Origin = origin, Done = done, Load = SceneLoad(origin.Scene), Deadline = Time.realtimeSinceStartup + RespawnWait,
@@ -389,14 +409,14 @@ namespace ModdingToolkit
                 if (spawn == null)
                     spawn = ModInterop.Method(typeof(NetworkPrefab), "SpawnNetworkPrefab",
                         typeof(string), typeof(Action<HawkNetworkBehaviour>), typeof(Vector3?), typeof(Quaternion?));
-                if (spawn == null) { Report(done, ModRespawnResult.Failed, null); return; }
+                if (spawn == null) { ReportFailedLater(done); return; }
                 Spawns.Add(s);
                 ModInterop.Call(spawn, null, origin.PrefabId, (Action<HawkNetworkBehaviour>)(nb => Spawned(s, nb)), origin.Position, origin.Rotation);
             }
             catch (Exception e)
             {
                 Error($"spawning {origin.PrefabId} failed: {e}");
-                if (!s.Over) { s.Over = true; Spawns.Remove(s); Report(done, ModRespawnResult.Failed, null); }
+                if (!s.Over) { s.Over = true; Spawns.Remove(s); ReportFailedLater(done); }
             }
         }
 
@@ -412,7 +432,7 @@ namespace ModdingToolkit
                 {
                     // Already answered with null, or about to be: nobody knows about this one, so it goes.
                     if (nb != null && nb.networkObject != null) nb.networkObject.Destroy();
-                    if (owed) { owed = false; Report(s.Done, ModRespawnResult.Failed, null); }
+                    if (owed) { owed = false; ReportFailedLater(s.Done); }
                     return;
                 }
                 bool room = MakeRoom(w);
@@ -426,7 +446,7 @@ namespace ModdingToolkit
             catch (Exception e)
             {
                 Error("taking over a spawned object failed: " + e);
-                if (owed) Report(s.Done, ModRespawnResult.Failed, null);
+                if (owed) ReportFailedLater(s.Done);
             }
         }
 
@@ -530,7 +550,7 @@ namespace ModdingToolkit
 
         // ------------------------------------------------------------------ pointing
 
-        internal static ModWorldObject Near(ModPlayer player, float range, ModWorldObject current)
+        internal static ModWorldObject Near(ModPlayer player, float range, ModWorldObject current, Func<ModWorldObject, bool> accept)
         {
             if (player == null || !player.IsLocal || !player.IsValid) return null;
             var controller = player.GameController as PlayerController ?? ModInterop.As<PlayerController>(player.GameController);
@@ -547,11 +567,12 @@ namespace ModdingToolkit
             if (scanMask == 0) scanMask = ~LayerMask.GetMask("Audio", "Ragdoll", "OnlyRagdoll", "Tunnel");
 
             Candidate? best = null, kept = null;
-            foreach (var h in Live.Values)
+            foreach (var h in accept == null ? (IEnumerable<Handle>)Live.Values : Live.Values.ToList())   // accept is the mod's code
             {
                 if (!h.Announced || !h.Object.IsValid) continue;
                 var go = h.Wdo.gameObject;
                 if ((go.transform.position - hips).sqrMagnitude > (range + FarSlack) * (range + FarSlack)) continue;
+                if (accept != null && !accept(h.Object)) continue;
                 if (!Score(go, hips, look, range, out float score)) continue;
                 var c = new Candidate { H = h, Score = score };
                 if (best == null || score < best.Value.Score) best = c;

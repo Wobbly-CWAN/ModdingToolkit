@@ -12,37 +12,38 @@ using UnityEngine;
 namespace ModdingToolkit
 {
     /// <summary>What a <see cref="ModWorldStore"/>'s check says about a text.</summary>
-    public enum ModStoreVerdict
+    public enum ModWorldStoreVerdict
     {
+        /// <summary>The text is broken: the store sets the file aside and takes the newest good backup. Values this toolkit doesn't know count as this.</summary>
+        Damaged = 0,
         /// <summary>The text is whole and this version of the mod reads it.</summary>
-        Good,
-        /// <summary>The text is broken: the store sets the file aside and takes the newest good backup.</summary>
-        Damaged,
+        Good = 1,
         /// <summary>A newer version of the mod wrote it: the store leaves the file alone and refuses to save.</summary>
-        Newer,
+        Newer = 2,
     }
 
-    /// <summary>The state of a <see cref="ModWorldStore"/>. See <see cref="ModWorldStore.State"/>.</summary>
-    public enum ModStoreState
+    /// <summary>The state of a <see cref="ModWorldStore"/>. This enum may gain values: treat unknown ones like <see cref="Blocked"/>.</summary>
+    public enum ModWorldStoreState
     {
         /// <summary>Nothing to report (also while nothing is loaded).</summary>
-        Ok,
+        Ok = 0,
         /// <summary>The file was damaged or missing, and the newest good backup was opened and written back.</summary>
-        Recovered,
+        Recovered = 1,
         /// <summary>The file was damaged and there's no good backup. It's kept under another name; saving starts over.</summary>
-        Damaged,
+        Damaged = 2,
         /// <summary>The file is from a newer version of the mod. Saving is off.</summary>
-        Newer,
-        /// <summary>The file can't be read or moved aside. It isn't touched, and saving is off.</summary>
-        Blocked,
+        Newer = 3,
+        /// <summary>The file can't be read, checked or moved aside. It isn't touched, and saving is off.</summary>
+        Blocked = 4,
         /// <summary>The last write failed; it's retried until it works.</summary>
-        WriteFailing,
+        WriteFailing = 5,
     }
 
     /// <summary>
-    /// A safe text file per world, in the world's save folder (<c>GameSaves/SaveSlot_N/Mods/</c>): it loads when the island
-    /// loads on the machine that owns the world, is written through a temp file that's read back and checked, keeps backups,
-    /// and recovers from a damaged file. It knows nothing about the content. Main thread.
+    /// A safe text file per world, in the world's save folder (<c>GameSaves/SaveSlot_N/Mods/</c>), UTF-8 without a byte order
+    /// mark. It loads when a free-roam world (the island or Space, which share the save slot) loads on the machine that owns
+    /// it, is written through a temp file that's read back and checked, keeps backups, and recovers from a damaged file. It
+    /// knows nothing about the content. Main thread.
     /// </summary>
     public sealed class ModWorldStore
     {
@@ -77,28 +78,34 @@ namespace ModdingToolkit
 
         private readonly PluginBase owner;
         private readonly string fileName;
-        private readonly Func<string, ModStoreVerdict> check;
+        private readonly Func<string, ModWorldStoreVerdict> check;
         private Places at;              // set from the start of a load until the unload
         private Places lastAt;
         private bool loaded;
         private int readFailures;
         private float nextRead;
-        private string text, detail;
-        private ModStoreState loadState;
+        private string text, keptAs;
+        private DateTime? recoveredFrom;
+        private ModWorldStoreState loadState;
 
-        private ModWorldStore(PluginBase owner, string fileName, Func<string, ModStoreVerdict> check)
+        private ModWorldStore(PluginBase owner, string fileName, Func<string, ModWorldStoreVerdict> check)
         {
             this.owner = owner; this.fileName = fileName; this.check = check;
-            detail = fileName;
         }
 
         /// <summary>
         /// The store for <paramref name="fileName"/> (a plain file name) in the loaded world's mod folder; the same object for
         /// the same mod and name. Call it once at startup. <paramref name="check"/> judges a text read from disk or about to be
-        /// written; one that throws counts as <see cref="ModStoreVerdict.Damaged"/>. The name must start with the mod's GUID
-        /// and a dot, so two mods can't share a file, and can't be <c>GUID.cfg</c>, the toolkit's own settings file.
+        /// written. The name must start with the mod's GUID and a dot, so two mods can't share a file, and can't be
+        /// <c>GUID.cfg</c>, the toolkit's own settings file. A later call with another check throws an ArgumentException.
+        /// <para>
+        /// The check runs on the main thread, several times per write (in <see cref="Save"/>, on the text read back, on the file
+        /// before its first backup), at load on the file and on each backup, and while the game quits: keep it quick, with no
+        /// side effects. One that throws blocks the store at load: the file is left alone and saving is off
+        /// (<see cref="ModWorldStoreState.Blocked"/>). In <see cref="Save"/> a throw refuses the text.
+        /// </para>
         /// </summary>
-        public static ModWorldStore For(PluginBase mod, string fileName, Func<string, ModStoreVerdict> check)
+        public static ModWorldStore For(PluginBase mod, string fileName, Func<string, ModWorldStoreVerdict> check)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             if (check == null) throw new ArgumentNullException(nameof(check));
@@ -109,32 +116,35 @@ namespace ModdingToolkit
             if (!fileName.StartsWith(guid + ".", StringComparison.OrdinalIgnoreCase) || string.Equals(fileName, guid + ".cfg", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException($"the name must start with '{guid}.' and can't be '{guid}.cfg', the toolkit's own settings file", nameof(fileName));
             foreach (var s in Stores)
-                if (s.owner == mod && string.Equals(s.fileName, fileName, StringComparison.OrdinalIgnoreCase)) return s;
+            {
+                if (s.owner != mod || !string.Equals(s.fileName, fileName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!s.check.Equals(check)) throw new ArgumentException($"the store {fileName} already has another check", nameof(check));
+                return s;
+            }
             var store = new ModWorldStore(mod, fileName, check);
             Stores.Add(store);
-            if (ready && ModWorld.Kind == WorldKind.Island) store.LoadNow();
+            if (ready && ModWorld.IsFreeRoam) store.LoadNow();
             return store;
         }
 
         /// <summary>The world's file has been read (or found missing, or refused): <see cref="Text"/> and <see cref="State"/> count.</summary>
-        public bool Loaded => loaded;
+        public bool IsLoaded => loaded;
 
-        /// <summary>The text on file, or the last one given to <see cref="Save"/>; null when there's no file yet, or nothing is loaded. With <see cref="ModStoreState.Newer"/>, the newer file's text.</summary>
+        /// <summary>The text on file, or the last one given to <see cref="Save"/>; null when there's no file yet, or nothing is loaded. With <see cref="ModWorldStoreState.Newer"/>, the newer file's text.</summary>
         public string Text => text;
 
-        /// <summary>Loaded, and not <see cref="ModStoreState.Newer"/> or <see cref="ModStoreState.Blocked"/>.</summary>
-        public bool CanSave => loaded && loadState != ModStoreState.Newer && loadState != ModStoreState.Blocked;
+        /// <summary>Loaded, and not <see cref="ModWorldStoreState.Newer"/> or <see cref="ModWorldStoreState.Blocked"/>.</summary>
+        public bool CanSave => loaded && loadState != ModWorldStoreState.Newer && loadState != ModWorldStoreState.Blocked;
 
         /// <summary>How the loaded file is doing.</summary>
-        public ModStoreState State =>
-            loaded && at != null && Writes.TryGetValue(at.File, out var p) && p.Failures > 0 ? ModStoreState.WriteFailing : loadState;
+        public ModWorldStoreState State =>
+            loaded && at != null && Writes.TryGetValue(at.File, out var p) && p.Failures > 0 ? ModWorldStoreState.WriteFailing : loadState;
 
-        /// <summary>
-        /// The file name a message is about: after <see cref="ModStoreState.Recovered"/> the backup that was opened
-        /// (<c>name.yyyyMMdd-HHmmss</c>), after <see cref="ModStoreState.Damaged"/> the name the broken file is kept under,
-        /// otherwise the store's own.
-        /// </summary>
-        public string Detail => State == ModStoreState.WriteFailing ? fileName : detail;
+        /// <summary>While <see cref="ModWorldStoreState.Recovered"/>: when the backup that was opened was made (local time). Otherwise null.</summary>
+        public DateTime? RecoveredFrom => State == ModWorldStoreState.Recovered ? recoveredFrom : null;
+
+        /// <summary>While <see cref="ModWorldStoreState.Damaged"/>: the name the broken file is kept under, in the same folder. Otherwise null.</summary>
+        public string KeptAs => State == ModWorldStoreState.Damaged ? keptAs : null;
 
         /// <summary>The store loaded or unloaded, or <see cref="State"/> changed.</summary>
         public event Action Changed;
@@ -147,7 +157,7 @@ namespace ModdingToolkit
         public bool Save(string text)
         {
             if (text == null || !CanSave) return false;
-            if (Check(text) != ModStoreVerdict.Good)
+            if (Check(text) != ModWorldStoreVerdict.Good)
             {
                 ModdingToolkitPlugin.LogSource?.LogError($"[{Callbacks.Name(owner)}] {fileName}: Save refused, the mod's check doesn't accept the text");
                 return false;
@@ -177,9 +187,9 @@ namespace ModdingToolkit
             ready = true;
         }
 
-        private static void OnWorldLoaded(WorldKind kind)
+        private static void OnWorldLoaded(WorldKind _)
         {
-            if (kind != WorldKind.Island) return;
+            if (!ModWorld.IsFreeRoam) return;
             foreach (var s in Stores.ToList()) s.LoadNow();
         }
 
@@ -281,19 +291,21 @@ namespace ModdingToolkit
             at = null;
             loaded = false;
             text = null;
-            detail = fileName;
-            loadState = ModStoreState.Ok;
+            recoveredFrom = null;
+            keptAs = null;
+            loadState = ModWorldStoreState.Ok;
             RaiseChanged();
         }
 
-        private void Done(ModStoreState state, string newText, string newDetail = null)
+        private void Done(ModWorldStoreState state, string newText, DateTime? from = null, string kept = null)
         {
             loadState = state;
             text = newText;
-            detail = newDetail ?? fileName;
+            recoveredFrom = from;
+            keptAs = kept;
             loaded = true;
-            if (state != ModStoreState.Ok)
-                ModdingToolkitPlugin.LogSource?.LogWarning($"{Log}{at.File}: {state} ({detail})");
+            if (state != ModWorldStoreState.Ok)
+                ModdingToolkitPlugin.LogSource?.LogWarning($"{Log}{at.File}: {state}{(from != null ? " from the backup of " + from.Value.ToString(StampFormat, CultureInfo.InvariantCulture) : kept != null ? ", kept as " + kept : "")}");
             RaiseChanged();
         }
 
@@ -303,7 +315,7 @@ namespace ModdingToolkit
             catch (Exception e)
             {
                 ModdingToolkitPlugin.LogSource?.LogError($"{Log}loading {at.File} failed: {e}");
-                if (!loaded) Done(ModStoreState.Blocked, null);
+                if (!loaded) Done(ModWorldStoreState.Blocked, null);
             }
         }
 
@@ -314,7 +326,7 @@ namespace ModdingToolkit
             {
                 waiting.Owner = this;
                 waiting.At = at;
-                Done(ModStoreState.Ok, waiting.Text);
+                Done(ModWorldStoreState.Ok, waiting.Text);
                 return;
             }
             BackedUp.Remove(at.File);
@@ -345,10 +357,10 @@ namespace ModdingToolkit
                 catch (Exception e)
                 {
                     ModdingToolkitPlugin.LogSource?.LogError($"{Log}setting aside {at.File} failed: {e.Message}");
-                    Done(ModStoreState.Blocked, null);
+                    Done(ModWorldStoreState.Blocked, null);
                     return;
                 }
-                Done(ModStoreState.Ok, null);
+                Done(ModWorldStoreState.Ok, null);
                 return;
             }
 
@@ -360,52 +372,69 @@ namespace ModdingToolkit
                 {
                     if (++readFailures < ReadTries) { nextRead = Time.realtimeSinceStartup + ReadGap; return; }
                     ModdingToolkitPlugin.LogSource?.LogError($"{Log}can't read {at.File}: {e.Message}");
-                    Done(ModStoreState.Blocked, null);
+                    Done(ModWorldStoreState.Blocked, null);
                     return;
                 }
                 var verdict = Check(read);
-                if (verdict == ModStoreVerdict.Good) { Done(ModStoreState.Ok, read); return; }
-                if (verdict == ModStoreVerdict.Newer) { Done(ModStoreState.Newer, read); return; }
+                if (verdict == null) { Done(ModWorldStoreState.Blocked, null); return; }   // the check threw: that says nothing about the file
+                if (verdict == ModWorldStoreVerdict.Good) { Done(ModWorldStoreState.Ok, read); return; }
+                if (verdict == ModWorldStoreVerdict.Newer) { Done(ModWorldStoreState.Newer, read); return; }
+                // Before anything moves: a check that throws on a backup leaves every file where it is.
+                if (!FindBackup(backups, out var from, out var saved)) { Done(ModWorldStoreState.Blocked, null); return; }
                 var kept = Free(at.File + ".damaged-" + Stamp());
                 try { File.Move(at.File, kept); }
                 catch (Exception e)
                 {
                     ModdingToolkitPlugin.LogSource?.LogError($"{Log}{at.File} is damaged and can't be moved aside: {e.Message}");
-                    Done(ModStoreState.Blocked, null);
+                    Done(ModWorldStoreState.Blocked, null);
                     return;
                 }
-                if (!Recover(backups)) Done(ModStoreState.Damaged, null, Path.GetFileName(kept));
+                if (from == null) Done(ModWorldStoreState.Damaged, null, null, Path.GetFileName(kept));
+                else Recover(from, saved);
                 return;
             }
 
-            if (!Recover(backups)) Done(ModStoreState.Ok, null);
+            if (!FindBackup(backups, out var newest, out var newestText)) Done(ModWorldStoreState.Blocked, null);
+            else if (newest == null) Done(ModWorldStoreState.Ok, null);
+            else Recover(newest, newestText);
         }
 
-        /// <summary>The newest backup that checks Good, opened and written back at once. False when there's none.</summary>
-        private bool Recover(List<string> backups)
+        /// <summary>The newest backup that checks Good (null: none). False when the check threw.</summary>
+        private bool FindBackup(List<string> backups, out string file, out string found)
         {
+            file = found = null;
             foreach (var b in backups.OrderByDescending(x => x, StringComparer.Ordinal))
             {
                 string read;
                 try { read = File.ReadAllText(b, Encoding.UTF8); }
                 catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning($"{Log}can't read backup {b}: {e.Message}"); continue; }
-                if (Check(read) != ModStoreVerdict.Good) continue;
-                var p = new Pending { Owner = this, At = at, Text = read };
-                Writes[at.File] = p;
-                Run(p);
-                Done(ModStoreState.Recovered, read, Path.GetFileName(b));
+                var verdict = Check(read);
+                if (verdict == null) return false;
+                if (verdict != ModWorldStoreVerdict.Good) continue;
+                file = b;
+                found = read;
                 return true;
             }
-            return false;
+            return true;
         }
 
-        private ModStoreVerdict Check(string s)
+        /// <summary>Opens a backup's text and writes it back at once.</summary>
+        private void Recover(string backup, string saved)
+        {
+            var p = new Pending { Owner = this, At = at, Text = saved };
+            Writes[at.File] = p;
+            Run(p);
+            Done(ModWorldStoreState.Recovered, saved, TimeOf(backup, out var time) ? time : (DateTime?)null);
+        }
+
+        /// <summary>The mod's verdict, or null when its check threw.</summary>
+        private ModWorldStoreVerdict? Check(string s)
         {
             try { return check(s); }
             catch (Exception e)
             {
                 ModdingToolkitPlugin.LogSource?.LogError($"[{Callbacks.Name(owner)}] the check of {fileName} threw: {e}");
-                return ModStoreVerdict.Damaged;
+                return null;
             }
         }
 
@@ -422,7 +451,9 @@ namespace ModdingToolkit
                 Directory.CreateDirectory(Path.GetDirectoryName(at.File));
                 if (!BackedUp.Contains(at.File))
                 {
-                    if (File.Exists(at.File) && store.Check(File.ReadAllText(at.File, Encoding.UTF8)) == ModStoreVerdict.Good) Backup(at);
+                    var was = File.Exists(at.File) ? store.Check(File.ReadAllText(at.File, Encoding.UTF8)) : ModWorldStoreVerdict.Damaged;
+                    if (was == null) throw new IOException("the mod's check threw");
+                    if (was == ModWorldStoreVerdict.Good) Backup(at);
                     BackedUp.Add(at.File);
                 }
                 // Forced to disk before the rename, or a power cut can leave an empty file.
@@ -434,7 +465,7 @@ namespace ModdingToolkit
                 }
                 var back = File.ReadAllText(at.Temp, Encoding.UTF8);
                 if (back != p.Text) throw new IOException("the temp file reads back differently");
-                if (store.Check(back) != ModStoreVerdict.Good) throw new IOException("the mod's check refuses the text");
+                if (store.Check(back) != ModWorldStoreVerdict.Good) throw new IOException("the mod's check refuses the text");
                 if (File.Exists(at.File)) File.Replace(at.Temp, at.File, null); else File.Move(at.Temp, at.File);
             }
             catch (Exception e)

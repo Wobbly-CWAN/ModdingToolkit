@@ -85,11 +85,11 @@ namespace ModdingToolkit.Testing
             bool drives = Auto.Value && NetMode;
             if (_current != null)
             {
-                // Network mode runs several self-tests in one session: the one with Auto and NetRole drives, the others (Auto
-                // off) are guests whose network cases it runs. Anything else stays one self-test per game.
-                bool currentDrives = _current.Auto.Value && _current.NetMode;
-                if (currentDrives && !Auto.Value) { BecomeGuest(this); return; }
-                if (drives && !_current.Auto.Value) BecomeGuest(_current);
+                // Several self-tests in one game: the one with Auto on drives, the others (Auto off) are guests. In network mode
+                // it runs their network cases; offline it can run a guest's sections itself. Two with Auto on, or none: only
+                // the first one runs.
+                if (_current.Auto.Value && !Auto.Value) { BecomeGuest(this); return; }
+                if (Auto.Value && !_current.Auto.Value) BecomeGuest(_current);
                 else
                 {
                     _refused = true;
@@ -161,7 +161,7 @@ namespace ModdingToolkit.Testing
             if (scene.name == "WobblyIsland_Docks") DocksLoaded = true;
             try { SceneLoaded(scene, mode); }
             catch (Exception e) { Check($"scene handler for '{scene.name}' runs without exceptions", false, e.ToString()); }
-            if (_guest) return;   // the driver runs the guest's network cases
+            if (_guest) return;   // the driver runs the guest's cases
             if (!_keyWatch)
             {
                 _keyWatch = true;
