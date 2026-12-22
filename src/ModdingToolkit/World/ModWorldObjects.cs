@@ -52,12 +52,29 @@ namespace ModdingToolkit
             WorldObjectsFeature.Safe("ModWorldObjects.Near", () => WorldObjectsFeature.Near(player, range, current), (ModWorldObject)null);
 
         /// <summary>
-        /// Spawns the origin's prefab at its place. <paramref name="done"/> gets the new object (after its
-        /// <see cref="Appeared"/>), or null when it failed: no answer in 20 s, or the scene unloaded meanwhile. It's held still
-        /// for about a second, so loose things in its place are pushed aside. It doesn't check whether the original is still
-        /// there: call it only after a <see cref="ModWorldObject.Delete"/> in the same <see cref="SceneLoad"/>.
+        /// Spawns the origin's prefab at its place. <paramref name="done"/> is always called exactly once, with what happened
+        /// and, only for <see cref="ModRespawnResult.Done"/>, the new object (after its <see cref="Appeared"/>).
+        /// <see cref="ModRespawnResult.Blocked"/>: a player, a vehicle or a fixed piece is in the way, or there's no room
+        /// above. Nothing has moved, and trying again later can work. <see cref="ModRespawnResult.Failed"/>: everything else
+        /// (the spawn failed, no answer in 20 s, the scene unloaded, this machine doesn't own the world, the feature isn't
+        /// available). More values may be added later, so treat unknown ones as Failed. Loose things in its place are lifted
+        /// on top of it. It doesn't check whether the original is still there: call it only after a
+        /// <see cref="ModWorldObject.Delete"/> in the same <see cref="SceneLoad"/>.
         /// </summary>
-        public static void Respawn(ModWorldOrigin origin, Action<ModWorldObject> done) => WorldObjectsFeature.Respawn(origin, done);
+        public static void Respawn(ModWorldOrigin origin, Action<ModRespawnResult, ModWorldObject> done) => WorldObjectsFeature.Respawn(origin, done);
+    }
+
+    /// <summary>What <see cref="ModWorldObjects.Respawn"/> did. More values may be added: treat unknown ones as <see cref="Failed"/>.</summary>
+    public enum ModRespawnResult
+    {
+        /// <summary>The object is back.</summary>
+        Done,
+
+        /// <summary>Something that can't be moved is in the way, or there's no room above. Nothing has moved.</summary>
+        Blocked,
+
+        /// <summary>It didn't work for any other reason.</summary>
+        Failed,
     }
 
     /// <summary>

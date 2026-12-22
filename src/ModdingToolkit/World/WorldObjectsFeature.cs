@@ -33,8 +33,8 @@ namespace ModdingToolkit
             internal ModWorldOrigin Origin;
             internal ModWorldObject Object;
             internal int RegisteredFrame;
-            internal bool Announced, Gone, Fixed, MovedBefore, Refixed, DeleteWhenSeen, FixWhenSeen;
-            internal float HoldUntil;
+            internal bool Announced, Gone, Fixed, MovedBefore, Refixed, DeleteWhenSeen, FixWhenSeen, Blocked;
+            internal float DeleteBy;
 
             internal bool Alive() => Wdo != null;
             internal GameObject GameObject() => Wdo.gameObject;
@@ -42,11 +42,11 @@ namespace ModdingToolkit
 
         private struct Scanned { internal WorldDynamicObject Wdo; internal ModWorldOrigin Origin; }
         private sealed class SceneData { internal int Load; internal readonly List<ModWorldOrigin> Origins = new List<ModWorldOrigin>(); }
-        private struct Queued { internal Handle H; internal int Frame; internal Action<ModWorldObject> Done; }
+        private struct Queued { internal Handle H; internal int Frame; internal Action<ModRespawnResult, ModWorldObject> Done; }
         private sealed class Respawning
         {
             internal ModWorldOrigin Origin;
-            internal Action<ModWorldObject> Done;
+            internal Action<ModRespawnResult, ModWorldObject> Done;
             internal float Deadline;
             internal int Load;
             internal bool Over;
@@ -200,7 +200,7 @@ namespace ModdingToolkit
             catch (Exception e) { Error("following a replaced object failed: " + e); }
         }
 
-        private static Handle Add(WorldDynamicObject w, ModWorldOrigin origin, Action<ModWorldObject> done)
+        private static Handle Add(WorldDynamicObject w, ModWorldOrigin origin, Action<ModRespawnResult, ModWorldObject> done)
         {
             var h = new Handle { Wdo = w, Origin = origin, RegisteredFrame = Time.frameCount };
             h.Object = new ModWorldObject(h);
@@ -215,8 +215,8 @@ namespace ModdingToolkit
             var queued = Queue.Where(q => q.Done != null).ToList();
             foreach (var h in Live.Values) h.Gone = true;
             Live.Clear(); ByScan.Clear(); Scenes.Clear(); Queue.Clear(); Spawns.Clear();
-            foreach (var s in waiting) { s.Over = true; Report(s.Done, null); }
-            foreach (var q in queued) Report(q.Done, null);
+            foreach (var s in waiting) { s.Over = true; Report(s.Done, ModRespawnResult.Failed, null); }
+            foreach (var q in queued) Report(q.Done, ModRespawnResult.Failed, null);
         }
 
         // ------------------------------------------------------------------ each frame
@@ -231,13 +231,12 @@ namespace ModdingToolkit
                 try
                 {
                     Drain();
-                    Release();
                     for (int i = Spawns.Count - 1; i >= 0; i--)
                     {
                         var s = Spawns[i];
                         if (!s.Over && Time.realtimeSinceStartup < s.Deadline) continue;
                         Spawns.RemoveAt(i);
-                        if (!s.Over) { s.Over = true; Report(s.Done, null); }
+                        if (!s.Over) { s.Over = true; Report(s.Done, ModRespawnResult.Failed, null); }
                     }
                     if (Time.realtimeSinceStartup >= nextSecond)
                     {
@@ -262,9 +261,11 @@ namespace ModdingToolkit
             Queue.RemoveAll(q => q.Frame < now);
             foreach (var q in due)
             {
-                if (!q.H.Object.IsValid) { Report(q.Done, null); continue; }
-                if (q.H.DeleteWhenSeen) { Delete(q.H.Object); Report(q.Done, null); continue; }
-                if (q.H.FixWhenSeen) Fix(q.H.Object, null, null);
+                // Delete and Fix through the object: they never throw, so every callback that's due is still answered.
+                if (q.H.Blocked) { q.H.Object.Delete(); Report(q.Done, ModRespawnResult.Blocked, null); continue; }
+                if (!q.H.Object.IsValid) { Report(q.Done, ModRespawnResult.Failed, null); continue; }
+                if (q.H.DeleteWhenSeen) { q.H.Object.Delete(); Report(q.Done, ModRespawnResult.Failed, null); continue; }
+                if (q.H.FixWhenSeen) q.H.Object.Fix();
                 q.H.Announced = true;
                 var handlers = AppearedHandlers;
                 if (handlers != null)
@@ -273,18 +274,26 @@ namespace ModdingToolkit
                         try { ((Action<ModWorldObject>)d)(q.H.Object); }
                         catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError($"[{WorldEvents.Owner(d)}] ModWorldObjects.Appeared handler failed: {e}"); }
                     }
-                Report(q.Done, q.H.Object);
+                Report(q.Done, ModRespawnResult.Done, q.H.Object);
             }
         }
 
-        private static void Report(Action<ModWorldObject> done, ModWorldObject result)
+        private static void Report(Action<ModRespawnResult, ModWorldObject> done, ModRespawnResult result, ModWorldObject o)
         {
-            if (done != null) Callbacks.Guard(toolkit, $"a ModWorldObjects.Respawn callback of {WorldEvents.Owner(done)}", () => done(result));
+            if (done != null) Callbacks.Guard(toolkit, $"a ModWorldObjects.Respawn callback of {WorldEvents.Owner(done)}", () => done(result, o));
         }
 
         private static void Second()
         {
             foreach (var kv in Live.Where(kv => kv.Value.Wdo == null).ToList()) { kv.Value.Gone = true; Live.Remove(kv.Key); }
+            // Deleted while its replacement was loading, and the replacement never came: this one is still standing there.
+            foreach (var kv in Live.Where(kv => kv.Value.DeleteBy > 0f && Time.realtimeSinceStartup >= kv.Value.DeleteBy).ToList())
+            {
+                Live.Remove(kv.Key);
+                var net = kv.Value.Wdo.networkObject;
+                if (net != null) net.Destroy();
+                Warn($"the game never replaced {kv.Value.Wdo.name}; deleted the old one");
+            }
             // The game sets isKinematic itself while it unloads a scene, so a fixed object is only ever made kinematic again.
             foreach (var h in Live.Values)
             {
@@ -354,6 +363,7 @@ namespace ModdingToolkit
             {
                 // Its replacement is still loading; destroying this one now would break the hand-over. The new one goes instead.
                 o.H.DeleteWhenSeen = true;
+                o.H.DeleteBy = Time.realtimeSinceStartup + RespawnWait;
                 o.H.Gone = true;
                 return true;
             }
@@ -366,10 +376,10 @@ namespace ModdingToolkit
 
         // ------------------------------------------------------------------ respawn
 
-        internal static void Respawn(ModWorldOrigin origin, Action<ModWorldObject> done)
+        internal static void Respawn(ModWorldOrigin origin, Action<ModRespawnResult, ModWorldObject> done)
         {
             if (origin == null) throw new ArgumentNullException(nameof(origin));
-            if (!Active || !Net.IsAuthority || !SceneIsLoaded(origin.Scene)) { Report(done, null); return; }
+            if (!Active || !Net.IsAuthority || !SceneIsLoaded(origin.Scene)) { Report(done, ModRespawnResult.Failed, null); return; }
             var s = new Respawning
             {
                 Origin = origin, Done = done, Load = SceneLoad(origin.Scene), Deadline = Time.realtimeSinceStartup + RespawnWait,
@@ -379,81 +389,143 @@ namespace ModdingToolkit
                 if (spawn == null)
                     spawn = ModInterop.Method(typeof(NetworkPrefab), "SpawnNetworkPrefab",
                         typeof(string), typeof(Action<HawkNetworkBehaviour>), typeof(Vector3?), typeof(Quaternion?));
-                if (spawn == null) { Report(done, null); return; }
+                if (spawn == null) { Report(done, ModRespawnResult.Failed, null); return; }
                 Spawns.Add(s);
                 ModInterop.Call(spawn, null, origin.PrefabId, (Action<HawkNetworkBehaviour>)(nb => Spawned(s, nb)), origin.Position, origin.Rotation);
             }
             catch (Exception e)
             {
                 Error($"spawning {origin.PrefabId} failed: {e}");
-                if (!s.Over) { s.Over = true; Spawns.Remove(s); Report(done, null); }
+                if (!s.Over) { s.Over = true; Spawns.Remove(s); Report(done, ModRespawnResult.Failed, null); }
             }
         }
 
         private static void Spawned(Respawning s, HawkNetworkBehaviour nb)
         {
+            bool late = s.Over, owed = !late;   // owed: nothing has answered or queued done yet
+            s.Over = true;
             try
             {
                 var w = nb == null ? null : nb.GetComponent<WorldDynamicObject>();
-                bool late = s.Over;
                 bool unloaded = !SceneIsLoaded(s.Origin.Scene) || SceneLoad(s.Origin.Scene) != s.Load;
-                s.Over = true;
                 if (late || unloaded || w == null)
                 {
                     // Already answered with null, or about to be: nobody knows about this one, so it goes.
                     if (nb != null && nb.networkObject != null) nb.networkObject.Destroy();
-                    if (!late) Report(s.Done, null);
+                    if (owed) { owed = false; Report(s.Done, ModRespawnResult.Failed, null); }
                     return;
                 }
-                Hold(Add(w, s.Origin, s.Done));
+                bool room = MakeRoom(w);
+                var h = Add(w, s.Origin, s.Done);
+                owed = false;
+                if (room) return;
+                // Gone again next frame, answered with Blocked; until then it touches nothing.
+                h.Blocked = true;
+                foreach (var c in Solid(w.gameObject)) c.enabled = false;
             }
-            catch (Exception e) { Error("taking over a spawned object failed: " + e); }
-        }
-
-        private const float HoldTime = 1f;
-
-        /// <summary>Holds a respawned object at its place for a moment, so what fell there is pushed out and not the object.</summary>
-        private static void Hold(Handle h)
-        {
-            var d = h.Wdo.GetComponent<DynamicObject>();
-            var body = d == null ? null : d.GetRigidbody();
-            if (body == null || body.isKinematic) return;
-            var t = h.Wdo.gameObject.transform;
-            body.velocity = Vector3.zero;
-            body.angularVelocity = Vector3.zero;
-            t.SetPositionAndRotation(h.Origin.Position, h.Origin.Rotation);
-            if (body.transform == t) { body.position = h.Origin.Position; body.rotation = h.Origin.Rotation; }
-            body.isKinematic = true;
-            h.HoldUntil = Time.time + HoldTime;
-            // A sleeping body doesn't notice something that appears inside it.
-            Physics.SyncTransforms();
-            Bounds? box = null;
-            foreach (var c in h.Wdo.gameObject.GetComponentsInChildren<Collider>())
+            catch (Exception e)
             {
-                if (c == null || c.isTrigger || !c.enabled) continue;
-                if (box == null) box = c.bounds; else { var b = box.Value; b.Encapsulate(c.bounds); box = b; }
-            }
-            if (box == null) return;
-            foreach (var c in Physics.OverlapBox(box.Value.center, box.Value.extents, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore))
-            {
-                var other = c == null ? null : c.attachedRigidbody;
-                if (other != null && other != body && !other.isKinematic) other.WakeUp();
+                Error("taking over a spawned object failed: " + e);
+                if (owed) Report(s.Done, ModRespawnResult.Failed, null);
             }
         }
 
-        private static void Release()
+        // Less than this counts as touching: the scene files' own furniture overlaps by up to 0.044 m.
+        private const float Touching = 0.05f, LiftStep = 0.05f;
+
+        /// <summary>
+        /// Before a respawned piece meets physics: loose things in its place are lifted straight up, together, until they're
+        /// clear of it. False when something there can't be lifted (a player, a vehicle, a fixed piece) or has no room above;
+        /// then nothing has moved.
+        /// </summary>
+        private static bool MakeRoom(WorldDynamicObject w)
         {
-            foreach (var h in Live.Values)
+            try
             {
-                if (h.HoldUntil <= 0f || h.Wdo == null || Time.time < h.HoldUntil) continue;
-                h.HoldUntil = 0f;
-                if (h.Fixed) continue;   // a mod fixed it meanwhile
-                var d = h.Wdo.GetComponent<DynamicObject>();
-                var body = d == null ? null : d.GetRigidbody();
-                if (body == null) continue;
-                body.isKinematic = false;
-                body.WakeUp();
+                Physics.SyncTransforms();
+                var own = Solid(w.gameObject);
+                if (own.Count == 0) return true;
+                var box = own[0].bounds;
+                foreach (var c in own) box.Encapsulate(c.bounds);
+
+                var bodies = new List<Rigidbody>();
+                var parts = new List<Collider>();
+                foreach (var c in Physics.OverlapBox(box.center, box.extents, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    if (c == null || own.Any(o => o == c) || parts.Any(p => p == c) || !own.Any(o => Depth(o, c, 0f) > Touching)) continue;
+                    var body = c.attachedRigidbody;
+                    bool player = c.GetComponentInParent<PlayerCharacter>() != null;
+                    // Walls, floors, doors: they were there with the original too.
+                    if (!player && (body == null || body.isKinematic && !IsFixedPiece(body))) continue;
+                    if (player || !CanLift(body)) return Blocked(w, c);
+                    bodies.Add(body);
+                    parts.AddRange(Solid(body.gameObject));
+                }
+                if (bodies.Count == 0) return true;
+
+                float up = LiftStep;
+                while (true)
+                {
+                    if (up > box.max.y - parts.Min(p => p.bounds.min.y) + 2f * LiftStep) return Blocked(w, parts[0]);
+                    if (parts.Any(p => own.Any(o => Depth(o, p, up) > 0f))) { up += LiftStep; continue; }
+                    // The first height clear of the piece. What lies on top of the lifted things goes up with them.
+                    Rigidbody more = null;
+                    foreach (var p in parts)
+                    {
+                        foreach (var c in Physics.OverlapBox(p.bounds.center + Vector3.up * up, p.bounds.extents, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore))
+                        {
+                            if (c == null || own.Any(o => o == c) || parts.Any(x => x == c) || Depth(c, p, up) <= Touching) continue;
+                            var body = c.attachedRigidbody;
+                            if (body == null || c.GetComponentInParent<PlayerCharacter>() != null || !CanLift(body)) return Blocked(w, c);
+                            more = body;
+                            break;
+                        }
+                        if (more != null) break;
+                    }
+                    if (more == null) break;
+                    bodies.Add(more);
+                    parts.AddRange(Solid(more.gameObject));
+                }
+                foreach (var body in bodies)
+                {
+                    var to = body.position + Vector3.up * up;
+                    body.velocity = Vector3.zero;
+                    body.angularVelocity = Vector3.zero;
+                    body.transform.position = to;
+                    body.position = to;
+                    body.WakeUp();
+                    ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}{body.name} was in the place of {w.name}: lifted {up:F2} m");
+                }
+                Physics.SyncTransforms();
+                return true;
             }
+            catch (Exception e) { Error("making room for a respawned object failed: " + e); return true; }
+        }
+
+        private static bool Blocked(WorldDynamicObject w, Collider by)
+        {
+            var body = by.attachedRigidbody;
+            ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}{w.name} can't come back: {(body != null ? body.name : by.name)} is in the way");
+            return false;
+        }
+
+        private static List<Collider> Solid(GameObject go) =>
+            go.GetComponentsInChildren<Collider>().Where(c => c != null && c.enabled && !c.isTrigger).ToList();
+
+        /// <summary>How deep b, moved up, would be in a; 0 when they don't overlap.</summary>
+        private static float Depth(Collider a, Collider b, float up) =>
+            Physics.ComputePenetration(a, a.transform.position, a.transform.rotation,
+                b, b.transform.position + Vector3.up * up, b.transform.rotation, out _, out float depth) ? depth : 0f;
+
+        private static bool IsFixedPiece(Rigidbody body) =>
+            Live.Values.Any(h => h.Fixed && h.Wdo != null && body.transform.IsChildOf(h.Wdo.gameObject.transform));
+
+        /// <summary>A plain loose object that nobody holds.</summary>
+        private static bool CanLift(Rigidbody body)
+        {
+            if (body.isKinematic || body.GetComponent<Joint>() != null) return false;
+            var d = body.GetComponentInParent<DynamicObject>();
+            return d != null && d.GetComponent<WorldDynamicObject>() != null && !d.HasGrabbers() && d.GetComponentsInChildren<Rigidbody>().Length == 1;
         }
 
         // ------------------------------------------------------------------ pointing

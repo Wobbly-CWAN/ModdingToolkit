@@ -323,6 +323,8 @@ namespace ModdingToolkit
 
             // The marker stays until the move is complete, so a half-finished one is never taken for this world's files.
             var marker = at.File + ".abandoned";
+            // Everything was moved but the marker couldn't be deleted: left there, it would condemn this world's next file.
+            if (!hasFile && backups.Count == 0 && File.Exists(marker)) File.Delete(marker);
             if ((hasFile || backups.Count > 0) && (File.Exists(marker) || !File.Exists(at.SlotDir + "SlotInfo.sav")))
             {
                 ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}slot {at.Slot} has no SlotInfo.sav, so {fileName} is from an abandoned world; setting it aside");

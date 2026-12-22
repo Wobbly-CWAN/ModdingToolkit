@@ -61,7 +61,8 @@ namespace ToolkitSelfTest
             string file = Wo6Path(s, "FilePath"), backups = Wo6Path(s, "BackupDir");
             if (!File.Exists(Wo6Info(file))) { Skip("worldobjects store: over a world reload", "no local SlotInfo.sav (Game Pass before gpsaves)"); yield break; }
             bool saved = false;
-            Action<WorldKind> leaving = k => saved = s.Save("GOOD world");
+            // Unloading fires again when the menu is left for the island; by then the store is rightly unloaded.
+            Action<WorldKind> leaving = k => { if (k == WorldKind.Island) saved = s.Save("GOOD world"); };
             ModWorld.Unloading += leaving;
             try
             {
@@ -208,26 +209,36 @@ namespace ToolkitSelfTest
             mark = _wo6Appeared.Count;
             ModWorldObject spawned = null;
             bool done = false, seenBefore = false;
+            var result = ModRespawnResult.Failed;
             var room = new Bounds(Wo6At + Vector3.up * 0.5f, new Vector3(3f, 2f, 3f));
-            var toy = "in its place: " + string.Join(", ", UnityEngine.Object.FindObjectsOfType<DynamicObject>()
-                .Where(x => room.Contains(x.gameObject.transform.position)).Select(x => x.name + " " + x.gameObject.transform.position.ToString("F2")).ToArray());
-            ModWorldObjects.Respawn(origin, o => { spawned = o; seenBefore = _wo6Appeared.Skip(mark).Any(a => a.o == o); done = true; });
+            var toys = UnityEngine.Object.FindObjectsOfType<DynamicObject>().Where(x => room.Contains(x.gameObject.transform.position))
+                .Select(x => (go: x.gameObject, at: x.gameObject.transform.position)).ToList();
+            ModWorldObjects.Respawn(origin, (r, o) => { result = r; spawned = o; seenBefore = _wo6Appeared.Skip(mark).Any(a => a.o == o); done = true; });
             yield return WaitFor(() => done, 25f);
-            yield return Wait(3f);   // held for 1 s, then let loose
+            yield return Wait(3f);
             bool there = spawned != null && spawned.IsValid;
             float off = there ? Vector3.Distance(spawned.GameObject.transform.position, origin.Position) : -1f;
             float tilt = there ? Quaternion.Angle(spawned.GameObject.transform.rotation, origin.Rotation) : -1f;
+            var toy = "in its place: " + string.Join(", ", toys.Select(x => $"{(x.go != null ? x.go.name : "(gone)")} {x.at:F2} -> {(x.go != null ? x.go.transform.position.ToString("F2") : "-")}").ToArray());
             bool loose = there && !spawned.GameObject.GetComponent<DynamicObject>().GetRigidbody().isKinematic;
             Check("worldobjects: Respawn puts one back at the origin though a toy fell into its place, with the same Origin, and lets it loose",
-                done && there && spawned.Origin == origin && off <= 0.10f && tilt <= 2f && loose && Wo6CouchesNear(Wo6At) == 1,
-                $"done {done}, off {(there ? (spawned.GameObject.transform.position - origin.Position).ToString("F3") : "-")} = {off:F3} m, {tilt:F1} deg, loose {loose}, {Wo6CouchesNear(Wo6At)} couch(es) within 3 m; {toy}");
+                done && result == ModRespawnResult.Done && there && spawned.Origin == origin && off <= 0.10f && tilt <= 2f && loose && Wo6CouchesNear(Wo6At) == 1,
+                $"done {done}, {result}, off {(there ? (spawned.GameObject.transform.position - origin.Position).ToString("F3") : "-")} = {off:F3} m, {tilt:F1} deg, loose {loose}, {Wo6CouchesNear(Wo6At)} couch(es) within 3 m; {toy}");
+            // Its seat is 0.75 m high: the toy goes from the floor onto it, and isn't thrown.
+            var heli = toys.FirstOrDefault(x => x.go != null && x.go.name.StartsWith("Toy_Helicopter"));
+            var rose = heli.go != null ? heli.go.transform.position - heli.at : Vector3.zero;
+            Check("worldobjects: the toy that was in its place now lies on the couch",
+                heli.go != null && rose.y >= 0.6f && rose.y <= 1f && new Vector2(rose.x, rose.z).magnitude <= 0.3f, $"moved {rose:F3}; {toy}");
             Check("worldobjects: Appeared fired once for the respawned one, before done", seenBefore && _wo6Appeared.Skip(mark).Count(a => a.o == spawned) == 1);
             done = false;
             var nowhere = Wo6Origin(Wo6Couch1, "NoSuchScene", Wo6At);
             ModWorldObject none = null;
-            ModWorldObjects.Respawn(nowhere, o => { none = o; done = true; });
+            int answers = 0;
+            ModWorldObjects.Respawn(nowhere, (r, o) => { result = r; none = o; done = true; answers++; });
             yield return WaitFor(() => done, 25f);
-            Check("worldobjects: Respawn into a scene that isn't loaded answers null", done && none == null);
+            yield return Wait(1f);
+            Check("worldobjects: Respawn into a scene that isn't loaded answers Failed, once, with no object",
+                done && answers == 1 && result == ModRespawnResult.Failed && none == null, $"{answers}x, {result}");
         }
 
         private static ModWorldOrigin Wo6Origin(string prefab, string scene, Vector3 at)
@@ -238,9 +249,11 @@ namespace ToolkitSelfTest
             return o;
         }
 
-        private static int Wo6CouchesNear(Vector3 at) =>
+        private static int Wo6CouchesNear(Vector3 at) => Wo6Near(Wo6CouchW, at);
+
+        private static int Wo6Near(string prefab, Vector3 at) =>
             UnityEngine.Object.FindObjectsOfType<DynamicObject>()
-                .Count(d => (d.GetAssetIdRaw() ?? "").Replace("-", "").ToLowerInvariant() == Wo6CouchW && Vector3.Distance(d.gameObject.transform.position, at) <= 3f);
+                .Count(d => (d.GetAssetIdRaw() ?? "").Replace("-", "").ToLowerInvariant() == prefab && Vector3.Distance(d.gameObject.transform.position, at) <= 3f);
 
         // ------------------------------------------------------------------ pointing
 
@@ -264,15 +277,45 @@ namespace ToolkitSelfTest
                 yield return Wo6Spawn(Wo6Table, stand + new Vector3(0f, 0.1f, 1.2f), made, o => table = o);
                 if (table == null) { Check("worldobjects: the table spawns", false); yield break; }
                 yield return Wait(2f);
+                // Both fixed, so this tests the picking and not whether a lamp stays standing.
+                bool still = table.Fix();
                 var top = Wo6Box(table.GameObject);
-                yield return Wo6Spawn(Wo6Lamp, new Vector3(top.center.x + top.extents.x * 0.65f, top.max.y + 0.1f, top.center.z - top.extents.z * 0.3f), made, o => lamp = o);
+                yield return Wo6Spawn(Wo6Lamp, new Vector3(top.center.x + top.extents.x * 0.65f, top.max.y + 0.01f, top.center.z - top.extents.z * 0.3f), made, o => { lamp = o; still &= o != null && o.Fix(o.Origin.Position, o.Origin.Rotation); });
                 if (lamp == null) { Check("worldobjects: the lamp spawns", false); yield break; }
                 yield return Wait(2f);
                 yield return Wo6Place(stand, table.GameObject.transform.position);
                 var atLamp = Wo6Face(player, Wo6Box(lamp.GameObject).center, null);
                 var atTable = Wo6Face(player, Wo6Box(table.GameObject).center, null);
-                Check("worldobjects: facing a lamp on a table picks the lamp", atLamp == lamp, "picked " + Wo6Name(atLamp));
+                Bounds lb = Wo6Box(lamp.GameObject), tb = Wo6Box(table.GameObject);
+                var eye = LocalPc().GetPlayerTransform().position + Vector3.up * 0.4f;
+                var between = string.Join(", ", Physics.RaycastAll(eye, lb.center - eye, Vector3.Distance(eye, lb.center), ~0, QueryTriggerInteraction.Ignore)
+                    .Where(h => !Wo6Ignored(h.collider)).Select(h => h.collider.transform.root.name).ToArray());
+                bool onIt = still && Mathf.Abs(lb.min.y - tb.max.y) <= 0.05f && lb.center.x < tb.max.x && lb.center.z > tb.min.z && lb.center.z < tb.max.z;
+                Check("worldobjects: facing a lamp on a table picks the lamp", onIt && atLamp == lamp,
+                    $"picked {Wo6Name(atLamp)}; lamp on the table {onIt}, lamp {lb.center:F2}, table {tb.center:F2}, eye {eye:F2}, on the line: {between}");
                 Check("worldobjects: facing the table picks the table", atTable == table, "picked " + Wo6Name(atTable));
+
+                // ---- a fixed piece in the place, then a player: the piece doesn't come, and nothing moves ----
+                var tableAt = table.GameObject.transform.position;
+                ModWorldObject refused = null;
+                float asked = Time.realtimeSinceStartup;
+                yield return Wo6Spawn(Wo6Chair, tableAt, made, o => refused = o);
+                float answered = Time.realtimeSinceStartup - asked;
+                yield return Wait(1f);
+                Check("worldobjects: Respawn into a fixed piece answers Blocked at once and moves nothing",
+                    _wo6Result == ModRespawnResult.Blocked && refused == null && answered < 10f && table.IsFixed && Vector3.Distance(tableAt, table.GameObject.transform.position) < 0.005f && Wo6Near(Wo6Chair, tableAt) == 0,
+                    $"answered {_wo6Result} {Wo6Name(refused)} in {answered:F1} s, {Wo6Near(Wo6Chair, tableAt)} chair(s) there");
+                stand = pad + new Vector3(-8f, 0f, 0f);
+                yield return Wo6Place(stand, stand + Vector3.forward);
+                var stood = LocalPc().GetPlayerTransform().position;
+                asked = Time.realtimeSinceStartup;
+                yield return Wo6Spawn(Wo6Table, new Vector3(stood.x, stand.y, stood.z), made, o => refused = o);
+                answered = Time.realtimeSinceStartup - asked;
+                yield return Wait(1f);
+                float shoved = Vector3.Distance(stood, LocalPc().GetPlayerTransform().position);
+                Check("worldobjects: Respawn where a player stands answers Blocked at once and doesn't throw them",
+                    _wo6Result == ModRespawnResult.Blocked && refused == null && answered < 10f && shoved < 0.5f && Wo6Near(Wo6Table, stand) == 0,
+                    $"answered {_wo6Result} {Wo6Name(refused)} in {answered:F1} s, player moved {shoved:F2} m");
 
                 // ---- two chairs side by side ----
                 stand = pad + new Vector3(8f, 0f, 0f);
@@ -306,6 +349,15 @@ namespace ToolkitSelfTest
                 yield return Wait(0.3f);
                 var behind = Wo6Face(player, (cl + cr) * 0.5f, null);
                 Check("worldobjects: a wall between gives null", before != null && behind == null, $"without the wall {Wo6Name(before)}, with it {Wo6Name(behind)}");
+
+                // ---- deleted while a replacement is due that never comes ----
+                var stuck = left.GameObject;
+                Wo6MarkReplaced(stuck);
+                bool said = left.Delete();
+                yield return Wait(1f);
+                bool stands = stuck != null;
+                yield return WaitFor(() => stuck == null, 25f);
+                Check("worldobjects: a piece whose replacement never comes is deleted", said && stands && stuck == null, $"returned {said}, there after 1 s {stands}, gone in the end {stuck == null}");
             }
             finally
             {
@@ -314,12 +366,19 @@ namespace ToolkitSelfTest
             }
         }
 
+        /// <summary>As the game leaves a piece whose replacement failed to spawn.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void Wo6MarkReplaced(GameObject go) => go.GetComponent<WorldDynamicObject>().bReplaced = true;
+
         private static string Wo6Name(ModWorldObject o) => o == null || !o.IsValid ? "nothing" : o.GameObject.name;
+
+        private ModRespawnResult? _wo6Result;   // of the last Wo6Spawn; null = not answered
 
         private IEnumerator Wo6Spawn(string prefab, Vector3 at, List<ModWorldObject> made, Action<ModWorldObject> got)
         {
             bool done = false;
-            ModWorldObjects.Respawn(Wo6Origin(prefab, "WobblyIsland", at), o => { if (o != null) made.Add(o); got(o); done = true; });
+            _wo6Result = null;
+            ModWorldObjects.Respawn(Wo6Origin(prefab, "WobblyIsland", at), (r, o) => { _wo6Result = r; if (o != null) made.Add(o); got(o); done = true; });
             yield return WaitFor(() => done, 25f);
         }
 
@@ -462,8 +521,12 @@ namespace ToolkitSelfTest
                     s.State == ModStoreState.Ok && s.Text == null && !File.Exists(file) && oldFiles.Count == 1 && Wo6Backups(backups, name).Count == 0 && oldBackups.Count == 1,
                     $"{s.State}, old files {oldFiles.Count}, old backups {oldBackups.Count}");
 
+                File.WriteAllText(file + ".abandoned", "");
+                Wo6Reload(s);
                 s.Save("GOOD 4");
                 s.Flush();
+                Wo6Reload(s);
+                Check("worldobjects store: a leftover .abandoned marker doesn't cost the next world its file", s.Text == "GOOD 4" && s.State == ModStoreState.Ok && Wo6Read(file) == "GOOD 4", $"{s.State}, text {s.Text}, file {Wo6Read(file)}");
                 using (new FileStream(temp, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
                 {
                     s.Save("GOOD 5");
