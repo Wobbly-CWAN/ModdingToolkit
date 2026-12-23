@@ -52,6 +52,9 @@ namespace ModdingToolkit
 
         private static void OnQuit()
         {
+            // First: the unload below writes and waits for the stores' files.
+            try { ModWorldStore.QuitBegins(); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] starting the stores' quit limit failed: " + e); }
             try
             {
                 BeginUnload();
