@@ -76,6 +76,7 @@ namespace ToolkitSelfTest
             ModConsole.Add(this, new ModCommand("stest.cool", "Cools down", c => c.Reply("cool")) { Cooldown = 2f });
             ModConsole.Add(this, new ModCommand("stest.throw", "Throws", c => throw new InvalidOperationException("ST boom")));
             ModConsole.Add(this, new ModCommand("stest.err", "Only an error", c => c.Error("ST only an error")));
+            ModConsole.Add(this, new ModCommand("stest.refuse", "Refuses", c => c.Refuse("stest refused")));
             ModConsole.Add(this, new ModCommand("stest.ask", "Asks to confirm", c =>
             {
                 if (!c.Confirmed) c.AskConfirm("ST sure?");
@@ -188,6 +189,12 @@ namespace ToolkitSelfTest
                 KitProbe.RunLine("stest.echo  a \"b c\" p2 ", null);
                 Check("commands: Line is the trimmed line", _seen410?.Line == "stest.echo  a \"b c\" p2", "'" + _seen410?.Line + "'");
                 Check("commands: offline, ForwardToHost is false and From is null", _seen410 != null && !_seen410.Forwarded && _seen410.From == null);
+
+                var said = new List<string>();
+                KitProbe.RunLine("stest.refuse", (text, error) => { if (error) said.Add(text); });
+                var refused = KitProbe.RanLog().LastOrDefault();
+                Check("commands: Refuse prints its reason as an error", said.Any(s => s.Contains("stest refused")), string.Join(" / ", said.ToArray()));
+                Check("commands: and Ran says Refused with it", refused != null && refused.Command == "stest.refuse" && refused.Result == ModCommandResult.Refused && refused.Reason == "stest refused", Describe410(refused));
 
                 // cheats
                 if (ModCheats.On) Cmd049("cheats off");

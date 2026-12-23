@@ -43,6 +43,10 @@ namespace ModdingToolkit
         /// <summary>
         /// On the host (and offline), once per finished line of a toolkit-run command: typed there, forwarded, or reported by a
         /// client. A line that waits for a player's answer raises it when the answer comes or the wait ends.
+        /// Raised synchronously on the main thread when the line finishes: right after the handler returns or, for a line that
+        /// waits (ExchangeMoney), right after the wait's done callback has run, in the same frame. So a done callback runs before
+        /// its line's Ran. The one exception: a line whose answer never came is ended by the toolkit 5 s after its wait, with
+        /// Result Failed, and a later done still runs.
         /// </summary>
         public static event Action<ModCommandRan> Ran;
         internal static void RaiseRan(ModCommandRan e) => Callbacks.Guard(null, "ModConsole.Ran", () => Ran?.Invoke(e));
@@ -72,10 +76,15 @@ namespace ModdingToolkit
         internal bool HandlerReturned, RanFired, Finished, Forwarded, ReportDid;
         internal Action<ConsoleCall> AfterFinish, SendWait;
 
-        /// <summary>Prints the reason and makes this run a refused one.</summary>
-        internal void Refuse(string reason)
+        /// <summary>
+        /// Refuses this run: prints the reason as an error, and <see cref="ModConsole.Ran"/> reports Refused with it (an
+        /// <see cref="Error"/> alone reports Ran). For a rule the handler checks itself; <see cref="Require(string)"/> refuses the
+        /// same way. Return from the handler after it. A blank reason prints "Refused.".
+        /// </summary>
+        public void Refuse(string reason)
         {
-            RefusedReason = reason;
+            if (string.IsNullOrWhiteSpace(reason)) reason = "Refused.";
+            if (RefusedReason == null) RefusedReason = reason;
             Error(reason);
         }
 
