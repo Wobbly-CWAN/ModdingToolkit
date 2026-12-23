@@ -51,7 +51,7 @@ namespace ModdingToolkit
     {
         private const string Log = "[world store] ";
         private const float WriteDelay = 2f, ReadGap = 0.5f, StuckAfter = 10f;
-        private const int ReadTries = 5, QuitTries = 3, KeepNewest = 5, KeepDays = 7, PieceChars = 32 * 1024;
+        private const int ReadTries = 5, QuitTries = 3, ReplaceTries = 5, ReplaceGapMs = 100, KeepNewest = 5, KeepDays = 7, PieceChars = 32 * 1024;
         private const string StampFormat = "yyyyMMdd-HHmmss";
         private static readonly float[] Backoff = { 5f, 15f, 60f };
         private static readonly Encoding Utf8 = new UTF8Encoding(false);
@@ -65,6 +65,8 @@ namespace ModdingToolkit
         private static readonly Dictionary<string, Job> Running = new Dictionary<string, Job>();
         // Writes given up while hung: their threads may still be running, so their temp files are theirs.
         private static readonly List<Job> GivenUp = new List<Job>();
+        // By file path: the temp file left as the only copy by a replace that failed halfway. Not written over until a save works.
+        private static readonly Dictionary<string, string> Kept = new Dictionary<string, string>();
         // Length and time of each file that was Good at load: while they're unchanged it needs no check before its backup.
         private static readonly Dictionary<string, Tuple<long, DateTime>> GoodAtLoad = new Dictionary<string, Tuple<long, DateTime>>();
         private static bool ready;
@@ -76,6 +78,8 @@ namespace ModdingToolkit
         private static Stopwatch quitClock;
         // For the offline tests, null otherwise: called between the steps of a SaveLines write, on the writing thread.
         internal static Action<string, string> Step;
+        // The replace itself (temp file, file), so the offline tests can make it fail the ways Windows does.
+        internal static Action<string, string> ReplaceFile = (temp, file) => File.Replace(temp, file, null);
 
         private sealed class Places
         {
@@ -109,6 +113,7 @@ namespace ModdingToolkit
             internal bool Abandoned;
             // What came of it, read after the thread has ended.
             internal bool BackupSettled;
+            internal bool OnlyCopy;     // the file is gone and Temp is kept
             internal string Warning;
             internal Exception Error;
         }
@@ -605,6 +610,7 @@ namespace ModdingToolkit
                 Write(job);
                 return Settle(job);
             }
+            bool replacing = false;
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(at.File));
@@ -625,11 +631,12 @@ namespace ModdingToolkit
                 var back = File.ReadAllText(temp, Encoding.UTF8);
                 if (back != p.Text) throw new IOException("the temp file reads back differently");
                 if (store.Check(back) != ModWorldStoreVerdict.Good) throw new IOException("the mod's check refuses the text");
-                if (File.Exists(at.File)) File.Replace(temp, at.File, null); else File.Move(temp, at.File);
+                replacing = File.Exists(at.File);
+                Replace(temp, at.File);
             }
             catch (Exception e)
             {
-                try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception) { }
+                if (DropTemp(temp, at.File, replacing)) Kept[at.File] = temp;
                 Failed(at.File, e);
                 return false;
             }
@@ -653,6 +660,7 @@ namespace ModdingToolkit
             var file = written.At.File;
             if (!Writes.TryGetValue(file, out var p)) return false;
             int failures = p.Failures;
+            Kept.Remove(file);
             // A newer one that came meanwhile stays, and waits its turn.
             if (p == written) Writes.Remove(file); else p.Failures = 0;
             if (failures > 0)
@@ -714,6 +722,7 @@ namespace ModdingToolkit
         private static void Write(Job job)
         {
             var at = job.At;
+            bool replacing = false;
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(at.File));
@@ -743,15 +752,50 @@ namespace ModdingToolkit
                 {
                     if (job.Abandoned) throw new IOException("the write was given up");
                     Step?.Invoke("replacing", job.Temp);
-                    if (File.Exists(at.File)) File.Replace(job.Temp, at.File, null); else File.Move(job.Temp, at.File);
+                    replacing = File.Exists(at.File);
+                    // Antivirus or the game's copy of the save folder can hold the file for a moment.
+                    for (int i = 1; ; i++)
+                        try
+                        {
+                            Replace(job.Temp, at.File);
+                            break;
+                        }
+                        catch (Exception e) when (i < ReplaceTries && (e is IOException || e is UnauthorizedAccessException))
+                        {
+                            System.Threading.Thread.Sleep(ReplaceGapMs);
+                        }
                 }
                 Step?.Invoke("replaced", job.Temp);
             }
             catch (Exception e)
             {
                 job.Error = e;
-                try { if (File.Exists(job.Temp)) File.Delete(job.Temp); } catch (Exception) { }
+                job.OnlyCopy = DropTemp(job.Temp, at.File, replacing);
             }
+        }
+
+        /// <summary>
+        /// Puts the temp file in the file's place. A replace can fail halfway (Windows, "unable to move replacement"): the old
+        /// file is gone and the new one still has its temp name, so it's moved then.
+        /// </summary>
+        private static void Replace(string temp, string file)
+        {
+            if (!File.Exists(file)) { File.Move(temp, file); return; }
+            try { ReplaceFile(temp, file); }
+            catch (Exception) when (!File.Exists(file) && File.Exists(temp)) { File.Move(temp, file); }
+        }
+
+        /// <summary>Deletes a failed write's temp file, unless the file it was replacing is gone: then it's kept, and true.</summary>
+        private static bool DropTemp(string temp, string file, bool replacing)
+        {
+            try
+            {
+                if (!File.Exists(temp)) return false;
+                if (replacing && !File.Exists(file)) return true;
+                File.Delete(temp);
+            }
+            catch (Exception) { }
+            return false;
         }
 
         /// <summary>The lines as one UTF-8 text, handed out in pieces; <paramref name="halfway"/> is called once in the middle.</summary>
@@ -811,6 +855,7 @@ namespace ModdingToolkit
             if (job.Abandoned) return false;
             if (job.BackupSettled) BackedUp.Add(file);
             Warn(job.Warning);
+            if (job.OnlyCopy) Kept[file] = job.Temp;
             if (job.Error != null)
             {
                 bool waiting = Writes.ContainsKey(file);
@@ -847,12 +892,13 @@ namespace ModdingToolkit
             GivenUp.Add(job);
         }
 
-        /// <summary>The file's temp path, or one beside it while a given-up thread still has that.</summary>
+        /// <summary>The file's temp path, or one beside it while a given-up thread still has that, or it holds the only copy.</summary>
         private static string FreeTemp(Places at)
         {
             GivenUp.RemoveAll(x => !x.Thread.IsAlive);
             var temp = at.Temp;
-            for (int i = 2; GivenUp.Any(x => x.Temp == temp); i++) temp = at.Temp + "." + i;
+            Kept.TryGetValue(at.File, out var kept);
+            for (int i = 2; temp == kept || GivenUp.Any(x => x.Temp == temp); i++) temp = at.Temp + "." + i;
             return temp;
         }
 

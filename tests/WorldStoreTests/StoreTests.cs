@@ -17,6 +17,7 @@ public sealed class StoreTests : IDisposable
 {
     private const string Name = "test.mod.map";
     private const BindingFlags Hidden = BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+    private static readonly Action<string, string> RealReplace = ModWorldStore.ReplaceFile;
 
     private readonly string dir;
     private string root;
@@ -62,6 +63,8 @@ public sealed class StoreTests : IDisposable
         ((IDictionary)Static("GoodAtLoad")).Clear();
         ((HashSet<string>)Static("BackedUp")).Clear();
         typeof(ModWorldStore).GetField("ready", Hidden).SetValue(null, false);
+        ((IDictionary)Static("Kept")).Clear();
+        ModWorldStore.ReplaceFile = RealReplace;
         ModWorldStore.Step = null;
         ModWorldStore.WorkerWaitMs = 10000;
         ModWorldStore.QuitWaitMs = 5000;
@@ -450,6 +453,118 @@ public sealed class StoreTests : IDisposable
         Due();
         SpinUntilIdle();
         Assert.Equal(ModWorldStoreState.WriteFailing, store.State);
+        Saved(next);
+    }
+
+    // ------------------------------------------------------------------ the replace
+
+    /// <summary>Writes the content through SaveLines, or through Save on this thread.</summary>
+    private void SaveAndRun(string[] content, bool withText)
+    {
+        if (withText) Assert.True(store.Save(Joined(content))); else Assert.True(store.SaveLines(content));
+        Due();
+        SpinUntilIdle();
+    }
+
+    /// <summary>Windows' "unable to move replacement": the old file is gone, the new one still has its temp name.</summary>
+    private static void FailHalfway(string temp, string file)
+    {
+        File.Delete(file);
+        // Not an IOException, which the writing thread would try again anyway and so hide a missing move.
+        throw new InvalidOperationException("halfway");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReplaceThatFailsHalfwayStillSaves(bool withText)
+    {
+        var next = Content("new");
+        Existing(Content("old"));
+        ModWorldStore.ReplaceFile = FailHalfway;
+        SaveAndRun(next, withText);
+        Assert.Equal(Joined(next), OnDisk);
+        Assert.Equal(ModWorldStoreState.Ok, store.State);
+        Assert.Empty(Errors);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheOnlyNewCopyIsKeptUntilASaveWorks(bool withText)
+    {
+        var next = Content("new");
+        Existing(Content("old"));
+        var temp = (string)typeof(ModWorldStore).GetProperty("TempPath", Hidden).GetValue(store);
+        ModWorldStore.ReplaceFile = (t, file) =>
+        {
+            File.Delete(file);
+            Directory.CreateDirectory(file);                  // so the move can't work either
+            throw new IOException("halfway");
+        };
+        SaveAndRun(next, withText);
+        Assert.Equal(ModWorldStoreState.WriteFailing, store.State);
+        Assert.Equal(Joined(next), File.ReadAllText(temp));
+        // The retry fails while it writes, which must not cost that copy.
+        ModWorldStore.ReplaceFile = RealReplace;
+        bool tried = false;
+        ModWorldStore.Step = (s, t) =>
+        {
+            if (s != "half") return;
+            tried = true;
+            throw new IOException("disk full");
+        };
+        if (withText) Directory.CreateDirectory(temp + ".2"); // a text's write has no steps: its temp can't be opened
+        Time.Now += 6;
+        Tick();
+        SpinUntilIdle();
+        Assert.Equal(!withText, tried);
+        Assert.Equal(Joined(next), File.ReadAllText(temp));
+        ModWorldStore.Step = null;
+        if (withText) Directory.Delete(temp + ".2");
+        Directory.Delete(Map);
+        Settle();
+        Assert.Equal(Joined(next), OnDisk);
+        Assert.Equal(ModWorldStoreState.Ok, store.State);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMapFileHeldForAMomentDuringTheReplaceIsTriedAgain(bool denied)
+    {
+        var next = Content("new");
+        Existing(Content("old"));
+        var states = new List<ModWorldStoreState>();
+        store.Changed += () => states.Add(store.State);
+        int tries = 0;
+        ModWorldStore.ReplaceFile = (temp, file) =>
+        {
+            if (++tries <= 3) throw denied ? new UnauthorizedAccessException("held") : (Exception)new IOException("held");
+            RealReplace(temp, file);
+        };
+        SaveAndRun(next, false);
+        Assert.Equal(4, tries);
+        Assert.Equal(Joined(next), OnDisk);
+        Assert.Empty(states);
+        Assert.Empty(Errors);
+    }
+
+    [Fact]
+    public void AMapFileThatStaysHeldKeepsTheOldContentAndIsRetriedLater()
+    {
+        var old = Content("old");
+        var next = Content("new");
+        Existing(old);
+        int tries = 0;
+        ModWorldStore.ReplaceFile = (temp, file) => { tries++; throw new IOException("held"); };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        SaveAndRun(next, false);
+        Assert.Equal(5, tries);
+        Assert.InRange(clock.ElapsedMilliseconds, 390, 5000);
+        Assert.Equal(ModWorldStoreState.WriteFailing, store.State);
+        Assert.Equal(Joined(old), OnDisk);
+        ModWorldStore.ReplaceFile = RealReplace;
         Saved(next);
     }
 
