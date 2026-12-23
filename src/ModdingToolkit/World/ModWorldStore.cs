@@ -95,6 +95,7 @@ namespace ModdingToolkit
             internal string[] Lines;    // from SaveLines; one of the two is null
             internal float Due;
             internal int Failures;
+            internal bool Quitting;     // its world was loaded when the quit began, so it isn't a deleted one
         }
 
         /// <summary>One write of <see cref="SaveLines"/>'s lines. <see cref="Write"/> may run on any thread and only touches .NET files.</summary>
@@ -262,7 +263,9 @@ namespace ModdingToolkit
         {
             Finish(file);
             // At quit a big text is left to OnQuit, which writes it with a limit.
-            if (Writes.TryGetValue(file, out var p) && (quitClock == null || p.Lines == null)) Run(p);
+            if (!Writes.TryGetValue(file, out var p)) return;
+            p.Quitting = quitClock != null;
+            if (quitClock == null || p.Lines == null) Run(p);
         }
 
         // ------------------------------------------------------------------ the toolkit's side
@@ -352,7 +355,7 @@ namespace ModdingToolkit
         private static void DropDeleted()
         {
             if (Writes.Count == 0) return;
-            foreach (var p in Writes.Values.Where(x => x.Owner.at != x.At && Directory.Exists(x.At.Root) && !File.Exists(x.At.SlotDir + "SlotInfo.sav")).ToList())
+            foreach (var p in Writes.Values.Where(x => !x.Quitting && x.Owner.at != x.At && Directory.Exists(x.At.Root) && !File.Exists(x.At.SlotDir + "SlotInfo.sav")).ToList())
             {
                 Writes.Remove(p.At.File);
                 if (Running.TryGetValue(p.At.File, out var job) && Abandon(job)) GiveUp(job);
