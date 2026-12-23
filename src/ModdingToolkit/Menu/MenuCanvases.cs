@@ -843,6 +843,7 @@ namespace ModdingToolkit
         {
             try
             {
+                if (NotifyPrompts.TakesEscape(playerController)) return false;   // Esc answers a prompt
                 if (Time.unscaledTime - pauseClosedAt < PauseGuard) return false;
                 if (KitWindows.CloseTopOnPause(playerController)) { pauseClosedAt = Time.unscaledTime; return false; }
                 var inst = Find(playerController);

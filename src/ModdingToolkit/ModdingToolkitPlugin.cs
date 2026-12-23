@@ -141,7 +141,11 @@ namespace ModdingToolkit
             }
         }
 
-        private void LateUpdate() => FlyCameraFeature.LateTick();
+        private void LateUpdate()
+        {
+            FlyCameraFeature.LateTick();
+            NotifyPrompts.LateTick();
+        }
 
         /// <summary>
         /// "Modded", plus the copy's name in a CWAN copy. CWAN names a copy's folder after the

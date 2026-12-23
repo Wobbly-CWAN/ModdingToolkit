@@ -42,6 +42,9 @@ namespace ModdingToolkit
             internal bool Showing;
             internal Component Basic;
             internal GameObject FirstButton;
+            internal int? BackChoice;            // the choice Back answers with (local prompts)
+            internal int ShownFrame;
+            internal int OverFrame = -2;         // the last frame something else was over it
             // A prompt the host sent this machine: the answer goes back (unless the host closed it).
             internal bool FromHost, Silent;
             internal uint RemoteId;
@@ -96,6 +99,7 @@ namespace ModdingToolkit
                 if (n == 0) { job.OkOnly = true; job.Labels = null; }
                 else job.Labels = choices.Select(c => NotifyFeature.Cut(mod, "prompt choice", c, MaxChoiceText)).ToArray();
                 float? timeout = o?.TimeoutSeconds;
+                if (o?.BackChoice is int back && back >= 0 && back < Math.Max(1, n)) job.BackChoice = back;
                 if (player.IsLocal)
                 {
                     if (!player.IsValid) return NotShown(job, ModSendResult.NoPeer, "the player has left");
@@ -218,6 +222,55 @@ namespace ModdingToolkit
             catch (Exception e) { NotifyFeature.Fail("prompts", e); }
         }
 
+        // ---- Back (ModPromptOptions.BackChoice) ----
+
+        /// <summary>
+        /// Every LateUpdate. Late, so whatever reads Back or Esc in its own Update saw the prompt still up, and the fly camera
+        /// has let go of the held button; the kit's windows and menu wait one more frame after a prompt (<see cref="KitStack"/>).
+        /// </summary>
+        internal static void LateTick()
+        {
+            if (!Ready || Queues.Count == 0) return;
+            try
+            {
+                foreach (var kv in Queues.ToList())
+                {
+                    var head = kv.Value.Count > 0 ? kv.Value[0] : null;
+                    if (head == null || !head.Showing || head.Ended || !head.BackChoice.HasValue) continue;
+                    var pc = kv.Key as PlayerController;
+                    if (!pc || !NotifyGame.PromptShowing(head.Basic)) continue;
+                    int frame = Time.frameCount;
+                    // A pause menu or the console over the prompt closes on the same Back: not ours then, nor the frame after.
+                    if (KitStack.OverPrompt(pc)) { head.OverFrame = frame; continue; }
+                    if (frame <= head.ShownFrame || frame - head.OverFrame <= 1 || !BackPressed(pc)) continue;
+                    NotifyGame.HidePrompt(kv.Key);
+                    End(head, ModPromptEnd.Chosen, head.BackChoice.Value);
+                }
+            }
+            catch (Exception e) { NotifyFeature.Fail("Back on a prompt", e); }
+        }
+
+        // This player's Back: B (UICancel) on their pad, or Esc for the one who has the keyboard.
+        private static bool BackPressed(PlayerController pc)
+        {
+            if (KitInput.PadFed(pc, "B")) return true;
+            var rp = Rewired.ReInput.isReady ? pc.GetPlayerControllerInputManager()?.GetRewiredPlayer() : null;
+            if (rp == null) return false;
+            if (rp.controllers.hasKeyboard && KitInput.Down(KeyCode.Escape)) return true;
+            int id = Rewired.ReInput.mapping.GetActionId("UICancel");
+            return id >= 0 && rp.GetButtonDown(id) && GameInput.LastActive(rp)?.type == Rewired.ControllerType.Joystick;
+        }
+
+        /// <summary>Esc is down and answers this player's prompt, so it mustn't also pause the game.</summary>
+        internal static bool TakesEscape(PlayerController pc)
+        {
+            if (!pc || !Input.GetKey(KeyCode.Escape)) return false;
+            foreach (var kv in Queues)
+                if (kv.Key as PlayerController == pc)
+                    return kv.Value.Count > 0 && kv.Value[0].Showing && !kv.Value[0].Ended && kv.Value[0].BackChoice.HasValue;
+            return false;
+        }
+
         private static void ShowNow(Job job, Component basic)
         {
             var labels = job.OkOnly ? new[] { NotifyGame.OkText() } : job.Labels;
@@ -228,6 +281,7 @@ namespace ModdingToolkit
             finally { ourCall = false; }
             if (!ok) return;   // the player's UI isn't there yet: next frame
             job.Showing = true;
+            job.ShownFrame = Time.frameCount;
             job.Basic = basic;
             if (NotifyGame.PromptParts(basic, out var row, out _, out _))
             {

@@ -71,6 +71,12 @@ namespace ModdingToolkit
                 if (NotifyGame.PromptShowing(NotifyGame.BasicPrompt(pc))) return true;
             }
             catch { }
+            return OverPrompt(pc);
+        }
+
+        /// <summary>What can be over a player's prompt: the on-screen keyboard, pause, Options, the Mods window, typing.</summary>
+        internal static bool OverPrompt(PlayerController pc)
+        {
             if (KeyboardPromptShowing(pc)) return true;
             var pause = UnitySingleton<UIPauseMenuCanvas>.GetRawInstance();
             if (pause && pause.IsShowing()) return true;
