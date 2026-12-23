@@ -933,6 +933,8 @@ namespace ModdingToolkit
 
         /// <summary>The row under the mouse, else under the cursor, for a host with a focus line.</summary>
         protected virtual void ShowFocus(KitRowView v) { }
+        /// <summary>The most columns an icon grid gets here.</summary>
+        internal virtual int IconColumnsCap => int.MaxValue;
         /// <summary>Cells' help is shown on a focus line, not on the help line.</summary>
         protected virtual bool CellHelpElsewhere => false;
 

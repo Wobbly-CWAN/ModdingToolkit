@@ -195,7 +195,13 @@ namespace ModdingToolkit
                 for (int i = 1; i < tabs.Count; i++) UnityEngine.Object.DestroyImmediate(tabs[i].gameObject);
                 var tmpl = tabs.Count > 0 ? tabs[0] : null;
                 int n = Window.Tabs.Count;
-                if (tmpl)
+                Style = KitPrefabs.ButtonTitle[ButtonPrefab];
+                if (tmpl && Window.IconTabbed && n > 1)
+                {
+                    tmpl.gameObject.SetActive(false);
+                    MakeIconTabs(barRT);
+                }
+                else if (tmpl)
                 {
                     tabWidth0 = ((RectTransform)tmpl.transform).sizeDelta.x;
                     ButtonCloner.StripLocalizers(tmpl.gameObject);
@@ -220,7 +226,11 @@ namespace ModdingToolkit
                 barRT.anchoredPosition = new Vector2(0f, -barFromTop);
                 barRT.gameObject.SetActive(n > 1 && tabButtons.Count > 0);
                 bar = barRT;
-                if (n > 1 && tabButtons.Count > 0) MakeTabKeys(barRT, ((RectTransform)tabButtons[0].transform).sizeDelta.y);
+                if (n > 1 && tabButtons.Count > 0)
+                {
+                    if (hl && Window.IconTabbed) { hl.childControlHeight = false; hl.childForceExpandHeight = false; }
+                    MakeTabKeys(barRT, ((RectTransform)tabButtons[0].transform).sizeDelta.y);
+                }
                 else FoldStrip(pagesRT, srcPage, barRT, pr, pg);
 
                 // Close: the Cancel button, renamed, for a mouse; Apply and Defaults go (rows apply at once).
@@ -243,7 +253,6 @@ namespace ModdingToolkit
                     if (Window.Options.Footer != null) MakeFooter(cancelB, Window.Options.Footer);
                 }
 
-                Style = KitPrefabs.ButtonTitle[ButtonPrefab];
                 var area = scrollView.parent ? scrollView.parent : srcPage;   // the text area and the band share the rows' parent, as in the Tab menu
                 info = KitText.Block.Make("Kit text area (ModdingToolkit)", area, KitLayout.InfoSize, Style, KitLayout.LeftInset - 8f, 10f);
                 info.Text.color = KitLayout.InfoInk;
@@ -259,6 +268,7 @@ namespace ModdingToolkit
                 band.pivot = new Vector2(0.5f, 0f);
                 Content.gameObject.AddComponent<KitScroll>().Host = this;
                 if (Window.Options.FocusLine) MakeFocusLine(area);
+                if (Window.IconTabbed && n > 1) MakeTabName(area);
 
                 foreach (var a in anchorRT.GetComponents<Animator>()) UnityEngine.Object.DestroyImmediate(a);
                 foreach (var a in anchorRT.GetComponents<Animation>()) UnityEngine.Object.DestroyImmediate(a);
@@ -432,6 +442,7 @@ namespace ModdingToolkit
             var tab = Window.Tabs.Count > 0 ? Window.Tabs[TabIndex] : null;
             h.Add(new Page { Owner = Window.Mod, Title = tab?.Title ?? Window.Title, Build = tab?.Build });
             RefreshTabs();
+            if (tabName) tabName.text = GameFont.Clean(tab?.Title ?? "");
             Show(h[h.Count - 1], false);
         }
 
@@ -458,6 +469,7 @@ namespace ModdingToolkit
                 var sprite = cur ? tabShow : tabHidden;
                 if (b.image && sprite) b.image.sprite = sprite;
             }
+            SlideTabs();
         }
 
         private void Show(Page page, bool keepCursor)
@@ -658,6 +670,9 @@ namespace ModdingToolkit
             float padL = pages0.xMin - frame0.xMin, padR = frame0.xMax - pages0.xMax;
             float padT = frame0.yMax - pages0.yMax, padB = pages0.yMin - frame0.yMin;
             Rect f;
+            var share = ViewShare();
+            bool split = share.x < SplitShare || share.y < SplitShare;
+            iconCap = Window.Options.Size == ModWindowSize.Wide && split ? 3 : int.MaxValue;
             if (Window.Options.Placement == ModWindowPlacement.DockedRight)
             {
                 float w = Mathf.Clamp(avail.x * 0.46f, Mathf.Min(560f + padL + padR, avail.x * 0.96f), 900f + padL + padR);
@@ -671,9 +686,13 @@ namespace ModdingToolkit
                 {
                     case ModWindowSize.Small: fw = 0.5f; fh = 0.62f; break;
                     case ModWindowSize.Medium: fw = 0.7f; fh = 0.8f; break;
+                    case ModWindowSize.Wide:
+                        if (split) { fw = 0.5f; fh = 0.9f; }
+                        else { fw = 0f; fh = 0.9f; }
+                        break;
                     default: fw = 0.92f; fh = 0.9f; break;
                 }
-                float w = Mathf.Min(avail.x * fw, 1760f);
+                float w = fw > 0f ? Mathf.Min(avail.x * fw, 1760f) : Mathf.Min(padL + padR + WideRows + 80f, avail.x * 0.96f);
                 w = Mathf.Max(w, Mathf.Min(padL + padR + 480f, avail.x * 0.96f));
                 float h = avail.y * fh;
                 f = new Rect(-w / 2f, -h / 2f, w, h);
@@ -682,12 +701,27 @@ namespace ModdingToolkit
             var p = new Rect(f.xMin + padL, f.yMin + padB, Mathf.Max(100f, f.width - padL - padR), Mathf.Max(100f, f.height - padT - padB));
             KitLayoutMath.Place(frame, f);
             KitLayoutMath.Place(pages, p);
+            if (Window.Options.Placement != ModWindowPlacement.DockedRight && Window.Options.Size == ModWindowSize.Wide && !split && Content && scrollView)
+            {
+                // The page's own insets and scrollbar aren't known up front: measure the rows and widen the frame by what's missing.
+                LayoutRebuilder.ForceRebuildLayoutImmediate(scrollView);
+                float more = Mathf.Min(WideRows - Content.rect.width, avail.x * 0.96f - f.width);
+                if (Mathf.Abs(more) > 0.5f)
+                {
+                    f = new Rect(f.xMin - more / 2f, f.yMin, f.width + more, f.height);
+                    p = new Rect(p.xMin - more / 2f, p.yMin, p.width + more, p.height);
+                    KitLayoutMath.Place(frame, f);
+                    KitLayoutMath.Place(pages, p);
+                }
+            }
             // The title on the frame's middle, where its header plate is (the Options screen's sits right of its mascot).
             var tsize = new Vector2(Mathf.Min(title0.width * 1.6f, p.width), title0.height);
             var tc = new Vector2(f.center.x, f.yMax - (frame0.yMax - title0.center.y));
             KitLayoutMath.Place(titleRT, new Rect(tc - tsize / 2f, tsize));
             if (closeRT) PlaceFooter(p, f);
-            if (bar && tabButtons.Count > 0)
+            tabsRoom = p.width - 12f;
+            if (bar && tabName) SlideTabs();
+            else if (bar && tabButtons.Count > 0)
             {
                 float each = Mathf.Min(tabWidth0 > 0f ? tabWidth0 : 157f, (p.width - 12f - TabKeysWidth) / tabButtons.Count - 6f);
                 foreach (var b in tabButtons) { var r = (RectTransform)b.transform; r.sizeDelta = new Vector2(each, r.sizeDelta.y); }
@@ -705,7 +739,8 @@ namespace ModdingToolkit
             var parent = scrollView.parent as RectTransform;
             float span = parent ? parent.rect.height * (scrollView.anchorMax.y - scrollView.anchorMin.y) : scrollView.rect.height;
             float total = span + (svMax0.y - svMin0.y);
-            float bottom = svMin0.y, top = svMax0.y;
+            float bottom = svMin0.y, top = svMax0.y - LayoutTabName();
+            float nameH = svMax0.y - top;
             float bandH = BandNow();
             band.gameObject.SetActive(true);
             band.offsetMin = new Vector2(svMin0.x, bottom);
@@ -719,7 +754,7 @@ namespace ModdingToolkit
                 float rightInset = rowsScroll && rowsScroll.viewport ? Mathf.Max(0f, scrollView.rect.width - rowsScroll.viewport.rect.width) : KitLayout.RightMargin;
                 info.Root.offsetMin = new Vector2(svMin0.x, top - 10f);
                 info.Root.offsetMax = new Vector2(svMax0.x - rightInset, top);
-                float h = KitText.FitInfo(info, infoLines, total - bandH - focusH - KitLayout.InfoGap - rows, total, KitPageView.FirstRowIsHeader(views), out float gap, out infoNeeded);
+                float h = KitText.FitInfo(info, infoLines, total - nameH - bandH - focusH - KitLayout.InfoGap - rows, total, KitPageView.FirstRowIsHeader(views), out float gap, out infoNeeded);
                 info.Root.offsetMin = new Vector2(svMin0.x, top - h);
                 info.Scroll.verticalNormalizedPosition = 1f;
                 rowsTop = top - h - gap;
@@ -729,6 +764,87 @@ namespace ModdingToolkit
             scrollView.offsetMin = new Vector2(svMin0.x, rowsBottom);
             scrollView.offsetMax = new Vector2(svMax0.x, rowsTop);
             hintsKey = null;
+        }
+
+        // =====================================================================================================
+        // icon tabs
+        // =====================================================================================================
+
+        /// <summary>The rows' width of a Wide window: five 150 cells, their gaps and the grid's margins, and a unit or two to spare.</summary>
+        private const float WideRows = 5f * KitList.CellSize + 4f * KitList.CellGap + KitLayout.LeftInset + KitLayout.RightMargin + 2f;
+        private const float TabNameHeight = 44f, IconTabGap = 6f;
+        private TMP_Text tabName;
+        private float tabsRoom, iconTabSize;
+        private int firstTab;
+        private int iconCap = int.MaxValue;
+
+        internal override int IconColumnsCap => iconCap;
+
+        private void MakeIconTabs(RectTransform barRT)
+        {
+            iconTabSize = Mathf.Clamp(barHeight, 48f, 72f);
+            for (int i = 0; i < Window.Tabs.Count; i++)
+            {
+                var tab = Window.Tabs[i];
+                var rt = KitText.NewUI("Tab " + (i + 1) + ButtonCloner.Suffix, barRT);
+                rt.sizeDelta = new Vector2(iconTabSize, iconTabSize);
+                var back = rt.gameObject.AddComponent<Image>();
+                back.sprite = tabHidden;
+                back.type = Image.Type.Sliced;
+                back.raycastTarget = true;
+                var b = rt.gameObject.AddComponent<Button>();
+                b.transition = Selectable.Transition.None;
+                b.targetGraphic = back;
+                b.navigation = new Navigation { mode = Navigation.Mode.None };
+                int k = i;
+                b.onClick.AddListener(GameDelegate.Ui(() => ClickTab(k)));
+                var sprite = tab.Icon != null ? KitIcons.ForRow(tab.Icon, Window.Mod) : null;
+                if (sprite)
+                {
+                    var art = KitText.NewUI("Icon", rt);
+                    var img = art.gameObject.AddComponent<Image>();
+                    img.sprite = sprite; img.preserveAspect = true; img.raycastTarget = false;
+                    KitText.Stretch(art, 8f, 8f, 8f, 8f);
+                }
+                else
+                {
+                    // No picture to show: the title's first letter.
+                    var t = KitText.NewText("Letter", rt, tab.Title.Length > 0 ? GameFont.Clean(tab.Title.Substring(0, 1)) : "?", KitLayout.HeaderSize,
+                                            KitLayout.Paper, TextAlignmentOptions.Center, Style);
+                    KitText.Stretch(t.rectTransform, 0f, 0f, 0f, 0f);
+                }
+                tabButtons.Add(b);
+            }
+        }
+
+        private void MakeTabName(Transform area)
+        {
+            tabName = KitText.NewText("Kit tab title (ModdingToolkit)", area, "", KitLayout.HeaderSize, KitLayout.Ink, TextAlignmentOptions.Midline, Style);
+            tabName.enableWordWrapping = false; tabName.overflowMode = TextOverflowModes.Ellipsis;
+            var rt = tabName.rectTransform;
+            rt.anchorMin = new Vector2(scrollView.anchorMin.x, scrollView.anchorMax.y);
+            rt.anchorMax = scrollView.anchorMax;
+            rt.pivot = new Vector2(0.5f, 1f);
+        }
+
+        /// <summary>Places the chosen tab's title at the top of the page; returns its height, 0 without icon tabs.</summary>
+        private float LayoutTabName()
+        {
+            if (!tabName) return 0f;
+            tabName.rectTransform.offsetMin = new Vector2(svMin0.x, svMax0.y - TabNameHeight);
+            tabName.rectTransform.offsetMax = new Vector2(svMax0.x, svMax0.y);
+            return TabNameHeight;
+        }
+
+        /// <summary>Shows as many icon tabs as fit, slid as far as the chosen one needs to be in view.</summary>
+        private void SlideTabs()
+        {
+            if (!tabName) return;
+            int n = tabButtons.Count;
+            int fit = Mathf.Max(1, Mathf.FloorToInt((tabsRoom - TabKeysWidth + IconTabGap) / (iconTabSize + IconTabGap)));
+            firstTab = KitGridMath.Slide(n, fit, TabIndex, firstTab);
+            for (int i = 0; i < n; i++)
+                if (tabButtons[i]) tabButtons[i].gameObject.SetActive(i >= firstTab && i < firstTab + fit);
         }
 
         // =====================================================================================================

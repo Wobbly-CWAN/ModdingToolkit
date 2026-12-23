@@ -23,6 +23,7 @@ Additions only.
 - **ModdingToolkit.Testing:** several self-tests can share an offline run too: the one with `Auto` on drives and the others are its guests, whose sections run only if the driver calls them. A log line says so.
 - **`MenuPage.AddIconGrid`:** picture cells without labels that draw only what's in view, with `OnFocus`, `OnOptions` (X, F or right click) and pictures asked as they're drawn; `ModWindow.RedrawCells` asks for them again. Several grids on one page move as one.
 - **`ModWindowOptions.FocusLine`:** a band under a window's grid with the chosen item's name and help.
+- **Icon tabs and a wide window:** `ModWindowOptions.IconTabs` (`ModIconTab`), `ModWindow.TabId` and `ModWindowSize.Wide`.
 
 ## 0.4.9 (2026-12-23)
 

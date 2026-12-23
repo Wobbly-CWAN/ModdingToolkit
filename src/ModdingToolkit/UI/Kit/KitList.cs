@@ -235,6 +235,7 @@ namespace ModdingToolkit
         {
             if (!grid) return 1;
             int fit = Mathf.Max(1, Mathf.FloorToInt((Width - KitLayout.LeftInset - KitLayout.RightMargin + KitList.CellGap) / (cell + KitList.CellGap)));
+            if (icons != null) fit = Mathf.Max(1, Mathf.Min(fit, Host.IconColumnsCap));
             return list.GridColumns > 0 ? Mathf.Min(list.GridColumns, fit) : fit;
         }
 
