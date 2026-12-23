@@ -15,5 +15,8 @@ namespace ModdingToolkit.Testing
         /// next update. A look value of 1 turns 5 degrees; a positive y looks up (0.4.8).
         /// </summary>
         public static void FlyMove(ModPlayer player, Vector3 move, Vector2 look) => FlyInput.FeedMove(player, move, look);
+
+        /// <summary>What ModHints draws for this player, in screen pixels, or null.</summary>
+        public static string FlyHints(ModPlayer player) => HintsFeature.Probe(player);
     }
 }

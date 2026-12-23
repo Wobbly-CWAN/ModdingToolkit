@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Text;
 using BepInEx;
 using Rewired;
 using TMPro;
@@ -29,8 +28,8 @@ namespace ModdingToolkit
     }
 
     /// <summary>
-    /// A title and the buttons that work right now, at the bottom of one local player's view: the pad's glyphs while a pad is
-    /// in use, else key names. One per player: the last call wins. Cleared when the world unloads. Main thread.
+    /// A title and the buttons that work right now, at the bottom of one local player's view, beside the minimap: the pad's glyphs while a pad is
+    /// in use, else the game's pictures of mouse and keys (words when it has none). One per player: the last call wins. Cleared when the world unloads. Main thread.
     /// </summary>
     public static class ModHints
     {
@@ -49,11 +48,16 @@ namespace ModdingToolkit
     /// </summary>
     internal static class HintsFeature
     {
-        private const float Margin = 40f, Bottom = 40f, LineSize = 32f, TitleSize = 40f, LineHeight = 50f;
-        private const string Gap = "\u00A0\u00A0\u00A0";
-
-        private static readonly string[] Keys = { "Left click", "Right click", "F", "C", "Wheel down", "Wheel up", "Shift + Wheel up", "Shift + Wheel down" };
-        private static readonly string[] PadCaps = { "A", "B", "X", "Y", "D-pad left", "D-pad right", "D-pad up", "D-pad down" };
+        // By ModFlyButton. The pictures are the game's own; null: this button has none here and is left out.
+        private static readonly string[] PadPictures = { "A", "B", "X", "Y", "LB", "RB", "Dpad_Up", "Dpad_Down", "LT", "RT" };
+        private static readonly string[] PadWords = { "A", "B", "X", "Y", "LB", "RB", "Up", "Down", "LT", "RT" };
+        private static readonly string[][] KeyPictures =
+        {
+            new[] { "Mouse_Left" }, new[] { "Mouse_Right" }, new[] { "F" }, new[] { "C" }, null, new[] { "Mouse_Middle" },
+            null, new[] { "Shift", "Mouse_Middle" }, new[] { "Q" }, new[] { "E" },
+        };
+        private static readonly string[] KeyWords = { "Click", "Right click", "F", "C", null, "Wheel", null, "Shift + wheel", "Q", "E" };
+        private const string PadSet = "XboxOne_", KeySet = "Keyboard_White_";
 
         private sealed class Bar
         {
@@ -61,10 +65,18 @@ namespace ModdingToolkit
             internal string Guid, Title;
             internal ModHint[] Hints;
             internal bool Dot, Dirty = true, Pad;
-            internal float Width = -1f;
+            internal float Width = -1f, Unit, MinimapRight, NextLook;
+            internal int LastController = -1;
             internal GameObject Root;
-            internal TextMeshProUGUI TitleText, Line;
-            internal GameObject DotObject;
+            internal RectTransform Minimap;
+            internal TextMeshProUGUI TitleText;
+            internal RectTransform DotRect;
+            internal readonly List<TextMeshProUGUI> Texts = new List<TextMeshProUGUI>();
+            internal readonly List<Image> Pictures = new List<Image>(), Backs = new List<Image>();
+            // For the self-test, in pixels of the screen.
+            internal int Rows, Shown;
+            internal bool Words;
+            internal float LeftPx, MinimapPx, TextPx;
         }
 
         private static readonly Dictionary<object, Bar> Bars = new Dictionary<object, Bar>();
@@ -109,6 +121,9 @@ namespace ModdingToolkit
         {
             if (bar.Root) UnityEngine.Object.Destroy(bar.Root);
             bar.Root = null;
+            bar.Texts.Clear();
+            bar.Pictures.Clear();
+            bar.Backs.Clear();
         }
 
         internal static void Tick()
@@ -135,61 +150,242 @@ namespace ModdingToolkit
             var rp = pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
             var last = rp == null ? null : GameInput.LastActive(rp);
             bool pad = last != null ? last.type == ControllerType.Joystick : rp != null && !rp.controllers.hasKeyboard;
-            float width = ((RectTransform)bar.Root.transform).rect.width;
-            if (!bar.Dirty && pad == bar.Pad && width == bar.Width) return;
+            int controller = last != null ? last.id : -1;
+            var root = (RectTransform)bar.Root.transform;
+            float width = root.rect.width, scale = root.GetComponentInParent<Canvas>().rootCanvas.scaleFactor;
+            if (width <= 0f || scale <= 0f) return;
+            float unit = Screen.height / 1080f / scale;   // canvas units in a 1080th of the screen's height
+            float minimap = MinimapRight(bar, root);
+            if (!bar.Dirty && pad == bar.Pad && controller == bar.LastController && width == bar.Width && unit == bar.Unit
+                && Mathf.Abs(minimap - bar.MinimapRight) < 2f && !(bar.Words && Time.unscaledTime >= nextSearch)) return;
             bar.Pad = pad;
+            bar.LastController = controller;
             bar.Width = width;
+            bar.Unit = unit;
+            bar.MinimapRight = minimap;
             bar.Dirty = false;
 
-            bar.TitleText.text = bar.Title;
-            bar.TitleText.gameObject.SetActive(bar.Title.Length > 0);
-            bar.DotObject.SetActive(bar.Dot);
+            bool split = width * scale < Screen.width * 0.75f || root.rect.height * scale < Screen.height * 0.75f;
+            bar.DotRect.gameObject.SetActive(bar.Dot);
+            bar.DotRect.sizeDelta = Vector2.one * (HintLayout.Dot * unit);
 
-            TMP_SpriteAsset asset = null;
-            string line = pad ? Glyphs(bar.Hints, rp, out asset) : null;
-            if (line == null) line = Line(bar.Hints, i => Cap((pad ? PadCaps : Keys)[i]));
-            bar.Line.gameObject.SetActive(line.Length > 0);
-            bar.Line.spriteAsset = asset;
-            bar.Line.text = line;
-            // One line, never wrapped: shrunk when it's wider than the view.
-            float wanted = line.Length > 0 ? bar.Line.GetPreferredValues(line).x : 0f;
-            float room = width - 2 * Margin;
-            float scale = wanted > room && room > 0f ? room / wanted : 1f;
-            bar.Line.rectTransform.sizeDelta = new Vector2(Mathf.Max(wanted + 4f, 10f), LineHeight);
-            bar.Line.rectTransform.localScale = new Vector3(scale, scale, 1f);
-        }
-
-        private static string Line(ModHint[] hints, Func<int, string> button)
-        {
-            var s = new StringBuilder();
-            for (int n = 0; n < hints.Length; n++)
+            // A pair (a hint without text) belongs to the hint after it.
+            var pictures = PicturesFor(bar.Hints, pad, rp);
+            bar.Words = pictures == null;
+            var groups = new List<Group>();
+            var group = new Group();
+            for (int n = 0; n < bar.Hints.Length; n++)
             {
-                int i = (int)hints[n].Button;
+                int i = (int)bar.Hints[n].Button;
                 if ((uint)i >= (uint)FlyButtonState.Count) continue;
-                s.Append(button(i));
-                if (hints[n].Text.Length == 0) continue;
-                s.Append(" <noparse>").Append(hints[n].Text.Replace("</noparse>", "")).Append("</noparse>");
-                if (n < hints.Length - 1) s.Append(Gap);
+                if (pictures != null) group.Pictures.AddRange(pictures[n]);
+                else if ((pad ? PadWords : KeyWords)[i] is string word) group.Text += (group.Text.Length > 0 ? " " : "") + "[" + word + "]";
+                if (bar.Hints[n].Text.Length == 0) continue;
+                group.Text += (group.Text.Length > 0 ? " " : "") + bar.Hints[n].Text;
+                groups.Add(group);
+                group = new Group();
             }
-            return s.ToString();
+
+            float height = HintLayout.Picture(split) * unit;
+            var widths = new List<float>();
+            for (int g = 0; g < groups.Count; g++)
+            {
+                var t = TextAt(bar, g);
+                t.fontSize = HintLayout.Text(split) * unit;
+                t.text = groups[g].Text;
+                groups[g].TextWidth = t.GetPreferredValues(groups[g].Text).x;
+                float w = groups[g].TextWidth;
+                for (int p = 0; p < groups[g].Pictures.Count; p++)
+                    w += PictureSize(groups[g].Pictures[p], height).x + (p > 0 ? HintLayout.Pair : HintLayout.Near) * unit;
+                widths.Add(w);
+            }
+
+            float from = minimap + HintLayout.AfterMinimap * unit, to = width - HintLayout.Edge * unit;
+            float between = HintLayout.Between * unit, pad2 = HintLayout.RowPad * unit;
+            var rows = HintLayout.Rows(widths, to - from, between);
+            float y = HintLayout.Bottom * unit, most = 0f, leftmost = width;
+            int picture = 0, backs = 0;
+            for (int r = rows.Length - 1; r >= 0 && groups.Count > 0; r--)
+            {
+                int end = r + 1 < rows.Length ? rows[r + 1] : groups.Count;
+                float row = HintLayout.Width(widths, rows[r], end, between);
+                float x = HintLayout.Left(width, from, to, row);
+                leftmost = Mathf.Min(leftmost, x);
+                most = Mathf.Max(most, row);
+                Put(BackAt(bar, backs++).rectTransform, x - 2f * pad2, y - pad2, row + 4f * pad2, height + 2f * pad2);
+                for (int g = rows[r]; g < end; g++)
+                {
+                    for (int p = 0; p < groups[g].Pictures.Count; p++)
+                    {
+                        var image = PictureAt(bar, picture++);
+                        image.sprite = groups[g].Pictures[p];
+                        var size = PictureSize(image.sprite, height);
+                        Put(image.rectTransform, x, y + (height - size.y) / 2f, size.x, size.y);
+                        x += size.x + (p + 1 < groups[g].Pictures.Count ? HintLayout.Pair : HintLayout.Near) * unit;
+                    }
+                    Put(TextAt(bar, g).rectTransform, x, y, groups[g].TextWidth + 4f, height);
+                    x += groups[g].TextWidth + between;
+                }
+                y += height + 2f * pad2 + HintLayout.Pair * unit;
+            }
+            for (int i = 0; i < bar.Texts.Count; i++) bar.Texts[i].gameObject.SetActive(i < groups.Count);
+            for (int i = 0; i < bar.Pictures.Count; i++) bar.Pictures[i].gameObject.SetActive(i < picture);
+            for (int i = 0; i < bar.Backs.Count; i++) bar.Backs[i].gameObject.SetActive(i < backs);
+
+            bar.TitleText.gameObject.SetActive(bar.Title.Length > 0);
+            bar.TitleText.fontSize = HintLayout.Title(split) * unit;
+            bar.TitleText.text = bar.Title;
+            float title = bar.TitleText.GetPreferredValues(bar.Title).x;
+            Put(bar.TitleText.rectTransform, HintLayout.Left(width, from, to, title), y, title + 4f, HintLayout.Title(split) * unit * 1.25f);
+
+            bar.Rows = backs;
+            bar.Shown = picture;
+            bar.LeftPx = (leftmost - 2f * pad2) * scale;
+            bar.MinimapPx = minimap * scale;
+            bar.TextPx = HintLayout.Text(split) * unit * scale;
         }
 
-        /// <summary>The line with the pad's glyphs, or null when the game has none for it (then plain caps).</summary>
-        private static string Glyphs(ModHint[] hints, Player rp, out TMP_SpriteAsset asset)
+        private sealed class Group
         {
-            asset = null;
-            if (rp == null || hints.Length == 0) return null;
+            internal readonly List<Sprite> Pictures = new List<Sprite>();
+            internal string Text = "";
+            internal float TextWidth;
+        }
+
+        /// <summary>For the self-test: what is drawn for this player, in pixels of the screen, or null.</summary>
+        internal static string Probe(ModPlayer player)
+        {
+            if (player?.GameController == null || !Bars.TryGetValue(GameRef.Key(player.GameController), out var bar) || !bar.Root) return null;
+            return FormattableString.Invariant($"rows {bar.Rows}, pictures {bar.Shown}, words {bar.Words}, left {bar.LeftPx:F0}, minimap {bar.MinimapPx:F0}, text {bar.TextPx:F1}");
+        }
+
+        private static Vector2 PictureSize(Sprite s, float height)
+        {
+            var r = s.rect;
+            float w = height * r.width / r.height, most = height * HintLayout.Widest;
+            return w <= most ? new Vector2(w, height) : new Vector2(most, height * most / w);
+        }
+
+        private static void Put(RectTransform r, float x, float y, float width, float height)
+        {
+            r.anchorMin = r.anchorMax = r.pivot = Vector2.zero;
+            r.anchoredPosition = new Vector2(x, y);
+            r.sizeDelta = new Vector2(width, height);
+        }
+
+        /// <summary>
+        /// The right edge of the player's minimap in this view, read twice a second as NotifyView reads its top. Without a
+        /// sane answer: 350 units, measured on 1.2 in the full view and in two-way split.
+        /// </summary>
+        private static float MinimapRight(Bar bar, RectTransform root)
+        {
+            const float Usual = 350f;
+            float now = Time.unscaledTime;
+            if (now < bar.NextLook && !bar.Dirty) return bar.MinimapRight;
+            bar.NextLook = now + 0.5f;
+            if (!bar.Minimap) bar.Minimap = NotifyGame.MinimapRect(bar.Controller);
+            var from = bar.Minimap ? bar.Minimap.GetComponentInParent<Canvas>() : null;
+            if (!from) return Usual;
+            var to = root.GetComponentInParent<Canvas>();
+            Camera Cam(Canvas c) => c.rootCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : c.rootCanvas.worldCamera;
+            GameArrays.WorldCorners(bar.Minimap, Corners);
+            var edge = RectTransformUtility.WorldToScreenPoint(Cam(from), Corners[2]);
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(root, edge, Cam(to), out var local)) return Usual;
+            float x = local.x - root.rect.xMin;
+            return x > 200f && x < 600f ? x : Usual;
+        }
+
+        private static readonly Vector3[] Corners = new Vector3[4];
+
+        // ------------------------------------------------------------------ pictures
+
+        private static readonly Dictionary<string, Sprite> Found = new Dictionary<string, Sprite>();
+        private static float nextSearch;
+
+        /// <summary>
+        /// Each hint's pictures, or null when one is missing (then all are words). A pad's come from the game's InputGlyphs for
+        /// the pad in use, else the Xbox ones by name. The mouse's and keys' are only reachable by name: InputGlyphs answers
+        /// for bound actions, and these keys are the toolkit's own.
+        /// </summary>
+        private static List<Sprite>[] PicturesFor(ModHint[] hints, bool pad, Player rp)
+        {
             try
             {
-                string s = InputGlyphs.ReplaceActionTextWithGlypths(Line(hints, i => "<action=" + FlyInput.Actions[i] + ">"), rp, out asset);
-                if (!string.IsNullOrEmpty(s) && asset && !s.Contains("<sprite=-1>") && !s.Contains("<action=")) return s;
+                return (pad ? Pictures(hints, i => new[] { rp == null ? null : InputGlyphs.GetGlyph(rp, FlyInput.Actions[i]) }) : null)
+                    ?? Pictures(hints, i => pad ? new[] { Named(PadSet + PadPictures[i]) } : KeyPictures[i]?.Select(k => Named(KeySet + k)).ToArray());
             }
-            catch (Exception) { }
-            asset = null;
-            return null;
+            catch (Exception e)
+            {
+                if (errors++ < 10) ModdingToolkitPlugin.LogSource?.LogWarning("[hints] no button pictures: " + e.Message);
+                return null;
+            }
         }
 
-        private static string Cap(string name) => "<mark=#00000080><b>\u00A0" + name + "\u00A0</b></mark>";
+        private static List<Sprite>[] Pictures(ModHint[] hints, Func<int, Sprite[]> of)
+        {
+            var all = new List<Sprite>[hints.Length];
+            for (int n = 0; n < hints.Length; n++)
+            {
+                all[n] = new List<Sprite>();
+                int i = (int)hints[n].Button;
+                var some = (uint)i < (uint)FlyButtonState.Count ? of(i) : null;
+                if (some == null) continue;
+                foreach (var s in some)
+                {
+                    if (!s) return null;
+                    all[n].Add(s);
+                }
+            }
+            return all;
+        }
+
+        // The game's InputGlyphs (loaded on first use) refers to all of them, so they are in memory once it is.
+        private static Sprite Named(string name)
+        {
+            if (Found.TryGetValue(name, out var known) && known) return known;
+            if (Time.unscaledTime < nextSearch || !UnitySingleton<InputGlyphs>.Instance) return null;
+            nextSearch = Time.unscaledTime + 5f;
+            var wanted = new HashSet<string>(PadPictures.Select(p => PadSet + p).Concat(KeyPictures.Where(k => k != null).SelectMany(k => k).Select(k => KeySet + k)));
+            foreach (var s in Resources.FindObjectsOfTypeAll<Sprite>())
+                if (s && wanted.Contains(s.name)) Found[s.name] = GameAssets.Keep(s);
+            return Found.TryGetValue(name, out known) && known ? known : null;
+        }
+
+        // ------------------------------------------------------------------ objects
+
+        private static TextMeshProUGUI TextAt(Bar bar, int i)
+        {
+            while (bar.Texts.Count <= i) bar.Texts.Add(Text((RectTransform)bar.Root.transform, "Hint", TextAlignmentOptions.MidlineLeft));
+            return bar.Texts[i];
+        }
+
+        private static Image PictureAt(Bar bar, int i)
+        {
+            while (bar.Pictures.Count <= i) bar.Pictures.Add(Picture((RectTransform)bar.Root.transform, "Picture"));
+            return bar.Pictures[i];
+        }
+
+        private static Image BackAt(Bar bar, int i)
+        {
+            while (bar.Backs.Count <= i)
+            {
+                var back = Picture((RectTransform)bar.Root.transform, "Back");
+                back.color = new Color(0f, 0f, 0f, 0.5f);
+                back.transform.SetAsFirstSibling();   // under the pictures and texts
+                bar.Backs.Add(back);
+            }
+            return bar.Backs[i];
+        }
+
+        private static Image Picture(RectTransform parent, string name)
+        {
+            var go = GameTypes.NewObject(name, typeof(RectTransform));
+            go.layer = parent.gameObject.layer;
+            go.transform.SetParent(parent, false);
+            var image = go.AddComponent<Image>();
+            image.raycastTarget = false;
+            return image;
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool Build(Bar bar)
@@ -204,47 +400,33 @@ namespace ModdingToolkit
             rt.offsetMin = rt.offsetMax = Vector2.zero;
             rt.SetAsLastSibling();
 
-            bar.Line = Text(rt, "Hints", LineSize, Bottom);
-            bar.Line.richText = true;
-            bar.TitleText = Text(rt, "Title", TitleSize, Bottom + LineHeight);
-            bar.TitleText.rectTransform.sizeDelta = new Vector2(1200f, LineHeight);
-
-            var dot = GameTypes.NewObject("Dot", typeof(RectTransform));
-            dot.layer = root.layer;
-            var d = (RectTransform)dot.transform;
-            d.SetParent(rt, false);
-            d.anchorMin = d.anchorMax = d.pivot = new Vector2(0.5f, 0.5f);
-            d.anchoredPosition = Vector2.zero;
-            d.sizeDelta = new Vector2(10f, 10f);
-            var image = dot.AddComponent<Image>();
-            image.sprite = DotSprite();
-            image.raycastTarget = false;
-            bar.DotObject = dot;
+            bar.TitleText = Text(rt, "Title", TextAlignmentOptions.Midline);
+            var dot = Picture(rt, "Dot");
+            dot.sprite = DotSprite();
+            bar.DotRect = dot.rectTransform;
+            bar.DotRect.anchorMin = bar.DotRect.anchorMax = bar.DotRect.pivot = new Vector2(0.5f, 0.5f);
+            bar.DotRect.anchoredPosition = Vector2.zero;
 
             bar.Root = root;
             bar.Dirty = true;
             return true;
         }
 
-        private static TextMeshProUGUI Text(RectTransform parent, string name, float size, float y)
+        private static TextMeshProUGUI Text(RectTransform parent, string name, TextAlignmentOptions align)
         {
             var go = GameTypes.NewObject(name, typeof(RectTransform));
             go.layer = parent.gameObject.layer;
             go.transform.SetParent(parent, false);
             var t = go.AddComponent<TextMeshProUGUI>();
             t.font = NotifyGame.Font();
-            t.fontSize = size;
             t.richText = false;
             t.raycastTarget = false;
-            t.alignment = TextAlignmentOptions.Bottom;
+            t.alignment = align;
             t.enableWordWrapping = false;
             t.overflowMode = TextOverflowModes.Overflow;
             t.color = Color.white;
             var outline = NotifyView.OutlineMaterial(t.font);
             if (outline) t.fontSharedMaterial = outline;
-            var r = t.rectTransform;
-            r.anchorMin = r.anchorMax = r.pivot = new Vector2(0.5f, 0f);
-            r.anchoredPosition = new Vector2(0f, y);
             return t;
         }
 

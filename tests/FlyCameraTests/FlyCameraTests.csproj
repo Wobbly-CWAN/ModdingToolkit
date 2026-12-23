@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <Compile Include="../../src/ModdingToolkit/Player/FlyMotion.cs" Link="Engine/FlyMotion.cs" />
+    <Compile Include="../../src/ModdingToolkit/Notify/HintLayout.cs" Link="Engine/HintLayout.cs" />
     <Compile Include="../../src/ModdingToolkit/Player/FlyButtons.cs" Link="Engine/FlyButtons.cs" />
   </ItemGroup>
 
