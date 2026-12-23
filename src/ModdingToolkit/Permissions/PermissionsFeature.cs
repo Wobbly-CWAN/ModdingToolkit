@@ -9,7 +9,7 @@ namespace ModdingToolkit
     /// <summary>The toolkit's per-frame work for console commands and cheats.</summary>
     internal static class CommandsTick
     {
-        private static bool cheatsWarned, permissionsWarned, holdsWarned;
+        private static bool cheatsWarned, permissionsWarned, holdsWarned, commandsWarned;
 
         internal static void Run()
         {
@@ -19,6 +19,8 @@ namespace ModdingToolkit
             catch (Exception e) { if (!permissionsWarned) { permissionsWarned = true; ModdingToolkitPlugin.LogSource?.LogWarning("[permissions] update failed (later failures aren't logged): " + e); } }
             try { ConsoleFeature.HoldsTick(); }
             catch (Exception e) { if (!holdsWarned) { holdsWarned = true; ModdingToolkitPlugin.LogSource?.LogWarning("[console] update failed (later failures aren't logged): " + e); } }
+            try { CommandNet.Tick(); }
+            catch (Exception e) { if (!commandsWarned) { commandsWarned = true; ModdingToolkitPlugin.LogSource?.LogWarning("[cmd] update failed (later failures aren't logged): " + e); } }
         }
     }
 
@@ -69,6 +71,7 @@ namespace ModdingToolkit
             Declare("moddingtoolkit.cheats", false, ModAudience.HostOnly, "switching cheats");
             toolkit = plugin;
             GrantsNet.Init(plugin);
+            CommandNet.Init(plugin);
             WorldConfig.For(plugin).WorldChanged += MarkDirty;
             NetFeature.PeerReady += _ => MarkDirty();
             NetFeature.SessionChanged += MarkDirty;

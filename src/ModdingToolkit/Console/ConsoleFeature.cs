@@ -179,6 +179,7 @@ namespace ModdingToolkit
             if (!Add(e)) return false;
             command.Capability = cap;
             PermissionsFeature.Declare(cap, e.NeedsCheats, e.Audience, e.Name);
+            if (started && e.Runs == ModCommandRuns.OnHost) CommandNet.CatalogChanged();
             return true;
         }
 
@@ -210,6 +211,53 @@ namespace ModdingToolkit
             Others[name] = e;
             command.Capability = cap;
             PermissionsFeature.Declare(cap, e.NeedsCheats, e.Audience, name);
+            return true;
+        }
+
+        internal static bool IsForwardable(string name) => Table.TryGetValue(name, out var e) && e.Engine && e.Forwardable;
+
+        /// <summary>The host's commands a client runs on the host, by name.</summary>
+        internal static List<CommandNet.HostEntry> HostCommands()
+        {
+            var list = new List<CommandNet.HostEntry>();
+            foreach (var e in Table.Values)
+                if (e.Command != null && e.Runs == ModCommandRuns.OnHost)
+                    list.Add(new CommandNet.HostEntry { Name = e.Name, Help = e.Help, NeedsCheats = e.NeedsCheats, HostOnly = e.Audience == ModAudience.HostOnly });
+            list.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
+            return list;
+        }
+
+        internal static bool ForwardToHost(ConsoleCall call)
+        {
+            if (!Net.IsOnlineClient) return false;
+            var host = Net.HostToolkit;
+            var channel = GrantsNet.HostHasChannel;
+            if (host == PeerState.Unknown) call.Error(PermissionsFeature.WaitingForHost);
+            else if (host == PeerState.Absent) call.Error(PermissionsFeature.HostWithoutToolkit);
+            else if (channel == PeerState.Absent) call.Error(PermissionsFeature.HostTooOld);
+            else if (channel == PeerState.Unknown) call.Error(PermissionsFeature.WaitingForHost);
+            else if (!CommandNet.CatalogKnown)
+                call.Error(HostBelow(0, 4, 10) ? "The host's ModdingToolkit is too old to run commands from here (it needs 0.4.10)."
+                    : "Waiting for the host; try again in a moment.");
+            else CommandNet.Send(call.Player, call.LineWith(call.Confirmed), call.Sink);
+            return true;
+        }
+
+        private static bool HostBelow(int major, int minor, int patch)
+        {
+            foreach (var peer in Net.Peers)
+                if (peer.IsHost) return TryVersion(peer.ToolkitVersion, out var v) && v < new Version(major, minor, patch);
+            return false;
+        }
+
+        // The leading major.minor.patch of a version text ("0.4.10-dev.1" is 0.4.10).
+        private static bool TryVersion(string text, out Version version)
+        {
+            version = null;
+            var m = Regex.Match(text ?? "", @"^(\d+)\.(\d+)\.(\d+)");
+            if (!m.Success) return false;
+            int Part(int i) => int.Parse(m.Groups[i].Value, CultureInfo.InvariantCulture);
+            version = new Version(Part(1), Part(2), Part(3));
             return true;
         }
 
@@ -314,10 +362,7 @@ namespace ModdingToolkit
             try
             {
                 if (mod.Info.Metadata.GUID != "cwan.cheatsmenu" || !CheatsMenuNames.Contains(name)) return false;
-                var m = Regex.Match(mod.Info.Metadata.Version.ToString(), @"^(\d+)\.(\d+)\.(\d+)");
-                if (!m.Success) return false;
-                int Part(int i) => int.Parse(m.Groups[i].Value, CultureInfo.InvariantCulture);
-                return new Version(Part(1), Part(2), Part(3)) < new Version(0, 5, 2);
+                return TryVersion(mod.Info.Metadata.Version.ToString(), out var v) && v < new Version(0, 5, 2);
             }
             catch (Exception) { return false; }
         }
@@ -585,6 +630,13 @@ namespace ModdingToolkit
                 }
             }
             catch (Exception ex) { ModdingToolkitPlugin.LogSource?.LogWarning("Console: listing the library's commands failed: " + ex.Message); }
+            if (Net.IsOnlineClient)
+            {
+                var host = new List<CommandNet.HostEntry>(CommandNet.Catalog);
+                host.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
+                foreach (var h in host)
+                    if (!Table.ContainsKey(h.Name) && Wanted(h.Name)) lines.Add(new KeyValuePair<string, string>(h.Name, h.Help + " (on the host)"));
+            }
             if (lines.Count == 0) { PrintError("No command matches '" + filter + "'"); return; }
             int width = 0;
             foreach (var kv in lines) width = Math.Max(width, Math.Min(kv.Key.Length, 28));
@@ -645,6 +697,15 @@ namespace ModdingToolkit
                 RunEngine(e, line, words, actor, null, sink);
                 return;
             }
+            if (!Table.ContainsKey(name) && Net.IsOnlineClient && CommandNet.HostCommand(name) != null)
+            {
+                words.RemoveAt(0);
+                TakeOptions(words, out _, out int explicitIndex);
+                var player = explicitIndex >= 0 ? LocalPlayer(explicitIndex) : actor ?? LocalPlayer(0);
+                if (player == null && explicitIndex >= 0) { Say(sink, "There is no local player p" + (explicitIndex + 1), true); return; }
+                CommandNet.Send(player, line, sink);
+                return;
+            }
             ExecuteLibrary(line, sink);
         }
 
@@ -699,7 +760,8 @@ namespace ModdingToolkit
         {
             if (inEngine || !started || line == null || Environment.CurrentManagedThreadId != mainThreadId) return false;
             var first = FirstWord(line);
-            if (!(Table.TryGetValue(first, out var e) && e.Engine)) return false;
+            bool mine = Table.TryGetValue(first, out var e) ? e.Engine : Net.IsOnlineClient && CommandNet.HostCommand(first) != null;
+            if (!mine) return false;
             Run(line);
             return true;
         }

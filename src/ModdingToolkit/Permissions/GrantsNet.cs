@@ -102,7 +102,7 @@ namespace ModdingToolkit
 
     /// <summary>
     /// The cwan.moddingtoolkit.cmd channel. The host sends each client the answers for that PC's players (Grants); a client
-    /// reports the commands it ran itself (Did). Types 1, 2, 3 and 5 are reserved for running commands on the host.
+    /// reports the commands it ran itself (Did). Types 1, 2, 3, 5 and 7 run commands on the host (CommandNet).
     /// </summary>
     internal static class GrantsNet
     {
@@ -131,6 +131,33 @@ namespace ModdingToolkit
 
         private static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo("[cmd] " + s);
         private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning("[cmd] " + s);
+
+        internal static ModChannel Channel => channel;
+
+        /// <summary>
+        /// Takes one of the peer's tokens (bursts of 10, 5 a second) for a Run or Did frame; false when it's over. Logs dropping
+        /// at most once a minute per peer.
+        /// </summary>
+        internal static bool TakeToken(ModPeer peer)
+        {
+            float now = Time.realtimeSinceStartup;
+            var bucket = BucketOf(peer, now);
+            bucket.Tokens = Math.Min(Burst, bucket.Tokens + (now - bucket.At) * Refill);
+            bucket.At = now;
+            if (bucket.Tokens < 1f)
+            {
+                if (now - bucket.LoggedAt >= DroppingLogInterval) { bucket.LoggedAt = now; Warn("too many commands from " + peer.Name + "; dropping some"); }
+                return false;
+            }
+            bucket.Tokens -= 1f;
+            return true;
+        }
+
+        private static Bucket BucketOf(ModPeer peer, float now)
+        {
+            if (!Reports.TryGetValue(peer.ConnectionId, out var bucket)) Reports[peer.ConnectionId] = bucket = new Bucket { At = now };
+            return bucket;
+        }
 
         internal static PeerState HostHasChannel => channel != null ? channel.HostHasChannel : PeerState.Unknown;
 
@@ -331,22 +358,19 @@ namespace ModdingToolkit
             }
             catch (Exception e) { Drop(TypeDid, e); return; }
 
-            float now = Time.realtimeSinceStartup;
-            if (!Reports.TryGetValue(peer.ConnectionId, out var bucket)) Reports[peer.ConnectionId] = bucket = new Bucket { At = now };
             if (actor == null)
             {
-                if (!bucket.BadPlayer) { bucket.BadPlayer = true; Warn(peer.Name + " reported a command for a player that isn't theirs"); }
+                var bad = BucketOf(peer, Time.realtimeSinceStartup);
+                if (!bad.BadPlayer) { bad.BadPlayer = true; Warn(peer.Name + " reported a command for a player that isn't theirs"); }
                 return;
             }
-            bucket.Tokens = Math.Min(Burst, bucket.Tokens + (now - bucket.At) * Refill);
-            bucket.At = now;
-            if (bucket.Tokens < 1f)
-            {
-                if (now - bucket.LoggedAt >= DroppingLogInterval) { bucket.LoggedAt = now; Warn("too many reports from " + peer.Name + "; dropping some"); }
-                return;
-            }
-            bucket.Tokens -= 1f;
+            if (!TakeToken(peer)) return;
             Log("reported by " + peer.Name + "'s PC (not checked): " + actor.Name + ": \"" + line + "\" -> " + result);
+            var words = new List<Word>();
+            if (!CommandLine.Split(line, words, out _) || words.Count == 0) return;
+            var rest = new string[words.Count - 1];
+            for (int i = 0; i < rest.Length; i++) rest[i] = words[i + 1].Text;
+            ConsoleFeature.FireRan(actor, peer, words[0].Text, rest, null, ModCommandResult.Ran, result, false, true);
         }
     }
 }

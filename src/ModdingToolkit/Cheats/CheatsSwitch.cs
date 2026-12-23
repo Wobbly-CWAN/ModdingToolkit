@@ -146,7 +146,7 @@ namespace ModdingToolkit
             if (word != null && word != "on" && word != "off" && word != "confirm") { c.Error("Use: cheats, cheats on, cheats confirm or cheats off."); return; }
 
             if (cheatsOn == null) { c.Error(CannotSwitch); return; }
-            if (Net.IsOnlineClient) { c.Error("Only the host can switch cheats."); return; }
+            if (c.ForwardToHost()) return;
             if (file == null || !file.CanEdit) { c.Error("Cheats are switched per world: load a world first."); return; }
             if (!c.Require("moddingtoolkit.cheats")) return;
 

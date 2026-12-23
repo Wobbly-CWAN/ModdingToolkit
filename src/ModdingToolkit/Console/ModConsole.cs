@@ -99,7 +99,7 @@ namespace ModdingToolkit
         /// On a client: sends the line to the host to run (or prints why it can't) and returns true, so the handler returns. False
         /// on the host and offline, where the handler carries on.
         /// </summary>
-        public bool ForwardToHost() => false;
+        public bool ForwardToHost() => ConsoleFeature.ForwardToHost(this);
 
         /// <summary>True when <see cref="Player"/> may use the capability now, aimed at <see cref="Targets"/>; otherwise prints why not.</summary>
         public bool Require(string capability)
