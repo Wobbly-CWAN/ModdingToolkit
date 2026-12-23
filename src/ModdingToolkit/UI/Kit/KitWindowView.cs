@@ -493,6 +493,8 @@ namespace ModdingToolkit
             if (!keepCursor && Content) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
             UpdateFooter();
             PlaceCursor(cursor, cursorIndex, false, keepCursor && samePage);
+            // Opened on its first row: from the very top. The view may not have its size yet, so scrolling to the row can't be trusted.
+            if (!keepCursor && Content && Selected == FirstSelectable()) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
         }
 
         private int rememberedFrame = -1;
