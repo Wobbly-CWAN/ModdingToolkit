@@ -130,6 +130,8 @@ namespace ModdingToolkit
             foreach (var mod in ToolkitMod.Snapshot()) mod.RaiseLoaded();
         }
 
+        private void FixedUpdate() => PhysicsTick.Before();
+
         private void Update()
         {
             CommandsTick.Run();

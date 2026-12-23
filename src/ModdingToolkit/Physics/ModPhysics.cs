@@ -1,0 +1,108 @@
+using System;
+using BepInEx;
+using UnityEngine;
+
+namespace ModdingToolkit
+{
+    /// <summary>
+    /// Counted "I'm holding this" claims on bodies, so other mods (a vehicle camera, a balance help) can leave a held body
+    /// alone. Claims are known on this PC only: a claim made on the host isn't seen on a guest. Main thread only.
+    /// </summary>
+    public static class ModPhysics
+    {
+        /// <summary>
+        /// Opens a claim on <paramref name="body"/>. It ends on Dispose, the body destroyed, the world unloading, or (player
+        /// claims) the player leaving or the character being replaced. Tie it to a scope with <c>scope.OnEnd(claim.Dispose)</c>.
+        /// Each call is its own claim: dispose each one. A mod whose own code throws keeps its claims until its catch disposes
+        /// them or ends their scope. Never throws for a null or destroyed body, or off the main thread: it returns a claim that
+        /// is already closed (<see cref="ModClaim.Open"/> false) and logs once.
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="mod"/> is null.</exception>
+        public static ModClaim Claim(PluginBase mod, Rigidbody body, string reason)
+        {
+            if (mod == null) throw new ArgumentNullException(nameof(mod));
+            return PhysicsFeature.Claim(mod, body, reason);
+        }
+
+        /// <summary>
+        /// Claims the player's current hip body. The same claim as one on that body; the events' <see cref="ModClaimEvent.Player"/>
+        /// is set. No character: a closed claim.
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="mod"/> is null.</exception>
+        public static ModClaim Claim(PluginBase mod, ModPlayer player, string reason)
+        {
+            if (mod == null) throw new ArgumentNullException(nameof(mod));
+            return PhysicsFeature.Claim(mod, player, reason);
+        }
+
+        /// <summary>Whether any mod holds the body. False off the main thread (logged once).</summary>
+        public static bool IsClaimed(Rigidbody body) => PhysicsFeature.IsClaimed(body, out _, out _);
+
+        /// <summary>As <see cref="IsClaimed(Rigidbody)"/>; <paramref name="byMod"/> and <paramref name="reason"/> are the oldest open claim's, null when not claimed.</summary>
+        public static bool IsClaimed(Rigidbody body, out PluginBase byMod, out string reason) => PhysicsFeature.IsClaimed(body, out byMod, out reason);
+
+        /// <summary>Whether the player's current hip body is claimed.</summary>
+        public static bool IsClaimed(ModPlayer player) => PhysicsFeature.IsClaimed(player);
+
+        /// <summary>The first claim on a body opened. A plain event; each handler is guarded on its own. Subscribe once, at load.</summary>
+        public static event Action<ModClaimEvent> Claimed
+        {
+            add => PhysicsFeature.Claimed += value;
+            remove => PhysicsFeature.Claimed -= value;
+        }
+
+        /// <summary>
+        /// The last claim on a body closed (Dispose, scope end, body destroyed, world unload, player left or respawned). Raised
+        /// inside Dispose, so it runs before Dispose returns. At world unload, claims tied to a scope close through that scope
+        /// (after the mod's later-registered undos); the toolkit ends the rest after every scope, oldest first.
+        /// <para>Letting go of a vehicle, in one FixedUpdate: switch the game's state back first
+        /// (<c>vehicle.SetVehicleEnabled(true)</c>), then <c>claim.Dispose()</c>, so a reader starts from the state the game has
+        /// just set. Through a scope, register the re-enable after the dispose, because scope actions run newest first.</para>
+        /// </summary>
+        public static event Action<ModClaimEvent> Released
+        {
+            add => PhysicsFeature.Released += value;
+            remove => PhysicsFeature.Released -= value;
+        }
+    }
+
+    /// <summary>One claim. Dispose is safe to call more than once: the mod and its scope may both call it.</summary>
+    public sealed class ModClaim : IDisposable
+    {
+        internal readonly ClaimBook<Rigidbody>.Claim Inner;   // null for a claim that never opened
+        private readonly string mod, reason, body;
+
+        internal ModClaim(ClaimBook<Rigidbody>.Claim inner, string mod, string reason, string body)
+        { Inner = inner; this.mod = mod; this.reason = reason; this.body = body; }
+
+        /// <summary>False once disposed or ended by the toolkit.</summary>
+        public bool Open => Inner != null && Inner.Open;
+
+        /// <summary>Lets go. From another thread the close is queued and happens at the next physics step.</summary>
+        public void Dispose() => PhysicsFeature.Dispose(this);
+
+        /// <inheritdoc/>
+        public override string ToString() => $"{mod} '{reason}' on {body} ({(Open ? "open" : "closed")})";
+    }
+
+    /// <summary>What <see cref="ModPhysics.Claimed"/> and <see cref="ModPhysics.Released"/> tell.</summary>
+    public struct ModClaimEvent
+    {
+        /// <summary>Null if the body was destroyed; the pose fields are then the last state seen.</summary>
+        public Rigidbody Body;
+        /// <summary>Set once any claim on the body came through <c>Claim(mod, player)</c>; else null.</summary>
+        public ModPlayer Player;
+        /// <summary>Claimed: the mod whose claim opened; Released: whose closed last.</summary>
+        public PluginBase Mod;
+        /// <summary>That claim's reason.</summary>
+        public string Reason;
+        /// <summary>The body's position.</summary>
+        public Vector3 Position;
+        /// <summary>The body's rotation.</summary>
+        public Quaternion Rotation;
+        /// <summary>The body's velocity.</summary>
+        public Vector3 Velocity;
+        /// <summary>The body's angular velocity.</summary>
+        public Vector3 AngularVelocity;
+    }
+}

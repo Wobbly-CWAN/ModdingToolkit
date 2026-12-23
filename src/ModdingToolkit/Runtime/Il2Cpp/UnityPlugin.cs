@@ -122,7 +122,7 @@ namespace ModdingToolkit
         private void Start() { foreach (var e in Snapshot()) e.StartOnce(); }
         private void Update() { foreach (var e in Snapshot()) { e.StartOnce(); if (e.Plugin.enabled) e.Call(e.Update, "Update"); } }
         private void LateUpdate() { foreach (var e in Snapshot()) if (e.Plugin.enabled) e.Call(e.LateUpdate, "LateUpdate"); }
-        private void FixedUpdate() { foreach (var e in Snapshot()) if (e.Plugin.enabled) e.Call(e.FixedUpdate, "FixedUpdate"); }
+        private void FixedUpdate() { PhysicsTick.Before(); foreach (var e in Snapshot()) if (e.Plugin.enabled) e.Call(e.FixedUpdate, "FixedUpdate"); }
         private void OnGUI() { foreach (var e in Snapshot()) if (e.Plugin.enabled) e.Call(e.OnGUI, "OnGUI"); }
         private void OnDestroy() { foreach (var e in Snapshot()) e.Call(e.OnDestroy, "OnDestroy"); }
         private void OnApplicationQuit() { foreach (var e in Snapshot()) e.Call(e.OnApplicationQuit, "OnApplicationQuit"); }

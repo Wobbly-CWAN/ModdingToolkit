@@ -61,6 +61,13 @@ namespace ModdingToolkit
                 usedChord = true;
                 CopyTp();
             }
+            if (pressed && Input.GetKeyDown(KeyCode.P))
+            {
+                usedChord = true;
+                DebugFeature.Page = DebugFeature.Page == DebugPage.Pipelines ? DebugPage.Main : DebugPage.Pipelines;
+                DebugFeature.Visible = true;
+                nextRefresh = 0f;
+            }
             // Toggle on release, so F3+C does not flip the screen (like Minecraft).
             if (!pressed && wasPressed && !usedChord) DebugFeature.Visible = !DebugFeature.Visible;
             wasPressed = pressed;
@@ -79,6 +86,13 @@ namespace ModdingToolkit
             var sections = DebugFeature.SnapshotSections();
 
             var lines = DebugInfo.HeaderLines();
+            if (DebugFeature.Page == DebugPage.Pipelines)
+            {
+                lines.AddRange(PipelinePage.Lines());
+                slots.Clear();
+                Set(header, lines);
+                return;
+            }
             foreach (var s in sections)
             {
                 if (s.Lines == null) continue;
@@ -144,7 +158,7 @@ namespace ModdingToolkit
                 }
                 GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(Screen.width / 1920f, Screen.height / 1080f, 1f));
                 var first = slots.Count > 0 ? ViewRect(slots[0], 0, slots.Count) : new Rect(0, 0, 1920, 1080);
-                DrawBlock(header, new Rect(first.x + 4, first.y + 4, first.width * 0.5f, first.height - 8), false);
+                DrawBlock(header, new Rect(first.x + 4, first.y + 4, first.width * (DebugFeature.Page == DebugPage.Pipelines ? 1f : 0.5f) - 8, first.height - 8), false);
                 for (int i = 0; i < slots.Count; i++)
                 {
                     var r = ViewRect(slots[i], i, slots.Count);

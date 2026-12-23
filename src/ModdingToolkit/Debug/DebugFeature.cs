@@ -7,6 +7,8 @@ using UnityEngine;
 
 namespace ModdingToolkit
 {
+    internal enum DebugPage { Main, Pipelines }
+
     /// <summary>The debug screen (F3). The drawing and hotkeys live in <see cref="DebugBehaviour"/>; this holds the switch and the mod sections.</summary>
     internal static class DebugFeature
     {
@@ -22,6 +24,7 @@ namespace ModdingToolkit
         private static readonly List<Section> Sections = new List<Section>();
         internal static ConfigEntry<KeyboardShortcut> Toggle;
         internal static bool Visible { get; set; }
+        internal static DebugPage Page { get; set; }
 
         internal static void Init(ModdingToolkitPlugin plugin)
         {

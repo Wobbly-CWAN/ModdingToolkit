@@ -56,6 +56,7 @@ namespace ModdingToolkit
             {
                 BeginUnload();
                 ModScope.EndAllForUnload();   // also the scopes begun during a loading screen, when there was no world to end
+                EndClaims();
                 MapFeature.EndAllForUnload(); MapEntries.EndAllForUnload();
             }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] quit handling failed: " + e); }
@@ -64,6 +65,13 @@ namespace ModdingToolkit
                 try { WorldFeature.QuitFlush(); }
                 catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] writing world values at quit failed: " + e); }
             }
+        }
+
+        // After the mods' Unloading handlers and scopes: claims tied to a scope have closed through it by now.
+        private static void EndClaims()
+        {
+            try { PhysicsFeature.EndAllForUnload(); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[physics] unload: " + e); }
         }
 
         /// <summary>Marks a dispatch of Loaded or ActiveHereChanged; an unload asked for inside it runs when the outermost ends.</summary>
@@ -116,6 +124,7 @@ namespace ModdingToolkit
                 LoadCount++;
                 Raise(UnloadingHandlers, was, "ModWorld.Unloading");
                 ModScope.EndAllForUnload();
+                EndClaims();
                 MapFeature.EndAllForUnload(); MapEntries.EndAllForUnload();
                 ModWorldStore.UnloadAll();
             }

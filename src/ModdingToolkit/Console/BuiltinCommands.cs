@@ -19,6 +19,7 @@ namespace ModdingToolkit
             ConsoleFeature.AddWords(p, "cheats", "cheats shows whether cheats are on in this world and what you may do; cheats on, cheats confirm and cheats off switch them (the host's player 1).", CheatsSwitch.Command, forwardable: true);
             MoneyCommand.Register(p);
             GameFixes.RegisterCommand(p);
+            PipelinePage.RegisterCommand(p);
             BindsFeature.Register(p);
         }
 
