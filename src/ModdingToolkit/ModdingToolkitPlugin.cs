@@ -105,6 +105,7 @@ namespace ModdingToolkit
             KeyboardHold.Tick();
             NotifyFeature.Tick();
             FlyCameraFeature.Tick();
+            RespawnFeature.Tick();
             HintsFeature.Tick();
             SteamWait.Tick();
             bool label = showModdedLabel != null && showModdedLabel.Value;

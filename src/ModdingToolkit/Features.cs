@@ -37,6 +37,7 @@ namespace ModdingToolkit
             Start("world stores", () => ModWorldStore.Init(plugin));
             Start("world objects", () => WorldObjectsFeature.Init(plugin));
             Start("fly camera", () => FlyCameraFeature.Init(plugin));
+            Start("respawn places", () => RespawnFeature.Init(plugin));
             Start("hint bar", () => HintsFeature.Init());
         }
 
