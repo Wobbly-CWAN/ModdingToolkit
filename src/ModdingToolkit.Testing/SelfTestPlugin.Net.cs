@@ -675,10 +675,11 @@ namespace ModdingToolkit.Testing
             BindEos();
         }
 
-        private static void BecomeGuest(SelfTestPlugin t)
+        private static void BecomeGuest(SelfTestPlugin t, SelfTestPlugin driver)
         {
             t._guest = true;
             if (!_guests.Contains(t)) _guests.Add(t);
+            if (!driver.NetMode) L.LogInfo($"{Prefix}{t.GetType().Name} is a guest of {driver.GetType().Name}; only the driver's sections run unless it calls them");
         }
 
         /// <summary>The driver first, then the guests in NetOrder, then the rest in load order.</summary>

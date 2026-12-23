@@ -88,8 +88,8 @@ namespace ModdingToolkit.Testing
                 // Several self-tests in one game: the one with Auto on drives, the others (Auto off) are guests. In network mode
                 // it runs their network cases; offline it can run a guest's sections itself. Two with Auto on, or none: only
                 // the first one runs.
-                if (_current.Auto.Value && !Auto.Value) { BecomeGuest(this); return; }
-                if (Auto.Value && !_current.Auto.Value) BecomeGuest(_current);
+                if (_current.Auto.Value && !Auto.Value) { BecomeGuest(this, _current); return; }
+                if (Auto.Value && !_current.Auto.Value) BecomeGuest(_current, this);
                 else
                 {
                     _refused = true;
