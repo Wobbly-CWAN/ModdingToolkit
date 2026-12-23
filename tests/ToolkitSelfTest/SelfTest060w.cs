@@ -59,7 +59,7 @@ namespace ToolkitSelfTest
             var s = ModWorldStore.For(this, name, Wo6Verdict);
             if (!s.IsLoaded) { Check("worldobjects store: loaded before the world reload", false); yield break; }
             string file = Wo6Path(s, "FilePath"), backups = Wo6Path(s, "BackupDir");
-            if (!File.Exists(Wo6Info(file))) { Skip("worldobjects store: over a world reload", "no local SlotInfo.sav (Game Pass before gpsaves)"); yield break; }
+            if (!File.Exists(Wo6Info(file))) { Check("worldobjects store: over a world reload", false, "no local SlotInfo.sav"); yield break; }
             bool saved = false;
             // Unloading fires again when the menu is left for the island; by then the store is rightly unloaded.
             Action<WorldKind> leaving = k => { if (k == WorldKind.Island) saved = s.Save("GOOD world"); };
@@ -453,7 +453,7 @@ namespace ToolkitSelfTest
             if (!s.IsLoaded) yield break;
             string file = Wo6Path(s, "FilePath"), temp = Wo6Path(s, "TempPath"), backups = Wo6Path(s, "BackupDir");
             string info = Wo6Info(file);
-            if (!File.Exists(info)) { Skip("worldobjects store: every case", "no local SlotInfo.sav (Game Pass before gpsaves)"); yield break; }
+            if (!File.Exists(info)) { Check("worldobjects store: every case", false, "no local SlotInfo.sav"); yield break; }
             try
             {
                 bool refusedCheck = false;
