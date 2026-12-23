@@ -80,6 +80,8 @@ namespace ModdingToolkit
         internal static void Init(ModdingToolkitPlugin plugin)
         {
             toolkit = plugin;
+            // Before the check below: with the feature off, Respawn still owes every caller its answer.
+            plugin.StartCoroutine(Pump());
             group = ModPatches.Group(plugin, "world objects", g =>
             {
                 g.Patch(g.Method(typeof(WorldDynamicObject), "NetworkPost", typeof(HawkNetworkObject)),
@@ -90,7 +92,6 @@ namespace ModdingToolkit
             if (!group.Active) return;
             SceneManager.sceneLoaded += GameDelegate.Keep<UnityAction<Scene, LoadSceneMode>>((Action<Scene, LoadSceneMode>)OnSceneLoaded);
             ModWorld.Unloading += OnWorldUnloading;
-            plugin.StartCoroutine(Pump());
         }
 
         // ------------------------------------------------------------------ what's tracked
@@ -234,6 +235,7 @@ namespace ModdingToolkit
                 yield return null;
                 try
                 {
+                    if (!Active) { TellFailed(); continue; }
                     Drain();
                     TellFailed();
                     for (int i = Spawns.Count - 1; i >= 0; i--)
