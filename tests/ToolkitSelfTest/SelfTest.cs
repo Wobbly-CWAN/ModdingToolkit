@@ -155,6 +155,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.5.0 patchcheck", PatchCheckChecks050(), 30f);
             yield return Guard("0.5.0 keep", KeepChecks050(), 10f);
             yield return Guard("0.4.9 deleted world", DeleteHookChecks050(), 30f);
+            yield return Guard("0.4.10 parser", ParserChecks0410(), 300f);
             yield return Guard("0.4.9 direct IP", DirectIpChecks049(), 600f);   // last on the menu: it hosts a world and leaves it
             yield return Guard("0.5.0 net proxy", NetProxyChecks050(), 1200f);   // with the proxy on: three hosted worlds and an offline one
         }
@@ -200,6 +201,10 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.8 ModRpc, a game handler", RpcGameChecks048(), 60f);
             yield return Guard("0.4.9 cheats switch, permissions and money", CheatsChecks049(), 900f);
             yield return Guard("0.4.9 money, split-screen", CheatsSplitChecks049(), 300f);
+            yield return Guard("0.4.10 commands", CommandChecks0410(), 300f);
+            yield return Guard("0.4.10 money", MoneyChecks0410(), 300f);
+            yield return Guard("0.4.10 binds", BindChecks0410(), 300f);
+            yield return Guard("0.4.10 leaving and banners", LeavingChecks0410(), 300f);
             yield return Guard("0.4.5 game exceptions keep their trace", TraceChecks045());
             yield return Guard("0.4.5 on-screen text", NotifyChecks045(), 240f);
             yield return Guard("0.4.5 on-screen text, split-screen", NotifySplitChecks045(), 240f);

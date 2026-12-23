@@ -59,6 +59,7 @@ namespace ModdingToolkit
         private const float UploadDelay = 1f;
         private static readonly Dictionary<int, KeyValuePair<float, ModPlayer>> UploadDue = new Dictionary<int, KeyValuePair<float, ModPlayer>>();   // by LocalPlayerId
         private static bool uploadWarned;
+        internal static int UploadsSent;
 
         internal static void Tick()
         {
@@ -73,6 +74,7 @@ namespace ModdingToolkit
                 try
                 {
                     GameReupload(p.GameController);
+                    UploadsSent++;
                     Log("sent " + p.Name + "'s save to the host");
                 }
                 catch (Exception e)

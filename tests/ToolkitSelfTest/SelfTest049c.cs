@@ -333,6 +333,7 @@ namespace ToolkitSelfTest
                 var o = Cmd049("money +100");
                 Check("money: in Space, +100 changes the Space balance and says so", me.Money == before + 100 && o.Contains("Space money"), $"{before} -> {me.Money}; {o}");
                 me.SetMoney(this, before);
+                SpaceMoney0410();
             }
             yield return TripAndWait049(me, WorldKind.Island);
         }
