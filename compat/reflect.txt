@@ -141,3 +141,9 @@ Game|LocalPlayerMessage|field|localPlayerid|
 Game|LocalPlayerMessage|field|playerControllerid|
 Game|LocalPlayerMessage|field|displayName|
 Game|LocalPlayerManager|method|ServerRequestLocalPlayerDropout|System.ArraySegment`1<System.Byte>,HawkNetworking.HawkConnection
+#
+# Fixes/VehicleCameraFix.cs: GameField<CameraFocusVehicle, T>(name)
+Game|CameraFocusVehicle|field|previousPosition|
+Game|CameraFocusVehicle|field|timeSinceMoved|
+Game|CameraFocusVehicle|field|timeSinceMouseDeltaMoved|
+Game|CameraFocusVehicle|field|transformSync|

@@ -288,6 +288,21 @@ public class MyMod : ToolkitMod
 - **Trips between worlds:** `ModWorld.Travel(player, WorldKind.Space)` starts the game's own trip, as the NPC by the rocket does: the job prompt first if needed, the player's Yes/No, everyone's vote, the cutscene, a save. It returns a `ModTravelResult` (`Started`, `RequirementsNotMet` with the game's own reason shown, `QuitJobFirst`, `WaitForEveryone`, `PromptOpen` when the player already has one of the game's prompts open, such as another player's travel vote, `NotNow`, `NoRoute`, `NotLocal`, `NotAvailable` before game 1.0, `Failed`). Unmet requirements are checked before the job prompt, so nobody quits a job for a trip they can't take. `ModWorld.CanTravel(player, to)` says whether such a trip exists here, with no side effects. It never loads a world directly: that would skip the vote and disconnect clients without astronaut training.
 - **Per-world values the setting doesn't accept**, read from the world's file or received from the host (a hand edit, or a value written by another version of the mod), load as the default. They're never clamped, since a clamped value can mean the opposite (0 is "no limit" for some settings). The file keeps what it had. Values set by code are still clamped.
 
+## Physics claims
+
+`ModPhysics.Claim(this, body, "tornado")` (or a `ModPlayer`) says "I'm holding this". `IsClaimed` answers for any mod, so a vehicle camera or a balance helper can leave a held body alone. Claims are counted: dispose each one. A claim also ends when the body is destroyed, the world unloads, or (player claims) the player leaves or respawns; `Claimed` and `Released` tell. Claims are known on this PC only: a claim made on the host isn't seen on a guest.
+
+Letting go of a vehicle, in one `FixedUpdate`: switch the game's state back first (`vehicle.SetVehicleEnabled(true)`), then `claim.Dispose()`; `Released` runs inside `Dispose`, so a reader starts from the state the game has just set. Through a scope, register the re-enable after the dispose, because scope actions run newest first:
+
+```csharp
+storm.OnEnd(held.Claim.Dispose);
+storm.OnEnd(() => vehicle.SetVehicleEnabled(true));   // runs first
+```
+
+## Game fixes
+
+The toolkit fixes one thing in the game itself: at high frame rates the vehicle camera stops following, because the game counts a vehicle as standing when it moves less than 0.1 m in one frame. The fix decides from the speed instead (standing under 6 m/s, reversing as before). It's on by default, has its own setting on the toolkit's page and the `fixes` console command, and switches itself off, saying so in the log and on that row, when a game update changes the camera code.
+
 ## Cameras, graphics and time
 
 For graphics mods and anything that changes how the world looks per player (fog, sky, tints, shakes). Split-screen is the hard part: up to four cameras, each with its own fog, ambient light and post-processing, and the game rewrites some of that for every camera, every frame.

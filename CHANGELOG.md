@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+Additions, and one change to the game itself. No released member changed or was removed. From 0.5.0, until 1.0,
+released members may change in an organized way: each change is listed here with what to use instead.
+
+- **Fixed (the game): the vehicle camera at high frame rates.** The game decides a vehicle is standing when it moves less
+  than 0.1 m in one frame, so at 144 fps a car under about 32 mph counted as standing and the camera stopped following it.
+  The toolkit now decides from the speed (smoothed over 0.1 s, standing under 6 m/s, reversing as before), on Steam and
+  Game Pass, for the game's camera and for mods that read its timer. Below 6 m/s (13 mph) the camera waits as when
+  standing, at every frame rate. Setting: Mods > Modding Toolkit > "Fix the vehicle
+  camera at high frame rates" (on). If a game update changes the camera code, the fix switches itself off and says so in
+  the log and on that row.
+- **Added: `ModPhysics.Claim`** (a Rigidbody or a `ModPlayer`), `IsClaimed`, and the `Claimed` and `Released` events, with
+  `ModClaim` and `ModClaimEvent`: "I'm holding this", counted, so other mods can leave a held body alone. Claims are known on
+  this PC only. Letting go of a vehicle: switch it back on first, then dispose the claim.
+- **Added: the debug screen's Pipelines page** (hold F3, press P) and the `pipeline` console command: open claims, the push
+  meter (what changed a body's motion that nobody explained), the game fixes, and other mods' Harmony patches on the methods
+  the toolkit's pipelines use (one log line each). `pipeline meter on` logs the meter once a second.
+- **Added:** the `fixes` console command (`fixes`, `fixes vehiclecamera on|off`).
+- **ModdingToolkit.Testing:** `KitProbe` reads the game fixes, the push meter and the Pipelines page.
+
 ## 0.4.10 (2026-12-24)
 
 Additions, and two changes noted below.
