@@ -24,7 +24,7 @@
          real DLLs (StrictGameDir). Net/Mono/CwanNetworkManager.Mono.cs switches on this; at run time the game sees a public
          override of a protected method, which the runtime allows (an override may widen access, ECMA-335 II.10.3.3). -->
     <DefineConstants Condition="'$(StrictGameDir)' != ''">$(DefineConstants);GAME_STRICT</DefineConstants>
-    <!-- Throwaway test builds only (never packed): -p:SaveGateFault=APPLY or REGISTER makes that step of Awake throw. -->
+    <!-- Throwaway test builds only (never packed): -p:SaveGateFault=APPLY, REGISTER (inside Injected.Register, net6.0) or EARLY (top of the rest of Awake) makes that step throw. -->
     <DefineConstants Condition="'$(SaveGateFault)' != ''">$(DefineConstants);SAVEGATE_FAULT_$(SaveGateFault)</DefineConstants>
 
     <!-- NuGet package -->

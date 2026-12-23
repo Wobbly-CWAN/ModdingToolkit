@@ -81,8 +81,8 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void StartRest()
         {
-#if SAVEGATE_FAULT_REGISTER
-            throw new InvalidOperationException("SaveGate fault build: register");
+#if SAVEGATE_FAULT_EARLY
+            throw new InvalidOperationException("SaveGate fault build: early");
 #else
             // Game Pass: the toolkit's own components, before any is added; nothing on Steam. A failure costs only them.
             try { Injected.Register(); }

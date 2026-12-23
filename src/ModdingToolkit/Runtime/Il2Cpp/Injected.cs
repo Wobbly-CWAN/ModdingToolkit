@@ -54,6 +54,9 @@ namespace ModdingToolkit
 
         internal static void Register()
         {
+#if SAVEGATE_FAULT_REGISTER
+            throw new InvalidOperationException("SaveGate fault build: register");
+#else
             if (done) return;
             done = true;
             Reg<ButtonRowFit>();
@@ -69,6 +72,7 @@ namespace ModdingToolkit
             Reg<ModsWindowView>();
             Reg<NotifyInputBehaviour>();
             Reg<NotifyView>();
+#endif
         }
 
         // One type at a time: a type that fails is logged, and its feature reports itself off when it can't add the component.
