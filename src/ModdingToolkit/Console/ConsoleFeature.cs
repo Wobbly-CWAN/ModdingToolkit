@@ -91,6 +91,7 @@ namespace ModdingToolkit
             p.gameObject.AddComponent<ConsoleBehaviour>();
             mainThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
             BuiltinCommands.Register(p);   // queued like any mod's command, registered in OnToolkitStart
+            BindsFeature.Init(p);
             try { prefixRouted = ConsoleGame.RouteExecute(ModdingToolkitPlugin.PluginGuid + ".console"); }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("Console: lines sent straight to the console library keep its own parser: " + e.GetType().Name + ": " + e.Message); }
         }
@@ -769,6 +770,9 @@ namespace ModdingToolkit
             }
         }
 
+        /// <summary>True while a sink is given a line the console library has logged itself.</summary>
+        internal static bool Relaying { get; private set; }
+
         private sealed class SinkCapture
         {
             private readonly Action<string, bool> sink;
@@ -781,8 +785,9 @@ namespace ModdingToolkit
                 bool error = type != LogType.Log && type != LogType.Warning;
                 if (type == LogType.Warning && message.StartsWith("ERROR: ", StringComparison.Ordinal)) { error = true; message = message.Substring(7); }
                 inside = true;   // a sink that logs doesn't feed itself
+                Relaying = true;
                 try { Say(sink, message, error); }
-                finally { inside = false; }
+                finally { inside = false; Relaying = false; }
             }
         }
 
