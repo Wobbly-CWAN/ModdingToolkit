@@ -151,6 +151,7 @@ namespace TwoPcTest
             Check("commands: cheats are on", ModCheats.On, said.Text);
             var client = RemoteFirst;
             var me = Me;
+            Check("commands: both PCs have their test names", me?.Name == HostName && client?.Name == ClientName, $"{me?.Name}, {client?.Name}");
 
             yield return Step("cmd-catalog", ht ? "ht" : "");
             _echo = default;
@@ -287,7 +288,7 @@ namespace TwoPcTest
             yield return Until(() => _rans.Count > mark, 8f);
             yield return Wait(0.5f);
             ran = _rans.Skip(mark).Where(e => e.Command == "money").ToList();
-            Check("gifts c: accepted, one Ran, Ran", ran.Count == 1 && ran[0].Result == ModCommandResult.Ran && (!_testMoney || feed.Text.Contains("Accepted")),
+            Check("gifts c: accepted, one Ran, Ran", ran.Count == 1 && ran[0].Result == ModCommandResult.Ran && (_testMoney ? feed.Text.Contains("Accepted") : feed.Text.Contains(c + " accepted: ")),
                 string.Join(", ", ran.Select(e => e.Result + " '" + e.Reason + "'").ToArray()) + " | " + feed.Text);
             yield return ClientHasMoney(start + 100);
 
@@ -297,6 +298,7 @@ namespace TwoPcTest
             yield return HostLine($"money {c} +10", r);
             CheckRan("gifts d: a marked player gets it at once", r);
             if (_testMoney) Check("gifts d: outcome Applied", r.Said.Text.Contains("Applied"), r.Said.Text);
+            else Check("gifts d: HostTools says it gave", r.Said.Text.Contains("Gave " + c + " 10"), r.Said.Text);
             yield return Step("cmd-noprompt");
             yield return ClientHasMoney(start + 110);
 
@@ -307,6 +309,7 @@ namespace TwoPcTest
             yield return HostLine($"money {c} -30", r);
             CheckRan("gifts e: a take needs no answer", r);
             if (_testMoney) Check("gifts e: the take is exact", r.Said.Text.Contains($"{mine.Value} -> {mine.Value - 30}") && !r.Said.Text.Contains("estimated"), r.Said.Text);
+            else Check("gifts e: HostTools says it took", r.Said.Text.Contains("Took 30 from " + c), r.Said.Text);
             yield return Step("cmd-noprompt");
             yield return ClientHasMoney(mine.Value - 30);
             yield return Step("cmd-marked", "1");
@@ -327,6 +330,7 @@ namespace TwoPcTest
             yield return HostLine($"money {c} -20", r);
             CheckRan("gifts f: a take works without the toolkit", r);
             if (_testMoney) Check("gifts f: Done, Estimated", r.Said.Text.Contains("Done") && r.Said.Text.Contains("(estimated)"), r.Said.Text);
+            else Check("gifts f: HostTools says estimated", r.Said.Text.Contains("(estimated: " + c + " has no ModdingToolkit)"), r.Said.Text);
             KitProbe.MoneyForceGamePath(false);
             yield return ClientHasMoney(start - 20);
 
@@ -418,8 +422,11 @@ namespace TwoPcTest
             yield return Wait(0.5f);
             Check("guest: a forwarded line typed for p2 runs as the guest", _rans.Any(e => e.Command == "tpc.echo" && e.Player == guest),
                 string.Join(", ", _rans.Select(e => e.Command + " " + e.Player).ToArray()));
+            var seen = new List<ModDisconnecting>(); Action<ModDisconnecting> h = seen.Add; Net.Disconnecting += h;
             var d = guest.Disconnect(this, null, onlyThisPlayer: true);
             Check("guest: Disconnect on the guest alone is Done", d == ModDisconnectResult.Done, $"{d}");
+            Check("guest: Disconnecting once, only this player, by the test", seen.Count == 1 && seen[0].Player == guest && seen[0].OnlyThisPlayer && seen[0].Mod == (object)this && seen[0].Message == null, $"{seen.Count}");
+            Net.Disconnecting -= h;
             yield return Until(() => Net.Players.Count == 2, 3f);
             Check("guest: the guest is gone, the client's first player stays", Net.Players.Count == 2 && RemoteFirst != null, $"players {Net.Players.Count}");
             yield return Step("cmd-guest-gone");
@@ -456,6 +463,7 @@ namespace TwoPcTest
             yield return Wait(1f);
 
             var kickName = client.Name;
+            var seen = new List<ModDisconnecting>(); Action<ModDisconnecting> h = seen.Add; Net.Disconnecting += h;
             if (HostToolsLoaded) ModConsole.Execute(this, me, "kick " + kickName + " \"tpc reason\" --say \"tpc bye\"", gift.Add);
             else
             {
@@ -465,6 +473,8 @@ namespace TwoPcTest
             yield return Wait(0.5f);
             var again = client.Disconnect(this);
             Check("leaving: a second Disconnect is AlreadyLeaving", again == ModDisconnectResult.AlreadyLeaving, $"{again}");
+            Check("leaving: Disconnecting once for the client, whole PC, with the message", seen.Count == 1 && seen[0].Player.NetworkId == client.NetworkId && !seen[0].OnlyThisPlayer && seen[0].Message == "tpc bye" && seen[0].Mod.Info.Metadata.GUID == (HostToolsLoaded ? HostTools : ((BepInEx.BaseUnityPlugin)this).Info.Metadata.GUID), $"{seen.Count}");
+            Net.Disconnecting -= h;
             yield return Until(() => Net.Players.Count == 1, 20f);
             Check("leaving: the host is alone again: one player, no peers", Net.Players.Count == 1 && Net.Peers.Count == 0, $"players {Net.Players.Count}, peers {Net.Peers.Count}");
             yield return Wait(1f);

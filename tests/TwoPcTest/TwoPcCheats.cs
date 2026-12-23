@@ -204,7 +204,7 @@ namespace TwoPcTest
             var me = Me;
             Check($"old host: the host's toolkit is {toolkit}", Net.HostToolkit == toolkit, $"{Net.HostToolkit}, channel {cmd.HostHasChannel}");
             // A 0.4.9 host has console cheats but takes no forwarded lines.
-            if (toolkit == PeerState.Present && cmd.HostHasChannel == PeerState.Present) { yield return OldRunHost(); yield break; }
+            if (toolkit == PeerState.Present && cmd.HostHasChannel == PeerState.Present) { yield return OldRunHost(me); yield break; }
             if (me == null || !me.Money.HasValue) { Check("old host: own money can be read", false); yield break; }
             var can = ModPermissions.Can(me, MoneyCap);
             Check("old host: money is No and says why", can.State == ModPermissionState.No && can.Reason.Contains(reason), can.ToString());
@@ -215,10 +215,13 @@ namespace TwoPcTest
             Check("old host: cheats says why", text.Contains(reason), text);
         }
 
-        private IEnumerator OldRunHost()
+        private IEnumerator OldRunHost(ModPlayer me)
         {
             const string Old = "The host's ModdingToolkit is too old to run commands from here (it needs 0.4.10).";
             yield return Wait(5f);
+            yield return WaitFor(() => ModPermissions.Can(me, MoneyCap).State != ModPermissionState.Unknown, 15f);
+            var can = ModPermissions.Can(me, MoneyCap);
+            Check("old host: a 0.4.9 host's answer arrives (money is Yes or No, not Unknown)", can.State != ModPermissionState.Unknown, can.ToString());
             Check("old host: the host sends no command catalog", !KitProbe.CatalogKnown());
             var host = Net.Players.FirstOrDefault(p => !p.IsLocal);
             foreach (var line in new[] { "cheats on", "money " + host?.Name + " 5" })
