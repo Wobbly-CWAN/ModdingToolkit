@@ -55,12 +55,14 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void TellSavesUnsafe(string reason)
         {
+            // The box gets one line; the log keeps the whole exception.
+            string brief = reason == null ? "" : reason.Split('\n')[0].Trim();
             if (LocalSaves.Required)
             {
                 Logger.LogFatal("Game Pass: modded saves could not be kept apart from the Xbox cloud saves. Quitting before the game loads any save. " + reason);
                 LocalSaves.Tell("Your mods can't keep their worlds apart from your Xbox cloud worlds on this version of Wobbly Life, so the game will close now. Your Xbox worlds haven't been touched.\n\n"
                     + "This usually happens after a game update. Update your mods, or remove them (in CWAN: Unmod) to play without mods.\n\n"
-                    + "Details: " + reason + " (full log: BepInEx\\LogOutput.log)");
+                    + "Details: " + brief + " (full log: BepInEx\\LogOutput.log)");
             }
             else Logger.LogFatal("This is a CWAN modded copy, but its saves could not be kept separate. Quitting before the game loads any save. " + reason);
         }
@@ -69,7 +71,12 @@ namespace ModdingToolkit
         private static void Quit() => Application.Quit();
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void Kill() => System.Diagnostics.Process.GetCurrentProcess().Kill();
+        private static void Kill()
+        {
+            try { System.Diagnostics.Process.GetCurrentProcess().Kill(); }
+            catch (Exception) { }
+            Environment.FailFast("ModdingToolkit: saves could not be kept apart and the game could not quit");
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void StartRest()
@@ -77,7 +84,9 @@ namespace ModdingToolkit
 #if SAVEGATE_FAULT_REGISTER
             throw new InvalidOperationException("SaveGate fault build: register");
 #else
-            Injected.Register();   // Game Pass: the toolkit's own components, before any is added; nothing on Steam
+            // Game Pass: the toolkit's own components, before any is added; nothing on Steam. A failure costs only them.
+            try { Injected.Register(); }
+            catch (Exception e) { Logger.LogError("Could not register the toolkit's components: " + e); }
             NetFeature.MarkMainThread();
             try
             {
