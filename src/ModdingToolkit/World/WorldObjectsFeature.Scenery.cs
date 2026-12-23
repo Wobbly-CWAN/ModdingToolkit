@@ -332,6 +332,8 @@ namespace ModdingToolkit
         }
 
         /// <summary>One stage per frame, one job at a time: several squares at once would stack the hitches.</summary>
+        private const double ScanSliceMs = 6;
+
         private static IEnumerator RunCuts()
         {
             while (Jobs.Count > 0)
@@ -369,11 +371,16 @@ namespace ModdingToolkit
             foreach (var root in SceneManager.GetSceneByName(scene).GetRootGameObjects())
                 foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
                 {
-                    var f = r.GetComponent<MeshFilter>();
-                    var mesh = f == null ? null : f.sharedMesh;
-                    if (mesh != null && mesh.name == name && mesh.subMeshCount == 1) found.Add(r);
+                    if (IsNamed(r, name)) found.Add(r);
                 }
             return found;
+        }
+
+        private static bool IsNamed(MeshRenderer r, string name)
+        {
+            var f = r.GetComponent<MeshFilter>();
+            var mesh = f == null ? null : f.sharedMesh;
+            return mesh != null && mesh.name == name && mesh.subMeshCount == 1;
         }
 
         private static Mesh MeshOf(Renderer r) => r.GetComponent<MeshFilter>().sharedMesh;
@@ -453,11 +460,32 @@ namespace ModdingToolkit
         {
             var watch = Stopwatch.StartNew();
             var feet = job.Trees.Select(t => t.Origin.Position + Vector3.up).ToList();
+            // Over as many frames as it takes: in one it took 145 ms on Game Pass in a square full of objects.
+            var meshes = new List<MeshRenderer>();
+            var left = new Stack<Transform>(SceneManager.GetSceneByName(job.Scene).GetRootGameObjects().Select(g => g.transform).Reverse());
+            int frames = 1;
+            double longest = 0, total = 0;
+            while (left.Count > 0)
+            {
+                var at = left.Pop();
+                if (at == null) continue;
+                for (int i = at.childCount - 1; i >= 0; i--) left.Push(at.GetChild(i));
+                var renderer = at.GetComponent<MeshRenderer>();
+                if (renderer != null && IsNamed(renderer, PropsName) && MeshOf(renderer).GetIndexCount(0) / 3 >= SmallTree
+                    && feet.Any(f => renderer.bounds.Contains(f))) meshes.Add(renderer);
+                double slice = watch.Elapsed.TotalMilliseconds;
+                if (slice < ScanSliceMs || left.Count == 0) continue;
+                longest = Math.Max(longest, slice);
+                total += slice;
+                frames++;
+                yield return null;
+                watch.Restart();
+            }
             // Fewest triangles first: the right one at once in every square.
-            var candidates = Meshes(job.Scene, PropsName)
-                .Where(r => MeshOf(r).GetIndexCount(0) / 3 >= SmallTree && feet.Any(f => r.bounds.Contains(f)))
-                .OrderBy(r => MeshOf(r).GetIndexCount(0)).ToList();
-            Timed(job, "candidates", watch);
+            var candidates = meshes.Where(r => r != null).OrderBy(r => MeshOf(r).GetIndexCount(0)).ToList();
+            double last = watch.Elapsed.TotalMilliseconds;
+            ModdingToolkitPlugin.LogSource?.LogInfo(
+                $"{TreeLog}{job.Scene}: candidates {Math.Max(longest, last):F1} ms (the longest of {frames} frame(s), {total + last:F1} ms in all)");
 
             var found = new Dictionary<TreeRecord, int[]>();
             var from = new Dictionary<TreeRecord, int>();
