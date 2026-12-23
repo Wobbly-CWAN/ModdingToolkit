@@ -4,22 +4,22 @@
 
 Additions, and two changes noted below.
 
-- **Added:** console commands that run on the host. `ModConsole.Add(mod, ModCommand)` with `ModCommand` (`Name`, `Help`, `NeedsCheats`, `Audience`, `Runs`, `Capability`, `Cooldown`) and `ModCommandRuns`. A client types an `OnHost` command and it runs on the host as that player, with the host's permissions; `help` on a client lists them with "(on the host)". The host's toolkit must be 0.4.10 or newer.
-- **Added:** `ModConsole.AddOthers` (the form of `money` aimed at another player; HostTools owns it), `ModConsole.Execute` and `ModConsole.Ran` with `ModCommandRan` and `ModCommandResult`.
-- **Added:** `ConsoleCall.Line`, `Words`, `Targets`, `From`, `Confirmed`, `ForwardToHost`, `Require` (with or without targets) and `AskConfirm`.
-- **Added:** `ModPermissions.Declare` and `Refresh`.
-- **Added:** `ModPlayer.ExchangeMoney` with `ModMoneyOutcome`, and `ModMoneyResult.Outcome`, `Estimated` and `Reason`. Gifts to another PC's player wait for her accept; taking money needs no answer.
-- **Added:** `ModPlayer.Disconnect` with `ModDisconnectResult` (Mono hosts only), `ModNotify.Banner` and `BannerToAll`, and `ModRpc.NumberOf`.
-- **Added:** quoted words in console lines, and the `bind`, `unbind` and `binds` commands.
-- **Changed:** `ModPlayer.Money` in Space reads the real balance while another mod changes the value shown.
-- **Changed:** lines sent through `DebugLogConsole.ExecuteCommand` to the toolkit's own commands use the toolkit's parser and forwarding.
-- **Note:** HostTools owns the forms of commands aimed at other players.
-- A player's own money change on an online client reaches the host's save a second later.
 - **`ModWorldStore`:** a safe text file per world, in the save slot's `Mods/` folder. Writes go through a temp file that's read back and checked, failed writes are retried, the last backups are kept, and a damaged or missing file is recovered from the newest good one. The mod judges its own text (`ModWorldStoreVerdict`); `State` says what happened. The file name starts with the mod's GUID, and `Save` works in a `ModWorld.Unloading` handler.
 - **`ModWorldObjects`:** the world's own loose objects. A mod names prefabs with `Track`; each object then has an origin (where its scene's file puts it) that's the same after every reload. `Fix`, `Loosen`, `Delete`, `Respawn`, and `Near` for what a player is facing. Works on the machine that owns the world.
 - The Mods menu on a client says when the host has no ModdingToolkit.
 - **ModdingToolkit.Testing:** the self-test waits for the game's save list before the main-menu checks (Steam started after the game).
 - **ModdingToolkit.Testing:** several self-tests can share an offline run too: the one with `Auto` on drives and the others are its guests, whose sections run only if the driver calls them. A log line says so.
+- **Added:** console commands that run on the host. `ModConsole.Add(mod, ModCommand)` with `ModCommand` (`Name`, `Help`, `NeedsCheats`, `Audience`, `Runs`, `Capability`, `Cooldown`) and `ModCommandRuns`. A client types an `OnHost` command and it runs on the host as that player, with the host's permissions; `help` on a client lists them with "(on the host)". The host's toolkit must be 0.4.10 or newer.
+- **Added:** `ModConsole.AddOthers` (the form of `money` aimed at another player; HostTools owns it), `ModConsole.Execute` and `ModConsole.Ran` with `ModCommandRan` and `ModCommandResult`.
+- **Added:** `ConsoleCall.Line`, `Words`, `Targets`, `From`, `Confirmed`, `ForwardToHost`, `Require` (with or without targets), `AskConfirm` and `Refuse`.
+- **Added:** `ModPermissions.Declare` and `Refresh`.
+- **Added:** `ModPlayer.ExchangeMoney` with `ModMoneyOutcome`, and `ModMoneyResult.Outcome`, `Estimated` and `Reason`. Gifts to another PC's player wait for her accept; taking money needs no answer.
+- **Added:** `ModPlayer.Disconnect` with `ModDisconnectResult` (Mono hosts only), `ModNotify.Banner` and `BannerToAll`, and `ModRpc.NumberOf`, and `Net.Disconnecting` with `ModDisconnecting` (a mod's disconnect, for audits).
+- **Added:** quoted words in console lines, and the `bind`, `unbind` and `binds` commands.
+- **Changed:** `ModPlayer.Money` in Space reads the real balance while another mod changes the value shown.
+- **Changed:** lines sent through `DebugLogConsole.ExecuteCommand` to the toolkit's own commands use the toolkit's parser and forwarding.
+- **Note:** HostTools owns the forms of commands aimed at other players.
+- A player's own money change on an online client reaches the host's save a second later.
 
 ## 0.4.9 (2026-12-23)
 
