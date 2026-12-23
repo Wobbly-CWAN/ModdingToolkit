@@ -51,7 +51,7 @@ namespace ModdingToolkit
         {
             if (player == null || player.GameController == null) return;
             var key = GameRef.Key(player.GameController);
-            if (o == null || !o.IsValid) { World.Remove(key); return; }
+            if (o == null || !o.IsValid || !o.IsReady) { World.Remove(key); return; }   // a tree has no renderer before its cut
             if (World.TryGetValue(key, out var old) && old.Object == o) return;
             var renderers = InteractFeature.FindRenderers(o.GameObject);
             var subMeshes = new int[renderers.Length];

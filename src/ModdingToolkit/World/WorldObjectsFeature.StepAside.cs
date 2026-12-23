@@ -25,14 +25,14 @@ namespace ModdingToolkit
         /// is dead, seated or lying down, or has no free spot, everyone stays. A player lying down is told to get up, so the
         /// next try can work.
         /// </summary>
-        private static List<Moved> StepAside(WorldDynamicObject w, Func<ModPlayer, bool> may)
+        private static List<Moved> StepAside(GameObject piece, Handle handle, Func<ModPlayer, bool> may)
         {
             var moved = new List<Moved>();
             if (may == null) return moved;
             try
             {
                 Physics.SyncTransforms();
-                var own = Solid(w.gameObject);
+                var own = Solid(piece);
                 if (own.Count == 0) return moved;
                 var box = own[0].bounds;
                 foreach (var c in own) box.Encapsulate(c.bounds);
@@ -49,8 +49,8 @@ namespace ModdingToolkit
                     var player = Players.For(character.GetPlayerController());
                     if (player == null || !player.IsLocal || player.IsDead == true || player.IsSeated == true || !may(player)) return moved;
                     var ragdoll = character.GetRagdollController();
-                    if (ragdoll != null && !ragdoll.IsActiveRagdoll()) { ragdoll.Wakeup(true); Stays(w, "lying down"); return moved; }
-                    if (!FreeSpot(character, own, spots, out var spot)) { Stays(w, "no free spot"); return moved; }
+                    if (ragdoll != null && !ragdoll.IsActiveRagdoll()) { ragdoll.Wakeup(true); Stays(piece, "lying down"); return moved; }
+                    if (!FreeSpot(character, own, spots, out var spot)) { Stays(piece, "no free spot"); return moved; }
                     spots.Add(spot);
                 }
                 for (int i = 0; i < inside.Count; i++)
@@ -66,8 +66,8 @@ namespace ModdingToolkit
             return moved;
         }
 
-        private static void Stays(WorldDynamicObject w, string why) =>
-            ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}nobody steps aside for {w.name}: {why}");
+        private static void Stays(GameObject piece, string why) =>
+            ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}nobody steps aside for {piece.name}: {why}");
 
         private static void StepBack(List<Moved> moved)
         {

@@ -29,7 +29,8 @@ namespace ModdingToolkit
         /// <summary>One object's record; <see cref="Object"/> is what mods see.</summary>
         internal sealed class Handle
         {
-            internal WorldDynamicObject Wdo;
+            internal WorldDynamicObject Wdo;   // null for a tree
+            internal TreeRecord Tree;
             internal ModWorldOrigin Origin;
             internal ModWorldObject Object;
             internal int RegisteredFrame;
@@ -44,8 +45,8 @@ namespace ModdingToolkit
             internal List<Collider> HeldColliders;
             internal Bounds LocalBox;
 
-            internal bool Alive() => Wdo != null;
-            internal GameObject GameObject() => Wdo.gameObject;
+            internal bool Alive() => Tree != null ? Tree.Root != null : Wdo != null;
+            internal GameObject GameObject() => Tree != null ? Tree.Root.gameObject : Wdo.gameObject;
         }
 
         private struct Scanned { internal WorldDynamicObject Wdo; internal ModWorldOrigin Origin; }
@@ -59,7 +60,7 @@ namespace ModdingToolkit
             internal int Load;
             internal bool Over;
         }
-        private struct Answer { internal Action<ModRespawnResult, ModWorldObject> Done; internal int Frame; }
+        private struct Answer { internal Action<ModRespawnResult, ModWorldObject> Done; internal int Frame; internal ModRespawnResult Result; internal ModWorldObject Object; }
         private struct Candidate { internal Handle H; internal float Score; }
 
         internal static bool Active => group != null && group.Active;
@@ -110,6 +111,7 @@ namespace ModdingToolkit
             if (prefabIds == null) throw new ArgumentNullException(nameof(prefabIds));
             foreach (var id in prefabIds)
             {
+                if (id == ModWorldObjects.ChristmasTree) { Tracked.Add(id); continue; }   // Normalize would take its dash
                 var n = Normalize(id);
                 if (n.Length == 32 && n.All(Uri.IsHexDigit)) Tracked.Add(n);
                 else Warn($"{Callbacks.Name(mod)} asked to track '{id}', which isn't a 32 hex digit asset id");
@@ -142,6 +144,7 @@ namespace ModdingToolkit
                         data.Origins.Add(origin);
                         ByScan[w.GetInstanceID()] = new Scanned { Wdo = w, Origin = origin };
                     }
+                FindTrees(scene, data);
             }
             catch (Exception e) { Error($"reading scene {scene.name} failed: {e}"); }
         }
@@ -161,7 +164,7 @@ namespace ModdingToolkit
         internal static IReadOnlyList<ModWorldObject> All()
         {
             var r = new List<ModWorldObject>();
-            foreach (var h in Live.Values)
+            foreach (var h in Handles())
                 if (h.Announced && h.Object.IsValid) r.Add(h.Object);
             return r;
         }
@@ -226,6 +229,7 @@ namespace ModdingToolkit
             var queued = Queue.Where(q => q.Done != null).ToList();
             var answers = Answers.ToList();
             foreach (var h in Live.Values) h.Gone = true;
+            UnloadTrees();
             Live.Clear(); ByScan.Clear(); Scenes.Clear(); Queue.Clear(); Spawns.Clear(); Answers.Clear();
             foreach (var s in waiting) { s.Over = true; Report(s.Done, ModRespawnResult.Failed, null); }
             foreach (var q in queued) Report(q.Done, ModRespawnResult.Failed, null);
@@ -256,7 +260,7 @@ namespace ModdingToolkit
                     if (Time.realtimeSinceStartup >= nextCancel)
                     {
                         nextCancel = Time.realtimeSinceStartup + 0.25f;
-                        foreach (var h in Live.Values.Where(h => h.Cancelling).ToList()) h.Object.CancelHold();
+                        foreach (var h in Handles().Where(h => h.Cancelling).ToList()) h.Object.CancelHold();
                     }
                     if (Time.realtimeSinceStartup >= nextSecond)
                     {
@@ -287,14 +291,19 @@ namespace ModdingToolkit
                 if (q.H.DeleteWhenSeen) { q.H.Object.Delete(); Report(q.Done, ModRespawnResult.Failed, null); continue; }
                 if (q.H.FixWhenSeen) q.H.Object.Fix();
                 q.H.Announced = true;
-                var handlers = AppearedHandlers;
-                if (handlers != null)
-                    foreach (var d in handlers.GetInvocationList())
-                    {
-                        try { ((Action<ModWorldObject>)d)(q.H.Object); }
-                        catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError($"[{WorldEvents.Owner(d)}] ModWorldObjects.Appeared handler failed: {e}"); }
-                    }
+                Appear(q.H.Object);
                 Report(q.Done, ModRespawnResult.Done, q.H.Object);
+            }
+        }
+
+        private static void Appear(ModWorldObject o)
+        {
+            var handlers = AppearedHandlers;
+            if (handlers == null) return;
+            foreach (var d in handlers.GetInvocationList())
+            {
+                try { ((Action<ModWorldObject>)d)(o); }
+                catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError($"[{WorldEvents.Owner(d)}] ModWorldObjects.Appeared handler failed: {e}"); }
             }
         }
 
@@ -309,9 +318,11 @@ namespace ModdingToolkit
         }
 
         /// <summary>Answers Failed from the pump, a frame later at the earliest: the caller of Respawn has returned by then.</summary>
-        private static void ReportFailedLater(Action<ModRespawnResult, ModWorldObject> done)
+        private static void ReportFailedLater(Action<ModRespawnResult, ModWorldObject> done) => ReportLater(done, ModRespawnResult.Failed, null);
+
+        private static void ReportLater(Action<ModRespawnResult, ModWorldObject> done, ModRespawnResult result, ModWorldObject o)
         {
-            if (done != null) Answers.Add(new Answer { Done = done, Frame = Time.frameCount });
+            if (done != null) Answers.Add(new Answer { Done = done, Frame = Time.frameCount, Result = result, Object = o });
         }
 
         private static void TellFailed()
@@ -320,7 +331,7 @@ namespace ModdingToolkit
             int now = Time.frameCount;
             var due = Answers.Where(a => a.Frame < now).ToList();
             Answers.RemoveAll(a => a.Frame < now);
-            foreach (var a in due) Report(a.Done, ModRespawnResult.Failed, null);
+            foreach (var a in due) Report(a.Done, a.Result, a.Object);
         }
 
         private static void Second()
@@ -345,6 +356,7 @@ namespace ModdingToolkit
                 if (!h.Refixed) Warn($"something let the fixed {h.Wdo.name} loose; held again (only the first time is logged per object)");
                 h.Refixed = true;
             }
+            SecondTrees();
         }
 
         // ------------------------------------------------------------------ fix, loosen, delete
@@ -363,6 +375,7 @@ namespace ModdingToolkit
 
         internal static bool Fix(ModWorldObject o, Vector3? position, Quaternion? rotation)
         {
+            if (o.H.Tree != null) return FixTree(o, position, rotation);
             if (o.H.Held || !CanChange(o, out var d, out var body)) return false;
             var t = o.H.Wdo.gameObject.transform;
             if (!InHomeArea(o, t.position) || position.HasValue && !InHomeArea(o, position.Value)) return false;
@@ -383,7 +396,7 @@ namespace ModdingToolkit
 
         internal static bool Loosen(ModWorldObject o)
         {
-            if (o.H.Held || !o.H.Fixed || !CanChange(o, out var d, out var body)) return false;
+            if (o.H.Tree != null || o.H.Held || !o.H.Fixed || !CanChange(o, out var d, out var body)) return false;
             o.H.Fixed = false;
             o.H.Wdo.SetMoveSceneOnChunkChanged(o.H.MovedBefore);
             d.SetOverrideDestroyInWater(false);
@@ -394,6 +407,7 @@ namespace ModdingToolkit
 
         internal static bool Delete(ModWorldObject o)
         {
+            if (o.H.Tree != null) return DeleteTree(o);
             // A destroy inside the frame the object registered never reaches players who join later.
             if (!CanChange(o, out var d, out _) || Time.frameCount <= o.H.RegisteredFrame) return false;
             var net = d.networkObject;
@@ -421,6 +435,7 @@ namespace ModdingToolkit
         internal static bool Hold(ModWorldObject o)
         {
             var h = o.H;
+            if (h.Tree != null) return HoldTree(o);
             if (h.Held || !CanChange(o, out var d, out var body) || Time.frameCount <= h.RegisteredFrame || h.Wdo.IsReplaced()) return false;
             d.ForceUngrabAll();
             var t = h.Wdo.gameObject.transform;
@@ -462,7 +477,7 @@ namespace ModdingToolkit
         private static void Place(Transform t, Rigidbody body, Vector3 position, Quaternion rotation)
         {
             t.SetPositionAndRotation(position, rotation);
-            if (body.transform != t) return;
+            if (body == null || body.transform != t) return;
             body.position = position;
             body.rotation = rotation;
         }
@@ -476,6 +491,7 @@ namespace ModdingToolkit
 
         internal static bool MoveHeld(ModWorldObject o, Vector3 position, Quaternion rotation)
         {
+            if (o.H.Tree != null) return MoveHeldTree(o, position, rotation);
             // Never out of its home square: in one that isn't loaded the game destroys it.
             if (!o.H.Held || o.H.Cancelling || !CanChange(o, out _, out var body) || !InHomeArea(o, position)) return false;
             Place(o.H.Wdo.gameObject.transform, body, position, rotation);
@@ -485,6 +501,7 @@ namespace ModdingToolkit
         internal static ModRespawnResult PutDown(ModWorldObject o, Vector3 position, Quaternion rotation, Func<ModPlayer, bool> mayStepAside)
         {
             var h = o.H;
+            if (h.Tree != null) return PutDownTree(o, position, rotation, mayStepAside);
             h.BlockedBy = null;
             if (!h.Held || h.Cancelling || !CanChange(o, out var d, out var body)) return ModRespawnResult.Failed;
             if (!InHomeArea(o, position)) return ModRespawnResult.Blocked;
@@ -497,8 +514,8 @@ namespace ModdingToolkit
             {
                 Place(t, body, position, rotation);
                 SetColliders(h, true);
-                var moved = StepAside(h.Wdo, mayStepAside);
-                if (!MakeRoom(h.Wdo, ignoreFixed: true))
+                var moved = StepAside(h.Wdo.gameObject, h, mayStepAside);
+                if (!MakeRoom(h.Wdo.gameObject, h, ignoreFixed: true))
                 {
                     StepBack(moved);
                     return ModRespawnResult.Blocked;
@@ -530,6 +547,7 @@ namespace ModdingToolkit
         {
             var h = o.H;
             if (!h.Held) return;
+            if (h.Tree != null) { CancelTree(o, mayStepAside); return; }
             if (!CanChange(o, out var d, out var body))
             {
                 if (!o.IsValid) h.Held = h.Cancelling = false;   // gone: nothing to put back
@@ -537,9 +555,9 @@ namespace ModdingToolkit
             }
             Place(h.Wdo.gameObject.transform, body, h.HeldFrom, h.HeldFromRotation);
             SetColliders(h, true);
-            StepAside(h.Wdo, mayStepAside);
+            StepAside(h.Wdo.gameObject, h, mayStepAside);
             // Someone may stand there now: switching the colliders on would fling them. Wait without them (the pump retries).
-            if (!MakeRoom(h.Wdo, ignoreFixed: true, quiet: h.Cancelling))
+            if (!MakeRoom(h.Wdo.gameObject, h, ignoreFixed: true, quiet: h.Cancelling))
             {
                 SetColliders(h, false);
                 h.Cancelling = true;
@@ -560,6 +578,7 @@ namespace ModdingToolkit
         {
             if (origin == null) throw new ArgumentNullException(nameof(origin));
             if (!Active || !Net.IsAuthority || !SceneIsLoaded(origin.Scene)) { ReportFailedLater(done); return; }
+            if (origin.PrefabId == ModWorldObjects.ChristmasTree) { RespawnTree(origin, done); return; }
             var s = new Respawning
             {
                 Origin = origin, Done = done, Load = SceneLoad(origin.Scene), Deadline = Time.realtimeSinceStartup + RespawnWait,
@@ -595,7 +614,7 @@ namespace ModdingToolkit
                     if (owed) { owed = false; ReportFailedLater(s.Done); }
                     return;
                 }
-                bool room = MakeRoom(w);
+                bool room = MakeRoom(w.gameObject, null);
                 var h = Add(w, s.Origin, s.Done);
                 owed = false;
                 if (room) return;
@@ -618,12 +637,12 @@ namespace ModdingToolkit
         /// clear of it. False when something there can't be lifted (a player, a vehicle, a fixed piece) or has no room above;
         /// then nothing has moved. <paramref name="ignoreFixed"/>: fixed pieces don't count (a chair may touch a fixed table).
         /// </summary>
-        private static bool MakeRoom(WorldDynamicObject w, bool ignoreFixed = false, bool quiet = false)
+        private static bool MakeRoom(GameObject piece, Handle handle, bool ignoreFixed = false, bool quiet = false)
         {
             try
             {
                 Physics.SyncTransforms();
-                var own = Solid(w.gameObject);
+                var own = Solid(piece);
                 if (own.Count == 0) return true;
                 var box = own[0].bounds;
                 foreach (var c in own) box.Encapsulate(c.bounds);
@@ -638,7 +657,7 @@ namespace ModdingToolkit
                     // Walls, floors, doors: they were there with the original too.
                     if (!player && (body == null || body.isKinematic && !IsFixedPiece(body))) continue;
                     if (!player && ignoreFixed && IsFixedPiece(body)) continue;
-                    if (player || !CanLift(body)) return Blocked(w, c, quiet);
+                    if (player || !CanLift(body)) return Blocked(piece, handle, c, quiet);
                     bodies.Add(body);
                     parts.AddRange(Solid(body.gameObject));
                 }
@@ -647,7 +666,7 @@ namespace ModdingToolkit
                 float up = LiftStep;
                 while (true)
                 {
-                    if (up > box.max.y - parts.Min(p => p.bounds.min.y) + 2f * LiftStep) return Blocked(w, parts[0], quiet);
+                    if (up > box.max.y - parts.Min(p => p.bounds.min.y) + 2f * LiftStep) return Blocked(piece, handle, parts[0], quiet);
                     if (parts.Any(p => own.Any(o => Depth(o, p, up) > 0f))) { up += LiftStep; continue; }
                     // The first height clear of the piece. What lies on top of the lifted things goes up with them.
                     Rigidbody more = null;
@@ -658,7 +677,7 @@ namespace ModdingToolkit
                             if (c == null || own.Any(o => o == c) || parts.Any(x => x == c) || Depth(c, p, up) <= Touching) continue;
                             var body = c.attachedRigidbody;
                             if (ignoreFixed && body != null && IsFixedPiece(body)) continue;
-                            if (body == null || c.GetComponentInParent<PlayerCharacter>() != null || !CanLift(body)) return Blocked(w, c, quiet);
+                            if (body == null || c.GetComponentInParent<PlayerCharacter>() != null || !CanLift(body)) return Blocked(piece, handle, c, quiet);
                             more = body;
                             break;
                         }
@@ -676,7 +695,7 @@ namespace ModdingToolkit
                     body.transform.position = to;
                     body.position = to;
                     body.WakeUp();
-                    ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}{body.name} was in the place of {w.name}: lifted {up:F2} m");
+                    ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}{body.name} was in the place of {piece.name}: lifted {up:F2} m");
                 }
                 Physics.SyncTransforms();
                 return true;
@@ -684,13 +703,13 @@ namespace ModdingToolkit
             catch (Exception e) { Error("making room for a respawned object failed: " + e); return true; }
         }
 
-        private static bool Blocked(WorldDynamicObject w, Collider by, bool quiet)
+        private static bool Blocked(GameObject piece, Handle handle, Collider by, bool quiet)
         {
             var body = by.attachedRigidbody;
             var character = by.GetComponentInParent<PlayerCharacter>();
-            if (character != null && Live.TryGetValue(w.GetInstanceID(), out var h)) h.BlockedBy = Players.For(character.GetPlayerController());
-            if (!quiet) ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}{w.name} can't come back: {(body != null ? body.name : by.name)} is in the way "
-                + $"(it spans {by.bounds.min.ToString("F2")} to {by.bounds.max.ToString("F2")}; the piece's place is {w.gameObject.transform.position.ToString("F2")})");
+            if (character != null && handle != null) handle.BlockedBy = Players.For(character.GetPlayerController());
+            if (!quiet) ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}{piece.name} can't come back: {(body != null ? body.name : by.name)} is in the way "
+                + $"(it spans {by.bounds.min.ToString("F2")} to {by.bounds.max.ToString("F2")}; the piece's place is {piece.transform.position.ToString("F2")})");
             return false;
         }
 
@@ -732,10 +751,10 @@ namespace ModdingToolkit
             ReadScanMask();
 
             Candidate? best = null, kept = null;
-            foreach (var h in accept == null ? (IEnumerable<Handle>)Live.Values : Live.Values.ToList())   // accept is the mod's code
+            foreach (var h in accept == null ? Handles() : Handles().ToList())   // accept is the mod's code
             {
                 if (!h.Announced || !h.Object.IsValid) continue;
-                var go = h.Wdo.gameObject;
+                var go = h.GameObject();
                 if ((go.transform.position - hips).sqrMagnitude > (range + FarSlack) * (range + FarSlack)) continue;
                 if (accept != null && !accept(h.Object)) continue;
                 if (!Score(go, hips, look, range, out float score)) continue;
@@ -774,7 +793,7 @@ namespace ModdingToolkit
         {
             if (!Cast(ray, range, out var hit)) return null;
             var t = hit.collider.transform;
-            var h = Live.Values.FirstOrDefault(x => x.Announced && x.Object.IsValid && t.IsChildOf(x.Wdo.gameObject.transform));
+            var h = Handles().FirstOrDefault(x => x.Announced && x.Object.IsValid && t.IsChildOf(x.GameObject().transform));
             return h == null || accept != null && !accept(h.Object) ? null : h.Object;
         }
 

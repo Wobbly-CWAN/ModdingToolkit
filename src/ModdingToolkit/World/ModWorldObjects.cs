@@ -25,6 +25,18 @@ namespace ModdingToolkit
         /// </summary>
         public static void Track(PluginBase mod, IEnumerable<string> prefabIds) => WorldObjectsFeature.Track(mod, prefabIds);
 
+        /// <summary>
+        /// Tracks the island's Christmas trees, when given to <see cref="Track"/> beside the asset ids. It's also the
+        /// <see cref="ModWorldOrigin.PrefabId"/> of a tree's origin.
+        /// </summary>
+        public const string ChristmasTree = "christmas-tree";
+
+        /// <summary>
+        /// Trees can be moved and deleted now: this machine owns the world and every player is on it. A guest's game would
+        /// still draw a moved tree in its old place, so while one is there every tree stands where the game put it.
+        /// </summary>
+        public static bool CanChangeScenery => WorldObjectsFeature.Safe("ModWorldObjects.CanChangeScenery", () => WorldObjectsFeature.CanChangeScenery, false);
+
         /// <summary>The tracked objects that exist now. Includes what other mods track: check <see cref="ModWorldOrigin.PrefabId"/>.</summary>
         public static IReadOnlyList<ModWorldObject> All => WorldObjectsFeature.All();
 
@@ -157,6 +169,28 @@ namespace ModdingToolkit
 
         /// <summary><see cref="Fix"/> holds it and <see cref="Loosen"/> hasn't let it go.</summary>
         public bool IsFixed => H.Fixed && IsValid;
+
+        /// <summary>A tree: part of the island's scenery, not a loose object. It has no physics.</summary>
+        public bool IsScenery => H.Tree != null;
+
+        /// <summary>It can be held, fixed and deleted. Always true unless it's scenery that <see cref="Prepare"/> hasn't cut loose yet.</summary>
+        public bool IsReady => H.Tree == null || H.Tree.Visual != null;
+
+        /// <summary><see cref="Prepare"/> failed: this scenery stays as it is.</summary>
+        public bool CantPrepare => H.Tree != null && H.Tree.Cant;
+
+        /// <summary>
+        /// Cuts scenery loose, with the rest of its square's, over a few frames: <see cref="IsReady"/> or
+        /// <see cref="CantPrepare"/> says when it's over. Does nothing for other objects.
+        /// </summary>
+        public void Prepare() => WorldObjectsFeature.Safe("ModWorldObject.Prepare", () => { WorldObjectsFeature.Prepare(this); return true; }, false);
+
+        /// <summary>
+        /// Puts scenery back in its own place, which ends <see cref="IsFixed"/>. Blocked: a player or vehicle is in the way, and
+        /// nothing has moved. Failed for held or other objects. <paramref name="mayStepAside"/> is as in <see cref="PutDown"/>.
+        /// </summary>
+        public ModRespawnResult PutBack(Func<ModPlayer, bool> mayStepAside = null) =>
+            WorldObjectsFeature.Safe("ModWorldObject.PutBack", () => WorldObjectsFeature.PutBack(this, mayStepAside), ModRespawnResult.Failed);
 
         /// <summary>It's in the same 100 m map square as its origin.</summary>
         public bool InHomeArea => IsValid && WorldObjectsFeature.InHomeArea(this, GameObject.transform.position);
