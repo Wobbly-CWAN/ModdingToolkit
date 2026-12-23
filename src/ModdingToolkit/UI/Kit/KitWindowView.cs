@@ -704,8 +704,13 @@ namespace ModdingToolkit
             if (Window.Options.Placement != ModWindowPlacement.DockedRight && Window.Options.Size == ModWindowSize.Wide && !split && Content && scrollView)
             {
                 // The page's own insets and scrollbar aren't known up front: measure the rows and widen the frame by what's missing.
+                // A page without rows yet hides its scrollbar and gives the rows its room (AutoHideAndExpandViewport): count it as shown.
                 LayoutRebuilder.ForceRebuildLayoutImmediate(scrollView);
-                float more = Mathf.Min(WideRows - Content.rect.width, avail.x * 0.96f - f.width);
+                float have = Content.rect.width;
+                var sb = rowsScroll.verticalScrollbar;
+                if (sb && rowsScroll.verticalScrollbarVisibility == ScrollRect.ScrollbarVisibility.AutoHideAndExpandViewport)
+                    have = Mathf.Min(have, scrollView.rect.width - ((RectTransform)sb.transform).rect.width - rowsScroll.verticalScrollbarSpacing);
+                float more = Mathf.Min(WideRows - have, avail.x * 0.96f - f.width);
                 if (Mathf.Abs(more) > 0.5f)
                 {
                     f = new Rect(f.xMin - more / 2f, f.yMin, f.width + more, f.height);
@@ -870,7 +875,7 @@ namespace ModdingToolkit
 
         private TMP_Text FocusText(string name, float size, Color ink, float fromTop, float height)
         {
-            var t = KitText.NewText(name, focusLine, "", size, ink, TextAlignmentOptions.MidlineLeft, Style);
+            var t = KitText.NewText(name, focusLine, "", size, ink, TextAlignmentOptions.Midline, Style);
             t.enableWordWrapping = false; t.overflowMode = TextOverflowModes.Ellipsis;
             var rt = t.rectTransform;
             rt.anchorMin = new Vector2(0f, 1f); rt.anchorMax = new Vector2(1f, 1f); rt.pivot = new Vector2(0.5f, 1f);

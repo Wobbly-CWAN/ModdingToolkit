@@ -465,7 +465,7 @@ namespace ModdingToolkit
         internal static void RunAction(PlayerController pc, MenuFeature.Registration entry)
         {
             var inst = Find(pc);
-            if (inst == null) return;
+            if (inst == null || !inst.Canvas || !canvasOpen[inst.Canvas]) return;   // closing already: a second press doesn't run it twice
             var player = Players.For(pc);
             CloseNow(inst);
             plugin.StartCoroutine(AfterClose(inst, pc, player, entry));
@@ -476,6 +476,7 @@ namespace ModdingToolkit
             float until = Time.unscaledTime + 3f;
             while (inst.Canvas && inst.Canvas.gameObject.activeInHierarchy)
             {
+                if (canvasOpen[inst.Canvas]) yield break;   // the player opened the menu again while it closed: that's what they want now
                 if (Time.unscaledTime >= until) { ForceHide(inst); break; }
                 yield return null;
             }
