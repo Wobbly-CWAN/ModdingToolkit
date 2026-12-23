@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using BepInEx;
 using HarmonyLib;
 using IngameDebugConsole;
 using ModdingToolkit;
@@ -430,6 +431,9 @@ namespace ToolkitSelfTest
                 if (locals.Count > 1 && money2.HasValue) locals[1].SetMoney(this, money2.Value);
                 if (ModCheats.On != wasOn) Cmd049(wasOn ? "cheats on confirm" : "cheats off");
                 off.Value = mark;
+                // The bound line's error is the toolkit's feed line: take it off, so later feed checks start empty.
+                var first = Net.LocalPlayers.FirstOrDefault();
+                if (first != null && PluginInstance("cwan.moddingtoolkit") is BaseUnityPlugin toolkit) ModNotify.Clear(toolkit, first, ModNotifyPlace.Feed);
             }
             yield return DropJoinedPlayers();
         }
