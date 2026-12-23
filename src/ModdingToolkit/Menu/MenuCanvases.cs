@@ -461,6 +461,29 @@ namespace ModdingToolkit
             Invoke(canvasOpenM, c);   // turns the player's gameplay input off and shows the cursor; the root page shows when the animation ends
         }
 
+        /// <summary>A root action: closes <paramref name="pc"/>'s menu and runs it once the menu is off the screen.</summary>
+        internal static void RunAction(PlayerController pc, MenuFeature.Registration entry)
+        {
+            var inst = Find(pc);
+            if (inst == null) return;
+            var player = Players.For(pc);
+            CloseNow(inst);
+            plugin.StartCoroutine(AfterClose(inst, pc, player, entry));
+        }
+
+        private static IEnumerator AfterClose(Instance inst, PlayerController pc, ModPlayer player, MenuFeature.Registration entry)
+        {
+            float until = Time.unscaledTime + 3f;
+            while (inst.Canvas && inst.Canvas.gameObject.activeInHierarchy)
+            {
+                if (Time.unscaledTime >= until) { ForceHide(inst); break; }
+                yield return null;
+            }
+            yield return null;
+            if (!pc || player == null) yield break;   // the player or the world went while it closed
+            Callbacks.Guard(entry.Owner, $"menu action '{entry.Title}'", () => entry.Run(player));
+        }
+
         /// <summary>Always Close/ForceClose before hiding: input handles aren't dropped for hidden or destroyed canvases.</summary>
         private static void CloseNow(Instance inst)
         {

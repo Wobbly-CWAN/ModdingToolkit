@@ -23,6 +23,10 @@ namespace ModdingToolkit
         FlyDown,
         /// <summary>RT, or E.</summary>
         FlyUp,
+        /// <summary>D-pad left, or Ctrl+Z.</summary>
+        Undo,
+        /// <summary>D-pad right, or Ctrl+Y.</summary>
+        Redo,
     }
 
     /// <summary>What the buttons are on a pad, in <see cref="ModFlyButton"/>'s order. No game types: the offline tests compile it.</summary>
@@ -34,12 +38,12 @@ namespace ModdingToolkit
         /// </summary>
         internal static readonly string[] Actions =
             { "UISubmit", "UICancel", "Ragdoll", "ActionEnterExitInteract", "UILB", "UIRB", "UIVertical", "EmoteWheel",
-              "FreeCameraBoost", "FreeCameraScreenshot" };
+              "FreeCameraBoost", "FreeCameraScreenshot", "UIHorizontal", "UIHorizontal" };
 
         /// <summary>What the game's InputGlyphs is asked for their pictures.</summary>
         internal static readonly string[] Glyphs =
             { "UISubmit", "UICancel", "Ragdoll", "ActionEnterExitInteract", "UILB", "UIRB", "UIVertical:P", "EmoteWheel",
-              "VehicleHeight:N", "VehicleHeight:P" };
+              "VehicleHeight:N", "VehicleHeight:P", "UIHorizontal:N", "UIHorizontal:P" };
 
         // The pad types the game has pictures of its own for: Xbox One and 360, PS4, PS5, the Steam Controller.
         private static readonly string[] Pictured =
@@ -60,7 +64,7 @@ namespace ModdingToolkit
     /// </summary>
     internal sealed class FlyButtonState
     {
-        internal const int Count = (int)ModFlyButton.FlyUp + 1;
+        internal const int Count = (int)ModFlyButton.Redo + 1;
         internal const float RepeatAfter = 0.4f, RepeatEvery = 0.08f, TapWithin = 0.25f;
 
         private readonly bool[] armed = new bool[Count], held = new bool[Count];

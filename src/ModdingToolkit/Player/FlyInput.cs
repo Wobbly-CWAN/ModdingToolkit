@@ -90,12 +90,15 @@ namespace ModdingToolkit
             bool keys = rp != null && rp.controllers.hasKeyboard && !ModNotify.IsTyping;
             float wheel = keys ? Input.mouseScrollDelta.y : 0f;
             bool shift = keys && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+            bool ctrl = keys && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl));
+            // Ctrl+Z and Ctrl+Y are undo and redo only: on some layouts (AZERTY) Z also moves.
+            if (ctrl && !pad && (Input.GetKey(KeyCode.Z) || Input.GetKey(KeyCode.Y))) frame.Move = fed != null ? fed.Move : Vector3.zero;
             for (int i = 0; i < FlyButtonState.Count; i++)
             {
                 var b = (ModFlyButton)i;
                 bool down = fed != null && fed.Buttons[i];
                 if (pad) down |= ActionDown(rp, i);
-                if (keys) down |= KeyDown(b);
+                if (keys) down |= KeyDown(b, ctrl);
                 bool notch = b == ModFlyButton.TurnLeft && wheel < 0f && !shift || b == ModFlyButton.TurnRight && wheel > 0f && !shift
                              || b == ModFlyButton.Raise && wheel > 0f && shift || b == ModFlyButton.Lower && wheel < 0f && shift;
                 pressed[i] = state.Step(b, down, notch, now);
@@ -107,8 +110,36 @@ namespace ModdingToolkit
         {
             if (!ReadIds()) return false;
             if (button == (int)ModFlyButton.Raise) return PadButton(rp, ids[button]);
+            if (button == (int)ModFlyButton.Undo) return PadSide(rp, ids[button], Pole.Negative);
+            if (button == (int)ModFlyButton.Redo) return PadSide(rp, ids[button], Pole.Positive);
             return ids[button] >= 0 && rp.GetButton(ids[button]);
         }
+
+        // The pad buttons mapped to one side of an axis action (UIHorizontal: D-pad left and right). The action's own negative
+        // button would count the stick and the keys too.
+        private static bool PadSide(Player rp, int action, Pole side)
+        {
+            if (action < 0 || noSides) return false;
+            try
+            {
+                GameInput.ButtonMaps(rp, action, sideMaps);
+                foreach (var map in sideMaps)
+                {
+                    if (map == null || map.axisContribution != side) continue;
+                    foreach (var j in GameList.Items(rp.controllers.Joysticks))
+                        if (j != null && j.GetButtonById(map.elementIdentifierId)) return true;
+                }
+            }
+            catch (Exception e)
+            {
+                noSides = true;   // a game build without the call: undo and redo stay on the keyboard
+                ModdingToolkitPlugin.LogSource?.LogWarning("Fly camera: D-pad left and right can't be read on this game: " + e.Message);
+            }
+            return false;
+        }
+
+        private static readonly List<ActionElementMap> sideMaps = new List<ActionElementMap>();
+        private static bool noSides;
 
         private static bool ReadIds()
         {
@@ -134,11 +165,14 @@ namespace ModdingToolkit
         {
             if (!ReadIds()) return false;
             for (int i = 0; i < ids.Length; i++)
-                if (PadButton(rp, ids[i])) return true;
+            {
+                if (i == (int)ModFlyButton.Undo || i == (int)ModFlyButton.Redo) { if (ActionDown(rp, i)) return true; }
+                else if (PadButton(rp, ids[i])) return true;
+            }
             return false;
         }
 
-        private static bool KeyDown(ModFlyButton b)
+        private static bool KeyDown(ModFlyButton b, bool ctrl)
         {
             switch (b)
             {
@@ -147,6 +181,8 @@ namespace ModdingToolkit
                 case ModFlyButton.Extra1: return Input.GetKey(KeyCode.F);
                 case ModFlyButton.Extra2: return Input.GetKey(KeyCode.C);
                 case ModFlyButton.TurnRight: return Input.GetKey(KeyCode.R);
+                case ModFlyButton.Undo: return ctrl && Input.GetKey(KeyCode.Z);
+                case ModFlyButton.Redo: return ctrl && Input.GetKey(KeyCode.Y);
                 default: return false;
             }
         }

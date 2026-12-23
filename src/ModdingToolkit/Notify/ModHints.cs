@@ -49,14 +49,14 @@ namespace ModdingToolkit
     internal static class HintsFeature
     {
         // By ModFlyButton. The pictures are the game's own; null: this button has none here and is left out.
-        private static readonly string[] PadPictures = { "A", "B", "X", "Y", "LB", "RB", "Dpad_Up", "Dpad_Down", "LT", "RT" };
-        private static readonly string[] PadWords = { "A", "B", "X", "Y", "LB", "RB", "Up", "Down", "LT", "RT" };
+        private static readonly string[] PadPictures = { "A", "B", "X", "Y", "LB", "RB", "Dpad_Up", "Dpad_Down", "LT", "RT", "Dpad_Left", "Dpad_Right" };
+        private static readonly string[] PadWords = { "A", "B", "X", "Y", "LB", "RB", "Up", "Down", "LT", "RT", "Left", "Right" };
         private static readonly string[][] KeyPictures =
         {
             new[] { "Mouse_Left" }, new[] { "Mouse_Right" }, new[] { "F" }, new[] { "C" }, null, new[] { "Mouse_Middle" },
-            null, new[] { "Shift", "Mouse_Middle" }, new[] { "Q" }, new[] { "E" },
+            null, new[] { "Shift", "Mouse_Middle" }, new[] { "Q" }, new[] { "E" }, new[] { "Ctrl", "Z" }, new[] { "Ctrl", "Y" },
         };
-        private static readonly string[] KeyWords = { "Click", "Right click", "F", "C", null, "Wheel", null, "Shift + wheel", "Q", "E" };
+        private static readonly string[] KeyWords = { "Click", "Right click", "F", "C", null, "Wheel", null, "Shift + wheel", "Q", "E", "Ctrl + Z", "Ctrl + Y" };
         private const string PadSet = "XboxOne_", KeySet = "Keyboard_White_";
 
         private sealed class Bar

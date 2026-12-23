@@ -119,6 +119,13 @@ namespace ModdingToolkit
     /// <summary>Rewired reads that differ between editions.</summary>
     internal static class GameInput
     {
+        /// <summary>This player's pad button maps for an action, into <paramref name="into"/> (cleared first).</summary>
+        internal static void ButtonMaps(Rewired.Player p, int action, List<Rewired.ActionElementMap> into)
+        {
+            into.Clear();
+            p.controllers.maps.GetButtonMapsWithAction(Rewired.ControllerType.Joystick, action, true, into);
+        }
+
         /// <summary>The controller this player used last, or null.</summary>
         internal static Rewired.Controller LastActive(Rewired.Player p) => p?.controllers.GetLastActiveController();
     }

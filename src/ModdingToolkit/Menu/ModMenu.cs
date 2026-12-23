@@ -27,6 +27,17 @@ namespace ModdingToolkit
         public static void Add(PluginBase mod, string title, ModIcon icon, Action<MenuPage> build) => MenuFeature.Add(mod, title, icon, build, null);
 
         /// <summary>
+        /// A root entry that does something instead of opening a page: a press closes the menu, then <paramref name="run"/>
+        /// is called for the player who pressed it once the menu is gone. A null <paramref name="icon"/> draws the toolkit's
+        /// default one. An entry with the same mod and title replaces the earlier one.
+        /// </summary>
+        public static void AddAction(PluginBase mod, string title, ModIcon icon, Action<ModPlayer> run)
+        {
+            if (run == null) throw new ArgumentNullException(nameof(run));
+            MenuFeature.AddAction(mod, title, icon, run);
+        }
+
+        /// <summary>
         /// Advanced: a root entry that pushes one of the game's own Sandbox menus (a SandboxMenuBase from Sandbox.dll), made by
         /// <paramref name="make"/> for the player who pressed it. Typed object, so toolkit-only mods don't need the game DLLs.
         /// </summary>
