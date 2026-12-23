@@ -251,6 +251,9 @@ namespace ModdingToolkit
 
         // ---- sending ----
 
+        // Built in step S8.
+        internal static int NumberOf(Component behaviour, string handler) => -1;
+
         internal static bool Send(Component behaviour, byte rpc, ModRpcTarget to, object[] args)
         {
             try { return SendGame(behaviour, rpc, to, args); }

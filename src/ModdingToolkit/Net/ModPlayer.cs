@@ -105,13 +105,36 @@ namespace ModdingToolkit
         /// Adds amount (negative takes away) to the money of one of this PC's players; the balance stays within 0..2,147,483,647.
         /// An increase switches achievements off for good (D44): on the host or offline in the loaded world, on an online client in the
         /// player's own world (backed up first; if that world can't be marked, nothing changes and the result is Failed). Taking never
-        /// does. Another machine's player: Unavailable in 0.4.9 (a later toolkit adds them). <paramref name="done"/> runs exactly once,
+        /// does. Another machine's player: Unavailable (ExchangeMoney handles them). <paramref name="done"/> runs exactly once,
         /// before this returns. Never throws. Doesn't check <see cref="ModPermissions"/>: that is the caller's job.
         /// </summary>
         public void AddMoney(PluginBase mod, int amount, Action<ModMoneyResult> done = null) => PlayerMoney.Change(this, mod, false, amount, done);
 
         /// <summary>Sets the money (0..2,147,483,647) of one of this PC's players. Same rules as <see cref="AddMoney"/>; a negative amount is Failed.</summary>
         public void SetMoney(PluginBase mod, int amount, Action<ModMoneyResult> done = null) => PlayerMoney.Change(this, mod, true, amount, done);
+
+        /// <summary>
+        /// Adds amount (set: false) or sets the balance (set: true) for any player, from the host or offline (a client: this PC's
+        /// players only). done runs exactly once on the main thread: before this returns for this PC's players, for players
+        /// without the toolkit and for refusals the host can tell at once; for another PC's player with toolkit 0.4.10 or later,
+        /// when her PC answers. A raise for her asks her first ("Accept" / "No thanks", 60 s) unless her save is marked already;
+        /// on accept her save is backed up and marked (D44), then the money added. Taking never asks and never marks. A player
+        /// without the toolkit can't be asked, so a raise for her is refused (NoToolkit); a take uses the game's own path, from
+        /// the host's copy (Estimated). Inside a console command the receiver sees the name of the player who ran it, else the
+        /// mod's name. Never throws. Doesn't check ModPermissions. The money doesn't come from anyone: the actor's balance and the
+        /// host's don't change. It adds, takes or sets this player's balance as the host allows. No money leaves anyone: it's a
+        /// change the host grants, not a transfer. After she says "No thanks" or a gift times out, her PC refuses new gifts for
+        /// 30 s (<see cref="ModMoneyOutcome.RecentlyRefused"/>).
+        /// </summary>
+        public void ExchangeMoney(PluginBase mod, bool set, int amount, Action<ModMoneyResult> done) => PlayerMoney.ExchangeMoney(this, mod, set, amount, done);
+
+        /// <summary>
+        /// Host only: sends this player's PC (everyone on it) out of the session, or only this split-screen guest when asked
+        /// (asking for a PC's first player alone still sends the whole PC, D88). A message shows first as the game's banner on
+        /// that PC (cut to 200 characters), and the disconnect follows 4 s later; no message: at once. The guest drop works on
+        /// Mono hosts only (the Steam and Crossplay exes); a Game Pass host answers Unavailable.
+        /// </summary>
+        public ModDisconnectResult Disconnect(PluginBase mod, string message = null, bool onlyThisPlayer = false) => SessionExit.Disconnect(this, mod, message, onlyThisPlayer);
 
         // ---- state reads: null means this machine can't know (read them on the main thread) ----
 

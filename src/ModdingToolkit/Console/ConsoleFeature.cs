@@ -127,6 +127,11 @@ namespace ModdingToolkit
         internal static bool Add(PluginBase mod, string name, string help, Action<ConsoleCall> run)
             => run != null && Add(new Entry { Name = name, Help = help ?? "", Owner = mod, Run = run });
 
+        internal static bool Add(PluginBase mod, ModCommand command) => false;
+        internal static bool AddOthers(PluginBase mod, ModCommand command) => false;
+        internal static void Execute(PluginBase mod, ModPlayer player, string line, Action<string, bool> output) =>
+            ModdingToolkitPlugin.LogSource?.LogWarning("Console: ModConsole.Execute isn't built yet");
+
         /// <summary>A toolkit built-in that reads the library's arguments as typed (quoted groups kept, no player argument).</summary>
         internal static bool AddRaw(PluginBase mod, string name, string help, Action<string[]> run)
             => run != null && Add(new Entry { Name = name, Help = help ?? "", Owner = mod, RawRun = run });

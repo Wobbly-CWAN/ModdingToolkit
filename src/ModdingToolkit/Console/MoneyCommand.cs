@@ -79,7 +79,7 @@ namespace ModdingToolkit
             var text = Describe(target, set, amount, result, markFailed, out bool error);
             if (error) c.Error(text);
             else c.Reply(text);
-            if (Net.IsOnlineClient) GrantsNet.SendDid(c.Player, c.Line(c.Confirmed), text);
+            if (Net.IsOnlineClient) GrantsNet.SendDid(c.Player, c.LineWith(c.Confirmed), text);
         }
 
         private static string Describe(ModPlayer target, bool set, int amount, ModMoneyResult r, bool markFailed, out bool error)

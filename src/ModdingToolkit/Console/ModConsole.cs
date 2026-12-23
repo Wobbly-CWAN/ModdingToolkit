@@ -18,6 +18,35 @@ namespace ModdingToolkit
         /// <summary>Adds a command. Returns false if the name is taken.</summary>
         public static bool Add(PluginBase mod, string name, string help, Action<ConsoleCall> run) => ConsoleFeature.Add(mod, name, help, run);
 
+        /// <summary>
+        /// Adds a command run by the toolkit's own parser (quotes, commas kept, no argument limit) with gates. False if the name is
+        /// taken, or a toolkit name. Add copies Name, Help, NeedsCheats, Audience, Runs, Cooldown and the capability; later changes
+        /// to the object are ignored. The default capability is written back to command.Capability. The capability is declared.
+        /// The host answers every capability, so a command that runs on a client works only when the host runs the mod too.
+        /// </summary>
+        public static bool Add(PluginBase mod, ModCommand command) => ConsoleFeature.Add(mod, command);
+
+        /// <summary>
+        /// Host side: the form of a toolkit command aimed at players on other PCs ("money Anna 500"). One mod per name; only the
+        /// names the toolkit offers it for (0.4.10: money). False otherwise. The engine resolves the names, checks the command's
+        /// gate with the targets and its Cooldown, and calls run with ConsoleCall.Targets set. Runs is ignored.
+        /// </summary>
+        public static bool AddOthers(PluginBase mod, ModCommand command) => ConsoleFeature.AddOthers(mod, command);
+
+        /// <summary>
+        /// Runs a line as that local player would type it: the same parser, gates and forwarding. Output goes to output(text,
+        /// isError), or to the console when null; output may come later for a line that waits (a gift). Main thread. Never throws.
+        /// A trailing "confirm" in the line counts as the player's confirmation, as when typed.
+        /// </summary>
+        public static void Execute(PluginBase mod, ModPlayer player, string line, Action<string, bool> output = null) => ConsoleFeature.Execute(mod, player, line, output);
+
+        /// <summary>
+        /// On the host (and offline), once per finished line of a toolkit-run command: typed there, forwarded, or reported by a
+        /// client. A line that waits for a player's answer raises it when the answer comes or the wait ends.
+        /// </summary>
+        public static event Action<ModCommandRan> Ran;
+        internal static void RaiseRan(ModCommandRan e) => Callbacks.Guard(null, "ModConsole.Ran", () => Ran?.Invoke(e));
+
         /// <summary>Writes a line to the console's log (and Unity's). Rich-text tags are stripped in the window.</summary>
         public static void Print(string text) => ConsoleFeature.Print(text);
     }
@@ -37,31 +66,56 @@ namespace ModdingToolkit
         /// <summary>Three numbers from <paramref name="start"/> on.</summary>
         public bool TryVector3(int start, out Vector3 value) => ConsoleFeature.TryVector3(Args, start, out value);
 
-        // Internal until the next slice: commands added with ConsoleFeature.AddWords get these.
-        internal IReadOnlyList<string> Words { get; set; } = new string[0];
-        internal bool Confirmed { get; set; }
+        /// <summary>The line as typed, trimmed (on the host, the forwarded line).</summary>
+        public string Line { get; internal set; }
+        /// <summary>The words after the name, with quoted groups whole, without the trailing p1-p4 and "confirm".</summary>
+        public IReadOnlyList<string> Words { get; internal set; } = new string[0];
+        /// <summary>The players this run is aimed at; empty when it is aimed at the runner's own things.</summary>
+        public IReadOnlyList<ModPlayer> Targets { get; internal set; } = new ModPlayer[0];
+        /// <summary>The connection the line came from; null when typed on this machine.</summary>
+        public ModPeer From { get; internal set; }
+        /// <summary>True when the line ended with "confirm".</summary>
+        public bool Confirmed { get; internal set; }
         internal int ExplicitPlayer { get; set; } = -1;
 
-        /// <summary>True when <see cref="Player"/> may use the capability now; otherwise prints why not.</summary>
-        internal bool Require(string capability)
+        /// <summary>
+        /// On a client: sends the line to the host to run (or prints why it can't) and returns true, so the handler returns. False
+        /// on the host and offline, where the handler carries on.
+        /// </summary>
+        public bool ForwardToHost() => false;
+
+        /// <summary>True when <see cref="Player"/> may use the capability now, aimed at <see cref="Targets"/>; otherwise prints why not.</summary>
+        public bool Require(string capability)
         {
             var can = ModPermissions.Can(Player, capability);
             if (can.State == ModPermissionState.Yes) return true;
-            if (can.State != ModPermissionState.Unknown) Error(can.Reason);
-            else if (can.Reason == PermissionsFeature.WaitingForHost) Error("Waiting for the host; try again in a moment.");
-            else Error("Waiting for the host (try again in a moment): " + can.Reason);
+            string why = can.State != ModPermissionState.Unknown ? can.Reason
+                : can.Reason == PermissionsFeature.WaitingForHost ? "Waiting for the host; try again in a moment."
+                : "Waiting for the host (try again in a moment): " + can.Reason;
+            Error(why);
             return false;
         }
 
+        /// <summary>
+        /// Asks for the capability aimed at these players (on the host: every policy, live, with the targets in the ask) and
+        /// records them as this call's <see cref="Targets"/>, which <see cref="ModConsole.Ran"/> reports. False prints the refusal,
+        /// and Ran reports Refused with it.
+        /// </summary>
+        public bool Require(string capability, IReadOnlyList<ModPlayer> targets)
+        {
+            Targets = targets ?? new ModPlayer[0];
+            return Require(capability);
+        }
+
         /// <summary>Says <paramref name="text"/>, then the line to type to go ahead.</summary>
-        internal void AskConfirm(string text)
+        public void AskConfirm(string text)
         {
             Reply(text);
-            Reply("To go ahead: " + Line(withConfirm: true));
+            Reply("To go ahead: " + LineWith(withConfirm: true));
         }
 
         /// <summary>The command as it would be typed: name, words, the player option and, when asked for, confirm.</summary>
-        internal string Line(bool withConfirm)
+        internal string LineWith(bool withConfirm)
         {
             var line = new StringBuilder(Name);
             foreach (var w in Words) line.Append(' ').Append(w.IndexOf(' ') >= 0 ? "\"" + w + "\"" : w);

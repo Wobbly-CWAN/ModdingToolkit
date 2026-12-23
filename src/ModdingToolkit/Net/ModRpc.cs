@@ -34,6 +34,9 @@ namespace ModdingToolkit
         /// <summary>The guarded call being handled on this thread, or null. Unguarded RPCs don't appear. Nested calls stack and unwind.</summary>
         public static ModRpcCall Current => RpcHook.Current;
 
+        /// <summary>The number the game gave the RPC handled by handler on behaviour's network object (for Send and SendTo), or -1.</summary>
+        public static int NumberOf(Component behaviour, string handler) => RpcHook.NumberOf(behaviour, handler);
+
         /// <summary>
         /// Sends RPC number <paramref name="rpc"/> on <paramref name="behaviour"/>'s network object. Arguments are what the
         /// game's handler reads: primitives, strings, <see cref="Guid"/>, Unity value types, <c>byte[]</c> and

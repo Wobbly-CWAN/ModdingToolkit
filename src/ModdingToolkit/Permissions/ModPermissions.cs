@@ -22,6 +22,20 @@ namespace ModdingToolkit
         /// </summary>
         public static ModPermission Can(ModPlayer player, string capability) => PermissionsFeature.Can(player, capability);
 
+        /// <summary>
+        /// Declares a capability for Can, Require and the lists the host sends. False for a null mod or a bad name (1 to 64
+        /// characters, no spaces). Declaring a name again is harmless (the first declaration's settings stay; a different one is
+        /// logged once). Main thread.
+        /// </summary>
+        public static bool Declare(PluginBase mod, string capability, bool needsCheats, ModAudience audience, string label) =>
+            PermissionsFeature.DeclarePublic(mod, capability, needsCheats, audience, label);
+
+        /// <summary>
+        /// Asks the host to recompute every player's answers and send the lists on the next frame (it also does every 2 s and on
+        /// every switch the toolkit knows of). Call it when something a policy reads changes. Does nothing on a client.
+        /// </summary>
+        public static void Refresh() => PermissionsFeature.Refresh();
+
         /// <summary>The answers for this PC's players may have changed (a new list from the host, the cheats switch, a rule). Main thread.</summary>
         public static event Action Changed;
         internal static void RaiseChanged() => Callbacks.Guard(null, "ModPermissions.Changed", () => Changed?.Invoke());
@@ -42,7 +56,7 @@ namespace ModdingToolkit
         public string Capability { get; }
         public bool NeedsCheats { get; }
         public ModAudience Audience { get; }
-        /// <summary>The players it is aimed at; empty when it is aimed at the asker's own things (always, in 0.4.9).</summary>
+        /// <summary>The players it is aimed at; empty when it is aimed at the asker's own things.</summary>
         public IReadOnlyList<ModPlayer> Targets { get; }
     }
 

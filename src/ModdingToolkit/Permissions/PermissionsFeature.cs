@@ -75,12 +75,35 @@ namespace ModdingToolkit
 
         internal static void Declare(string name, bool needsCheats, ModAudience audience, string label)
         {
-            if (string.IsNullOrEmpty(name) || name.Length > MaxName || name.IndexOfAny(new[] { ' ', '\t', '\r', '\n' }) >= 0)
+            if (!ValidName(name))
                 throw new ArgumentException("a capability name is 1 to 64 characters without spaces", nameof(name));
             if (Capabilities.ContainsKey(name)) return;
             var c = new Capability { Name = name, NeedsCheats = needsCheats, Audience = audience, Label = label };
             Capabilities[name] = c;
             Ordered.Add(c);
+            MarkDirty();
+        }
+
+        private static readonly HashSet<string> Redeclared = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        internal static bool DeclarePublic(PluginBase mod, string name, bool needsCheats, ModAudience audience, string label)
+        {
+            if (mod == null || !ValidName(name) || (NetFeature.Ready && !NetFeature.OnMain)) return false;
+            if (Capabilities.TryGetValue(name, out var have))
+            {
+                if ((have.NeedsCheats != needsCheats || have.Audience != audience || have.Label != (label ?? name)) && Redeclared.Add(name))
+                    Warn($"[{Callbacks.Name(mod)}] declared {name} again with other settings; the first declaration's stay");
+                return true;
+            }
+            Declare(name, needsCheats, audience, label ?? name);
+            return true;
+        }
+
+        internal static bool ValidName(string name) => !string.IsNullOrEmpty(name) && name.Length <= MaxName && name.IndexOfAny(new[] { ' ', '\t', '\r', '\n' }) < 0;
+
+        internal static void Refresh()
+        {
+            if (NetFeature.Ready && Net.IsOnlineClient) return;
             MarkDirty();
         }
 

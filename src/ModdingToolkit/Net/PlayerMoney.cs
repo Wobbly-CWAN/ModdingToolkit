@@ -81,6 +81,12 @@ namespace ModdingToolkit
             if (done != null) Callbacks.Guard(mod, "money result", () => done(result));
         }
 
+        internal static void ExchangeMoney(ModPlayer p, PluginBase mod, bool set, int amount, Action<ModMoneyResult> done)
+        {
+            Warn("ExchangeMoney isn't built yet");
+            if (done != null) Callbacks.Guard(mod, "money result", () => done(Result(p, ModMoneyStatus.Failed)));
+        }
+
         private static ModMoneyResult Apply(ModPlayer p, PluginBase mod, bool set, int amount)
         {
             if (!available) return Result(p, ModMoneyStatus.Unavailable);

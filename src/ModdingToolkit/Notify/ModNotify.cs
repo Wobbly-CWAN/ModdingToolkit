@@ -75,6 +75,16 @@ namespace ModdingToolkit
             NotifyPrompts.Prompt(mod, player, title, text, choices, done, options);
 
         /// <summary>
+        /// The game's own banner (top left, about 3 s, queued) on that player's machine; machines without the toolkit show it too.
+        /// One banner per machine for all its split-screen players. Text is cut to 200 characters. Host: any player. Client or
+        /// offline: this PC's players only.
+        /// </summary>
+        public static ModSendResult Banner(PluginBase mod, ModPlayer player, string text) => NotifyBanner.Banner(mod, player, text);
+
+        /// <summary>The game's banner on every machine (cut to 200 characters). Host or offline only.</summary>
+        public static ModSendResult BannerToAll(PluginBase mod, string text) => NotifyBanner.BannerToAll(mod, text);
+
+        /// <summary>
         /// Opens a one-line text input under <paramref name="player"/>'s feed: <paramref name="label"/> (for example
         /// "Custom Text> ") and then what they type. Enter sends it, Esc cancels. While it's open the feed shows its last
         /// lines without fading, the player's game input waits, and the keyboard reaches nothing else.
