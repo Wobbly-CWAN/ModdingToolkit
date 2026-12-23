@@ -49,8 +49,8 @@ namespace ModdingToolkit
                     var player = Players.For(character.GetPlayerController());
                     if (player == null || !player.IsLocal || player.IsDead == true || player.IsSeated == true || !may(player)) return moved;
                     var ragdoll = character.GetRagdollController();
-                    if (ragdoll != null && !ragdoll.IsActiveRagdoll()) { ragdoll.Wakeup(true); return moved; }
-                    if (!FreeSpot(character, own, spots, out var spot)) return moved;
+                    if (ragdoll != null && !ragdoll.IsActiveRagdoll()) { ragdoll.Wakeup(true); Stays(w, "lying down"); return moved; }
+                    if (!FreeSpot(character, own, spots, out var spot)) { Stays(w, "no free spot"); return moved; }
                     spots.Add(spot);
                 }
                 for (int i = 0; i < inside.Count; i++)
@@ -66,6 +66,9 @@ namespace ModdingToolkit
             return moved;
         }
 
+        private static void Stays(WorldDynamicObject w, string why) =>
+            ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}nobody steps aside for {w.name}: {why}");
+
         private static void StepBack(List<Moved> moved)
         {
             foreach (var m in moved)
@@ -80,7 +83,9 @@ namespace ModdingToolkit
             // Other players count, so their ragdoll layers do. Layer 2 holds the world's outer walls.
             int mask = (scanMask | LayerMask.GetMask("Ragdoll", "OnlyRagdoll")) & ~(1 << 2);
             var hips = character.GetPlayerPosition();
-            float floor = character.GetCenterFeetPosition().y;
+            var stood = character.GetCenterFeetPosition();
+            float floor = stood.y;
+            var body = Solid(character.gameObject);
             for (float r = Nearest; r <= Farthest; r += 0.25f)
                 for (int i = 0; i < 16; i++)
                 {
@@ -93,11 +98,18 @@ namespace ModdingToolkit
                     if (Physics.OverlapCapsule(feet + Vector3.up * (BodyRadius + 0.1f), feet + Vector3.up * 1.65f, BodyRadius, mask, QueryTriggerInteraction.Ignore)
                         .Any(c => c != null && c.GetComponentInParent<PlayerCharacter>() != character)) continue;
                     if (Walled(hips, at, piece, mask)) continue;
+                    // The arms reach further out than the capsule, and MakeRoom counts them.
+                    if (Reaches(body, feet + Vector3.up * 0.1f - stood, piece)) continue;
                     spot = feet;
                     return true;
                 }
             return false;
         }
+
+        /// <summary>Whether the body, moved by this much, would be in the piece.</summary>
+        private static bool Reaches(List<Collider> body, Vector3 by, List<Collider> piece) =>
+            piece.Any(p => body.Any(b => Physics.ComputePenetration(p, p.transform.position, p.transform.rotation,
+                b, b.transform.position + by, b.transform.rotation, out _, out _)));
 
         /// <summary>Something other than players and movable furniture is between: the spot may be in another room, or outside.</summary>
         private static bool Walled(Vector3 from, Vector3 to, List<Collider> piece, int mask)
