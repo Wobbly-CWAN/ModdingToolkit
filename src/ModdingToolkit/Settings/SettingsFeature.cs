@@ -55,6 +55,7 @@ namespace ModdingToolkit
         {
             { "Display/ShowModdedLabel", "\"Modded\" label on the main menu" },
             { "Debug screen/Toggle", "Debug screen key" },
+            { "Game fixes/VehicleCamera", "Fix the vehicle camera at high frame rates" },
         };
 
         /// <summary>

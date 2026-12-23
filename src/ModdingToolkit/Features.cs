@@ -15,6 +15,7 @@ namespace ModdingToolkit
             Start("world events", () => WorldEvents.Init(plugin));
             Start("trips between worlds", () => TravelFeature.Init(plugin));
             Start("cameras", () => CamerasFeature.Init(plugin));
+            Start("game fixes", () => GameFixes.Init(plugin));
             Start("graphics options", () => GraphicsFeature.Init(plugin));
             Start("post-processing", () => PostFxFeature.Init(plugin));
             Start("time of day", () => TimeFeature.Init(plugin));
