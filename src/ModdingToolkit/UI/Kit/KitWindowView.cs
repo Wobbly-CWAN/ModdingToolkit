@@ -461,6 +461,7 @@ namespace ModdingToolkit
 
         private void Show(Page page, bool keepCursor)
         {
+            if (!keepCursor) openedAtTop = false;   // another page: Open sets it again after its own first draw
             Dirty = false;
             string cursor = null; int cursorIndex = -1;
             var sel = Selected;
