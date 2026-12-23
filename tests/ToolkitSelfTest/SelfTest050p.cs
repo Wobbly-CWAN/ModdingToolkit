@@ -572,13 +572,13 @@ namespace ToolkitSelfTest
                     Check("camerafix F10: three disagreements switch the fix off, with one warning and the row saying so",
                         off.StartsWith("off:") && warnings == 1 && KitProbe.GameFixLabel(P5Fix).Contains("(off:"), $"{off}; {warnings} warnings; {KitProbe.GameFixLabel(P5Fix)}");
                 }
-                if (!seen) Skip("camerafix F10: switched off, the game's own behaviour shows", "fps too low to show the game's bug");
-                else
-                {
-                    frames.Clear();
-                    yield return P5Drive(focus, 10f, 3f, frames);
-                    Check("camerafix F10: switched off, the game's own behaviour shows", P5Share(frames, 1f) > 0.3f, P5Show(frames, 1f));
-                }
+                frames.Clear();
+                yield return P5Drive(focus, 10f, 3f, frames);
+                float f10Fps = frames.Count(f => f.T >= 1f) / 2f;                 // fps of F10's own judged window
+                float f10Expect = 1f - (1f / Time.fixedDeltaTime) / Mathf.Max(1f, f10Fps); // floor of no-step frames
+                if (f10Expect < 0.05f) Skip("camerafix F10: switched off, the game's own behaviour shows", $"fps too low to show the game's bug (fps {f10Fps:0})");
+                else Check("camerafix F10: switched off, the game's own behaviour shows",
+                    P5Share(frames, 1f) >= 0.5f * f10Expect, P5Show(frames, 1f) + $", at least {50f * f10Expect:0.0}% expected (no-step frames {100f * f10Expect:0.0}%)");
                 KitProbe.GameFixResetForTest(P5Fix);
                 Check("camerafix F10: the reset switches it back on", KitProbe.GameFixState(P5Fix) == "on", KitProbe.GameFixState(P5Fix));
             }
