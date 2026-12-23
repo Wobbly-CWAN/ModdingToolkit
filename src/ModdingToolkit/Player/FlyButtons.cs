@@ -29,6 +29,28 @@ namespace ModdingToolkit
         Redo,
     }
 
+    /// <summary>The fly camera's keyboard rules. No game types: the offline tests compile it.</summary>
+    internal static class FlyKeys
+    {
+        /// <summary>
+        /// Whether to fly down on the keys. The game's action is Q and Ctrl; Ctrl is undo and redo's, so with Ctrl held only Q
+        /// counts.
+        /// </summary>
+        internal static bool Down(bool action, bool ctrl, bool q) => action && (!ctrl || q);
+
+        /// <summary>The US key ('Z', 'Y' or 'W') at a scan code; '\0' for any other.</summary>
+        internal static char PlaceOf(uint scan)
+        {
+            switch (scan)
+            {
+                case 0x2C: return 'Z';
+                case 0x15: return 'Y';
+                case 0x11: return 'W';
+                default: return '\0';
+            }
+        }
+    }
+
     /// <summary>What the buttons are on a pad, in <see cref="ModFlyButton"/>'s order. No game types: the offline tests compile it.</summary>
     internal static class FlyPad
     {

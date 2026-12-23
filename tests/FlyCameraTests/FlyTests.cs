@@ -219,6 +219,25 @@ public class FlyButtonTests
     }
 }
 
+public class FlyKeysTests
+{
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, true)]    // the action alone (Q, or a rebound key)
+    [InlineData(true, true, false, false)]    // Ctrl doesn't fly down
+    [InlineData(true, true, true, true)]      // Q still does with Ctrl held
+    [InlineData(false, true, true, false)]    // no input for the camera
+    public void CtrlDoesNotFlyDown(bool action, bool ctrl, bool q, bool down) => Assert.Equal(down, FlyKeys.Down(action, ctrl, q));
+
+    [Theory]
+    [InlineData(0x2Cu, 'Z')]
+    [InlineData(0x15u, 'Y')]
+    [InlineData(0x11u, 'W')]
+    [InlineData(0x1Eu, '\0')]
+    [InlineData(0u, '\0')]
+    public void AScanCodeNamesAUsKey(uint scan, char key) => Assert.Equal(key, FlyKeys.PlaceOf(scan));
+}
+
 public class FlyPadTests
 {
     [Fact]

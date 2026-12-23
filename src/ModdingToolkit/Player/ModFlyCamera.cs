@@ -38,7 +38,7 @@ namespace ModdingToolkit
     /// <summary>
     /// A camera one local player flies around their character, while the character stays where it stands: its movement and
     /// interaction are off, so are the game's map, emote wheel and camera button. Every split-screen player can have their
-    /// own. Sticks or WASD and mouse to fly and look, LT/RT (Q or Ctrl, E or Space) down and up, a click of the left stick (or
+    /// own. Sticks or WASD and mouse to fly and look, LT/RT (Q, E or Space) down and up, a click of the left stick (or
     /// Shift held) faster. Main thread.
     /// </summary>
     public sealed class ModFlyCamera : IDisposable

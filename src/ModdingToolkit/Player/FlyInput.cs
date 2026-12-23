@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Rewired;
 using UnityEngine;
 
@@ -31,6 +32,28 @@ namespace ModdingToolkit
         private static readonly int[] ids = new int[FlyButtonState.Count];
         private static bool idsRead;
         private static GameField<GameplayCamera, bool> inputAllowed;
+
+        [DllImport("user32.dll")] private static extern uint MapVirtualKeyW(uint code, uint type);
+        // Unity 2022 builds have Use Physical Keys on: a KeyCode names a place on a US keyboard, not the letter on the key.
+        private static readonly bool Physical = !(Application.unityVersion.StartsWith("2019") || Application.unityVersion.StartsWith("2020") || Application.unityVersion.StartsWith("2021"));
+        private static KeyCode undoKey, redoKey;   // None until Ctrl goes down
+
+        /// <summary>The key labelled Z or Y on this keyboard layout.</summary>
+        private static KeyCode Labelled(char letter, KeyCode us)
+        {
+            if (!Physical) return us;
+            try
+            {
+                switch (FlyKeys.PlaceOf(MapVirtualKeyW(letter, 0)))   // virtual key to scan code
+                {
+                    case 'Z': return KeyCode.Z;
+                    case 'Y': return KeyCode.Y;
+                    case 'W': return KeyCode.W;
+                }
+            }
+            catch { }
+            return us;
+        }
 
         /// <summary>Throws on a game without what it reads: the fly camera stays off.</summary>
         internal static void Init() => inputAllowed = new GameField<GameplayCamera, bool>("bInputAllowed");
@@ -69,7 +92,7 @@ namespace ModdingToolkit
             frame.Move = new Vector3(
                 sideways,
                 pad ? camera.GetAxisNonRelative("VehicleHeight")
-                    : (camera.GetButton("FreeCameraUp") ? 1f : 0f) - (camera.GetButton("FreeCameraDown") ? 1f : 0f),
+                    : (camera.GetButton("FreeCameraUp") ? 1f : 0f) - (FlyKeys.Down(camera.GetButton("FreeCameraDown"), CtrlHeld(rp), Input.GetKey(KeyCode.Q)) ? 1f : 0f),
                 forward);
             if (pad)
             {
@@ -87,24 +110,33 @@ namespace ModdingToolkit
                 frame.LookY += fed.Look.y;
             }
 
-            bool keys = rp != null && rp.controllers.hasKeyboard && !ModNotify.IsTyping;
+            bool keys = HasKeys(rp);
             float wheel = keys ? Input.mouseScrollDelta.y : 0f;
             bool shift = keys && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
-            bool ctrl = keys && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl));
+            bool ctrl = CtrlHeld(rp);
+            if (keys)
+            {
+                if (!ctrl) undoKey = redoKey = KeyCode.None;
+                else if (undoKey == KeyCode.None) { undoKey = Labelled('Z', KeyCode.Z); redoKey = Labelled('Y', KeyCode.Y); }
+            }
             // Ctrl+Z and Ctrl+Y are undo and redo only: on some layouts (AZERTY) Z also moves.
-            if (ctrl && !pad && (Input.GetKey(KeyCode.Z) || Input.GetKey(KeyCode.Y))) frame.Move = fed != null ? fed.Move : Vector3.zero;
+            if (ctrl && !pad && (Input.GetKey(undoKey) || Input.GetKey(redoKey))) frame.Move = fed != null ? fed.Move : Vector3.zero;
             for (int i = 0; i < FlyButtonState.Count; i++)
             {
                 var b = (ModFlyButton)i;
                 bool down = fed != null && fed.Buttons[i];
                 if (pad) down |= ActionDown(rp, i);
-                if (keys) down |= KeyDown(b, ctrl);
+                if (keys) down |= KeyDown(b, ctrl, undoKey, redoKey);
                 bool notch = b == ModFlyButton.TurnLeft && wheel < 0f && !shift || b == ModFlyButton.TurnRight && wheel > 0f && !shift
                              || b == ModFlyButton.Raise && wheel > 0f && shift || b == ModFlyButton.Lower && wheel < 0f && shift;
                 pressed[i] = state.Step(b, down, notch, now);
             }
             return frame;
         }
+
+        private static bool HasKeys(Player rp) => rp != null && rp.controllers.hasKeyboard && !ModNotify.IsTyping;
+
+        private static bool CtrlHeld(Player rp) => HasKeys(rp) && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl));
 
         private static bool ActionDown(Player rp, int button)
         {
@@ -172,7 +204,7 @@ namespace ModdingToolkit
             return false;
         }
 
-        private static bool KeyDown(ModFlyButton b, bool ctrl)
+        private static bool KeyDown(ModFlyButton b, bool ctrl, KeyCode undo, KeyCode redo)
         {
             switch (b)
             {
@@ -181,8 +213,8 @@ namespace ModdingToolkit
                 case ModFlyButton.Extra1: return Input.GetKey(KeyCode.F);
                 case ModFlyButton.Extra2: return Input.GetKey(KeyCode.C);
                 case ModFlyButton.TurnRight: return Input.GetKey(KeyCode.R);
-                case ModFlyButton.Undo: return ctrl && Input.GetKey(KeyCode.Z);
-                case ModFlyButton.Redo: return ctrl && Input.GetKey(KeyCode.Y);
+                case ModFlyButton.Undo: return ctrl && Input.GetKey(undo);
+                case ModFlyButton.Redo: return ctrl && Input.GetKey(redo);
                 default: return false;
             }
         }
