@@ -376,10 +376,55 @@ namespace ModdingToolkit
             if (!UnitySingleton<WorldManager>.InstanceExists) return null;
             var world = UnitySingleton<WorldManager>.Instance;
             var chunk = WorldManager.WorldToChunkSpace(position);
+            // Outside the grid no square ever loads, and the island's own scene is what's there.
+            if (!world.IsChunkValid(chunk))
+            {
+                if (ModWorld.Kind != WorldKind.Island) return null;
+                var active = SceneManager.GetActiveScene();
+                return active.IsValid() && active.isLoaded ? active.name : null;
+            }
             // Loaded says yes before the scene is there; the scene stays loaded while the square unloads.
             if (!world.IsChunkLoaded(chunk)) return null;
             var scene = world.GetSceneByChunk(chunk);
             return scene.IsValid() && scene.isLoaded ? scene.name : null;
+        }
+
+        /// <summary>The loaded squares of the grid, added to <paramref name="into"/>.</summary>
+        internal static void LoadedSquares(ICollection<Vector2Int> into)
+        {
+            if (!UnitySingleton<WorldManager>.InstanceExists) return;
+            var world = UnitySingleton<WorldManager>.Instance;
+            // Asked square by square: the game's own set is another type on each edition.
+            int extent = world.GetWorldExtents();
+            for (int x = -extent; x < extent; x++)
+                for (int y = -extent; y < extent; y++)
+                {
+                    var chunk = new Vector2Int(x, y);
+                    if (world.IsChunkLoaded(chunk)) into.Add(chunk);
+                }
+        }
+
+        internal static void KeptSquares(ICollection<Vector2Int> into)
+        {
+            if (!UnitySingleton<WorldManager>.InstanceExists) return;
+            var kept = UnitySingleton<WorldManager>.Instance.GetKeepChunksLoaded();
+            if (kept == null) return;
+            for (int i = 0; i < kept.Count; i++) into.Add(kept[i]);
+        }
+
+        // A spawned piece outside the grid would otherwise be removed with whatever square the game thinks it's in.
+        private static void KeepOutsideGrid(Handle h, Vector3 position)
+        {
+            if (!UnitySingleton<WorldManager>.InstanceExists) return;
+            bool square = UnitySingleton<WorldManager>.Instance.IsChunkValid(WorldManager.WorldToChunkSpace(position));
+            if (h.Wdo.IsAllowedSceneChange() != square) h.Wdo.SetAllowedSceneChanged(square);
+        }
+
+        internal static bool IsGrabbed(ModWorldObject o)
+        {
+            if (o.H.Tree != null || !o.IsValid) return false;
+            var d = o.H.Wdo.GetComponent<DynamicObject>();
+            return d != null && d.HasGrabbers();
         }
 
         internal static string SceneBelow(Vector3 position)
@@ -561,6 +606,7 @@ namespace ModdingToolkit
                     StepBack(moved);
                     return ModRespawnResult.Blocked;
                 }
+                if (h.Spawned) KeepOutsideGrid(h, position);
                 // Carried back from another square it still belongs to that one's scene, and would go when that unloads.
                 // A spawned piece belongs to the square it's put down in.
                 var home = SceneManager.GetSceneByName(h.Spawned ? AreaAt(position) : h.Origin.Scene);
@@ -691,6 +737,7 @@ namespace ModdingToolkit
                     owed = false;
                     piece.Spawned = true;
                     HoldCore(piece, d, body);   // in the air without colliders, so it can't push anyone
+                    KeepOutsideGrid(piece, s.Origin.Position);
                     return;
                 }
                 bool room = MakeRoom(w.gameObject, null);
