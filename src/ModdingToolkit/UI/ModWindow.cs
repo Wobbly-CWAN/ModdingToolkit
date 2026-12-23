@@ -59,6 +59,12 @@ namespace ModdingToolkit
         /// <summary>Builds the page showing again (queued and coalesced to the end of the frame). Rows are reused.</summary>
         public void Refresh() { if (Active) View?.MarkDirty(); }
 
+        /// <summary>
+        /// Asks <see cref="MenuIconGridOptions.Icon"/> again for the icon cells drawn now, without a rebuild, so the cursor stays:
+        /// all of them, or with a <paramref name="tag"/> those of items whose <see cref="MenuListItem.Tag"/> equals it. (0.5.0)
+        /// </summary>
+        public void RedrawCells(object tag = null) { if (Active) View?.RedrawCells(tag); }
+
         /// <summary>Closes it (<see cref="How"/> = Closed). Safe to call again or after it closed.</summary>
         public void Close() => End(ModWindowEnd.Closed, null);
 

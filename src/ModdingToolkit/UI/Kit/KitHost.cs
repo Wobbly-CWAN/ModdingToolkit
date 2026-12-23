@@ -69,6 +69,12 @@ namespace ModdingToolkit
             foreach (var v in views) if (v is ListBodyView b && b.Root) yield return b;
         }
 
+        /// <summary>The drawn icon cells' pictures, asked again (<see cref="ModWindow.RedrawCells"/>).</summary>
+        internal void RedrawCells(object tag)
+        {
+            foreach (var b in Bodies()) b.RedrawCells(tag);
+        }
+
         /// <summary>Every row drawn, top to bottom, with a list's drawn items in its place (the test seam reads these).</summary>
         internal List<KitRowView> AllViews()
         {
@@ -99,12 +105,64 @@ namespace ModdingToolkit
         internal void SyncLists(bool force)
         {
             FitPinned();
+            bool changed = false;
             for (int i = 0; i < views.Count; i++)
             {
                 if (!(views[i] is ListBodyView b) || !b.Root) continue;
-                try { b.Sync(force); }
+                try { changed |= b.SyncUnlinked(force); }
                 catch (Exception e) { Once("list sync", "Kit list: updating the drawn rows failed: " + e); }
             }
+            if (changed) Relink();
+        }
+
+        /// <summary>
+        /// The icon grid before (<paramref name="step"/> -1) or after (1) <paramref name="body"/> with only unselectable rows
+        /// (headers, notes) between, or null.
+        /// </summary>
+        internal ListBodyView NeighbourGrid(ListBodyView body, int step)
+        {
+            int i = views.IndexOf(body);
+            if (i < 0) return null;
+            for (i += step; i >= 0 && i < views.Count; i += step)
+            {
+                var v = views[i];
+                if (!v.Root || !v.Root.gameObject.activeSelf) continue;
+                if (v is ListBodyView b)
+                {
+                    if (b.ShownCount == 0 && b.IsIconGrid) continue;
+                    return b.IsIconGrid ? b : null;
+                }
+                if (v.Sel) return null;
+            }
+            return null;
+        }
+
+        private string focusKey;
+        private object focusPage;
+
+        /// <summary>Tells an icon grid's OnFocus that the cursor came to another of its items.</summary>
+        private void FocusCells(KitRowView sel)
+        {
+            if (!ReferenceEquals(focusPage, PageIdentity)) { focusPage = PageIdentity; focusKey = null; }
+            if (sel == null) return;
+            var s = sel.Spec;
+            var o = s?.Kind == RowKind.Cell ? s.ListSpec?.IconOptions : null;
+            string key = o == null || s.Expired || s.Item == null ? null : s.Item.Key;
+            if (key == focusKey) return;
+            focusKey = key;
+            var item = s?.Item;
+            if (key != null && o.OnFocus != null) Callbacks.Guard(s.Owner, $"the focus of '{item.Label}'", () => o.OnFocus(item));
+        }
+
+        /// <summary>X, F or a right click on a row: an icon grid's OnOptions, when it's one of its cells.</summary>
+        internal void CellOptions(KitRowView view)
+        {
+            var s = view?.Spec;
+            var o = s?.Kind == RowKind.Cell ? s.ListSpec?.IconOptions : null;
+            if (o?.OnOptions == null || s.Expired || s.Item == null || !HasPage) return;
+            var item = s.Item;
+            Callbacks.Guard(s.Owner, $"the options of '{item.Label}'", () => o.OnOptions(item));
+            RelabelAll();
         }
 
         private ScrollRect hookedScroll;
@@ -845,6 +903,12 @@ namespace ModdingToolkit
                 if (!f.Expired && f.View is KitRowView fv && fv.Sel) Select(fv.Go);
             }
             var sel = SelectedView;
+            FocusCells(sel);
+            if (onTop && !Modal && !KitField.Editing)
+            {
+                if (KitInput.PadX(Pc)) CellOptions(sel);
+                else if (Input.GetMouseButtonDown(1) && Hovered != null && Hovered.Root && Hovered.Root.gameObject.activeInHierarchy) CellOptions(Hovered);
+            }
             foreach (var v in views)
                 if (v is SliderRowView sv)
                 {

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -40,46 +41,59 @@ namespace ModdingToolkit
         internal static bool PadFed(PlayerController pc, string button) =>
             padFrame == Time.frameCount && padButton == button && (pc == null || !padPc || padPc == pc);
 
-        private static readonly Dictionary<int, int> topButton = new Dictionary<int, int>();   // joystick id → its top face button's element id, or -1
+        private sealed class Face
+        {
+            internal string Name, Missing;
+            internal string[] Elements;
+            internal readonly Dictionary<int, int> Ids = new Dictionary<int, int>();   // joystick id → the button's element id, or -1
+        }
+
+        private static readonly Face top = new Face { Name = "Y", Elements = new[] { "Y", "Triangle", "Y Button" }, Missing = "Y won't open a list's search on it (the search row still takes A)" };
+        private static readonly Face leftFace = new Face { Name = "X", Elements = new[] { "X", "Square", "X Button" }, Missing = "X won't open a cell's options on it" };
 
         /// <summary>
         /// The pad's top face button (Y on an Xbox pad, Triangle on a PlayStation one) pressed this frame on <paramref name="pc"/>'s
         /// pads (null: any player's). Read from the pad itself: the game's UI maps have no action of their own for it.
         /// </summary>
-        internal static bool PadY(PlayerController pc)
+        internal static bool PadY(PlayerController pc) => Pressed(pc, top);
+
+        /// <summary>The pad's left face button (X on an Xbox pad, Square on a PlayStation one), as <see cref="PadY"/>.</summary>
+        internal static bool PadX(PlayerController pc) => Pressed(pc, leftFace);
+
+        private static bool Pressed(PlayerController pc, Face face)
         {
-            if (PadFed(pc, "Y")) return true;
+            if (PadFed(pc, face.Name)) return true;
             try
             {
                 if (!Rewired.ReInput.isReady) return false;
                 if (pc)
                 {
                     var rp = pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
-                    return rp != null && YDown(rp);
+                    return rp != null && Down(rp, face);
                 }
                 var players = GameList.Items(Rewired.ReInput.players.Players);
-                for (int i = 0; i < players.Count; i++) if (players[i] != null && YDown(players[i])) return true;
+                for (int i = 0; i < players.Count; i++) if (players[i] != null && Down(players[i], face)) return true;
             }
             catch { }
             return false;
         }
 
-        private static bool YDown(Rewired.Player p)
+        private static bool Down(Rewired.Player p, Face face)
         {
             var pads = GameList.Items(p.controllers.Joysticks);
             for (int k = 0; k < pads.Count; k++)
             {
                 var j = pads[k];
                 if (j == null) continue;
-                if (!topButton.TryGetValue(j.id, out int id))
+                if (!face.Ids.TryGetValue(j.id, out int id))
                 {
-                    // By the element's name: the game's Rewired has no gamepad template (IGamepadTemplate) to ask for the top face button.
+                    // By the element's name: the game's Rewired has no gamepad template (IGamepadTemplate) to ask for a face button.
                     id = -1;
                     var els = GameList.Items(j.ButtonElementIdentifiers);
                     for (int e = 0; e < els.Count; e++)
-                        if (els[e] != null && (els[e].name == "Y" || els[e].name == "Triangle" || els[e].name == "Y Button")) { id = els[e].id; break; }
-                    topButton[j.id] = id;
-                    if (id < 0) KitPrefabs.Once("kit pad y " + j.hardwareName, $"Kit: no Y button found on the pad '{j.hardwareName}'; Y won't open a list's search on it (the search row still takes A).");
+                        if (els[e] != null && Array.IndexOf(face.Elements, els[e].name) >= 0) { id = els[e].id; break; }
+                    face.Ids[j.id] = id;
+                    if (id < 0) KitPrefabs.Once("kit pad " + face.Name + " " + j.hardwareName, $"Kit: no {face.Name} button found on the pad '{j.hardwareName}'; {face.Missing}.");
                 }
                 if (id >= 0 && j.GetButtonDownById(id)) return true;
             }

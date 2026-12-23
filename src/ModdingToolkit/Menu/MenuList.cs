@@ -74,6 +74,25 @@ namespace ModdingToolkit
         public string Empty { get; set; } = "Nothing here.";
     }
 
+    /// <summary>How <see cref="MenuPage.AddIconGrid"/> draws its cells and what it reports. (0.5.0)</summary>
+    public sealed class MenuIconGridOptions
+    {
+        /// <summary>Cells on a line; 0 fits as many as the width takes, and a larger number is cut to what fits.</summary>
+        public int Columns { get; set; }
+
+        /// <summary>A cell's width and height, 60 to 300.</summary>
+        public float CellSize { get; set; } = 150f;
+
+        /// <summary>The cursor came to another item (not the mouse).</summary>
+        public Action<MenuListItem> OnFocus { get; set; }
+
+        /// <summary>X on a pad or F on the keyboard with the cursor on an item, or a right click on one.</summary>
+        public Action<MenuListItem> OnOptions { get; set; }
+
+        /// <summary>An item's picture, asked only when its cell is drawn and by <see cref="ModWindow.RedrawCells"/>. Null, or a null answer: the item's own <see cref="MenuListItem.Icon"/>.</summary>
+        public Func<MenuListItem, ModIcon> Icon { get; set; }
+    }
+
     /// <summary>How a text field behaves (<see cref="MenuPage.AddInput"/>). (0.4.7)</summary>
     public sealed class MenuInputOptions
     {

@@ -252,6 +252,21 @@ namespace ModdingToolkit
             });
 
         /// <summary>
+        /// A grid of pictures without labels, for long sets: as <see cref="AddGrid"/>, but only the cells in view are ever drawn.
+        /// Several on one page (a header each) work as one: up and down go from grid to grid in the same column. The locked
+        /// state, badge, value and checkbox of an item show as in a grid. (0.5.0)
+        /// </summary>
+        public MenuRow AddIconGrid(IList<MenuListItem> items, Action<MenuListItem> onPick, MenuIconGridOptions options = null)
+        {
+            var o = options ?? new MenuIconGridOptions();
+            return Add(new RowSpec(this, RowKind.Grid)
+            {
+                Label = "", Items = items != null ? new List<MenuListItem>(items) : new List<MenuListItem>(), OnPick = onPick, ListOptions = new MenuListOptions { Search = false },
+                GridColumns = Math.Max(0, o.Columns), IconOptions = o,
+            });
+        }
+
+        /// <summary>
         /// The mod's own Unity UI in a block <paramref name="height"/> tall, across the row's full width. <paramref name="create"/>
         /// runs once with the block's RectTransform and stays drawn while a row with this <paramref name="key"/> stays on the
         /// page (rebuilds reuse it); <paramref name="update"/>, if given, runs on every build after that. Selectables the mod
@@ -313,6 +328,7 @@ namespace ModdingToolkit
         internal string Error;                     // an input's last validation error (the help line shows it)
         // ---- 0.4.7 phase B ----
         internal int GridColumns;                  // a grid: its columns, 0 to fit the width
+        internal MenuIconGridOptions IconOptions;  // an icon grid (a Grid with these)
         internal KitListState ListState;           // a list's or grid's body and its built-in search (KitList.cs)
         internal Action<string> Live;              // a search field: runs on every change while typing (the built-in search)
         internal bool Pinned;                      // a search field that's the page's first row: drawn above the scrolling rows

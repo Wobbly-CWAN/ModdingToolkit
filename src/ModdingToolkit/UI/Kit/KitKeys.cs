@@ -77,6 +77,7 @@ namespace ModdingToolkit
             if (KitInput.Down(KeyCode.Escape)) { kit.Escape(); return; }
             if (kit.HasTabs && KitInput.Down(KeyCode.Q)) { kit.SwitchTab(-1); return; }
             if (kit.HasTabs && KitInput.Down(KeyCode.E)) { kit.SwitchTab(1); return; }
+            if (KitInput.Down(KeyCode.F)) kit.CellOptions(kit.SelectedView);
             if (Input.GetKey(KeyCode.PageUp)) kit.ScrollText(1f);
             if (Input.GetKey(KeyCode.PageDown)) kit.ScrollText(-1f);
 

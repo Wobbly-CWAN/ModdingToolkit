@@ -99,6 +99,8 @@ namespace ModdingToolkit
         private KitListState state;
         private bool grid;
         private int cols = 1;
+        private float cell = KitList.CellSize;                          // a grid's cell size
+        private MenuIconGridOptions icons;                              // an icon grid's options: no labels, always recycles
         private float height;
         private RowSpec[] itemSpecs = new RowSpec[0];
         private readonly Dictionary<string, int> keyIndex = new Dictionary<string, int>();
@@ -122,7 +124,8 @@ namespace ModdingToolkit
         internal int Total => list?.Items?.Count ?? 0;
         internal int ShownCount => shown.Count;
         internal int Drawn => ordered.Count;
-        internal bool Recycles => shown.Count > KitList.RealAll;
+        internal bool Recycles => icons != null ? shown.Count > 0 : shown.Count > KitList.RealAll;
+        internal bool IsIconGrid => icons != null;
         internal bool IsGrid => grid;
         internal int Columns => cols;
         internal string Query => state?.Query ?? "";
@@ -142,9 +145,14 @@ namespace ModdingToolkit
             state = s.ListState;
             bool wasGrid = grid;
             grid = list != null && list.Kind == RowKind.Grid;
-            if (grid != wasGrid)
+            var wasIcons = icons != null;
+            float wasCell = cell;
+            icons = grid ? list.IconOptions : null;
+            float size = icons?.CellSize ?? KitList.CellSize;
+            cell = float.IsNaN(size) ? KitList.CellSize : Mathf.Clamp(size, 60f, 300f);
+            if (grid != wasGrid || (icons != null) != wasIcons || cell != wasCell)
             {
-                // A list's rows can't be a grid's cells (this body drew the other kind before): they go.
+                // A list's rows can't be a grid's cells, nor one kind or size of cell another's: they go.
                 foreach (var v in realized.Values) v.Destroy();
                 foreach (var v in free) v.Destroy();
                 realized.Clear(); free.Clear(); ordered.Clear();
@@ -180,7 +188,9 @@ namespace ModdingToolkit
             }
             Root.name = "Kit list: " + (list?.Items?.Count ?? 0) + " items (ModdingToolkit)";
             Resize();
-            Sync(true, false);   // the host links the navigation once every row is bound
+            // The host links the navigation once every row is bound. An icon grid waits for the layout: until then every one of
+            // a page's grids would seem to be at the top, in view.
+            if (icons == null) Sync(true, false);
         }
 
         private void Filter()
@@ -224,11 +234,11 @@ namespace ModdingToolkit
         private int FitColumns()
         {
             if (!grid) return 1;
-            int fit = Mathf.Max(1, Mathf.FloorToInt((Width - KitLayout.LeftInset - KitLayout.RightMargin + KitList.CellGap) / (KitList.CellSize + KitList.CellGap)));
+            int fit = Mathf.Max(1, Mathf.FloorToInt((Width - KitLayout.LeftInset - KitLayout.RightMargin + KitList.CellGap) / (cell + KitList.CellGap)));
             return list.GridColumns > 0 ? Mathf.Min(list.GridColumns, fit) : fit;
         }
 
-        private float LineHeight => grid ? KitList.CellSize + KitList.CellGap : KitLayout.ItemHeight;
+        private float LineHeight => grid ? cell + KitList.CellGap : KitLayout.ItemHeight;
         private int Lines => grid ? (shown.Count + cols - 1) / cols : shown.Count;
 
         /// <summary>The spacer's height for the items shown, or the "No matches." line.</summary>
@@ -274,6 +284,9 @@ namespace ModdingToolkit
         /// </summary>
         internal bool Sync(bool force) => Sync(force, true);
 
+        /// <summary>As <see cref="Sync(bool)"/>, but the caller links the navigation (once, after every body).</summary>
+        internal bool SyncUnlinked(bool force) => Sync(force, false);
+
         private bool Sync(bool force, bool relink)
         {
             if (!Root || list == null || Spec == null || Spec.Expired) return false;
@@ -285,7 +298,7 @@ namespace ModdingToolkit
             float width = Root.rect.width;
             bool narrow = Host.Narrow;
             // Where the list starts in the rows: a row above it that grows or shrinks moves which items are in view.
-            float spacerTop = content && shown.Count > KitList.RealAll ? SpacerTop(content) : 0f;
+            float spacerTop = content && Recycles ? SpacerTop(content) : 0f;
             if (!force && pos == lastPos && viewH == lastView && sel == lastSel && Mathf.Abs(width - lastWidth) < 0.5f && narrow == lastNarrow
                 && Mathf.Abs(spacerTop - lastTop) < 0.5f) return false;
             bool widthChanged = Mathf.Abs(width - lastWidth) >= 0.5f || narrow != lastNarrow;
@@ -296,7 +309,7 @@ namespace ModdingToolkit
             need.Clear();
             int selPos = -1;
             foreach (var kv in realized) if (kv.Value.Go && kv.Value.Go == sel) { selPos = posOf[kv.Key]; break; }
-            if (count <= KitList.RealAll)
+            if (!Recycles)
             {
                 for (int p = 0; p < count; p++) need.Add(p);
             }
@@ -308,9 +321,11 @@ namespace ModdingToolkit
                 int lines = Lines;
                 int a = Mathf.FloorToInt((pos - top - (grid ? KitList.GridPad : 0f)) / rowH) - KitList.Spare;
                 int b = Mathf.FloorToInt((pos - top + viewH) / rowH) + KitList.Spare;
+                // An icon grid wholly out of view keeps only its first and last cell: a page may hold many.
+                bool outside = icons != null && (b < 0 || a > lines - 1);
                 a = Mathf.Clamp(a, 0, lines - 1); b = Mathf.Clamp(b, 0, lines - 1);
                 if (b - a > KitList.MaxLines) b = a + KitList.MaxLines;
-                for (int line = a; line <= b; line++)
+                for (int line = a; line <= b && !outside; line++)
                     for (int c = 0; c < cols; c++)
                     {
                         int p = grid ? line * cols + c : line;
@@ -319,7 +334,17 @@ namespace ModdingToolkit
                     }
                 // The edges (where the cursor comes in from the rows around the list), the cursor's neighbours, the item asked for.
                 need.Add(0); need.Add(count - 1);
-                if (grid && count > 0) need.Add(Math.Min(count - 1, cols - 1));
+                if (grid && !outside) need.Add(Math.Min(count - 1, cols - 1));
+                if (icons != null)
+                {
+                    // The cursor is in the grid before or after: it comes in by any column of the nearest line.
+                    var before = Host.NeighbourGrid(this, -1);
+                    if (before != null && before.ViewOf(sel) != null)
+                        for (int p = 0; p < cols && p < count; p++) need.Add(p);
+                    var after = Host.NeighbourGrid(this, 1);
+                    if (after != null && after.ViewOf(sel) != null)
+                        for (int p = (count - 1) / cols * cols; p >= 0 && p < count; p++) need.Add(p);
+                }
                 Around(selPos, count);
                 if (want >= 0 && want < posOf.Length && posOf[want] >= 0) { need.Add(posOf[want]); Around(posOf[want], count); }
             }
@@ -377,6 +402,30 @@ namespace ModdingToolkit
             return i < posOf.Length ? posOf[i] : int.MaxValue;
         }
 
+        /// <summary>The drawn cell at this place among the items shown, or null.</summary>
+        private Selectable CellAt(int p) =>
+            p >= 0 && p < shown.Count && realized.TryGetValue(shown[p], out var v) && v.Sel ? v.Sel : null;
+
+        /// <summary>Asks the drawn icon cells' pictures again: all of them, or those of items with this tag.</summary>
+        internal void RedrawCells(object tag)
+        {
+            if (icons == null) return;
+            foreach (var kv in realized)
+                if (kv.Value is GridCellView c && c.Spec?.Item != null && (tag == null || Equals(c.Spec.Item.Tag, tag)))
+                {
+                    c.Spec.Icon = IconOf(c.Spec.Item);
+                    c.Redraw();
+                }
+        }
+
+        private ModIcon IconOf(MenuListItem item)
+        {
+            ModIcon icon = null;
+            var ask = icons?.Icon;
+            if (ask != null) Callbacks.Guard(list.Owner, $"the icon of '{item.Label}'", () => icon = ask(item));
+            return icon ?? item.Icon;
+        }
+
         private KitRowView Take()
         {
             if (free.Count > 0)
@@ -386,7 +435,7 @@ namespace ModdingToolkit
                 if (v.Root) return v;
             }
             KitRowView made = null;
-            try { made = grid ? (KitRowView)GridCellView.Make(Host) : ItemRowView.Make(Host); }
+            try { made = grid ? (KitRowView)GridCellView.Make(Host, cell, icons == null) : ItemRowView.Make(Host); }
             catch (Exception e) { KitPrefabs.Once("make list row", "Kit list: making a row failed: " + e); }
             if (made == null || !made.Root) return null;
             made.Root.SetParent(Root, false);
@@ -407,6 +456,7 @@ namespace ModdingToolkit
         {
             var spec = itemSpecs[i] ?? (itemSpecs[i] = KitBuild.ItemSpec(list, list.Items[i]));
             if (!v.Root.gameObject.activeSelf) v.Root.gameObject.SetActive(true);
+            if (icons != null) spec.Icon = IconOf(list.Items[i]);
             try { v.Bind(spec); }
             catch (Exception e) { KitPrefabs.Once("bind list row", $"Kit list: drawing the item '{spec.Label}' failed: {e}"); }
             spec.View = v;
@@ -419,12 +469,12 @@ namespace ModdingToolkit
             if (grid)
             {
                 int line = p / cols, c = p % cols;
-                float span = cols * KitList.CellSize + (cols - 1) * KitList.CellGap;
+                float span = cols * cell + (cols - 1) * KitList.CellGap;
                 float left = Mathf.Max(KitLayout.LeftInset, (Width - span) / 2f);
                 rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
                 rt.pivot = new Vector2(0f, 1f);
-                rt.sizeDelta = new Vector2(KitList.CellSize, KitList.CellSize);
-                rt.anchoredPosition = new Vector2(left + c * (KitList.CellSize + KitList.CellGap), -(KitList.GridPad + line * LineHeight));
+                rt.sizeDelta = new Vector2(cell, cell);
+                rt.anchoredPosition = new Vector2(left + c * (cell + KitList.CellGap), -(KitList.GridPad + line * LineHeight));
             }
             else
             {
@@ -504,6 +554,9 @@ namespace ModdingToolkit
             Selectable after = last?.Sel ? last.Sel.navigation.selectOnDown : null;
             var byPos = new Dictionary<int, KitRowView>();
             foreach (var v in ordered) byPos[Pos(v)] = v;
+            // Between two icon grids the cursor keeps its column.
+            var up = icons != null ? Host.NeighbourGrid(this, -1) : null;
+            var down = icons != null ? Host.NeighbourGrid(this, 1) : null;
             Selectable At(int p) => byPos.TryGetValue(p, out var v) && v.Sel ? v.Sel : null;
             foreach (var kv in byPos)
             {
@@ -514,8 +567,10 @@ namespace ModdingToolkit
                 var nav = new Navigation { mode = Navigation.Mode.Explicit };
                 nav.selectOnLeft = c > 0 ? At(p - 1) : null;
                 nav.selectOnRight = c < cols - 1 && p + 1 < count ? At(p + 1) : null;
-                nav.selectOnUp = p - cols >= 0 ? At(p - cols) ?? At(p - 1) : before;
-                nav.selectOnDown = p + cols < count ? At(p + cols) ?? At(p + 1) : p / cols < lastLine ? At(count - 1) : after;
+                Selectable above = up != null ? up.CellAt(KitGridMath.Enter(c, up.shown.Count, up.cols, true)) : null;
+                Selectable below = down != null ? down.CellAt(KitGridMath.Enter(c, down.shown.Count, down.cols, false)) : null;
+                nav.selectOnUp = p - cols >= 0 ? At(p - cols) ?? At(p - 1) : above ?? before;
+                nav.selectOnDown = p + cols < count ? At(p + cols) ?? At(p + 1) : p / cols < lastLine ? At(count - 1) : below ?? after;
                 s.navigation = nav;
             }
         }
@@ -533,13 +588,15 @@ namespace ModdingToolkit
         private Image bandBack, tint;
         private KitText.Badge badge;
         private UIButtonCheckbox box;
+        private float size = KitList.CellSize;
 
         internal override string Drawer => "cell";
-        internal override float Height => KitList.CellSize;
+        internal override float Height => size;
 
-        internal static GridCellView Make(KitHost host)
+        /// <summary>A cell <paramref name="size"/> wide and tall; without <paramref name="label"/> the picture takes its middle.</summary>
+        internal static GridCellView Make(KitHost host, float size, bool label)
         {
-            var v = new GridCellView { Host = host };
+            var v = new GridCellView { Host = host, size = size };
             var iconButton = KitPrefabs.IconButton();
             Button btn;
             if (iconButton)
@@ -568,7 +625,7 @@ namespace ModdingToolkit
             foreach (var f in v.Root.GetComponents<ContentSizeFitter>()) UnityEngine.Object.DestroyImmediate(f);
             var le = v.Root.GetComponent<LayoutElement>() ?? v.Root.gameObject.AddComponent<LayoutElement>();
             le.ignoreLayout = true;
-            v.Root.sizeDelta = new Vector2(KitList.CellSize, KitList.CellSize);
+            v.Root.sizeDelta = new Vector2(size, size);
             var style = host.Style;
 
             v.tint = Part(v.Root, "Selected").gameObject.AddComponent<Image>();
@@ -580,17 +637,9 @@ namespace ModdingToolkit
             v.IconImage.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
             var irt = v.IconImage.rectTransform;
             irt.anchorMin = irt.anchorMax = new Vector2(0.5f, 0.5f); irt.pivot = new Vector2(0.5f, 0.5f);
-            irt.sizeDelta = new Vector2(96f, 96f);
-            irt.anchoredPosition = new Vector2(0f, 10f);
-
-            // The label on a dark strip along the bottom.
-            var strip = Part(v.Root, "Label strip");
-            strip.anchorMin = new Vector2(0f, 0f); strip.anchorMax = new Vector2(1f, 0f); strip.pivot = new Vector2(0.5f, 0f);
-            strip.sizeDelta = new Vector2(-10f, 34f); strip.anchoredPosition = new Vector2(0f, 5f);
-            var sb = strip.gameObject.AddComponent<Image>(); sb.color = new Color(0f, 0f, 0f, 0.55f); sb.raycastTarget = false;
-            v.LabelText = KitText.NewText("Label", strip, "", 21f, KitLayout.Paper, TextAlignmentOptions.Center, style);
-            v.LabelText.enableWordWrapping = false; v.LabelText.overflowMode = TextOverflowModes.Ellipsis;
-            KitText.Stretch(v.LabelText.rectTransform, 4f, 0f, 4f, 0f);
+            irt.sizeDelta = label ? new Vector2(96f, 96f) : new Vector2(size - 24f, size - 24f);
+            irt.anchoredPosition = new Vector2(0f, label ? 10f : 0f);
+            if (label) v.MakeLabel(style);
 
             // The price band along the top.
             var top = Part(v.Root, "Value band");
@@ -618,6 +667,25 @@ namespace ModdingToolkit
             return v;
         }
 
+        /// <summary>The label on a dark strip along the bottom.</summary>
+        private void MakeLabel(TMP_Text style)
+        {
+            var strip = Part(Root, "Label strip");
+            strip.anchorMin = new Vector2(0f, 0f); strip.anchorMax = new Vector2(1f, 0f); strip.pivot = new Vector2(0.5f, 0f);
+            strip.sizeDelta = new Vector2(-10f, 34f); strip.anchoredPosition = new Vector2(0f, 5f);
+            var sb = strip.gameObject.AddComponent<Image>(); sb.color = new Color(0f, 0f, 0f, 0.55f); sb.raycastTarget = false;
+            LabelText = KitText.NewText("Label", strip, "", 21f, KitLayout.Paper, TextAlignmentOptions.Center, style);
+            LabelText.enableWordWrapping = false; LabelText.overflowMode = TextOverflowModes.Ellipsis;
+            KitText.Stretch(LabelText.rectTransform, 4f, 0f, 4f, 0f);
+        }
+
+        /// <summary>The picture changed: draw it and the rest again.</summary>
+        internal void Redraw()
+        {
+            ShowIcon(Spec);
+            Relabel();
+        }
+
         private static RectTransform Part(RectTransform parent, string name)
         {
             var rt = KitText.NewUI(name, parent);
@@ -631,7 +699,7 @@ namespace ModdingToolkit
             Root.name = "Kit grid cell: " + s.Label + " (ModdingToolkit)";
             ShowIcon(s);
             if (LabelText) LabelText.text = Clean(s.Label);
-            Root.sizeDelta = new Vector2(KitList.CellSize, KitList.CellSize);
+            Root.sizeDelta = new Vector2(size, size);
             Grey(s.Enabled);
             Relabel();
         }
@@ -648,7 +716,7 @@ namespace ModdingToolkit
             {
                 badge.Root.anchorMin = badge.Root.anchorMax = new Vector2(1f, 1f);
                 badge.Root.pivot = new Vector2(1f, 1f);
-                badge.Root.sizeDelta = new Vector2(Mathf.Min(bw, KitList.CellSize - 12f), 30f);
+                badge.Root.sizeDelta = new Vector2(Mathf.Min(bw, size - 12f), 30f);
                 badge.Root.anchoredPosition = new Vector2(-6f, v.Length > 0 ? -38f : -6f);
             }
             bool check = it.Checked.HasValue && box;

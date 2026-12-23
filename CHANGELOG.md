@@ -21,6 +21,7 @@ Additions only.
 - A menu window opens at the very top, and going back to its first row scrolls there, so the headings over that row show.
 - **ModdingToolkit.Testing:** the self-test waits for the game's save list before the main-menu checks (Steam started after the game).
 - **ModdingToolkit.Testing:** several self-tests can share an offline run too: the one with `Auto` on drives and the others are its guests, whose sections run only if the driver calls them. A log line says so.
+- **`MenuPage.AddIconGrid`:** picture cells without labels that draw only what's in view, with `OnFocus`, `OnOptions` (X, F or right click) and pictures asked as they're drawn; `ModWindow.RedrawCells` asks for them again. Several grids on one page move as one.
 
 ## 0.4.9 (2026-12-23)
 
