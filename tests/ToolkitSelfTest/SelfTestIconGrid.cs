@@ -1,6 +1,6 @@
 // ToolkitSelfTest "icongrid": icon grids, icon tabs, the Wide window and the focus line (0.5.0). One page of 12 headers and
-// grids with 743 cells under 12 picture tabs: the time to open it (limit 150 ms) and the longest frame while the cursor
-// moves through it (limit 10 ms), both over the game's own frame time, then the cursor between groups, the tab row's
+// grids with 743 cells under 12 picture tabs: the time to open it (limit 150 ms) and the slowest step while the cursor
+// moves through it (limit 10 ms), both over the game's own frame time (IgMeasure), then the cursor between groups, the tab row's
 // slide and split screen.
 using System;
 using System.Collections;
@@ -87,6 +87,67 @@ namespace ToolkitSelfTest
             Check($"icongrid: {key} from {from} goes to {to}", IgFocused(p) == to, $"on '{IgFocused(p)}'");
         }
 
+        /// <summary>The focus line's name and help as shown, or "none".</summary>
+        private static string IgFocusLine(ModPlayer p)
+        {
+            var root = WindowRoot047b(p);
+            if (root)
+                foreach (var t in root.GetComponentsInChildren<RectTransform>(false))
+                    if (t.name.StartsWith("Kit focus line")) return string.Join("|", t.GetComponentsInChildren<TMPro.TMP_Text>(false).Select(x => x.text));
+            return "none";
+        }
+
+        private const int IgSteps = IgGroups * 13 - 1;   // down the first column: 13 lines a group
+
+        /// <summary>
+        /// The two limits, with the frame rate cap off (waiting for the screen would hide or double a frame's time): the page
+        /// opened twice and walked down one line a frame each time. A step counts by its faster pass, so a hitch of the game's
+        /// own (which won't hit the same step twice) isn't the grid's. Both windows are new, so both make all their cells.
+        /// </summary>
+        private IEnumerator IgMeasure(ModPlayer p)
+        {
+            int vsync = QualitySettings.vSyncCount, cap = Application.targetFrameRate;
+            var opens = new double[2];
+            var over = new List<double>[2];
+            try
+            {
+                QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
+                var sw = new Stopwatch();
+                for (int round = 0; round < 2; round++)
+                {
+                    yield return Frames(10);
+                    var still = new List<double>();
+                    for (int i = 0; i < 60; i++) { sw.Restart(); yield return null; still.Add(sw.Elapsed.TotalMilliseconds); }
+                    double usual = IgMedian(still);
+                    sw.Restart();
+                    var w = IgOpen(p);
+                    double call = sw.Elapsed.TotalMilliseconds;
+                    sw.Restart(); yield return null; double first = sw.Elapsed.TotalMilliseconds;
+                    opens[round] = call + Math.Max(0, first - usual);
+                    Info($"icongrid: open {round + 1}: {opens[round]:0} ms (call {call:0.0}, first frame {first:0.0}, a usual frame {usual:0.0})");
+                    yield return Frames(5);
+                    KitProbe.Focus(p, "g0 i0");
+                    yield return Frames(5);
+                    still.Clear();
+                    for (int i = 0; i < 60; i++) { sw.Restart(); yield return null; still.Add(sw.Elapsed.TotalMilliseconds); }
+                    usual = IgMedian(still);
+                    var move = new List<double>();
+                    for (int k = 0; k < IgSteps; k++) { KitProbe.FeedKeys("", KeyCode.DownArrow); sw.Restart(); yield return null; move.Add(sw.Elapsed.TotalMilliseconds); }
+                    over[round] = move.Select(x => x - usual).ToList();
+                    Info($"icongrid: walk {round + 1}: {Stats047b(move)} ms a frame; with the window still {usual:0.0} (max {still.Max():0.0})");
+                    w.Close();
+                    yield return Frames(3);
+                }
+            }
+            finally { QualitySettings.vSyncCount = vsync; Application.targetFrameRate = cap; }
+            var step = Enumerable.Range(0, IgSteps).Select(k => Math.Min(over[0][k], over[1][k])).ToList();
+            double worst = step.Max();
+            Check("icongrid: it opens in under 150 ms (the second time; the first also loads the kit's code)", opens[1] < 150.0, $"first {opens[0]:0} ms, second {opens[1]:0} ms");
+            Check("icongrid: no step down costs 10 ms over a still frame", worst < 10.0, $"worst {worst:0.0} ms at step {step.IndexOf(worst) + 1} of {IgSteps}");
+        }
+
+        private static double IgMedian(List<double> ms) => ms.OrderBy(x => x).ElementAt(ms.Count / 2);
+
         private IEnumerator IconGridChecks()
         {
             var p1 = Net.LocalPlayers.FirstOrDefault();
@@ -97,23 +158,15 @@ namespace ToolkitSelfTest
                     .Select(i => new MenuListItem($"g{g} i{i}") { Help = $"ST help {g} {i}", Tag = g }).ToList());
             Check("icongrid: 743 cells in 12 groups", _igItems.Sum(x => x.Count) == IgCells, _igItems.Sum(x => x.Count).ToString());
 
-            var sw = new Stopwatch();
-            var idle = new List<double>();
-            for (int i = 0; i < 90; i++) { sw.Restart(); yield return null; idle.Add(sw.Elapsed.TotalMilliseconds); }
-            double usual = idle.OrderBy(x => x).ElementAt(idle.Count / 2);
+            yield return IgMeasure(p1);
 
             _igAsked = 0; _igFocus = _igOptions = null;
-            sw.Restart();
             var w = IgOpen(p1);
-            double call = sw.Elapsed.TotalMilliseconds;
-            sw.Restart(); yield return null; double first = sw.Elapsed.TotalMilliseconds;
-            double open = call + Math.Max(0, first - usual);
             yield return Frames(3);
             var bodies = Enumerable.Range(0, IgGroups).Select(i => KitProbe.List(p1, i)).ToList();
             int drawn = bodies.Sum(b => b?.Drawn ?? 0);
-            Info($"icongrid: open {open:0} ms (call {call:0.0}, first frame {first:0.0}, a usual frame {usual:0.0}); {drawn} of {IgCells} cells drawn, icons asked {_igAsked} times");
+            Info($"icongrid: {drawn} of {IgCells} cells drawn, icons asked {_igAsked} times");
             Check("icongrid: the window opened with 12 grids of 743 items", w.Active && bodies.All(b => b != null && b.Grid) && bodies.Sum(b => b.Items) == IgCells);
-            Check("icongrid: it opens in under 150 ms", open < 150.0, $"{open:0} ms");
             Check("icongrid: a Wide window has five columns", bodies.All(b => b != null && b.Columns == 5), string.Join(" ", bodies.Select(b => b?.Columns.ToString() ?? "-")));
             Check("icongrid: only cells in or near the view are drawn, and only those are asked for icons", drawn > 0 && drawn < 150 && _igAsked < 300, $"{drawn} drawn, {_igAsked} asked");
             yield return Shot("icongrid-open");
@@ -122,6 +175,8 @@ namespace ToolkitSelfTest
             KitProbe.Focus(p1, "g0 i0");
             yield return Frames(3);
             Check("icongrid: OnFocus names the cursor's item", _igFocus == "g0 i0", _igFocus);
+            var line = IgFocusLine(p1);
+            Check("icongrid: the focus line shows its name and help", line == "g0 i0|ST help 0 0", line);
             yield return IgStep(p1, "g0 i57", KeyCode.DownArrow, "g0 i61");
             yield return IgStep(p1, "g0 i61", KeyCode.DownArrow, "g1 i1");
             yield return IgStep(p1, "g1 i1", KeyCode.UpArrow, "g0 i61");
@@ -148,13 +203,9 @@ namespace ToolkitSelfTest
             // Down the first column through every group (13 lines each), one line a frame.
             KitProbe.Focus(p1, "g0 i0");
             yield return Frames(3);
-            var move = new List<double>();
-            for (int k = 0; k < IgGroups * 13 - 1; k++) { KitProbe.FeedKeys("", KeyCode.DownArrow); sw.Restart(); yield return null; move.Add(sw.Elapsed.TotalMilliseconds); }
+            for (int k = 0; k < IgSteps; k++) { KitProbe.FeedKeys("", KeyCode.DownArrow); yield return null; }
             yield return Frames(2);
-            double longest = move.Max();
-            Info($"icongrid: moving: {Stats047b(move)} ms a frame; a usual frame {usual:0.0}");
             Check("icongrid: moving down the first column ends on the last group's last line", IgFocused(p1) == $"g{IgGroups - 1} i60", IgFocused(p1));
-            Check("icongrid: no frame while moving is 10 ms over a usual one", longest - usual < 10.0, $"longest {longest:0.0} ms, usual {usual:0.0}");
             yield return Shot("icongrid-bottom");
 
             // The tab row: it slides to the chosen tab, goes round at the ends and remembers ids.
@@ -187,7 +238,7 @@ namespace ToolkitSelfTest
             var wins = players.Select(IgOpen).ToList();
             yield return Frames(5);
             Check("icongrid split: each of 4 players has the window, at three columns",
-                wins.All(x => x.Active) && players.All(p => { var b = KitProbe.List(p); return b != null && b.Columns >= 1 && b.Columns <= 3; }),
+                wins.All(x => x.Active) && players.All(p => { var b = KitProbe.List(p); return b != null && b.Columns == 3; }),
                 string.Join(" | ", players.Select(p => KitProbe.List(p)?.ToString() ?? "none")));
             Check("icongrid split: the chosen tab shows and the hints line fits", players.All(p => IgShownTabs(p).Contains(1) && KitProbe.HintsFit(p)),
                 string.Join(" | ", players.Select(p => string.Join(" ", IgShownTabs(p)))));
