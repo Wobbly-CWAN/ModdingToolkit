@@ -528,6 +528,34 @@ namespace ModdingToolkit
         }
 
         /// <summary>
+        /// Hands a toolkit command aimed at players on other PCs to the mod that added its others-form. The inner run gates,
+        /// cools down and reports to Ran with the targets; this run waits for it and reports nothing itself.
+        /// </summary>
+        internal static void RunOthers(ConsoleCall c, string name, IReadOnlyList<ModPlayer> targets)
+        {
+            if (Net.IsOnlineClient) { c.ForwardToHost(); return; }
+            if (!Others.TryGetValue(name, out var e))
+            {
+                c.Targets = targets;
+                c.Refuse("Aiming " + name + " at another player needs HostTools on the host.");
+                return;
+            }
+            c.RanFired = true;
+            c.Holds++;
+            var release = Release(c);
+            var inner = new ConsoleCall(c.Name, c.Args, c.Player)
+            {
+                Line = c.Line, Words = c.Words, Typed = c.Typed, From = c.From, Confirmed = c.Confirmed, ExplicitPlayer = c.ExplicitPlayer,
+                Sink = c.Sink, Forwarded = c.Forwarded, Targets = targets, AfterFinish = i => release(i.FinalResult, i.FinalReason),
+            };
+            if (!inner.Require(e.Capability) || !CooldownOk(e, inner)) { inner.HandlerReturned = true; Finish(inner); }
+            else Invoke(e, e.CommandRun, inner);
+            // The Wait frame and the safety net are this outer call's, so they take the inner's wait.
+            c.HoldSeconds = Math.Max(c.HoldSeconds, inner.HoldSeconds);
+            c.HoldDeadline = Math.Max(c.HoldDeadline, inner.HoldDeadline);
+        }
+
+        /// <summary>
         /// Keeps the running call open until the returned release is called (once) with what came of it. Null outside a
         /// handler. Main thread.
         /// </summary>

@@ -8,9 +8,10 @@ namespace ModdingToolkit
     /// <summary>The money command: money [name] [N | +N | -N] [p1-p4] [confirm].</summary>
     internal static class MoneyCommand
     {
-        private const string Help = "money shows your money. money N sets it, money +N adds, money -N takes away (cheats must be on). A name before the amount picks another of this PC's players; p2..p4 at the end acts as that local player.";
+        private const string Help = "money shows your money. money N sets it, money +N adds, money -N takes away (cheats must be on). A name before the amount picks another player (another PC's player needs HostTools on the host); p2..p4 at the end acts as that local player.";
         private const string Examples = "money N sets your money, money +N adds, money -N takes away; for example money 500, money +500, money -500.";
         private const string NoWorld = "Not in a free-roam world.";
+        private const string OwnPc = "Run money for your own players on your own PC.";
 
         private static readonly Regex Amount = new Regex("^([+-]?)([0-9][0-9,_]*)$", RegexOptions.Compiled);
         private static ModdingToolkitPlugin toolkit;
@@ -28,6 +29,7 @@ namespace ModdingToolkit
         private static void Run(ConsoleCall c)
         {
             var words = c.Words;
+            if (c.From != null && words.Count == 0) { c.Refuse(OwnPc); return; }
             if (words.Count == 0) { List(c); return; }
 
             var last = words[words.Count - 1];
@@ -52,11 +54,16 @@ namespace ModdingToolkit
                 target = Find(c, string.Join(" ", name.ToArray()));
                 if (target == null) return;
             }
+            // A forwarded line never aims at its sender's own PC (their PC runs that itself); a player on another PC takes the
+            // others-form, which its own capability gates.
+            if (c.From != null && (target == null || target.ConnectionId == c.Player.ConnectionId)) { c.Refuse(OwnPc); return; }
+            if (target != null && (c.From != null || !target.IsLocal)) { ConsoleFeature.RunOthers(c, "money", new[] { target }); return; }
 
             if (!PlayerMoney.Available) { c.Error("Money can't be changed on this game version (see the log)."); return; }
             if (!InWorld || target == null) { c.Error(NoWorld); return; }
             var before = target.Money;
             if (before == null) { c.Error(target.Name + "'s save hasn't loaded yet."); return; }
+            if (!target.Equals(c.Player)) c.Targets = new[] { target };
             if (!c.Require("moddingtoolkit.money")) return;
 
             int delta = PlayerMoney.Delta(set, amount, before.Value);
@@ -120,7 +127,7 @@ namespace ModdingToolkit
             }
         }
 
-        // An exact name, else a unique start of one; only this PC's players can be aimed at. Prints why not and returns null.
+        // An exact name, else a unique start of one, among every player. Prints why not and returns null.
         private static ModPlayer Find(ConsoleCall c, string name)
         {
             var found = new List<ModPlayer>();
@@ -135,7 +142,6 @@ namespace ModdingToolkit
                 c.Error("'" + name + "' matches " + found.Count + " players: " + string.Join(", ", found.ConvertAll(p => p.Name).ToArray()) + ". Use more of the name.");
                 return null;
             }
-            if (!found[0].IsLocal) { c.Error("Aiming money at another player needs HostTools on the host (next release)."); return null; }
             return found[0];
         }
     }

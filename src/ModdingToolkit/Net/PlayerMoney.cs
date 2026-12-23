@@ -19,7 +19,11 @@ namespace ModdingToolkit
         private static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo("[money] " + s);
         private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning("[money] " + s);
 
-        internal static void Init(ModdingToolkitPlugin plugin) => Probe();
+        internal static void Init(ModdingToolkitPlugin plugin)
+        {
+            Probe();
+            MoneyNet.Init(plugin);
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Probe()
@@ -83,8 +87,97 @@ namespace ModdingToolkit
 
         internal static void ExchangeMoney(ModPlayer p, PluginBase mod, bool set, int amount, Action<ModMoneyResult> done)
         {
-            Warn("ExchangeMoney isn't built yet");
-            if (done != null) Callbacks.Guard(mod, "money result", () => done(Result(p, ModMoneyStatus.Failed)));
+            try
+            {
+                // Whoever typed the command that's running, else the mod.
+                var actor = ConsoleFeature.CurrentCall?.Player?.Name ?? Callbacks.Name(mod);
+                Exchange(p, mod, set, amount, actor, done);
+            }
+            catch (Exception e)
+            {
+                Warn("changing money failed: " + e);
+                Answer(mod, done, Outcome(p, ModMoneyStatus.Failed, ModMoneyOutcome.Failed, Broke));
+            }
+        }
+
+        private const string Broke = "That didn't work (see the log).";
+
+        private static void Exchange(ModPlayer p, PluginBase mod, bool set, int amount, string actor, Action<ModMoneyResult> done)
+        {
+            ModMoneyStatus? bad = null;
+            if (!available) bad = ModMoneyStatus.Unavailable;
+            else if (mod == null || (set && amount < 0) || !NetFeature.OnMain || p == null || !p.IsValid) bad = ModMoneyStatus.Failed;
+            else if (!Net.InSession || !ModWorld.IsFreeRoam) bad = ModMoneyStatus.NotInWorld;
+            if (bad != null)
+            {
+                Answer(mod, done, Outcome(p, bad.Value, ModMoneyOutcome.Failed, bad == ModMoneyStatus.NotInWorld ? "Not in a world." : Broke));
+                return;
+            }
+
+            if (p.IsLocal)
+            {
+                var r = ApplyHere(p, mod, set, amount, out var markFailed);
+                bool ok = r.Status == ModMoneyStatus.Done || r.Status == ModMoneyStatus.Unchanged;
+                string why = ok ? null
+                    : markFailed ? "Your own world couldn't be marked (see the log), so no money was added."
+                    : r.Status == ModMoneyStatus.NoSave ? p.Name + "'s save hasn't loaded yet." : Broke;
+                Answer(mod, done, new ModMoneyResult(p, r.Status, r.Before, r.After, ok ? ModMoneyOutcome.Applied : ModMoneyOutcome.Failed, false, why));
+                return;
+            }
+
+            if (!Net.IsAuthority)
+            {
+                Answer(mod, done, Outcome(p, ModMoneyStatus.NotAuthority, ModMoneyOutcome.Failed, "Only the host can change money for another PC's player."));
+                return;
+            }
+
+            var peer = p.Peer;
+            if (MoneyNet.ForceGamePath || peer == null) GamePath(p, mod, set, amount, done, p.Name + " can't accept gifts without ModdingToolkit.");
+            else if (!peer.HasChannel(MoneyNet.ChannelName)) GamePath(p, mod, set, amount, done, p.Name + "'s ModdingToolkit is too old to accept gifts (it needs 0.4.10).");
+            else MoneyNet.SendApply(p, mod, set, amount, actor, done);
+        }
+
+        // A player who can't be asked: a take goes through the game (the host sends her PC the change), a raise doesn't happen.
+        private static void GamePath(ModPlayer p, PluginBase mod, bool set, int amount, Action<ModMoneyResult> done, string cantAsk)
+        {
+            var read = GameRead(p.GameController);
+            if (read == null) { Answer(mod, done, Outcome(p, ModMoneyStatus.NoSave, ModMoneyOutcome.Failed, p.Name + "'s save hasn't loaded yet.")); return; }
+            int before = read.Value;
+            int delta = Delta(set, amount, before);
+            if (delta > 0)
+            {
+                Answer(mod, done, new ModMoneyResult(p, ModMoneyStatus.Unchanged, before, before, ModMoneyOutcome.NoToolkit, true, cantAsk));
+                return;
+            }
+            int? after = before;
+            if (delta < 0)
+            {
+                GameUpdate(p.GameController, delta);
+                after = GameRead(p.GameController);
+                LogChange(p, mod, set, delta, before, after);
+            }
+            var status = after == before ? ModMoneyStatus.Unchanged : ModMoneyStatus.Done;
+            Answer(mod, done, new ModMoneyResult(p, status, before, after, ModMoneyOutcome.Applied, true, null));
+        }
+
+        private static ModMoneyResult Outcome(ModPlayer p, ModMoneyStatus status, ModMoneyOutcome outcome, string reason) =>
+            new ModMoneyResult(p, status, null, null, outcome, false, reason);
+
+        // An answer known at once: done before ExchangeMoney returns, and Ran gets the outcome.
+        private static void Answer(PluginBase mod, Action<ModMoneyResult> done, ModMoneyResult result)
+        {
+            var release = ConsoleFeature.HoldCurrent(0f);
+            if (done != null) Callbacks.Guard(mod, "money result", () => done(result));
+            release?.Invoke(KindOf(result), result.Reason);
+        }
+
+        /// <summary>What a command that waited on this result reports.</summary>
+        internal static ModCommandResult KindOf(ModMoneyResult r)
+        {
+            if (r.Outcome == ModMoneyOutcome.Applied || r.Outcome == ModMoneyOutcome.Accepted) return ModCommandResult.Ran;
+            // No answer at all: the money may still change, so it isn't a refusal she gave.
+            if (r.Outcome == ModMoneyOutcome.Failed || (r.Outcome == ModMoneyOutcome.TimedOut && r.Status == ModMoneyStatus.Failed)) return ModCommandResult.Failed;
+            return ModCommandResult.Refused;
         }
 
         private static ModMoneyResult Apply(ModPlayer p, PluginBase mod, bool set, int amount)
@@ -110,7 +203,7 @@ namespace ModdingToolkit
         /// Changes the money of one of this PC's players in a free-roam world. Never throws. An increase switches achievements
         /// off first; <paramref name="markFailed"/> says a client's own world couldn't be marked, so nothing changed.
         /// </summary>
-        internal static ModMoneyResult ApplyHere(ModPlayer p, PluginBase mod, bool set, int amount, out bool markFailed)
+        internal static ModMoneyResult ApplyHere(ModPlayer p, PluginBase mod, bool set, int amount, out bool markFailed, string modLabel = null)
         {
             markFailed = false;
             try
@@ -123,7 +216,7 @@ namespace ModdingToolkit
                 if (delta > 0)
                 {
                     // Before UpdateMoney, so the block is on when the game checks the bank achievements.
-                    var reason = "money added (" + Callbacks.Name(mod) + ")";
+                    var reason = "money added (" + (modLabel ?? Callbacks.Name(mod)) + ")";
                     if (!Net.IsOnlineClient) Achievements.SwitchOffInThisWorld(mod, reason);
                     else if (Achievements.Available && !Achievements.SwitchOffInMyWorld(mod, reason))
                     {
