@@ -66,6 +66,7 @@
 #   --partner-test, --partner-tk, --partner-kit, --partner-plugin, --partner-cfg, --partner-guest-cfg, --partner-exe,
 #   --partner-guid, --partner-slot, --partner-shots, --partner-gp-loader
 #                              the client side's own settings (default: the host's; shots and the loader: none)
+#   --partner-plugin none      the client loads no plugin of the host's (default: the host's)
 #   --port <n> (27015), --wait-client <s> (600), --ready-wait <s> (900)
 #
 # The old variables still work as defaults: TK, KIT, PLUGINS, CFG, GUEST_CFG, SLOT, EXPECT, REJECT, TIMEOUT,
@@ -300,6 +301,7 @@ if [ -n "$partner" ]; then
   [ -n "$p_test" ] && test_arg=$p_test
   [ -n "$p_tk" ] && tk=$p_tk; [ -n "$p_kit" ] && kit=$p_kit
   [ ${#p_plugins[@]} -gt 0 ] && plugins=("${p_plugins[@]}")
+  [ "${plugins[*]:-}" = none ] && plugins=()
   settings_for "$pe"
   c_test=$t_test c_tk=$t_tk c_kit=$t_kit c_plugins=$t_plugins
   [ -n "$p_guid" ] && cg=$p_guid || cg=$(python3 -I "$here/lib/plugininfo.py" "$c_test" | head -1 | cut -f1)
