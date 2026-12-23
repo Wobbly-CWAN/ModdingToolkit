@@ -304,14 +304,16 @@ namespace ModdingToolkit
 
         /// <summary>
         /// Each hint's pictures, or null when one is missing (then all are words). A pad's come from the game's InputGlyphs for
-        /// the pad in use, else the Xbox ones by name. The mouse's and keys' are only reachable by name: InputGlyphs answers
+        /// the pad in use when the game has pictures for that type, else the Xbox ones by name. The mouse's and keys' are only reachable by name: InputGlyphs answers
         /// for bound actions, and these keys are the toolkit's own.
         /// </summary>
         private static List<Sprite>[] PicturesFor(ModHint[] hints, bool pad, Player rp)
         {
             try
             {
-                return (pad ? Pictures(hints, i => new[] { rp == null ? null : InputGlyphs.GetGlyph(rp, FlyInput.Actions[i]) }) : null)
+                var last = pad && rp != null ? GameInput.LastActive(rp) : null;
+                bool ask = last != null && FlyPad.HasPictures(last.hardwareTypeGuid.ToString());
+                return (ask ? Pictures(hints, i => new[] { InputGlyphs.GetGlyph(rp, FlyPad.Glyphs[i]) }) : null)
                     ?? Pictures(hints, i => pad ? new[] { Named(PadSet + PadPictures[i]) } : KeyPictures[i]?.Select(k => Named(KeySet + k)).ToArray());
             }
             catch (Exception e)

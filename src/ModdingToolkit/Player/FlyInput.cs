@@ -27,11 +27,6 @@ namespace ModdingToolkit
             internal Vector2 Look;
         }
 
-        /// <summary>The Rewired actions on a pad, in <see cref="ModFlyButton"/>'s order.</summary>
-        internal static readonly string[] Actions =
-            { "Jump", "UICancel", "Ragdoll", "ActionEnterExitInteract", "UILB", "UIRB", "Map", "EmoteWheel",
-              "FreeCameraBoost", "FreeCameraScreenshot" };
-
         private static readonly Dictionary<uint, Fed> Feeds = new Dictionary<uint, Fed>();
         private static readonly int[] ids = new int[FlyButtonState.Count];
         private static bool idsRead;
@@ -67,7 +62,8 @@ namespace ModdingToolkit
             if (!inputAllowed[camera]) { state.Disarm(); return frame; }
 
             var rp = controller.GetPlayerControllerInputManager()?.GetRewiredPlayer();
-            bool pad = rp != null && GameInput.LastActive(rp)?.type == ControllerType.Joystick;
+            bool usedLast = rp != null && GameInput.LastActive(rp)?.type == ControllerType.Joystick;
+            bool pad = rp != null && state.ReadPad(usedLast, !usedLast && state.Pad && AnyPadButton(rp));
 
             float sideways = camera.GetAxisNonRelative("FreeCameraSideward"), forward = camera.GetAxisNonRelative("FreeCameraForward");
             frame.Move = new Vector3(
@@ -109,13 +105,37 @@ namespace ModdingToolkit
 
         private static bool ActionDown(Player rp, int button)
         {
-            if (!idsRead)
-            {
-                if (!ReInput.isReady) return false;
-                for (int i = 0; i < ids.Length; i++) ids[i] = ReInput.mapping.GetActionId(Actions[i]);
-                idsRead = true;
-            }
+            if (!ReadIds()) return false;
+            if (button == (int)ModFlyButton.Raise) return PadButton(rp, ids[button]);
             return ids[button] >= 0 && rp.GetButton(ids[button]);
+        }
+
+        private static bool ReadIds()
+        {
+            if (idsRead) return true;
+            if (!ReInput.isReady) return false;
+            for (int i = 0; i < ids.Length; i++) ids[i] = ReInput.mapping.GetActionId(FlyPad.Actions[i]);
+            return idsRead = true;
+        }
+
+        // The first button a pad has mapped to the action (UIVertical's is D-pad up; as an action it's the left stick too).
+        // Only the pad's: no key or mouse button counts.
+        private static bool PadButton(Player rp, int action)
+        {
+            if (action < 0) return false;
+            var map = rp.controllers.maps.GetFirstButtonMapWithAction(ControllerType.Joystick, action, true);
+            if (map == null) return false;
+            foreach (var j in GameList.Items(rp.controllers.Joysticks))
+                if (j != null && j.GetButtonById(map.elementIdentifierId)) return true;
+            return false;
+        }
+
+        private static bool AnyPadButton(Player rp)
+        {
+            if (!ReadIds()) return false;
+            for (int i = 0; i < ids.Length; i++)
+                if (PadButton(rp, ids[i])) return true;
+            return false;
         }
 
         private static bool KeyDown(ModFlyButton b)

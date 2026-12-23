@@ -25,6 +25,34 @@ namespace ModdingToolkit
         FlyUp,
     }
 
+    /// <summary>What the buttons are on a pad, in <see cref="ModFlyButton"/>'s order. No game types: the offline tests compile it.</summary>
+    internal static class FlyPad
+    {
+        /// <summary>
+        /// The Rewired actions the buttons are read from. UISubmit is A on every pad, a Nintendo one too (Jump is its B, the
+        /// same as Back). Raise is UIVertical's first button, D-pad up (Map is a PlayStation pad's touchpad).
+        /// </summary>
+        internal static readonly string[] Actions =
+            { "UISubmit", "UICancel", "Ragdoll", "ActionEnterExitInteract", "UILB", "UIRB", "UIVertical", "EmoteWheel",
+              "FreeCameraBoost", "FreeCameraScreenshot" };
+
+        /// <summary>What the game's InputGlyphs is asked for their pictures.</summary>
+        internal static readonly string[] Glyphs =
+            { "UISubmit", "UICancel", "Ragdoll", "ActionEnterExitInteract", "UILB", "UIRB", "UIVertical:P", "EmoteWheel",
+              "VehicleHeight:N", "VehicleHeight:P" };
+
+        // The pad types the game has pictures of its own for: Xbox One and 360, PS4, PS5, the Steam Controller.
+        private static readonly string[] Pictured =
+        {
+            "d74a350e-fe8b-4e9e-bbcd-efff16d34115", "19002688-7406-4f4a-8340-8d25335406c8", "cd9718bf-a87a-44bc-8716-60a0def28a9f",
+            "5286706d-19b4-4a45-b635-207ce78d8394", "2694f4b9-9d84-4f55-9ee8-78fbba744b7d",
+        };
+
+        /// <summary>For any other pad InputGlyphs takes its button number from another pad's set: a wrong picture.</summary>
+        internal static bool HasPictures(string hardwareType) =>
+            System.Array.Exists(Pictured, g => string.Equals(g, hardwareType, System.StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>
     /// One player's presses. A button counts only once it has been seen up after <see cref="Disarm"/> (and at the start), so
     /// the press that opened something doesn't also act in it. Raising and lowering repeat while held. No game types: the
@@ -46,6 +74,14 @@ namespace ModdingToolkit
         internal readonly float[] HeldFor = new float[Count];
         /// <summary>The click of the left stick: fly faster until the stick is let go.</summary>
         internal bool Fast;
+        /// <summary>The player's buttons are read from the pad. <see cref="Disarm"/> leaves it.</summary>
+        internal bool Pad { get; private set; }
+
+        /// <summary>
+        /// Whether to read the pad in this frame. It stays read while one of its buttons is still down, so a bumped mouse
+        /// doesn't count as letting go and pressing again.
+        /// </summary>
+        internal bool ReadPad(bool usedLast, bool buttonDown) => Pad = usedLast || Pad && buttonDown;
 
         internal static bool Repeats(ModFlyButton b) => b == ModFlyButton.Raise || b == ModFlyButton.Lower;
 

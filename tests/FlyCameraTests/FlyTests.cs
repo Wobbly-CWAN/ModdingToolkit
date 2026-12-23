@@ -204,4 +204,45 @@ public class FlyButtonTests
         s.Step(ModFlyButton.TurnLeft, false, false, 0.03f);
         Assert.False(s.Notched[(int)ModFlyButton.TurnLeft]);
     }
+
+    [Fact]
+    public void ThePadStaysReadWhileAButtonIsStillDown()
+    {
+        var s = new FlyButtonState();
+        Assert.False(s.ReadPad(false, true));    // a button doesn't switch to the pad by itself
+        Assert.True(s.ReadPad(true, false));
+        Assert.True(s.ReadPad(false, true));     // the mouse was bumped with A held
+        s.Disarm();
+        Assert.True(s.ReadPad(false, true));
+        Assert.False(s.ReadPad(false, false));   // let go: the mouse has it
+        Assert.False(s.ReadPad(false, true));
+    }
+}
+
+public class FlyPadTests
+{
+    [Fact]
+    public void ANintendoPadHasUseOnAAndAPlayStationPadRaisesOnTheDPad()
+    {
+        // Jump is a Nintendo pad's B, the same as Back; Map is a PlayStation pad's touchpad and a Nintendo pad's Minus.
+        Assert.Equal("UISubmit", FlyPad.Actions[(int)ModFlyButton.Use]);
+        Assert.Equal("UICancel", FlyPad.Actions[(int)ModFlyButton.Back]);
+        Assert.Equal("UIVertical", FlyPad.Actions[(int)ModFlyButton.Raise]);
+        Assert.Equal("UIVertical:P", FlyPad.Glyphs[(int)ModFlyButton.Raise]);
+        Assert.Equal("VehicleHeight:N", FlyPad.Glyphs[(int)ModFlyButton.FlyDown]);
+        Assert.Equal("VehicleHeight:P", FlyPad.Glyphs[(int)ModFlyButton.FlyUp]);
+        Assert.Equal(FlyButtonState.Count, FlyPad.Actions.Length);
+        Assert.Equal(FlyButtonState.Count, FlyPad.Glyphs.Length);
+        Assert.DoesNotContain(FlyPad.Actions, a => a.Contains(":"));
+    }
+
+    [Theory]
+    [InlineData("d74a350e-fe8b-4e9e-bbcd-efff16d34115", true)]
+    [InlineData("19002688-7406-4f4a-8340-8d25335406c8", true)]
+    [InlineData("CD9718BF-A87A-44BC-8716-60A0DEF28A9F", true)]
+    [InlineData("5286706d-19b4-4a45-b635-207ce78d8394", true)]
+    [InlineData("2694f4b9-9d84-4f55-9ee8-78fbba744b7d", true)]
+    [InlineData("521b808c-0248-4526-bc10-f1d16ee76bf1", false)]   // a pad the game has no pictures of (Switch Pro)
+    [InlineData("00000000-0000-0000-0000-000000000000", false)]
+    public void OnlyTheGamesOwnPadTypesAreAskedForPictures(string type, bool pictured) => Assert.Equal(pictured, FlyPad.HasPictures(type));
 }
