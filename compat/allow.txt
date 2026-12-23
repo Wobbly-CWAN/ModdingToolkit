@@ -25,3 +25,6 @@ UIPlayerBasedPromptKeyboard
 SaveGameManager::GetLastLoadedScene()
 # Game Pass only (reflect.txt): the class of its saves, reached by Runtime/Il2Cpp/LocalSaves, which the Steam builds leave out.
 GameCoreSaveGameManager
+# 1.0 and later: Space; PlayerMoney reads the real Space balance behind a guarded type getter (0.4.10)
+assembly Space
+SpacePlayerControllerEmployment

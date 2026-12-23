@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using BepInEx;
 using HarmonyLib;
+using UnityEngine;
 
 namespace ModdingToolkit
 {
@@ -23,7 +25,65 @@ namespace ModdingToolkit
         {
             Probe();
             MoneyNet.Init(plugin);
+            NetFeature.SessionChanged += UploadDue.Clear;
+            try { ProbeSpace(); }
+            catch (Exception e) { Log("Space money is read as shown on this game version: " + e.GetType().Name + ": " + e.Message); }
         }
+
+        // The type is named here only: 0.9.6.5 has no Space.dll, and a reference in Probe or GameRead would fail the whole method.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Type SpaceEmploymentType() => typeof(SpacePlayerControllerEmployment);
+
+        // In Space the balance is read through GetLocalMoney, which a mod may change (Cheats Menu's Infinite money floors it).
+        // A postfix that runs first keeps the game's own value.
+        private static void ProbeSpace()
+        {
+            var get = AccessTools.DeclaredMethod(SpaceEmploymentType(), "GetLocalMoney", Type.EmptyTypes);
+            if (get == null) { Log("Space money is read as shown on this game version"); return; }
+            var postfix = new HarmonyMethod(AccessTools.Method(typeof(PlayerMoney), nameof(SpaceMoneyPostfix))) { priority = Priority.First };
+            new Harmony(ModdingToolkitPlugin.PluginGuid + ".money").Patch(get, postfix: postfix);
+        }
+
+        // Set only around GameRead's own call. Main thread.
+        private static bool capturing, got;
+        private static int captured;
+
+        private static void SpaceMoneyPostfix(int __result)
+        {
+            if (!capturing) return;
+            captured = __result;
+            got = true;
+        }
+
+        // A client's own changes reach the host's copy when it sends its save: once, a second after the last change.
+        private const float UploadDelay = 1f;
+        private static readonly Dictionary<int, KeyValuePair<float, ModPlayer>> UploadDue = new Dictionary<int, KeyValuePair<float, ModPlayer>>();   // by LocalPlayerId
+        private static bool uploadWarned;
+
+        internal static void Tick()
+        {
+            if (UploadDue.Count == 0) return;
+            float now = Time.unscaledTime;
+            foreach (var kv in new List<KeyValuePair<int, KeyValuePair<float, ModPlayer>>>(UploadDue))
+            {
+                if (now < kv.Value.Key) continue;
+                UploadDue.Remove(kv.Key);
+                var p = kv.Value.Value;
+                if (!p.IsValid) continue;
+                try
+                {
+                    GameReupload(p.GameController);
+                    Log("sent " + p.Name + "'s save to the host");
+                }
+                catch (Exception e)
+                {
+                    if (!uploadWarned) { uploadWarned = true; Warn("a save couldn't be sent to the host (later failures aren't logged): " + e); }
+                }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void GameReupload(object controller) => ((PlayerController)controller).ClientSendPersistentData();
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Probe()
@@ -57,7 +117,15 @@ namespace ModdingToolkit
             var emp = pc.GetPlayerControllerEmployment();
             if (emp == null || !pc.HasRecievedSave()) return null;
             // By the world, not the employment's type: on Game Pass the interop wrapper's type is the base class.
-            if (ModWorld.Kind == WorldKind.Space) return emp.GetLocalMoney();
+            if (ModWorld.Kind == WorldKind.Space)
+            {
+                int shown;
+                capturing = true;
+                got = false;
+                try { shown = emp.GetLocalMoney(); }
+                finally { capturing = false; }
+                return got ? captured : shown;
+            }
             var misc = pc.GetPlayerPersistentData()?.MiscData;
             return misc != null ? misc.money : emp.GetLocalMoney();
         }
@@ -227,6 +295,7 @@ namespace ModdingToolkit
                 GameUpdate(p.GameController, delta);
                 var after = GameRead(p.GameController);
                 LogChange(p, mod, set, delta, before, after);
+                if (after != before && Net.IsOnlineClient) UploadDue[p.LocalPlayerId] = new KeyValuePair<float, ModPlayer>(Time.unscaledTime + UploadDelay, p);
                 return new ModMoneyResult(p, after == before ? ModMoneyStatus.Unchanged : ModMoneyStatus.Done, before, after);
             }
             catch (Exception e)
