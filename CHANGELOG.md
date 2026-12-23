@@ -5,10 +5,10 @@
 Additions only.
 
 - **`ModWorldStore`:** a safe text file per world, in the save slot's `Mods/` folder. Writes go through a temp file that's read back and checked, failed writes are retried, the last backups are kept, and a damaged or missing file is recovered from the newest good one. The mod judges its own text (`ModWorldStoreVerdict`); `State` says what happened. The file name starts with the mod's GUID, and `Save` works in a `ModWorld.Unloading` handler.
-- **ModdingToolkit.Testing:** several self-tests can share an offline run too: the one with `Auto` on drives and the others are its guests, whose sections run only if the driver calls them. A log line says so.
 - **`ModWorldObjects`:** the world's own loose objects. A mod names prefabs with `Track`; each object then has an origin (where its scene's file puts it) that's the same after every reload. `Fix`, `Loosen`, `Delete`, `Respawn`, and `Near` for what a player is facing. Works on the machine that owns the world.
 - The Mods menu on a client says when the host has no ModdingToolkit.
 - **ModdingToolkit.Testing:** the self-test waits for the game's save list before the main-menu checks (Steam started after the game).
+- **ModdingToolkit.Testing:** several self-tests can share an offline run too: the one with `Auto` on drives and the others are its guests, whose sections run only if the driver calls them. A log line says so.
 
 ## 0.4.9 (2026-12-23)
 
