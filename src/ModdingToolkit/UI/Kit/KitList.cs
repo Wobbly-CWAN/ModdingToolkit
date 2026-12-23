@@ -90,7 +90,7 @@ namespace ModdingToolkit
     /// <summary>
     /// The items of one list or grid: a spacer in the page's rows, sized for every item the search lets through, holding
     /// item rows (or grid cells) placed at their item's position. Which items have a drawn row is worked out by
-    /// <see cref="Sync"/>: from the scroll position, the cursor and the item asked for, each time any of them changes.
+    /// <see cref="Sync(bool)"/>: from the scroll position, the cursor and the item asked for, each time any of them changes.
     /// The cursor's row is never handed to another item while it has the cursor.
     /// </summary>
     internal sealed class ListBodyView : KitRowView

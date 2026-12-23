@@ -258,6 +258,7 @@ namespace ModdingToolkit
                 band.anchorMax = new Vector2(scrollView.anchorMax.x, scrollView.anchorMin.y);
                 band.pivot = new Vector2(0.5f, 0f);
                 Content.gameObject.AddComponent<KitScroll>().Host = this;
+                if (Window.Options.FocusLine) MakeFocusLine(area);
 
                 foreach (var a in anchorRT.GetComponents<Animator>()) UnityEngine.Object.DestroyImmediate(a);
                 foreach (var a in anchorRT.GetComponents<Animation>()) UnityEngine.Object.DestroyImmediate(a);
@@ -709,7 +710,8 @@ namespace ModdingToolkit
             band.gameObject.SetActive(true);
             band.offsetMin = new Vector2(svMin0.x, bottom);
             band.offsetMax = new Vector2(svMax0.x, bottom + bandH);
-            float rowsBottom = bottom + bandH + KitLayout.InfoGap;
+            float focusH = LayoutFocusLine(bottom + bandH);
+            float rowsBottom = bottom + bandH + focusH + KitLayout.InfoGap;
             float rowsTop = top;
             if (infoLines.Count > 0)
             {
@@ -717,7 +719,7 @@ namespace ModdingToolkit
                 float rightInset = rowsScroll && rowsScroll.viewport ? Mathf.Max(0f, scrollView.rect.width - rowsScroll.viewport.rect.width) : KitLayout.RightMargin;
                 info.Root.offsetMin = new Vector2(svMin0.x, top - 10f);
                 info.Root.offsetMax = new Vector2(svMax0.x - rightInset, top);
-                float h = KitText.FitInfo(info, infoLines, total - bandH - KitLayout.InfoGap - rows, total, KitPageView.FirstRowIsHeader(views), out float gap, out infoNeeded);
+                float h = KitText.FitInfo(info, infoLines, total - bandH - focusH - KitLayout.InfoGap - rows, total, KitPageView.FirstRowIsHeader(views), out float gap, out infoNeeded);
                 info.Root.offsetMin = new Vector2(svMin0.x, top - h);
                 info.Scroll.verticalNormalizedPosition = 1f;
                 rowsTop = top - h - gap;
@@ -727,6 +729,88 @@ namespace ModdingToolkit
             scrollView.offsetMin = new Vector2(svMin0.x, rowsBottom);
             scrollView.offsetMax = new Vector2(svMax0.x, rowsTop);
             hintsKey = null;
+        }
+
+        // =====================================================================================================
+        // the focus line
+        // =====================================================================================================
+
+        private RectTransform focusLine;
+        private TMP_Text focusName, focusHelp;
+        private const float FocusNameHeight = 44f;
+
+        private void MakeFocusLine(Transform area)
+        {
+            focusLine = KitText.NewUI("Kit focus line (ModdingToolkit)", area);
+            focusLine.anchorMin = band.anchorMin; focusLine.anchorMax = band.anchorMax; focusLine.pivot = band.pivot;
+            var rule = KitText.Rule(focusLine, KitLayout.LeftInset, KitLayout.RightMargin, 0f, 2f, KitLayout.BandRule);
+            var rrt = rule.rectTransform;
+            rrt.anchorMin = new Vector2(0f, 1f); rrt.anchorMax = new Vector2(1f, 1f); rrt.pivot = new Vector2(0.5f, 1f);
+            rrt.offsetMin = new Vector2(KitLayout.LeftInset, -2f); rrt.offsetMax = new Vector2(-KitLayout.RightMargin, 0f);
+            focusName = FocusText("Name", KitLayout.HeaderSize, KitLayout.Ink, 2f, FocusNameHeight);
+            focusHelp = FocusText("Help", KitLayout.HelpSize, KitLayout.HelpInk, 2f + FocusNameHeight, KitLayout.HelpHeight);
+            focusLine.gameObject.SetActive(false);
+        }
+
+        private TMP_Text FocusText(string name, float size, Color ink, float fromTop, float height)
+        {
+            var t = KitText.NewText(name, focusLine, "", size, ink, TextAlignmentOptions.MidlineLeft, Style);
+            t.enableWordWrapping = false; t.overflowMode = TextOverflowModes.Ellipsis;
+            var rt = t.rectTransform;
+            rt.anchorMin = new Vector2(0f, 1f); rt.anchorMax = new Vector2(1f, 1f); rt.pivot = new Vector2(0.5f, 1f);
+            rt.offsetMin = new Vector2(KitLayout.LeftInset, -fromTop - height);
+            rt.offsetMax = new Vector2(-KitLayout.RightMargin, -fromTop);
+            return t;
+        }
+
+        /// <summary>Places the focus line over <paramref name="bottom"/> on a page with a grid; returns its height, 0 without one.</summary>
+        private float LayoutFocusLine(float bottom)
+        {
+            if (!focusLine) return 0f;
+            bool grid = false;
+            foreach (var b in Bodies()) if (b.IsGrid) { grid = true; break; }
+            focusLine.gameObject.SetActive(grid);
+            if (!grid) return 0f;
+            var share = ViewShare();
+            bool quarter = share.x < SplitShare && share.y < SplitShare;
+            focusHelp.gameObject.SetActive(!quarter);
+            float h = 2f + FocusNameHeight + (quarter ? 0f : KitLayout.HelpHeight);
+            focusLine.offsetMin = new Vector2(svMin0.x, bottom);
+            focusLine.offsetMax = new Vector2(svMax0.x, bottom + h);
+            return h;
+        }
+
+        protected override bool CellHelpElsewhere => Window.Options.FocusLine;
+
+        protected override void ShowFocus(KitRowView v)
+        {
+            if (!focusLine || !focusLine.gameObject.activeSelf) return;
+            var s = v?.Spec;
+            var item = s?.Kind == RowKind.Cell ? s.Item : null;
+            string name = item == null ? "" : GameFont.Clean(item.Label ?? "");
+            string help = item == null ? "" : GameFont.Clean(s.Help ?? s.ListSpec?.Help ?? "", false);
+            if (focusName.text != name) focusName.text = name;
+            if (focusHelp.text != help) focusHelp.text = help;
+        }
+
+        /// <summary>A view under this share of the screen's width or height is a split screen's.</summary>
+        private const float SplitShare = 0.75f;
+
+        /// <summary>The share of the screen's width and height the view takes (1, 1 when it can't be told).</summary>
+        private Vector2 ViewShare()
+        {
+            try
+            {
+                if (!root || Screen.width <= 0 || Screen.height <= 0) return Vector2.one;
+                var c = new Vector3[4];
+                GameArrays.WorldCorners(root, c);
+                var canvas = root.GetComponentInParent<Canvas>()?.rootCanvas;
+                Camera camera = canvas && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+                var a = RectTransformUtility.WorldToScreenPoint(camera, c[0]);
+                var b = RectTransformUtility.WorldToScreenPoint(camera, c[2]);
+                return new Vector2(Mathf.Abs(b.x - a.x) / Screen.width, Mathf.Abs(b.y - a.y) / Screen.height);
+            }
+            catch { return Vector2.one; }
         }
 
         /// <summary>The frame's rect in the view, in screen pixels (for the test seam's screenshots and checks).</summary>

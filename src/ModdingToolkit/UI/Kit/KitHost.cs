@@ -917,6 +917,7 @@ namespace ModdingToolkit
                 }
             if (!help) return;
             var hv = Hovered != null && Hovered.Root && Hovered.Root.gameObject.activeInHierarchy ? Hovered : sel;
+            ShowFocus(hv);
             string h = GameFont.Clean(hv == null ? OtherHelp() ?? "" : HelpOf(hv), false);
             if (help.text != h) help.text = h;
             bool pad = PadActive();
@@ -929,6 +930,11 @@ namespace ModdingToolkit
                 hints.spriteAsset = asset;
             }
         }
+
+        /// <summary>The row under the mouse, else under the cursor, for a host with a focus line.</summary>
+        protected virtual void ShowFocus(KitRowView v) { }
+        /// <summary>Cells' help is shown on a focus line, not on the help line.</summary>
+        protected virtual bool CellHelpElsewhere => false;
 
         protected virtual string HintsLine(bool pad, bool arrows, out TMP_SpriteAsset asset) => KitHints.Line(Pc, pad, arrows, out asset);
 
@@ -943,6 +949,7 @@ namespace ModdingToolkit
             var s = v?.Spec;
             if (s == null) return "";
             if (s.Kind == RowKind.Input && !string.IsNullOrEmpty(s.Error)) return s.Error;
+            if (s.Kind == RowKind.Cell && CellHelpElsewhere) return "";
             string h = s.Help ?? s.ListSpec?.Help ?? "";
             if (s.Kind == RowKind.Item && Narrow && s.Columns != null && s.Columns.Count > 0)
             {
@@ -977,6 +984,7 @@ namespace ModdingToolkit
             foreach (var s in specs)
             {
                 if (s == null) continue;
+                if (CellHelpElsewhere && (s.Kind == RowKind.Grid || s.ListSpec?.Kind == RowKind.Grid)) continue;
                 if (!string.IsNullOrEmpty(s.Help) || !string.IsNullOrEmpty(s.ListSpec?.Help) || s.Kind == RowKind.Input
                     || (s.Kind == RowKind.Item && Narrow && s.Columns != null && s.Columns.Count > 0)) { any = true; break; }
                 if ((s.Kind == RowKind.List || s.Kind == RowKind.Grid) && s.Items != null)

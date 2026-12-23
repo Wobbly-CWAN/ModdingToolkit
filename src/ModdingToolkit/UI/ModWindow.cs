@@ -114,6 +114,12 @@ namespace ModdingToolkit
         public int Tab { get; set; }
         /// <summary>Rebuilds the page showing this often, in seconds; 0 (the default): only on <see cref="ModWindow.Refresh"/> and the rows' own changes.</summary>
         public float RefreshSeconds { get; set; }
+        /// <summary>
+        /// A fixed band under the rows with the chosen grid cell's <see cref="MenuListItem.Label"/> large and its
+        /// <see cref="MenuListItem.Help"/> under it (the help line stays empty for cells). On pages with a grid; in a
+        /// quarter of a split screen the name only. (0.5.0)
+        /// </summary>
+        public bool FocusLine { get; set; }
 
         /// <summary>The window's main action, in the footer beside the close button (which then reads "Cancel"). Toolkit-only for now (the custom game's Start).</summary>
         internal KitFooterAction Footer;
