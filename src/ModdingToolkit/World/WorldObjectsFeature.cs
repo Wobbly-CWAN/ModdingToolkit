@@ -29,8 +29,9 @@ namespace ModdingToolkit
         /// <summary>One object's record; <see cref="Object"/> is what mods see.</summary>
         internal sealed class Handle
         {
-            internal WorldDynamicObject Wdo;   // null for a tree
+            internal WorldDynamicObject Wdo;   // null for a tree and a mod's own object
             internal TreeRecord Tree;
+            internal GameObject Plain;   // a mod's own solid object (Adopt)
             internal ModWorldOrigin Origin;
             internal ModWorldObject Object;
             internal int RegisteredFrame;
@@ -47,8 +48,10 @@ namespace ModdingToolkit
             internal List<Collider> HeldColliders;
             internal Bounds LocalBox;
 
-            internal bool Alive() => Tree != null ? Tree.Root != null : Wdo != null;
-            internal GameObject GameObject() => Tree != null ? Tree.Root.gameObject : Wdo.gameObject;
+            // Not Unity's null test: a destroyed object is still a mod's own.
+            internal bool IsPlain => (object)Plain != null;
+            internal bool Alive() => IsPlain ? Plain != null : Tree != null ? Tree.Root != null : Wdo != null;
+            internal GameObject GameObject() => IsPlain ? Plain : Tree != null ? Tree.Root.gameObject : Wdo.gameObject;
         }
 
         private struct Scanned { internal WorldDynamicObject Wdo; internal ModWorldOrigin Origin; }
@@ -233,6 +236,7 @@ namespace ModdingToolkit
             var answers = Answers.ToList();
             foreach (var h in Live.Values) h.Gone = true;
             UnloadTrees();
+            UnloadPlains();
             Live.Clear(); ByScan.Clear(); Scenes.Clear(); Queue.Clear(); Spawns.Clear(); Answers.Clear();
             foreach (var s in waiting) { s.Over = true; Report(s.Done, ModRespawnResult.Failed, null); }
             foreach (var q in queued) Report(q.Done, ModRespawnResult.Failed, null);
@@ -361,6 +365,7 @@ namespace ModdingToolkit
                 h.Refixed = true;
             }
             SecondTrees();
+            SecondPlains();
         }
 
         // ------------------------------------------------------------------ fix, loosen, delete
@@ -422,7 +427,7 @@ namespace ModdingToolkit
 
         internal static bool IsGrabbed(ModWorldObject o)
         {
-            if (o.H.Tree != null || !o.IsValid) return false;
+            if (o.H.IsPlain || o.H.Tree != null || !o.IsValid) return false;
             var d = o.H.Wdo.GetComponent<DynamicObject>();
             return d != null && d.HasGrabbers();
         }
@@ -456,6 +461,7 @@ namespace ModdingToolkit
 
         internal static bool Fix(ModWorldObject o, Vector3? position, Quaternion? rotation)
         {
+            if (o.H.IsPlain) return FixPlain(o, position, rotation);
             if (o.H.Tree != null) return FixTree(o, position, rotation);
             if (o.H.Held || !CanChange(o, out var d, out var body)) return false;
             var t = o.H.Wdo.gameObject.transform;
@@ -477,7 +483,7 @@ namespace ModdingToolkit
 
         internal static bool Loosen(ModWorldObject o)
         {
-            if (o.H.Tree != null || o.H.Held || !o.H.Fixed || !CanChange(o, out var d, out var body)) return false;
+            if (o.H.IsPlain || o.H.Tree != null || o.H.Held || !o.H.Fixed || !CanChange(o, out var d, out var body)) return false;
             o.H.Fixed = false;
             o.H.Wdo.SetMoveSceneOnChunkChanged(o.H.MovedBefore);
             d.SetOverrideDestroyInWater(false);
@@ -488,6 +494,7 @@ namespace ModdingToolkit
 
         internal static bool Delete(ModWorldObject o)
         {
+            if (o.H.IsPlain) return DeletePlain(o);
             if (o.H.Tree != null) return DeleteTree(o);
             // A destroy inside the frame the object registered never reaches players who join later.
             if (!CanChange(o, out var d, out _) || Time.frameCount <= o.H.RegisteredFrame) return false;
@@ -516,6 +523,7 @@ namespace ModdingToolkit
         internal static bool Hold(ModWorldObject o)
         {
             var h = o.H;
+            if (h.IsPlain) return HoldPlain(o);
             if (h.Tree != null) return HoldTree(o);
             if (h.Held || !CanChange(o, out var d, out var body) || Time.frameCount <= h.RegisteredFrame || h.Wdo.IsReplaced()) return false;
             HoldCore(h, d, body);
@@ -577,6 +585,7 @@ namespace ModdingToolkit
 
         internal static bool MoveHeld(ModWorldObject o, Vector3 position, Quaternion rotation)
         {
+            if (o.H.IsPlain) return MoveHeldPlain(o, position, rotation);
             if (o.H.Tree != null) return MoveHeldTree(o, position, rotation);
             // Never out of its home square: in one that isn't loaded the game destroys it.
             if (!o.H.Held || o.H.Cancelling || !CanChange(o, out _, out var body) || !InHomeArea(o, position)) return false;
@@ -587,6 +596,7 @@ namespace ModdingToolkit
         internal static ModRespawnResult PutDown(ModWorldObject o, Vector3 position, Quaternion rotation, Func<ModPlayer, bool> mayStepAside)
         {
             var h = o.H;
+            if (h.IsPlain) return PutDownPlain(o, position, rotation, mayStepAside);
             if (h.Tree != null) return PutDownTree(o, position, rotation, mayStepAside);
             h.BlockedBy = null;
             if (!h.Held || h.Cancelling || !CanChange(o, out var d, out var body)) return ModRespawnResult.Failed;
@@ -639,6 +649,7 @@ namespace ModdingToolkit
         {
             var h = o.H;
             if (!h.Held) return;
+            if (h.IsPlain) { CancelPlain(o, mayStepAside); return; }
             if (h.Tree != null) { CancelTree(o, mayStepAside); return; }
             if (h.Spawned && !h.PutOnce) return;   // it has no place to go back to: the caller deletes it
             if (!CanChange(o, out var d, out var body))
@@ -763,7 +774,7 @@ namespace ModdingToolkit
         /// clear of it. False when something there can't be lifted (a player, a vehicle, a fixed piece) or has no room above;
         /// then nothing has moved. <paramref name="ignoreFixed"/>: fixed pieces don't count (a chair may touch a fixed table).
         /// </summary>
-        private static bool MakeRoom(GameObject piece, Handle handle, bool ignoreFixed = false, bool quiet = false)
+        private static bool MakeRoom(GameObject piece, Handle handle, bool ignoreFixed = false, bool quiet = false, float maxLift = float.MaxValue)
         {
             try
             {
@@ -792,7 +803,7 @@ namespace ModdingToolkit
                 float up = LiftStep;
                 while (true)
                 {
-                    if (up > box.max.y - parts.Min(p => p.bounds.min.y) + 2f * LiftStep) return Blocked(piece, handle, parts[0], quiet);
+                    if (up > maxLift || up > box.max.y - parts.Min(p => p.bounds.min.y) + 2f * LiftStep) return Blocked(piece, handle, parts[0], quiet);
                     if (parts.Any(p => own.Any(o => Depth(o, p, up) > 0f))) { up += LiftStep; continue; }
                     // The first height clear of the piece. What lies on top of the lifted things goes up with them.
                     Rigidbody more = null;
@@ -919,7 +930,9 @@ namespace ModdingToolkit
         {
             if (!Cast(ray, range, out var hit)) return null;
             var t = hit.collider.transform;
-            var h = Handles().FirstOrDefault(x => x.Announced && x.Object.IsValid && t.IsChildOf(x.GameObject().transform));
+            // A mod's own object is looked up by its root first: a town of them mustn't cost a walk through the others.
+            if (!Plains.TryGetValue(t.root.gameObject.GetInstanceID(), out var h) || !h.Object.IsValid)
+                h = Handles().FirstOrDefault(x => x.Announced && x.Object.IsValid && t.IsChildOf(x.GameObject().transform));
             return h == null || accept != null && !accept(h.Object) ? null : h.Object;
         }
 

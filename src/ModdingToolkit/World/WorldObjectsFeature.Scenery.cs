@@ -64,7 +64,7 @@ namespace ModdingToolkit
 
         internal static bool CanChangeScenery => Net.IsAuthority && !PretendGuest && Net.Players.All(p => p.IsLocal);
 
-        private static IEnumerable<Handle> Handles() => Live.Values.Concat(Trees.Select(t => t.Handle));
+        private static IEnumerable<Handle> Handles() => Live.Values.Concat(Trees.Select(t => t.Handle)).Concat(HeldPlains);
 
         private static void FindTrees(Scene scene, SceneData data)
         {

@@ -123,6 +123,19 @@ namespace ModdingToolkit
             WorldObjectsFeature.Spawn(prefabId, position, rotation, done);
 
         /// <summary>
+        /// A mod's own solid object joins the world objects: a root with its colliders and no Rigidbody, which moves to the
+        /// island's own scene and stays there, whatever square it's put in. <paramref name="id"/> is its
+        /// <see cref="ModWorldOrigin.PrefabId"/>, as given. <paramref name="localBox"/> is its
+        /// <see cref="ModWorldObject.LocalBox"/>; it's never measured. It can be held, moved, put down, fixed and deleted
+        /// (deleting destroys the object), and <see cref="ModWorldObject.IsSpawned"/> is true: test
+        /// <see cref="ModWorldObject.IsPlain"/> first. It isn't in <see cref="All"/> and <see cref="Near"/> doesn't find it,
+        /// except while held; <see cref="At"/> does. No loaded square is needed. Null when this machine doesn't own the world,
+        /// or the object isn't fit.
+        /// </summary>
+        public static ModWorldObject Adopt(PluginBase mod, string id, GameObject go, Bounds localBox) =>
+            WorldObjectsFeature.Safe("ModWorldObjects.Adopt", () => WorldObjectsFeature.Adopt(mod, id, go, localBox), (ModWorldObject)null);
+
+        /// <summary>
         /// The name of the loaded map square at this place, or null. Outside the map's grid (more than 1500 m out) there are no
         /// squares: on the island it's the active scene's name there, and nothing the game unloads takes what's put there.
         /// </summary>
@@ -215,6 +228,9 @@ namespace ModdingToolkit
 
         /// <summary>It came from <see cref="ModWorldObjects.Spawn"/>.</summary>
         public bool IsSpawned => H.Spawned;
+
+        /// <summary>It came from <see cref="ModWorldObjects.Adopt"/>: a mod's own solid object, without physics.</summary>
+        public bool IsPlain => H.IsPlain;
 
         /// <summary>It can be held, fixed and deleted. Always true unless it's scenery that <see cref="Prepare"/> hasn't cut loose yet.</summary>
         public bool IsReady => H.Tree == null || H.Tree.Visual != null;

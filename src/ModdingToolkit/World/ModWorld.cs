@@ -53,6 +53,12 @@ namespace ModdingToolkit
         public static bool IsFreemode => WorldEvents.Freemode;
 
         /// <summary>
+        /// The game shows its loading screen, or did under 3 s ago: it loads scenes without its usual delay then, and a mod may
+        /// spend more of each frame on building its own things. False on games without the check (0.9.6.5). Main thread.
+        /// </summary>
+        public static bool LoadsAtOnce => WorldObjectsFeature.Safe("ModWorld.LoadsAtOnce", () => WorldObjectsFeature.LoadsAtOnce(), false);
+
+        /// <summary>
         /// The save slot this machine's game is using (1 to 5), or 0 when none is chosen. On an online client it's the client's
         /// own slot (where its character is saved), not the host's world.
         /// </summary>
