@@ -105,6 +105,12 @@ namespace ModdingToolkit
 
         /// <summary>A world session started (offline, hosting or joined) or ended.</summary>
         public static event Action SessionChanged { add => NetFeature.SessionChanged += value; remove => NetFeature.SessionChanged -= value; }
+
+        /// <summary>
+        /// On the host, main thread: a mod's <see cref="ModPlayer.Disconnect"/> answered Done. Raised once per such call, as it
+        /// answers; the player leaves then, or about 4 s later when there's a message. For audits of kicks that other mods start.
+        /// </summary>
+        public static event Action<ModDisconnecting> Disconnecting { add => SessionExit.Started += value; remove => SessionExit.Started -= value; }
     }
 
     /// <summary>Whether a remote machine has something: not known yet, there, or not there (timed out).</summary>

@@ -10,6 +10,21 @@ namespace ModdingToolkit
     /// <summary>May gain values.</summary>
     public enum ModDisconnectResult { Done = 0, AlreadyLeaving, NotAuthority, ThisMachine, NoPlayer, Unavailable, Failed }
 
+    /// <summary>What a mod's <see cref="ModPlayer.Disconnect"/> started, for <see cref="Net.Disconnecting"/>. May gain members.</summary>
+    public sealed class ModDisconnecting
+    {
+        internal ModDisconnecting(ModPlayer player, PluginBase mod, string message, bool onlyThisPlayer)
+        { Player = player; Mod = mod; Message = message; OnlyThisPlayer = onlyThisPlayer; }
+        /// <summary>Who leaves. Its Name and ids stay readable after it has gone.</summary>
+        public ModPlayer Player { get; }
+        /// <summary>The mod that called Disconnect.</summary>
+        public PluginBase Mod { get; }
+        /// <summary>The message the mod asked to show first (trimmed), or null.</summary>
+        public string Message { get; }
+        /// <summary>True when only this split-screen guest leaves, false when the player's whole PC does.</summary>
+        public bool OnlyThisPlayer { get; }
+    }
+
     /// <summary>
     /// Sending a player's PC (or a split-screen guest) out of the session, on the host. A message shows as the game's banner
     /// first, and they leave a few seconds later.
@@ -29,6 +44,13 @@ namespace ModdingToolkit
 
         private static readonly List<Leaving> Pending = new List<Leaving>();
         private static bool available, nullModWarned;
+
+        internal static event Action<ModDisconnecting> Started;
+        private static void RaiseStarted(Leaving l, PluginBase mod, string message)
+        {
+            var e = new ModDisconnecting(l.Player, mod, string.IsNullOrWhiteSpace(message) ? null : message.Trim(), l.Guest);
+            Callbacks.Guard(null, "Net.Disconnecting", () => Started?.Invoke(e));
+        }
 
         private static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo("[session] " + s);
         private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning("[session] " + s);
@@ -81,10 +103,13 @@ namespace ModdingToolkit
                     {
                         leaving.At = Time.unscaledTime + MessageSeconds;
                         Pending.Add(leaving);
+                        RaiseStarted(leaving, mod, message);
                         return ModDisconnectResult.Done;
                     }
                 }
-                return Leave(leaving);
+                var result = Leave(leaving);
+                if (result == ModDisconnectResult.Done) RaiseStarted(leaving, mod, message);
+                return result;
             }
             catch (Exception e)
             {

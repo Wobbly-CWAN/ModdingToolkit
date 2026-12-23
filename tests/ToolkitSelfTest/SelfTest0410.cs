@@ -444,8 +444,13 @@ namespace ToolkitSelfTest
             Check("banners: a banner for this PC's player", sent == ModSendResult.RanHere, sent.ToString());
             sent = ModNotify.BannerToAll(this, "x");
             Check("banners: a banner for everyone, offline", sent == ModSendResult.RanHere, sent.ToString());
+            int count = 0;
+            Action<ModDisconnecting> h = _ => count++;
+            Net.Disconnecting += h;
             var gone = me.Disconnect(this);
+            Net.Disconnecting -= h;
             Check("leaving: offline, Disconnect is NotAuthority", gone == ModDisconnectResult.NotAuthority, gone.ToString());
+            Check("leaving: no Disconnecting for a refused Disconnect", count == 0, count.ToString());
             CheckNumbers0410();
             yield break;
         }
