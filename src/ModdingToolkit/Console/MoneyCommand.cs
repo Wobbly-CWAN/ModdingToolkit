@@ -18,7 +18,7 @@ namespace ModdingToolkit
         internal static void Register(ModdingToolkitPlugin p)
         {
             toolkit = p;
-            ConsoleFeature.AddWords(p, "money", Help, Run);
+            ConsoleFeature.AddWords(p, "money", Help, Run, forwardable: true);
         }
 
         private static bool InWorld => Net.InSession && ModWorld.IsFreeRoam;

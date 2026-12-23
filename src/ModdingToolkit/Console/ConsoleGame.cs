@@ -121,5 +121,30 @@ namespace ModdingToolkit
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void Execute(string line) => DebugLogConsole.ExecuteCommand(line);
+
+        /// <summary>
+        /// Lines other code sends straight to the library reach the toolkit's parser for the toolkit-parsed commands. False if
+        /// the library has no such method.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool RouteExecute(string harmonyId)
+        {
+            var m = AccessTools.Method(typeof(DebugLogConsole), "ExecuteCommand", new[] { typeof(string) });
+            if (m == null) throw new MissingMethodException("DebugLogConsole", "ExecuteCommand");
+            new Harmony(harmonyId).Patch(m, prefix: new HarmonyMethod(AccessTools.Method(typeof(ConsoleGame), nameof(RoutePrefix))));
+            return true;
+        }
+
+        private static bool routeWarned;
+
+        private static bool RoutePrefix(string __0)
+        {
+            try { return !ConsoleFeature.Intercept(__0); }
+            catch (Exception e)
+            {
+                if (!routeWarned) { routeWarned = true; ModdingToolkitPlugin.LogSource?.LogWarning("Console: routing a line failed (logged once): " + e); }
+                return false;   // it may have run in part: not twice
+            }
+        }
     }
 }

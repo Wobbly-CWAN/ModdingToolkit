@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 using BepInEx;
 using UnityEngine;
 
@@ -61,6 +60,24 @@ namespace ModdingToolkit
         /// <summary>The local player the command acts for: player 1 unless the arguments end with "p1" to "p4" (removed from Args). Null outside a session (for example on the main menu): check it before use.</summary>
         public ModPlayer Player { get; }
 
+        // Output, waiting and the result that Ran reports.
+        internal Action<string, bool> Sink;
+        internal Word[] Typed;   // Words with their quoting
+        internal string RefusedReason, Failure, FirstError, FirstReply, HeldReason, FinalReason;
+        internal ModCommandResult? Result, HeldResult;
+        internal ModCommandResult FinalResult;
+        internal int Holds;
+        internal float HoldSeconds, HoldDeadline;
+        internal bool HandlerReturned, RanFired, Finished, Forwarded, ReportDid;
+        internal Action<ConsoleCall> AfterFinish, SendWait;
+
+        /// <summary>Prints the reason and makes this run a refused one.</summary>
+        internal void Refuse(string reason)
+        {
+            RefusedReason = reason;
+            Error(reason);
+        }
+
         public bool TryFloat(int index, out float value) => ConsoleFeature.TryFloat(Args, index, out value);
         public bool TryInt(int index, out int value) => ConsoleFeature.TryInt(Args, index, out value);
         /// <summary>Three numbers from <paramref name="start"/> on.</summary>
@@ -87,12 +104,11 @@ namespace ModdingToolkit
         /// <summary>True when <see cref="Player"/> may use the capability now, aimed at <see cref="Targets"/>; otherwise prints why not.</summary>
         public bool Require(string capability)
         {
-            var can = ModPermissions.Can(Player, capability);
+            var can = Targets.Count == 0 ? ModPermissions.Can(Player, capability) : PermissionsFeature.CanAimed(Player, capability, Targets);
             if (can.State == ModPermissionState.Yes) return true;
-            string why = can.State != ModPermissionState.Unknown ? can.Reason
-                : can.Reason == PermissionsFeature.WaitingForHost ? "Waiting for the host; try again in a moment."
-                : "Waiting for the host (try again in a moment): " + can.Reason;
-            Error(why);
+            if (can.State != ModPermissionState.Unknown) Refuse(can.Reason);
+            else if (can.Reason == PermissionsFeature.WaitingForHost) Refuse("Waiting for the host; try again in a moment.");
+            else Refuse("Waiting for the host (try again in a moment): " + can.Reason);
             return false;
         }
 
@@ -117,14 +133,25 @@ namespace ModdingToolkit
         /// <summary>The command as it would be typed: name, words, the player option and, when asked for, confirm.</summary>
         internal string LineWith(bool withConfirm)
         {
-            var line = new StringBuilder(Name);
-            foreach (var w in Words) line.Append(' ').Append(w.IndexOf(' ') >= 0 ? "\"" + w + "\"" : w);
-            if (ExplicitPlayer >= 0) line.Append(" p").Append(ExplicitPlayer + 1);
-            if (withConfirm) line.Append(" confirm");
-            return line.ToString();
+            var words = new List<Word> { new Word(Name) };
+            if (Typed != null) words.AddRange(Typed);
+            else foreach (var w in Words) words.Add(new Word(w));
+            var line = CommandLine.Join(words);
+            if (ExplicitPlayer >= 0) line += " p" + (ExplicitPlayer + 1);
+            if (withConfirm) line += " confirm";
+            return line;
         }
 
-        public void Reply(string text) => ConsoleFeature.Print(text);
-        public void Error(string text) => ConsoleFeature.PrintError(text);
+        public void Reply(string text)
+        {
+            if (FirstReply == null) FirstReply = text;
+            ConsoleFeature.Say(Sink, text, false);
+        }
+
+        public void Error(string text)
+        {
+            if (FirstError == null) FirstError = text;
+            ConsoleFeature.Say(Sink, text, true);
+        }
     }
 }

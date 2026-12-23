@@ -23,7 +23,32 @@ namespace ModdingToolkit
             internal Action<ConsoleCall> Run;
             internal Action<string[]> RawRun;   // built-ins that read the library's arguments as given (quotes kept, no p1-p4)
             internal Action<ConsoleCall> WordsRun;   // whole words (no comma splitting), with trailing p1-p4 and confirm
+            internal ModCommand Command;   // added with ModConsole.Add(mod, ModCommand); the fields below are copies of it
+            internal bool NeedsCheats;
+            internal ModAudience Audience;
+            internal ModCommandRuns Runs;
+            internal float Cooldown;
+            internal string Capability;
+            internal bool Forwardable;   // the host runs it for a client
+            internal bool NoOptions;     // every word as typed: no trailing p1-p4 or confirm
+            internal Action<ConsoleCall> CommandRun;
+            /// <summary>Run by the toolkit's parser; the others are library entries.</summary>
+            internal bool Engine => WordsRun != null || Command != null;
         }
+
+        // The forms of toolkit commands aimed at players on other PCs, one mod per name.
+        private static readonly HashSet<string> OthersNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "money" };
+        private static readonly Dictionary<string, Entry> Others = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<KeyValuePair<uint, string>, float> NextRun = new Dictionary<KeyValuePair<uint, string>, float>();
+        private static readonly List<ConsoleCall> Held = new List<ConsoleCall>();   // finished handlers waiting on an answer
+        private static int mainThreadId;
+        private static bool cooldownsHooked, callFailedLogged, prefixRouted;
+
+        /// <summary>Set around the engine's own calls into the console library, so the ExecuteCommand prefix lets them through.</summary>
+        [ThreadStatic] private static bool inEngine;
+
+        /// <summary>The call whose handler is running now, or null. Main thread.</summary>
+        internal static ConsoleCall CurrentCall { get; private set; }
 
         internal const string ConfigSection = "Console";
         internal static ConfigEntry<bool> EnabledEntry { get; private set; }
@@ -64,7 +89,10 @@ namespace ModdingToolkit
             }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("Console: could not turn off the game's own F6 console: " + e.GetType().Name + ": " + e.Message); }
             p.gameObject.AddComponent<ConsoleBehaviour>();
+            mainThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
             BuiltinCommands.Register(p);   // queued like any mod's command, registered in OnToolkitStart
+            try { prefixRouted = ConsoleGame.RouteExecute(ModdingToolkitPlugin.PluginGuid + ".console"); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("Console: lines sent straight to the console library keep its own parser: " + e.GetType().Name + ": " + e.Message); }
         }
 
         internal static bool KeyDown() => Key != null && Key.Value.IsDown();
@@ -106,7 +134,16 @@ namespace ModdingToolkit
         private static bool Register(Entry e)
         {
             var who = Callbacks.Name(e.Owner);
-            try { ConsoleGame.Register(e.Name, (string.IsNullOrEmpty(e.Help) ? "" : e.Help + " ") + "[" + who + "]", raw => { if (e.RawRun != null) DispatchRaw(e, raw); else if (e.WordsRun != null) DispatchWords(e, raw); else Dispatch(e, raw); }); return true; }
+            try
+            {
+                ConsoleGame.Register(e.Name, (string.IsNullOrEmpty(e.Help) ? "" : e.Help + " ") + "[" + who + "]", raw =>
+                {
+                    if (e.RawRun != null) DispatchRaw(e, raw);
+                    else if (e.Engine) DispatchEngine(e, raw);
+                    else Dispatch(e, raw);
+                });
+                return true;
+            }
             catch (Exception ex)
             {
                 ModdingToolkitPlugin.LogSource?.LogWarning($"[{who}] console command '{e.Name}' could not be registered: {ex.GetType().Name}: {ex.Message}");
@@ -127,18 +164,110 @@ namespace ModdingToolkit
         internal static bool Add(PluginBase mod, string name, string help, Action<ConsoleCall> run)
             => run != null && Add(new Entry { Name = name, Help = help ?? "", Owner = mod, Run = run });
 
-        internal static bool Add(PluginBase mod, ModCommand command) => false;
-        internal static bool AddOthers(PluginBase mod, ModCommand command) => false;
-        internal static void Execute(PluginBase mod, ModPlayer player, string line, Action<string, bool> output) =>
-            ModdingToolkitPlugin.LogSource?.LogWarning("Console: ModConsole.Execute isn't built yet");
+        internal static bool Add(PluginBase mod, ModCommand command)
+        {
+            if (mod == null || command == null) { LogOnce("Console: ModConsole.Add needs a mod and a command"); return false; }
+            var e = new Entry { Name = command.Name, Help = command.Help, Owner = mod, Command = command, CommandRun = command.RunAction };
+            string cap = CapabilityFor(mod, command);
+            if (!PermissionsFeature.ValidName(cap))
+            {
+                ModdingToolkitPlugin.LogSource?.LogWarning($"[{Callbacks.Name(mod)}] console command '{command.Name}' refused: '{cap}' isn't a capability name");
+                return false;
+            }
+            Copy(e, command, cap);
+            e.Forwardable = e.Runs == ModCommandRuns.OnHost;
+            if (!Add(e)) return false;
+            command.Capability = cap;
+            PermissionsFeature.Declare(cap, e.NeedsCheats, e.Audience, e.Name);
+            return true;
+        }
+
+        internal static bool AddOthers(PluginBase mod, ModCommand command)
+        {
+            if (mod == null || command == null) { LogOnce("Console: ModConsole.AddOthers needs a mod and a command"); return false; }
+            var name = command.Name.Trim();
+            var who = Callbacks.Name(mod);
+            if (!OthersNames.Contains(name))
+            {
+                ModdingToolkitPlugin.LogSource?.LogWarning($"[{who}] console command '{name}' has no form aimed at other players");
+                return false;
+            }
+            if (!Ready()) return false;
+            if (Others.TryGetValue(name, out var have))
+            {
+                ModdingToolkitPlugin.LogSource?.LogWarning($"[{who}] the others-form of '{name}' refused: already added by {Callbacks.Name(have.Owner)}");
+                return false;
+            }
+            string cap = CapabilityFor(mod, command);
+            if (!PermissionsFeature.ValidName(cap))
+            {
+                ModdingToolkitPlugin.LogSource?.LogWarning($"[{who}] the others-form of '{name}' refused: '{cap}' isn't a capability name");
+                return false;
+            }
+            var e = new Entry { Name = name, Help = command.Help, Owner = mod, Command = command, CommandRun = command.RunAction };
+            Copy(e, command, cap);
+            if (e.Runs != ModCommandRuns.Here) ModdingToolkitPlugin.LogSource?.LogInfo($"[{who}] AddOthers ignores Runs ('{name}' runs on the host)");
+            Others[name] = e;
+            command.Capability = cap;
+            PermissionsFeature.Declare(cap, e.NeedsCheats, e.Audience, name);
+            return true;
+        }
+
+        private static void Copy(Entry e, ModCommand c, string capability)
+        {
+            e.NeedsCheats = c.NeedsCheats;
+            e.Audience = c.Audience;
+            e.Runs = c.Runs;
+            e.Cooldown = c.Cooldown;
+            e.Capability = capability;
+        }
+
+        private static string CapabilityFor(PluginBase mod, ModCommand c)
+        {
+            var given = c.Capability?.Trim();
+            if (!string.IsNullOrEmpty(given)) return given;
+            var guid = mod.Info.Metadata.GUID;
+            if (guid.StartsWith("cwan.", StringComparison.OrdinalIgnoreCase)) guid = guid.Substring(5);
+            return (guid + "." + c.Name.Trim()).ToLowerInvariant();
+        }
+
+        private static void LogOnce(string text)
+        {
+            if (callFailedLogged) return;
+            callFailedLogged = true;
+            ModdingToolkitPlugin.LogSource?.LogWarning(text);
+        }
+
+        internal static void Execute(PluginBase mod, ModPlayer player, string line, Action<string, bool> output)
+        {
+            try
+            {
+                if (Environment.CurrentManagedThreadId != mainThreadId) { Say(output, "Run commands from the main thread.", true); return; }
+                if (player == null || !player.IsLocal) { Say(output, "Only this PC's players can run commands.", true); return; }
+                Run(line, player, output);
+            }
+            catch (Exception e)
+            {
+                ModdingToolkitPlugin.LogSource?.LogWarning($"[{Callbacks.Name(mod)}] Execute failed: {e}");
+                Say(output, "That didn't work (see the log).", true);
+            }
+        }
+
+        /// <summary>One line of output: to the sink, or to the console when there is none.</summary>
+        internal static void Say(Action<string, bool> sink, string text, bool error)
+        {
+            if (sink != null) Callbacks.Guard(null, "a command's output", () => sink(text, error));
+            else if (error) PrintError(text);
+            else Print(text);
+        }
 
         /// <summary>A toolkit built-in that reads the library's arguments as typed (quoted groups kept, no player argument).</summary>
         internal static bool AddRaw(PluginBase mod, string name, string help, Action<string[]> run)
             => run != null && Add(new Entry { Name = name, Help = help ?? "", Owner = mod, RawRun = run });
 
         /// <summary>A toolkit command that reads whole words: quoted groups kept, no comma splitting, trailing p1-p4 and "confirm".</summary>
-        internal static bool AddWords(PluginBase mod, string name, string help, Action<ConsoleCall> run)
-            => run != null && Add(new Entry { Name = name, Help = help ?? "", Owner = mod, WordsRun = run });
+        internal static bool AddWords(PluginBase mod, string name, string help, Action<ConsoleCall> run, bool forwardable = false, bool noOptions = false)
+            => run != null && Add(new Entry { Name = name, Help = help ?? "", Owner = mod, WordsRun = run, Forwardable = forwardable, NoOptions = noOptions });
 
         private static bool Add(Entry e)
         {
@@ -193,6 +322,7 @@ namespace ModdingToolkit
             catch (Exception) { return false; }
         }
 
+        // Library entries: ModConsole.Add(mod, name, ...) and the raw built-ins. Parsing as in 0.4.9.
         private static void Dispatch(Entry e, string[] raw)
         {
             var args = Tokens(raw);
@@ -207,33 +337,39 @@ namespace ModdingToolkit
             var player = LocalPlayer(playerIndex);
             if (player == null && explicitPlayer) { PrintError("There is no local player p" + (playerIndex + 1)); return; }
 
-            Invoke(e, e.Run, new ConsoleCall(e.Name, args, player));
+            var call = new ConsoleCall(e.Name, args, player) { Words = raw ?? new string[0] };
+            call.Line = e.Name + (call.Words.Count > 0 ? " " + string.Join(" ", call.Words) : "");
+            bool threw = false;
+            Callbacks.Guard(e.Owner, "console command '" + e.Name + "'", () =>
+            {
+                try { e.Run(call); }
+                catch (Exception ex) { threw = true; call.Failure = ex.GetType().Name + ": " + ex.Message; PrintError(e.Name + " failed: " + call.Failure); throw; }
+            });
+            FireRan(player, null, e.Name, call.Words, null, threw ? ModCommandResult.Failed : ModCommandResult.Ran, threw ? call.Failure : call.FirstError, false, false);
         }
 
-        private static void DispatchWords(Entry e, string[] raw)
+        private static void DispatchRaw(Entry e, string[] raw)
         {
-            var words = new List<string>();
-            foreach (var r in raw ?? new string[0])
+            string failure = null;
+            Callbacks.Guard(e.Owner, "console command '" + e.Name + "'", () =>
             {
-                var w = r?.Trim();
-                if (!string.IsNullOrEmpty(w)) words.Add(w);
-            }
-            bool confirmed = false;
-            int explicitIndex = -1;
-            for (int pass = 0; pass < 2 && words.Count > 0; pass++)
-            {
-                var last = words[words.Count - 1];
-                if (!confirmed && string.Equals(last, "confirm", StringComparison.OrdinalIgnoreCase)) confirmed = true;
-                else if (explicitIndex < 0 && PlayerArg.IsMatch(last)) explicitIndex = last[1] - '1';
-                else break;
-                words.RemoveAt(words.Count - 1);
-            }
-            int playerIndex = explicitIndex < 0 ? 0 : explicitIndex;
-            var player = LocalPlayer(playerIndex);
-            if (player == null && explicitIndex >= 0) { PrintError("There is no local player p" + (playerIndex + 1)); return; }
+                try { e.RawRun(raw ?? new string[0]); }
+                catch (Exception ex) { failure = ex.GetType().Name + ": " + ex.Message; PrintError(e.Name + " failed: " + failure); throw; }
+            });
+            FireRan(LocalPlayer(0), null, e.Name, raw ?? new string[0], null, failure != null ? ModCommandResult.Failed : ModCommandResult.Ran, failure, false, false);
+        }
 
-            var call = new ConsoleCall(e.Name, Tokens(words), player) { Words = words, Confirmed = confirmed, ExplicitPlayer = explicitIndex };
-            Invoke(e, e.WordsRun, call);
+        // The library's callback for an engine entry: reached only when the ExecuteCommand prefix didn't take the line.
+        // Quotes the library dropped stay lost.
+        private static void DispatchEngine(Entry e, string[] raw)
+        {
+            var words = new List<Word> { new Word(e.Name) };
+            foreach (var r in raw ?? new string[0])
+                if (r != null) words.Add(new Word(r.Trim()));
+            var line = CommandLine.Join(words);
+            words.RemoveAt(0);
+            words.RemoveAll(w => w.Text.Length == 0);
+            RunEngine(e, line, words, null, null, null);
         }
 
         /// <summary>
@@ -260,28 +396,167 @@ namespace ModdingToolkit
             try
             {
                 var locals = Net.LocalPlayers;
-                if (index < locals.Count) return locals[index];
+                if (index >= 0 && index < locals.Count) return locals[index];
             }
             catch (Exception) { }
             return null;
         }
 
-        private static void Invoke(Entry e, Action<ConsoleCall> run, ConsoleCall call)
+        // ---- the engine ----
+
+        /// <summary>
+        /// Runs one engine entry. <paramref name="actor"/> is Execute's player or, with <paramref name="from"/>, the client's
+        /// player a forwarded line came with (the line's own p1-p4 is ignored then).
+        /// </summary>
+        internal static void RunEngine(string name, string line, List<Word> rest, ModPlayer actor, ModPeer from, Action<string, bool> sink,
+            Action<ConsoleCall> afterFinish = null, Action<ConsoleCall> sendWait = null)
         {
-            Callbacks.Guard(e.Owner, "console command '" + e.Name + "'", () =>
-            {
-                try { run(call); }
-                catch (Exception ex) { PrintError(e.Name + " failed: " + ex.GetType().Name + ": " + ex.Message); throw; }
-            });
+            if (Table.TryGetValue(name, out var e) && e.Engine) RunEngine(e, line, rest, actor, from, sink, afterFinish, sendWait);
         }
 
-        private static void DispatchRaw(Entry e, string[] raw)
+        private static void RunEngine(Entry e, string line, List<Word> rest, ModPlayer actor, ModPeer from, Action<string, bool> sink,
+            Action<ConsoleCall> afterFinish = null, Action<ConsoleCall> sendWait = null)
         {
-            Callbacks.Guard(e.Owner, "console command '" + e.Name + "'", () =>
+            bool confirmed = false;
+            int explicitIndex = -1;
+            if (!e.NoOptions) TakeOptions(rest, out confirmed, out explicitIndex);
+            ModPlayer player;
+            if (from != null) player = actor;
+            else if (explicitIndex >= 0)
             {
-                try { e.RawRun(raw ?? new string[0]); }
-                catch (Exception ex) { PrintError(e.Name + " failed: " + ex.GetType().Name + ": " + ex.Message); throw; }
-            });
+                player = LocalPlayer(explicitIndex);
+                if (player == null) { Say(sink, "There is no local player p" + (explicitIndex + 1), true); return; }
+            }
+            else player = actor ?? LocalPlayer(0);
+
+            var texts = new string[rest.Count];
+            for (int i = 0; i < texts.Length; i++) texts[i] = rest[i].Text;
+            var call = new ConsoleCall(e.Name, Tokens(texts), player)
+            {
+                Line = (line ?? "").Trim(), Words = texts, Typed = rest.ToArray(), Confirmed = confirmed, ExplicitPlayer = explicitIndex,
+                From = from, Sink = sink, Forwarded = from != null, AfterFinish = afterFinish, SendWait = sendWait,
+            };
+
+            if (e.Command != null)
+            {
+                if (e.Runs == ModCommandRuns.OnHost && Net.IsOnlineClient) { call.ForwardToHost(); return; }
+                if (!call.Require(e.Capability) || !CooldownOk(e, call)) { call.HandlerReturned = true; Finish(call); return; }
+                call.ReportDid = Net.IsOnlineClient && (e.NeedsCheats || e.Audience == ModAudience.HostOnly);
+                Invoke(e, e.CommandRun, call);
+            }
+            else Invoke(e, e.WordsRun, call);
+        }
+
+        // Runs the handler with the call as CurrentCall, then finishes it unless something holds it open.
+        private static void Invoke(Entry e, Action<ConsoleCall> run, ConsoleCall call)
+        {
+            var outer = CurrentCall;
+            CurrentCall = call;
+            try { run(call); }
+            catch (Exception ex)
+            {
+                ModdingToolkitPlugin.LogSource?.LogError($"[{Callbacks.Name(e.Owner)}] console command '{e.Name}' failed: {ex}");
+                call.Failure = ex.GetType().Name + ": " + ex.Message;
+                call.Error(call.Forwarded ? "That didn't work (see the host's log)." : "That didn't work (see the log).");
+            }
+            finally { CurrentCall = outer; }
+            call.HandlerReturned = true;
+            if (call.Holds > 0) { Held.Add(call); call.SendWait?.Invoke(call); }
+            else Finish(call);
+        }
+
+        // On the authority only; a client's Here command isn't held back.
+        private static bool CooldownOk(Entry e, ConsoleCall call)
+        {
+            if (e.Cooldown <= 0f || !Net.IsAuthority) return true;
+            if (!cooldownsHooked) { cooldownsHooked = true; NetFeature.SessionChanged += NextRun.Clear; }
+            var key = new KeyValuePair<uint, string>(call.Player?.NetworkId ?? 0, e.Name.ToLowerInvariant());
+            float now = Time.unscaledTime;
+            if (NextRun.TryGetValue(key, out var next) && now < next)
+            {
+                call.Error("Wait " + Mathf.CeilToInt(next - now).ToString(CultureInfo.InvariantCulture) + " s before " + e.Name + " again.");
+                call.Result = ModCommandResult.TooFast;
+                return false;
+            }
+            NextRun[key] = now + e.Cooldown;
+            return true;
+        }
+
+        /// <summary>
+        /// Keeps the running call open until the returned release is called (once) with what came of it. Null outside a
+        /// handler. Main thread.
+        /// </summary>
+        internal static Action<ModCommandResult, string> HoldCurrent(float seconds)
+        {
+            var call = CurrentCall;
+            if (call == null) return null;
+            call.Holds++;
+            call.HoldSeconds = Math.Max(call.HoldSeconds, seconds);
+            call.HoldDeadline = Math.Max(call.HoldDeadline, Time.unscaledTime + seconds + 5f);
+            return Release(call);
+        }
+
+        private static Action<ModCommandResult, string> Release(ConsoleCall call)
+        {
+            bool done = false;
+            return (result, reason) =>
+            {
+                if (done) return;
+                done = true;
+                if (call.HeldResult == null || Worse(result) > Worse(call.HeldResult.Value)) call.HeldResult = result;
+                if (call.HeldReason == null) call.HeldReason = reason;
+                call.Holds--;
+                if (call.Holds == 0 && call.HandlerReturned) Finish(call);
+            };
+        }
+
+        private static int Worse(ModCommandResult r) => r == ModCommandResult.Failed ? 2 : r == ModCommandResult.Refused ? 1 : 0;
+
+        /// <summary>A safety net: ends a call whose answer never came.</summary>
+        internal static void HoldsTick()
+        {
+            for (int i = Held.Count - 1; i >= 0; i--)
+            {
+                if (i >= Held.Count) continue;
+                var call = Held[i];
+                if (call.Holds <= 0 || Time.unscaledTime <= call.HoldDeadline) continue;
+                call.Failure = "No result in time.";
+                Finish(call);
+            }
+        }
+
+        private static void Finish(ConsoleCall call)
+        {
+            if (call.Finished) return;
+            call.Finished = true;
+            Held.Remove(call);
+            ModCommandResult result;
+            string reason;
+            if (call.Failure != null) { result = ModCommandResult.Failed; reason = call.Failure; }
+            else if (call.RefusedReason != null) { result = ModCommandResult.Refused; reason = call.RefusedReason; }
+            else if (call.Result != null) { result = call.Result.Value; reason = call.FirstError; }
+            else
+            {
+                result = call.HeldResult ?? ModCommandResult.Ran;
+                reason = result == ModCommandResult.Ran ? call.FirstError : call.HeldReason;
+            }
+            call.FinalResult = result;
+            call.FinalReason = reason;
+            if (!call.RanFired)
+            {
+                call.RanFired = true;
+                FireRan(call.Player, call.From, call.Name, call.Words, call.Targets, result, reason, call.Forwarded, false);
+            }
+            if (call.ReportDid && result == ModCommandResult.Ran) GrantsNet.SendDid(call.Player, call.LineWith(call.Confirmed), call.FirstReply ?? "");
+            call.AfterFinish?.Invoke(call);
+        }
+
+        /// <summary>Raises <see cref="ModConsole.Ran"/>: on the host and offline only, and only with a player to name.</summary>
+        internal static void FireRan(ModPlayer player, ModPeer peer, string command, IReadOnlyList<string> words, IReadOnlyList<ModPlayer> targets,
+            ModCommandResult result, string reason, bool forwarded, bool reported)
+        {
+            if (player == null || !Net.IsAuthority) return;
+            ModConsole.RaiseRan(new ModCommandRan(player, peer, command, words, targets, result, reason, forwarded, reported));
         }
 
         /// <summary>The replacement for the library's help: one line per command with its owner, then the library's own commands.</summary>
@@ -346,10 +621,87 @@ namespace ModdingToolkit
             Debug.LogWarning("ERROR: " + text);   // same level the library uses for its own errors
         }
 
-        internal static void Run(string line)
+        /// <summary>
+        /// Runs a line: typed in the window, from Execute, a bind, or sent to the console library by other code. Toolkit
+        /// commands go through the toolkit's parser; everything else to the library. Output to <paramref name="sink"/>, or the
+        /// console when null.
+        /// </summary>
+        internal static void Run(string line, ModPlayer actor = null, Action<string, bool> sink = null)
         {
-            if (!started) { PrintError("The console isn't ready yet"); return; }
-            ConsoleGame.Execute(line);
+            if (!started) { Say(sink, "The console isn't ready yet", true); return; }
+            var words = new List<Word>();
+            if (!CommandLine.Split(line, words, out var error))
+            {
+                // An old command keeps the library's own parsing of an unclosed quote.
+                if (Table.TryGetValue(FirstWord(line), out var mine) && mine.Engine) Say(sink, error, true);
+                else ExecuteLibrary(line, sink);
+                return;
+            }
+            if (words.Count == 0) return;
+            var name = words[0].Text;
+            if (Table.TryGetValue(name, out var e) && e.Engine)
+            {
+                words.RemoveAt(0);
+                RunEngine(e, line, words, actor, null, sink);
+                return;
+            }
+            ExecuteLibrary(line, sink);
+        }
+
+        private static string FirstWord(string line)
+        {
+            var s = (line ?? "").TrimStart();
+            int end = s.IndexOfAny(new[] { ' ', '\t' });
+            return end < 0 ? s : s.Substring(0, end);
+        }
+
+        // The library's own run of a line, with what it logs on the main thread copied into the sink.
+        private static void ExecuteLibrary(string line, Action<string, bool> sink)
+        {
+            SinkCapture capture = null;
+            if (sink != null) capture = new SinkCapture(sink);
+            bool was = inEngine;
+            inEngine = true;
+            try
+            {
+                if (capture != null) GameCalls.AddUnityLog(capture.On);
+                ConsoleGame.Execute(line);
+            }
+            finally
+            {
+                inEngine = was;
+                if (capture != null) GameCalls.RemoveUnityLog(capture.On);
+            }
+        }
+
+        private sealed class SinkCapture
+        {
+            private readonly Action<string, bool> sink;
+            private bool inside;
+            internal SinkCapture(Action<string, bool> sink) { this.sink = sink; }
+
+            internal void On(string message, string stack, LogType type)
+            {
+                if (inside || Environment.CurrentManagedThreadId != mainThreadId || message == null) return;
+                bool error = type != LogType.Log && type != LogType.Warning;
+                if (type == LogType.Warning && message.StartsWith("ERROR: ", StringComparison.Ordinal)) { error = true; message = message.Substring(7); }
+                inside = true;   // a sink that logs doesn't feed itself
+                try { Say(sink, message, error); }
+                finally { inside = false; }
+            }
+        }
+
+        /// <summary>
+        /// The ExecuteCommand prefix: true when the toolkit ran the line itself (a toolkit-parsed command), so the library
+        /// doesn't.
+        /// </summary>
+        internal static bool Intercept(string line)
+        {
+            if (inEngine || !started || line == null || Environment.CurrentManagedThreadId != mainThreadId) return false;
+            var first = FirstWord(line);
+            if (!(Table.TryGetValue(first, out var e) && e.Engine)) return false;
+            Run(line);
+            return true;
         }
 
         /// <summary>A line typed in the window: echoed, then run. Exceptions from library commands are shown, not thrown.</summary>

@@ -16,7 +16,7 @@ namespace ModdingToolkit
             ConsoleFeature.Add(p, "net", "Prints the session and its players", NetInfo);
             ConsoleFeature.Add(p, "debug", "Shows or hides the debug screen (debug on|off)", Debug);
             ConfigCommand.Register(p);
-            ConsoleFeature.AddWords(p, "cheats", "cheats shows whether cheats are on in this world and what you may do; cheats on, cheats confirm and cheats off switch them (the host's player 1).", CheatsSwitch.Command);
+            ConsoleFeature.AddWords(p, "cheats", "cheats shows whether cheats are on in this world and what you may do; cheats on, cheats confirm and cheats off switch them (the host's player 1).", CheatsSwitch.Command, forwardable: true);
             MoneyCommand.Register(p);
         }
 

@@ -9,7 +9,7 @@ namespace ModdingToolkit
     /// <summary>The toolkit's per-frame work for console commands and cheats.</summary>
     internal static class CommandsTick
     {
-        private static bool cheatsWarned, permissionsWarned;
+        private static bool cheatsWarned, permissionsWarned, holdsWarned;
 
         internal static void Run()
         {
@@ -17,6 +17,8 @@ namespace ModdingToolkit
             catch (Exception e) { if (!cheatsWarned) { cheatsWarned = true; ModdingToolkitPlugin.LogSource?.LogWarning("[cheats] update failed (later failures aren't logged): " + e); } }
             try { PermissionsFeature.Tick(); }
             catch (Exception e) { if (!permissionsWarned) { permissionsWarned = true; ModdingToolkitPlugin.LogSource?.LogWarning("[permissions] update failed (later failures aren't logged): " + e); } }
+            try { ConsoleFeature.HoldsTick(); }
+            catch (Exception e) { if (!holdsWarned) { holdsWarned = true; ModdingToolkitPlugin.LogSource?.LogWarning("[console] update failed (later failures aren't logged): " + e); } }
         }
     }
 
@@ -137,6 +139,45 @@ namespace ModdingToolkit
             }
         }
 
+        /// <summary>
+        /// May this player do it to these players? On the authority every policy is asked with the targets, and each target on
+        /// this machine that isn't the asker needs the capability too. A client can aim at its own PC's players only.
+        /// </summary>
+        internal static ModPermission CanAimed(ModPlayer player, string capability, IReadOnlyList<ModPlayer> targets)
+        {
+            try
+            {
+                var basic = Can(player, capability);   // the guards, and the answer for no targets on a client
+                if (!ready || player == null || !Net.InSession || !NetFeature.OnMain) return basic;
+                if (Net.IsAuthority)
+                {
+                    var a = Evaluate(player, capability, targets);
+                    if (a.State != ModPermissionState.Yes) return a;
+                    foreach (var t in targets)
+                    {
+                        if (t == null || !t.IsLocal || t.Equals(player)) continue;
+                        a = Evaluate(t, capability, NoTargets);
+                        if (a.State != ModPermissionState.Yes) return a;
+                    }
+                    return Yes();
+                }
+                foreach (var t in targets)
+                    if (t == null || !t.IsLocal) return No("Only the host can aim at other PCs' players.");
+                if (basic.State != ModPermissionState.Yes) return basic;
+                foreach (var t in targets)
+                {
+                    var a = Can(t, capability);
+                    if (a.State != ModPermissionState.Yes) return a;
+                }
+                return Yes();
+            }
+            catch (Exception e)
+            {
+                if (!checkWarned) { checkWarned = true; Warn("a permission couldn't be checked (later failures aren't logged): " + e); }
+                return Unknown("That couldn't be checked (see the log).");
+            }
+        }
+
         // An online client: what the host said about one of this PC's players.
         private static ModPermission HostsAnswer(ModPlayer player, string capability)
         {
@@ -190,8 +231,10 @@ namespace ModdingToolkit
             }
             finally { depth--; }
             if (c.Audience == ModAudience.Everyone || p.CanChangeHostRules || allowed) return Yes();
-            return No("Only the host's player 1 can do that.");
+            return No(HostOnlyReason);
         }
+
+        internal const string HostOnlyReason = "Only the host's player 1 can do that.";
 
         internal const string CheatsOffReason = "Cheats are off in this world. The host turns them on with cheats on.";
 
