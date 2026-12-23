@@ -9,6 +9,9 @@ namespace ModdingToolkit.Testing
     // Cheats, permissions and money: what tests can't reach through the public API.
     public static partial class KitProbe
     {
+        /// <summary>Makes the Mods menu act as if the host does (true) or doesn't (false) lack the toolkit; null for the real answer.</summary>
+        public static void ForceHostLacksToolkit(bool? lacks) => ToolkitMenuPage.ForceHostLacksToolkit = lacks;
+
         /// <summary>How long "cheats confirm" stays valid, in seconds (60).</summary>
         public static float CheatsConfirmSeconds
         {

@@ -757,7 +757,22 @@ namespace ToolkitSelfTest
             var off = Rows(player).Where(r => r.Kind != "back").ToList();
             Check("menu: a mod whose activation is off isn't listed", !HasRow(player, "Self-test menu") && !HasRow(player, "ST Toggle"), RowsText(player));
             var others = off.Where(r => r.Kind != "info").ToList();
-            if (others.Count == 0) Check("menu: an empty root says so", off.Count == 1 && off[0].Label.Contains("No mods are on in this world"), RowsText(player));
+            if (others.Count == 0)
+            {
+                // Option B: on a host without the toolkit the empty root says why.
+                KitProbe.ForceHostLacksToolkit(true);
+                ModMenu.Refresh(player);
+                yield return new WaitForSecondsRealtime(0.3f);
+                var lacking = Rows(player).Where(r => r.Kind == "info").Select(r => r.Label).ToList();
+                KitProbe.ForceHostLacksToolkit(false);
+                ModMenu.Refresh(player);
+                yield return new WaitForSecondsRealtime(0.3f);
+                off = Rows(player).Where(r => r.Kind != "back").ToList();
+                KitProbe.ForceHostLacksToolkit(null);
+                Check("menu: an empty root says so", off.Count == 1 && off[0].Label.Contains("No mods are on in this world")
+                    && lacking.Count == 2 && lacking[0].Contains("No mods are on in this world") && lacking[1].Contains("This host doesn't have ModdingToolkit"),
+                    RowsText(player) + " | lacking: " + string.Join(" / ", lacking));
+            }
             else Info("menu: other mods are on, root rows: " + RowsText(player));
             yield return Shot("menu-activation-off");
             _wsActive.Value = true;

@@ -18,6 +18,10 @@ namespace ModdingToolkit
         internal const string RootTitle = "Mods";
         internal const string NoneOn = "No mods are on in this world";
         internal const string NothingHere = "Nothing here.";
+        internal const string HostWithoutToolkit = "This host doesn't have ModdingToolkit, so mods can't be switched on here.";
+
+        internal static bool? ForceHostLacksToolkit;   // KitProbe only
+        internal static bool HostLacksToolkit() => ForceHostLacksToolkit ?? (NetFeature.IsOnlineClient() && NetFeature.HostToolkit() == PeerState.Absent);
 
         private static readonly Dictionary<object, ToolkitMenuPage> pages = new Dictionary<object, ToolkitMenuPage>();
 
@@ -107,6 +111,8 @@ namespace ModdingToolkit
                         Value = titles[r.Title] > 1 ? Callbacks.Name(r.Owner) : null,   // two entries share a title: the mod's name tells them apart
                     });
                 if (rows.Count == 0) info.Add(NoneOn);
+                if (rows.Count == 0 && HostLacksToolkit())
+                    info.Add(HostWithoutToolkit);
                 return rows;
             }
             if (build == null || building) { info.Add(NothingHere); return rows; }
