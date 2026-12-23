@@ -35,6 +35,8 @@ namespace ModdingToolkit
             internal ModWorldObject Object;
             internal int RegisteredFrame;
             internal bool Announced, Gone, Fixed, MovedBefore, Refixed, DeleteWhenSeen, FixWhenSeen, Blocked;
+            internal bool Spawned;   // from Spawn: no scene's file has it
+            internal bool PutOnce;   // a spawned piece that has been put down, so a cancel has a place to go back to
             internal float DeleteBy;
             // Held (Hold to PutDown or CancelHold): where it was, and the colliders switched off for it. Cancelling: the cancel
             // waits for its old place to be clear.
@@ -59,6 +61,7 @@ namespace ModdingToolkit
             internal float Deadline;
             internal int Load;
             internal bool Over;
+            internal bool Fresh;   // Spawn: a new piece, not a scene file's
         }
         private struct Answer { internal Action<ModRespawnResult, ModWorldObject> Done; internal int Frame; internal ModRespawnResult Result; internal ModWorldObject Object; }
         private struct Candidate { internal Handle H; internal float Score; }
@@ -291,7 +294,8 @@ namespace ModdingToolkit
                 if (q.H.DeleteWhenSeen) { q.H.Object.Delete(); Report(q.Done, ModRespawnResult.Failed, null); continue; }
                 if (q.H.FixWhenSeen) q.H.Object.Fix();
                 q.H.Announced = true;
-                Appear(q.H.Object);
+                // A spawned piece is only its caller's news.
+                if (!q.H.Spawned) Appear(q.H.Object);
                 Report(q.Done, ModRespawnResult.Done, q.H.Object);
             }
         }
@@ -361,8 +365,40 @@ namespace ModdingToolkit
 
         // ------------------------------------------------------------------ fix, loosen, delete
 
+        // A spawned piece is at home in every square that's loaded: PutDown moves it to that one's scene.
         internal static bool InHomeArea(ModWorldObject o, Vector3 position) =>
-            WorldManager.WorldToChunkSpace(position) == WorldManager.WorldToChunkSpace(o.H.Origin.Position);
+            o.H.Spawned ? AreaAt(position) != null
+                : WorldManager.WorldToChunkSpace(position) == WorldManager.WorldToChunkSpace(o.H.Origin.Position);
+
+        /// <summary>The name of the loaded square there, or null.</summary>
+        internal static string AreaAt(Vector3 position)
+        {
+            if (!UnitySingleton<WorldManager>.InstanceExists) return null;
+            var world = UnitySingleton<WorldManager>.Instance;
+            var chunk = WorldManager.WorldToChunkSpace(position);
+            // Loaded says yes before the scene is there; the scene stays loaded while the square unloads.
+            if (!world.IsChunkLoaded(chunk)) return null;
+            var scene = world.GetSceneByChunk(chunk);
+            return scene.IsValid() && scene.isLoaded ? scene.name : null;
+        }
+
+        internal static string SceneBelow(Vector3 position)
+        {
+            ReadScanMask();
+            var from = new Ray(position + Vector3.up * 0.5f, Vector3.down);
+            int n = GameArrays.RaycastNonAlloc(from, Hits, 20.5f, scanMask & ~(1 << 2), QueryTriggerInteraction.Ignore);
+            Collider nearest = null;
+            float best = float.MaxValue;
+            for (int i = 0; i < n; i++)
+            {
+                var c = Hits[i].collider;
+                // A loose piece or a vehicle is in another scene than the floor it stands on.
+                if (c == null || c.attachedRigidbody != null || c.GetComponentInParent<PlayerCharacter>() != null || Hits[i].distance >= best) continue;
+                nearest = c;
+                best = Hits[i].distance;
+            }
+            return nearest == null ? null : nearest.gameObject.scene.name;
+        }
 
         private static bool CanChange(ModWorldObject o, out DynamicObject d, out Rigidbody body)
         {
@@ -437,6 +473,12 @@ namespace ModdingToolkit
             var h = o.H;
             if (h.Tree != null) return HoldTree(o);
             if (h.Held || !CanChange(o, out var d, out var body) || Time.frameCount <= h.RegisteredFrame || h.Wdo.IsReplaced()) return false;
+            HoldCore(h, d, body);
+            return true;
+        }
+
+        private static void HoldCore(Handle h, DynamicObject d, Rigidbody body)
+        {
             d.ForceUngrabAll();
             var t = h.Wdo.gameObject.transform;
             h.HeldFrom = t.position;
@@ -455,7 +497,6 @@ namespace ModdingToolkit
             if (!h.Fixed) h.MovedBefore = h.Wdo.IsMoveSceneOnChunkChanged();
             h.Wdo.SetMoveSceneOnChunkChanged(false);
             d.SetOverrideDestroyInWater(true);
-            return true;
         }
 
         /// <summary>The colliders' box with the rotation taken out, relative to the pivot.</summary>
@@ -521,8 +562,9 @@ namespace ModdingToolkit
                     return ModRespawnResult.Blocked;
                 }
                 // Carried back from another square it still belongs to that one's scene, and would go when that unloads.
-                var home = SceneManager.GetSceneByName(h.Origin.Scene);
-                if (home.isLoaded && t.parent == null && !h.Wdo.IsOrignalObject() && h.Wdo.gameObject.scene.name != h.Origin.Scene)
+                // A spawned piece belongs to the square it's put down in.
+                var home = SceneManager.GetSceneByName(h.Spawned ? AreaAt(position) : h.Origin.Scene);
+                if (home.IsValid() && home.isLoaded && t.parent == null && !h.Wdo.IsOrignalObject() && h.Wdo.gameObject.scene.name != home.name)
                     SceneManager.MoveGameObjectToScene(h.Wdo.gameObject, home);
                 h.Held = false;
                 if (!h.Fixed) h.Wdo.SetMoveSceneOnChunkChanged(h.MovedBefore);   // Fix saves what it finds here
@@ -531,7 +573,11 @@ namespace ModdingToolkit
             }
             finally
             {
-                if (done) h.HeldColliders = null;
+                if (done)
+                {
+                    h.HeldColliders = null;
+                    h.PutOnce = true;
+                }
                 else
                 {
                     h.Held = true;
@@ -548,6 +594,7 @@ namespace ModdingToolkit
             var h = o.H;
             if (!h.Held) return;
             if (h.Tree != null) { CancelTree(o, mayStepAside); return; }
+            if (h.Spawned && !h.PutOnce) return;   // it has no place to go back to: the caller deletes it
             if (!CanChange(o, out var d, out var body))
             {
                 if (!o.IsValid) h.Held = h.Cancelling = false;   // gone: nothing to put back
@@ -579,10 +626,24 @@ namespace ModdingToolkit
             if (origin == null) throw new ArgumentNullException(nameof(origin));
             if (!Active || !Net.IsAuthority || !SceneIsLoaded(origin.Scene)) { ReportFailedLater(done); return; }
             if (origin.PrefabId == ModWorldObjects.ChristmasTree) { RespawnTree(origin, done); return; }
-            var s = new Respawning
+            Request(new Respawning
             {
                 Origin = origin, Done = done, Load = SceneLoad(origin.Scene), Deadline = Time.realtimeSinceStartup + RespawnWait,
-            };
+            });
+        }
+
+        internal static void Spawn(string prefabId, Vector3 position, Quaternion rotation, Action<ModRespawnResult, ModWorldObject> done)
+        {
+            var id = Normalize(prefabId);
+            if (!Active || !Net.IsAuthority || id.Length != 32 || AreaAt(position) == null) { ReportFailedLater(done); return; }
+            var origin = new ModWorldOrigin { Scene = "", PrefabId = id, Position = position, Rotation = rotation };
+            Request(new Respawning { Origin = origin, Done = done, Fresh = true, Deadline = Time.realtimeSinceStartup + RespawnWait });
+        }
+
+        private static void Request(Respawning s)
+        {
+            var origin = s.Origin;
+            var done = s.Done;
             try
             {
                 if (spawn == null)
@@ -606,12 +667,30 @@ namespace ModdingToolkit
             try
             {
                 var w = nb == null ? null : nb.GetComponent<WorldDynamicObject>();
-                bool unloaded = !SceneIsLoaded(s.Origin.Scene) || SceneLoad(s.Origin.Scene) != s.Load;
+                bool unloaded = s.Fresh ? AreaAt(s.Origin.Position) == null
+                    : !SceneIsLoaded(s.Origin.Scene) || SceneLoad(s.Origin.Scene) != s.Load;
                 if (late || unloaded || w == null)
                 {
                     // Already answered with null, or about to be: nobody knows about this one, so it goes.
                     if (nb != null && nb.networkObject != null) nb.networkObject.Destroy();
                     if (owed) { owed = false; ReportFailedLater(s.Done); }
+                    return;
+                }
+                if (s.Fresh)
+                {
+                    var d = w.GetComponent<DynamicObject>();
+                    var body = d == null ? null : d.GetRigidbody();
+                    if (body == null)
+                    {
+                        if (nb.networkObject != null) nb.networkObject.Destroy();
+                        owed = false;
+                        ReportFailedLater(s.Done);
+                        return;
+                    }
+                    var piece = Add(w, s.Origin, s.Done);
+                    owed = false;
+                    piece.Spawned = true;
+                    HoldCore(piece, d, body);   // in the air without colliders, so it can't push anyone
                     return;
                 }
                 bool room = MakeRoom(w.gameObject, null);

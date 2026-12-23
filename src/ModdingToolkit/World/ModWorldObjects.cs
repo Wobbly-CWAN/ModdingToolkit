@@ -109,6 +109,29 @@ namespace ModdingToolkit
         /// <see cref="ModWorldObject.Delete"/> in the same <see cref="SceneLoad"/>.
         /// </summary>
         public static void Respawn(ModWorldOrigin origin, Action<ModRespawnResult, ModWorldObject> done) => WorldObjectsFeature.Respawn(origin, done);
+
+        /// <summary>
+        /// Spawns a new object of this prefab. It arrives held (see <see cref="ModWorldObject.Hold"/>), so put it down with
+        /// <see cref="ModWorldObject.PutDown"/> or <see cref="ModWorldObject.Delete"/> it: <see cref="ModWorldObject.CancelHold"/>
+        /// does nothing before it was put down once. <paramref name="done"/> is as in <see cref="Respawn"/>, with the object for
+        /// <see cref="ModRespawnResult.Done"/>; <see cref="Appeared"/> isn't raised for it. <see cref="ModRespawnResult.Failed"/>
+        /// when no loaded square is at <paramref name="position"/>. The game destroys it when its square unloads. Its
+        /// <see cref="ModWorldOrigin.Scene"/> is empty, and its <see cref="ModWorldObject.InHomeArea"/> is true wherever a
+        /// square is loaded.
+        /// </summary>
+        public static void Spawn(string prefabId, Vector3 position, Quaternion rotation, Action<ModRespawnResult, ModWorldObject> done) =>
+            WorldObjectsFeature.Spawn(prefabId, position, rotation, done);
+
+        /// <summary>The name of the loaded map square at this place, or null.</summary>
+        public static string AreaAt(Vector3 position) =>
+            WorldObjectsFeature.Safe("ModWorldObjects.AreaAt", () => WorldObjectsFeature.AreaAt(position), (string)null);
+
+        /// <summary>
+        /// The scene of the first solid thing within 20 m below this place, or null. Loose objects, vehicles and players don't
+        /// count: they may belong to another scene than the floor they're on.
+        /// </summary>
+        public static string SceneBelow(Vector3 position) =>
+            WorldObjectsFeature.Safe("ModWorldObjects.SceneBelow", () => WorldObjectsFeature.SceneBelow(position), (string)null);
     }
 
     /// <summary>What <see cref="ModWorldObjects.Respawn"/> did. This enum may gain values: treat unknown ones as <see cref="Failed"/>.</summary>
@@ -172,6 +195,9 @@ namespace ModdingToolkit
 
         /// <summary>A tree: part of the island's scenery, not a loose object. It has no physics.</summary>
         public bool IsScenery => H.Tree != null;
+
+        /// <summary>It came from <see cref="ModWorldObjects.Spawn"/>.</summary>
+        public bool IsSpawned => H.Spawned;
 
         /// <summary>It can be held, fixed and deleted. Always true unless it's scenery that <see cref="Prepare"/> hasn't cut loose yet.</summary>
         public bool IsReady => H.Tree == null || H.Tree.Visual != null;
