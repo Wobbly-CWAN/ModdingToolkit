@@ -134,17 +134,63 @@ public class FlyButtonTests
     }
 
     [Fact]
-    public void TurnAndRaiseRepeatWhenHeld()
+    public void RaiseRepeatsWhenHeld()
     {
         var s = new FlyButtonState();
         s.Step(ModFlyButton.Raise, false, false, 0f);
         Assert.True(s.Step(ModFlyButton.Raise, true, false, 1f));
         Assert.False(s.Step(ModFlyButton.Raise, true, false, 1.39f));
         Assert.True(s.Step(ModFlyButton.Raise, true, false, 1.41f));
-        Assert.False(s.Step(ModFlyButton.Raise, true, false, 1.5f));
-        Assert.True(s.Step(ModFlyButton.Raise, true, false, 1.53f));
+        Assert.False(s.Step(ModFlyButton.Raise, true, false, 1.47f));
+        Assert.True(s.Step(ModFlyButton.Raise, true, false, 1.49f));
         Assert.True(s.Step(ModFlyButton.Raise, true, false, 5f));      // a long frame: one press
         Assert.False(s.Step(ModFlyButton.Raise, true, false, 5.01f));
+    }
+
+    [Fact]
+    public void TurnDoesNotRepeat()
+    {
+        var s = new FlyButtonState();
+        s.Step(ModFlyButton.TurnRight, false, false, 0f);
+        Assert.True(s.Step(ModFlyButton.TurnRight, true, false, 1f));
+        for (float t = 1.1f; t < 3f; t += 0.1f) Assert.False(s.Step(ModFlyButton.TurnRight, true, false, t));
+    }
+
+    [Fact]
+    public void AShortPressIsATapAndALongOneIsHeld()
+    {
+        var s = new FlyButtonState();
+        int i = (int)ModFlyButton.TurnLeft;
+        s.Step(ModFlyButton.TurnLeft, false, false, 0f);
+        s.Step(ModFlyButton.TurnLeft, true, false, 1f);
+        Assert.False(s.Tapped[i]);
+        s.Step(ModFlyButton.TurnLeft, true, false, 1.1f);
+        Assert.Equal(0.1f, s.HeldFor[i], 3);
+        s.Step(ModFlyButton.TurnLeft, false, false, 1.2f);
+        Assert.True(s.Tapped[i]);
+        Assert.Equal(0f, s.HeldFor[i]);
+        s.Step(ModFlyButton.TurnLeft, false, false, 1.21f);
+        Assert.False(s.Tapped[i]);
+        s.Step(ModFlyButton.TurnLeft, true, false, 2f);
+        s.Step(ModFlyButton.TurnLeft, true, false, 2.5f);
+        Assert.Equal(0.5f, s.HeldFor[i], 3);
+        s.Step(ModFlyButton.TurnLeft, false, false, 2.6f);
+        Assert.False(s.Tapped[i]);
+    }
+
+    [Fact]
+    public void DisarmMidPressIsNoTap()
+    {
+        var s = new FlyButtonState();
+        int i = (int)ModFlyButton.TurnLeft;
+        s.Step(ModFlyButton.TurnLeft, false, false, 0f);
+        s.Step(ModFlyButton.TurnLeft, true, false, 1f);
+        s.Fast = true;
+        s.Disarm();
+        Assert.False(s.Fast);
+        Assert.Equal(0f, s.HeldFor[i]);
+        s.Step(ModFlyButton.TurnLeft, false, false, 1.1f);
+        Assert.False(s.Tapped[i]);
     }
 
     [Fact]
@@ -154,5 +200,8 @@ public class FlyButtonTests
         Assert.False(s.Step(ModFlyButton.TurnLeft, false, true, 0f));
         Assert.True(s.Step(ModFlyButton.TurnLeft, false, true, 0.01f));
         Assert.True(s.Step(ModFlyButton.TurnLeft, false, true, 0.02f));
+        Assert.True(s.Notched[(int)ModFlyButton.TurnLeft]);
+        s.Step(ModFlyButton.TurnLeft, false, false, 0.03f);
+        Assert.False(s.Notched[(int)ModFlyButton.TurnLeft]);
     }
 }

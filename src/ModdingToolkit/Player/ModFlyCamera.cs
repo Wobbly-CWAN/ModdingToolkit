@@ -38,7 +38,8 @@ namespace ModdingToolkit
     /// <summary>
     /// A camera one local player flies around their character, while the character stays where it stands: its movement and
     /// interaction are off, so are the game's map, emote wheel and camera button. Every split-screen player can have their
-    /// own. Sticks or WASD and mouse to fly and look, RB/LB (E or Space, Q or Ctrl) up and down, LT (Shift) faster. Main thread.
+    /// own. Sticks or WASD and mouse to fly and look, LT/RT (Q or Ctrl, E or Space) down and up, a click of the left stick (or
+    /// Shift held) faster. Main thread.
     /// </summary>
     public sealed class ModFlyCamera : IDisposable
     {
@@ -59,7 +60,7 @@ namespace ModdingToolkit
         }
 
         /// <summary>
-        /// Starts flying. Never null: when it can't (the player isn't on this machine, has no character, is dead, seated or in
+        /// Starts flying. It starts behind the character, looking past it. Never null: when it can't (the player isn't on this machine, has no character, is dead, seated or in
         /// a cutscene, already flies, or the game's free camera is on), <see cref="Active"/> is false and <see cref="Error"/>
         /// says why, and <see cref="ModFlyOptions.Ended"/> isn't called.
         /// </summary>
@@ -84,10 +85,19 @@ namespace ModdingToolkit
         public Ray Aim => new Ray(Motion.Position, Motion.Forward);
 
         /// <summary>
-        /// The button was pressed in the toolkit's last update (turning and raising also repeat while held). It keeps that
+        /// The button was pressed in the toolkit's last update (raising and lowering also repeat while held). It keeps that
         /// value until the next update, so reading it once in each Update sees every press exactly once.
         /// </summary>
         public bool Pressed(ModFlyButton b) => Active && (uint)b < (uint)Presses.Length && Presses[(int)b];
+
+        /// <summary>The button was let go in the toolkit's last update, within 0.25 s of being pressed.</summary>
+        public bool Tapped(ModFlyButton b) => Active && (uint)b < (uint)Presses.Length && Buttons.Tapped[(int)b];
+
+        /// <summary>How many seconds the button has been held; 0 when it's up.</summary>
+        public float HeldFor(ModFlyButton b) => Active && (uint)b < (uint)Presses.Length ? Buttons.HeldFor[(int)b] : 0f;
+
+        /// <summary>A notch of the mouse wheel for this button in the toolkit's last update.</summary>
+        public bool Wheeled(ModFlyButton b) => Active && (uint)b < (uint)Presses.Length && Buttons.Notched[(int)b];
 
         /// <summary>The camera is at <see cref="ModFlyOptions.Range"/> and held there.</summary>
         public bool AtRange => Active && Motion.AtRange;

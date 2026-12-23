@@ -29,7 +29,8 @@ namespace ModdingToolkit
 
         /// <summary>The Rewired actions on a pad, in <see cref="ModFlyButton"/>'s order.</summary>
         internal static readonly string[] Actions =
-            { "Jump", "UICancel", "Ragdoll", "ActionEnterExitInteract", "Character_Special_01", "Character_Special_02", "Map", "EmoteWheel" };
+            { "Jump", "UICancel", "Ragdoll", "ActionEnterExitInteract", "UILB", "UIRB", "Map", "EmoteWheel",
+              "FreeCameraBoost", "FreeCameraScreenshot" };
 
         private static readonly Dictionary<uint, Fed> Feeds = new Dictionary<uint, Fed>();
         private static readonly int[] ids = new int[FlyButtonState.Count];
@@ -65,11 +66,22 @@ namespace ModdingToolkit
             Array.Clear(pressed, 0, pressed.Length);
             if (!inputAllowed[camera]) { state.Disarm(); return frame; }
 
+            var rp = controller.GetPlayerControllerInputManager()?.GetRewiredPlayer();
+            bool pad = rp != null && GameInput.LastActive(rp)?.type == ControllerType.Joystick;
+
+            float sideways = camera.GetAxisNonRelative("FreeCameraSideward"), forward = camera.GetAxisNonRelative("FreeCameraForward");
             frame.Move = new Vector3(
-                camera.GetAxisNonRelative("FreeCameraSideward"),
-                (camera.GetButton("FreeCameraUp") ? 1f : 0f) - (camera.GetButton("FreeCameraDown") ? 1f : 0f),
-                camera.GetAxisNonRelative("FreeCameraForward"));
-            frame.Boost = camera.GetButton("FreeCameraBoost");
+                sideways,
+                pad ? camera.GetAxisNonRelative("VehicleHeight")
+                    : (camera.GetButton("FreeCameraUp") ? 1f : 0f) - (camera.GetButton("FreeCameraDown") ? 1f : 0f),
+                forward);
+            if (pad)
+            {
+                if (camera.GetButton("Sprint")) state.Fast = true;
+                if (sideways * sideways + forward * forward < 0.2f * 0.2f) state.Fast = false;
+                frame.Boost = state.Fast;
+            }
+            else frame.Boost = camera.GetButton("FreeCameraBoost");
             frame.LookX = camera.GetAxisDeltaX();
             frame.LookY = camera.GetAxisDeltaY();
             if (fed != null)
@@ -79,8 +91,6 @@ namespace ModdingToolkit
                 frame.LookY += fed.Look.y;
             }
 
-            var rp = controller.GetPlayerControllerInputManager()?.GetRewiredPlayer();
-            bool pad = rp != null && GameInput.LastActive(rp)?.type == ControllerType.Joystick;
             bool keys = rp != null && rp.controllers.hasKeyboard && !ModNotify.IsTyping;
             float wheel = keys ? Input.mouseScrollDelta.y : 0f;
             bool shift = keys && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
@@ -116,6 +126,7 @@ namespace ModdingToolkit
                 case ModFlyButton.Back: return Input.GetMouseButton(1);
                 case ModFlyButton.Extra1: return Input.GetKey(KeyCode.F);
                 case ModFlyButton.Extra2: return Input.GetKey(KeyCode.C);
+                case ModFlyButton.TurnRight: return Input.GetKey(KeyCode.R);
                 default: return false;
             }
         }
