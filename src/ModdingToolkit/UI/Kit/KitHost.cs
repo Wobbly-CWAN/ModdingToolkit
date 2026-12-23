@@ -545,15 +545,8 @@ namespace ModdingToolkit
             float y = -mid.y;   // from the content's top (its pivot is at the top)
             float pos = Content.anchoredPosition.y;
             float half = row.rect.height / 2f;
-            // The first row, when it fits under the page's top: go all the way up, so the headings over it show.
-            if (centre && y + half <= viewH && row.gameObject == FirstSelectable())
-            {
-                Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
-                return;
-            }
-            if (y - half >= pos - 0.5f && y + half <= pos + viewH + 0.5f) return;
-            float target = centre ? y - viewH / 2f : y - half < pos ? y - half : y + half - viewH;
-            Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, Mathf.Clamp(target, 0f, contentH - viewH));
+            float target = KitScrollMath.Target(y, half, pos, viewH, contentH, centre, row.gameObject == FirstSelectable());
+            if (target != pos) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, target);
         }
 
         /// <summary>

@@ -336,6 +336,7 @@ namespace ModdingToolkit
             Window.WantTab = -1;
             Layout(true);
             ShowTab(Mathf.Clamp(start, 0, Math.Max(0, Window.Tabs.Count - 1)));
+            openedAtTop = Content && Selected && Selected == FirstSelectable();
             nextAutoRefresh = Time.unscaledTime + Window.Options.RefreshSeconds;
             Dirty = true;   // once more next frame: the text was measured before the new objects' first canvas update
         }
@@ -537,6 +538,9 @@ namespace ModdingToolkit
         // per frame
         // =====================================================================================================
 
+        // Opened on its first row: the second draw, a frame later, must leave it at the very top too.
+        private bool openedAtTop;
+
         /// <summary>Every frame while open. <paramref name="onTop"/>: nothing is over it, and it's the player's top window.</summary>
         internal void Tick(bool onTop)
         {
@@ -560,7 +564,16 @@ namespace ModdingToolkit
                 nextAutoRefresh = Time.unscaledTime + Window.Options.RefreshSeconds;
                 Dirty = true;
             }
-            if (Dirty && onTop && shown != null && !Busy() && !ConfirmOpen) Show(shown, true);   // the question's row stays the one it answers
+            if (Dirty && onTop && shown != null && !Busy() && !ConfirmOpen)
+            {
+                Show(shown, true);   // the question's row stays the one it answers
+                if (openedAtTop)
+                {
+                    openedAtTop = false;
+                    // The view may still have a wrong height here, when ScrollIntoView can't tell that the first row fits.
+                    if (Content && Selected == FirstSelectable()) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
+                }
+            }
             TickRows(onTop);
             TickTabKeys();
             if (onTop) TickAsk();
