@@ -272,37 +272,70 @@ namespace ToolkitSelfTest
             var player = ModCameras.All.Select(c => c.Player).FirstOrDefault(p => p != null && p.LocalIndex == 0);
             if (player == null) { Check("worldobjects: player 1 is there", false); yield break; }
             var made = new List<ModWorldObject>();
-            GameObject wall = null;
+            _wo6TableMade = null;
             try
             {
-                // ---- a lamp on a table ----
-                var stand = pad + new Vector3(0f, 0f, 10f);
-                yield return Wo6Place(stand, stand + Vector3.forward);
-                ModWorldObject table = null, lamp = null;
-                yield return Wo6Spawn(Wo6Table, stand + new Vector3(0f, 0.1f, 1.2f), made, o => table = o);
-                if (table == null) { Check("worldobjects: the table spawns", false); yield break; }
-                yield return Wait(2f);
-                // Both fixed, so this tests the picking and not whether a lamp stays standing.
-                bool still = table.Fix();
-                var top = Wo6Box(table.GameObject);
-                yield return Wo6Spawn(Wo6Lamp, new Vector3(top.center.x + top.extents.x * 0.65f, top.max.y + 0.01f, top.center.z - top.extents.z * 0.3f), made, o => { lamp = o; still &= o != null && o.Fix(o.Origin.Position, o.Origin.Rotation); });
-                if (lamp == null) { Check("worldobjects: the lamp spawns", false); yield break; }
-                yield return Wait(2f);
-                yield return Wo6Place(stand, table.GameObject.transform.position);
-                var atLamp = Wo6Face(player, Wo6Box(lamp.GameObject).center, null);
-                var atTable = Wo6Face(player, Wo6Box(table.GameObject).center, null);
-                Bounds lb = Wo6Box(lamp.GameObject), tb = Wo6Box(table.GameObject);
-                var eye = LocalPc().GetPlayerTransform().position + Vector3.up * 0.4f;
-                var between = string.Join(", ", Physics.RaycastAll(eye, lb.center - eye, Vector3.Distance(eye, lb.center), ~0, QueryTriggerInteraction.Ignore)
-                    .Where(h => !Wo6Ignored(h.collider)).Select(h => h.collider.transform.root.name).ToArray());
-                bool onIt = still && Mathf.Abs(lb.min.y - tb.max.y) <= 0.05f && lb.center.x < tb.max.x && lb.center.z > tb.min.z && lb.center.z < tb.max.z;
-                Check("worldobjects: facing a lamp on a table picks the lamp", onIt && atLamp == lamp,
-                    $"picked {Wo6Name(atLamp)}; lamp on the table {onIt}, lamp {lb.center:F2}, table {tb.center:F2}, eye {eye:F2}, on the line: {between}");
-                Check("worldobjects: facing the table picks the table", atTable == table, "picked " + Wo6Name(atTable));
-                var noLamp = Wo6Face(player, lb.center, null, o => o != lamp);
-                Check("worldobjects: with accept refusing the lamp, facing it picks the table", noLamp == table, "picked " + Wo6Name(noLamp));
+                // Each part sets itself up, so one that fails doesn't hide the others.
+                yield return Guard("0.6.0 worldobjects: pointing, a lamp on a table", Wo6PointTable(pad, player, made), 100f);
+                yield return Guard("0.6.0 worldobjects: pointing, something in the place", Wo6PointBlocked(pad, made), 100f);
+                yield return Guard("0.6.0 worldobjects: pointing, two chairs", Wo6PointChairs(pad, player, made), 100f);
+            }
+            finally
+            {
+                foreach (var o in made) if (o.IsValid) o.Delete();
+            }
+        }
 
-                // ---- a fixed piece in the place, then a player: the piece doesn't come, and nothing moves ----
+        private ModWorldObject _wo6TableMade;
+        private const float Wo6TableHalfDepth = 0.573f;   // Prop_Small_Table_01's box is 3.19 x 1.01 x 1.15 m
+
+        private IEnumerator Wo6PointTable(Vector3 pad, ModPlayer player, List<ModWorldObject> made)
+        {
+            // ---- a lamp on a table ----
+            var stand = pad + new Vector3(0f, 0f, 10f);
+            yield return Wo6PlaceUp(stand, stand + Vector3.forward);
+            ModWorldObject table = null, lamp = null;
+            // Its near side 0.9 m in front of where the hips really are: a standing player's head reaches 0.51 m.
+            var from = LocalPc().GetPlayerTransform().position;
+            var place = new Vector3(from.x, stand.y + 0.1f, from.z + 0.9f + Wo6TableHalfDepth);
+            yield return Wo6Spawn(Wo6Table, place, made, o => table = o);
+            if (table == null) { Check("worldobjects: the table spawns", false, $"{_wo6Result} at {place:F2}; {Wo6Pose(stand)}"); yield break; }
+            _wo6TableMade = table;
+            yield return Wait(2f);
+            // Both fixed, so this tests the picking and not whether a lamp stays standing.
+            bool still = table.Fix();
+            var top = Wo6Box(table.GameObject);
+            yield return Wo6Spawn(Wo6Lamp, new Vector3(top.center.x + top.extents.x * 0.65f, top.max.y + 0.01f, top.center.z - top.extents.z * 0.3f), made, o => { lamp = o; still &= o != null && o.Fix(o.Origin.Position, o.Origin.Rotation); });
+            if (lamp == null) { Check("worldobjects: the lamp spawns", false); yield break; }
+            yield return Wait(2f);
+            yield return Wo6PlaceUp(stand, table.GameObject.transform.position);
+            var atLamp = Wo6Face(player, Wo6Box(lamp.GameObject).center, null);
+            var atTable = Wo6Face(player, Wo6Box(table.GameObject).center, null);
+            Bounds lb = Wo6Box(lamp.GameObject), tb = Wo6Box(table.GameObject);
+            var eye = LocalPc().GetPlayerTransform().position + Vector3.up * 0.4f;
+            var between = string.Join(", ", Physics.RaycastAll(eye, lb.center - eye, Vector3.Distance(eye, lb.center), ~0, QueryTriggerInteraction.Ignore)
+                .Where(h => !Wo6Ignored(h.collider)).Select(h => h.collider.transform.root.name).ToArray());
+            bool onIt = still && Mathf.Abs(lb.min.y - tb.max.y) <= 0.05f && lb.center.x < tb.max.x && lb.center.z > tb.min.z && lb.center.z < tb.max.z;
+            Check("worldobjects: facing a lamp on a table picks the lamp", onIt && atLamp == lamp,
+                $"picked {Wo6Name(atLamp)}; lamp on the table {onIt}, lamp {lb.center:F2}, table {tb.center:F2}, eye {eye:F2}, on the line: {between}");
+            Check("worldobjects: facing the table picks the table", atTable == table, "picked " + Wo6Name(atTable));
+            var noLamp = Wo6Face(player, lb.center, null, o => o != lamp);
+            Check("worldobjects: with accept refusing the lamp, facing it picks the table", noLamp == table, "picked " + Wo6Name(noLamp));
+        }
+
+        private IEnumerator Wo6PointBlocked(Vector3 pad, List<ModWorldObject> made)
+        {
+            // ---- a fixed piece in the place, then a player: the piece doesn't come, and nothing moves ----
+            var stand = pad + new Vector3(-8f, 0f, 0f);
+            yield return Wo6PlaceUp(stand, stand + Vector3.forward);
+            var table = _wo6TableMade;
+            if (table == null || !table.IsValid)
+            {
+                yield return Wo6Spawn(Wo6Table, pad + new Vector3(0f, 0.1f, 11.5f), made, o => table = o);
+                yield return Wait(2f);
+            }
+            if (table != null && table.IsValid && (table.IsFixed || table.Fix()))
+            {
                 var tableAt = table.GameObject.transform.position;
                 ModWorldObject refused = null;
                 float asked = Time.realtimeSinceStartup;
@@ -312,27 +345,34 @@ namespace ToolkitSelfTest
                 Check("worldobjects: Respawn into a fixed piece answers Blocked at once and moves nothing",
                     _wo6Result == ModRespawnResult.Blocked && refused == null && answered < 10f && table.IsFixed && Vector3.Distance(tableAt, table.GameObject.transform.position) < 0.005f && Wo6Near(Wo6Chair, tableAt) == 0,
                     $"answered {_wo6Result} {Wo6Name(refused)} in {answered:F1} s, {Wo6Near(Wo6Chair, tableAt)} chair(s) there");
-                stand = pad + new Vector3(-8f, 0f, 0f);
-                yield return Wo6Place(stand, stand + Vector3.forward);
-                var stood = LocalPc().GetPlayerTransform().position;
-                asked = Time.realtimeSinceStartup;
-                yield return Wo6Spawn(Wo6Table, new Vector3(stood.x, stand.y, stood.z), made, o => refused = o);
-                answered = Time.realtimeSinceStartup - asked;
-                yield return Wait(1f);
-                float shoved = Vector3.Distance(stood, LocalPc().GetPlayerTransform().position);
-                Check("worldobjects: Respawn where a player stands answers Blocked at once and doesn't throw them",
-                    _wo6Result == ModRespawnResult.Blocked && refused == null && answered < 10f && shoved < 0.5f && Wo6Near(Wo6Table, stand) == 0,
-                    $"answered {_wo6Result} {Wo6Name(refused)} in {answered:F1} s, player moved {shoved:F2} m");
+            }
+            else Check("worldobjects: a fixed table for the next check", false, $"{_wo6Result}, {Wo6Name(table)}");
+            var stood = LocalPc().GetPlayerTransform().position;
+            ModWorldObject inPlayer = null;
+            float asked2 = Time.realtimeSinceStartup;
+            yield return Wo6Spawn(Wo6Table, new Vector3(stood.x, stand.y, stood.z), made, o => inPlayer = o);
+            float answered2 = Time.realtimeSinceStartup - asked2;
+            yield return Wait(1f);
+            float shoved = Vector3.Distance(stood, LocalPc().GetPlayerTransform().position);
+            Check("worldobjects: Respawn where a player stands answers Blocked at once and doesn't throw them",
+                _wo6Result == ModRespawnResult.Blocked && inPlayer == null && answered2 < 10f && shoved < 0.5f && Wo6Near(Wo6Table, stand) == 0,
+                $"answered {_wo6Result} {Wo6Name(inPlayer)} in {answered2:F1} s, player moved {shoved:F2} m; {Wo6Pose(stand)}");
+        }
 
+        private IEnumerator Wo6PointChairs(Vector3 pad, ModPlayer player, List<ModWorldObject> made)
+        {
+            GameObject wall = null;
+            try
+            {
                 // ---- two chairs side by side ----
-                stand = pad + new Vector3(8f, 0f, 0f);
-                yield return Wo6Place(stand, stand + Vector3.forward);
+                var stand = pad + new Vector3(8f, 0f, 0f);
+                yield return Wo6PlaceUp(stand, stand + Vector3.forward);
                 ModWorldObject left = null, right = null;
                 yield return Wo6Spawn(Wo6Chair, stand + new Vector3(-0.5f, 0.1f, 1.5f), made, o => left = o);
                 yield return Wo6Spawn(Wo6Chair, stand + new Vector3(0.5f, 0.1f, 1.5f), made, o => right = o);
-                if (left == null || right == null) { Check("worldobjects: the chairs spawn", false); yield break; }
+                if (left == null || right == null) { Check("worldobjects: the chairs spawn", false, $"{Wo6Name(left)}, {Wo6Name(right)}; {Wo6Pose(stand)}"); yield break; }
                 yield return Wait(2f);
-                yield return Wo6Place(stand, stand + Vector3.forward);
+                yield return Wo6PlaceUp(stand, stand + Vector3.forward);
                 Vector3 cl = Wo6Box(left.GameObject).center, cr = Wo6Box(right.GameObject).center;
                 var pickLeft = Wo6Face(player, cl, null);
                 var pickRight = Wo6Face(player, cr, null);
@@ -369,7 +409,6 @@ namespace ToolkitSelfTest
             finally
             {
                 if (wall != null) UnityEngine.Object.Destroy(wall);
-                foreach (var o in made) if (o.IsValid) o.Delete();
             }
         }
 
@@ -739,6 +778,52 @@ namespace ToolkitSelfTest
             var f = Wo6Flat(lookAt - at);
             chr.SetPlayerPositionAndRotation(at + Vector3.up * 0.15f, f == Vector3.zero ? Quaternion.identity : Quaternion.LookRotation(f), true);
             yield return Wait(0.6f);
+        }
+
+        /// <summary>
+        /// Wo6Place with the player on their feet. The game can leave them limp without a knockout (after a spawn, a two-handed
+        /// pull), and moving a limp player puts the feet at the place and the hips and head up to a body length away.
+        /// </summary>
+        private IEnumerator Wo6PlaceUp(Vector3 at, Vector3 lookAt)
+        {
+            var settled = new Outcome();
+            var before = Wo6Pose(at);
+            for (int i = 0; i < 3 && !settled.Ok; i++)
+            {
+                LocalPc().GetPlayerCharacter().GetRagdollController().Wakeup(true);   // nothing when they're up already
+                yield return Wo6Place(at, lookAt);
+                Vector3 hips0 = Vector3.zero, head0 = Vector3.zero;
+                float since = Time.realtimeSinceStartup;
+                yield return Until(() =>
+                {
+                    Vector3 hips = LocalPc().GetPlayerTransform().position, head = Wo6Head();
+                    if (Vector3.Distance(hips, hips0) > 0.1f || Vector3.Distance(head, head0) > 0.15f) { hips0 = hips; head0 = head; since = Time.realtimeSinceStartup; }
+                    return Wo6IsUp(at) && Time.realtimeSinceStartup - since >= 0.5f;
+                }, 4f, settled);
+            }
+            Info($"[place] standing {settled.Ok}; before: {before}; now: {Wo6Pose(at)}");
+            if (!settled.Ok) Check("worldobjects: player 1 stands still where they were put", false, Wo6Pose(at));
+        }
+
+        private static Vector3 Wo6Head() => LocalPc().GetPlayerCharacter().GetPlayerBody().GetHead().transform.position;
+
+        /// <summary>Up, on the ground and at the place. Hips are about 0.45 m up when standing, at most 0.3 m when lying.</summary>
+        private static bool Wo6IsUp(Vector3 at)
+        {
+            var chr = LocalPc().GetPlayerCharacter();
+            var rag = chr.GetRagdollController();
+            var hips = LocalPc().GetPlayerTransform().position;
+            return rag.IsActiveRagdoll() && !rag.IsKnockedout() && chr.GetPlayerCharacterMovement().IsGrounded()
+                && hips.y - at.y >= 0.33f && Wo6Head().y - hips.y >= 0.55f && new Vector2(hips.x - at.x, hips.z - at.z).magnitude <= 0.25f;
+        }
+
+        private static string Wo6Pose(Vector3 at)
+        {
+            var chr = LocalPc().GetPlayerCharacter();
+            var rag = chr.GetRagdollController();
+            var body = Wo6Box(chr.gameObject);
+            return $"active {rag.IsActiveRagdoll()}, knocked out {rag.IsKnockedout()}, locked {rag.IsRagdollStateLocked()}, grounded {chr.GetPlayerCharacterMovement().IsGrounded()}, "
+                + $"hips {LocalPc().GetPlayerTransform().position:F2}, head {Wo6Head():F2}, body {body.min:F2} to {body.max:F2}, place {at:F2}";
         }
 
         /// <summary>Loads the area round a point as the game's fast travel does, then lands there.</summary>

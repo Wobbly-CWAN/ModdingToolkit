@@ -527,7 +527,8 @@ namespace ModdingToolkit
         private static bool Blocked(WorldDynamicObject w, Collider by)
         {
             var body = by.attachedRigidbody;
-            ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}{w.name} can't come back: {(body != null ? body.name : by.name)} is in the way");
+            ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}{w.name} can't come back: {(body != null ? body.name : by.name)} is in the way "
+                + $"(it spans {by.bounds.min.ToString("F2")} to {by.bounds.max.ToString("F2")}; the piece's place is {w.gameObject.transform.position.ToString("F2")})");
             return false;
         }
 
