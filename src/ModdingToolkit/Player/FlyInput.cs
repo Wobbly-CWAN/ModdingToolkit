@@ -114,8 +114,8 @@ namespace ModdingToolkit
             {
                 case ModFlyButton.Use: return Input.GetMouseButton(0);
                 case ModFlyButton.Back: return Input.GetMouseButton(1);
-                case ModFlyButton.Change: return Input.GetKey(KeyCode.F);
-                case ModFlyButton.Catalog: return Input.GetKey(KeyCode.C);
+                case ModFlyButton.Extra1: return Input.GetKey(KeyCode.F);
+                case ModFlyButton.Extra2: return Input.GetKey(KeyCode.C);
                 default: return false;
             }
         }

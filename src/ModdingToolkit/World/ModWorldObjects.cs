@@ -193,7 +193,7 @@ namespace ModdingToolkit
 
         /// <summary>
         /// Puts a held object down there, fixed (see <see cref="Fix"/>); loose things in the way are lifted on top of it, and
-        /// fixed objects may touch it. <paramref name="done"/> is called exactly once, before PutDown returns:
+        /// fixed objects may touch it. <paramref name="done"/> is called exactly once, possibly before PutDown returns:
         /// <see cref="ModRespawnResult.Done"/>; <see cref="ModRespawnResult.Blocked"/> (a player or vehicle is in the way, or
         /// the place is outside its home area); or <see cref="ModRespawnResult.Failed"/> (anything else). Unless it's Done, the
         /// object stays held.

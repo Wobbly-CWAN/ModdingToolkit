@@ -8,9 +8,9 @@ namespace ModdingToolkit
         /// <summary>B, or the right mouse button.</summary>
         Back,
         /// <summary>X, or F.</summary>
-        Change,
+        Extra1,
         /// <summary>Y, or C.</summary>
-        Catalog,
+        Extra2,
         /// <summary>D-pad left, or the mouse wheel down.</summary>
         TurnLeft,
         /// <summary>D-pad right, or the mouse wheel up.</summary>

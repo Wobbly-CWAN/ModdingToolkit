@@ -218,7 +218,7 @@ namespace ModdingToolkit
         {
             try
             {
-                if (c.Active && view.LocalPlayerId == c.Player.LocalPlayerId) Pose(c);
+                if (c.Active && view.Camera == c.Session.Camera.GetCamera()) Pose(c);
             }
             catch (Exception e) { Fail(c, e); }
         }

@@ -114,17 +114,17 @@ namespace ModdingToolkit
         internal static void Tick()
         {
             if (Bars.Count == 0) return;
-            try
+            foreach (var kv in Bars.ToList())
             {
-                foreach (var kv in Bars.ToList())
+                try
                 {
                     if (!NotifyGame.Alive(kv.Value.Controller)) { Remove(kv.Value); Bars.Remove(kv.Key); continue; }
                     Draw(kv.Value);
                 }
-            }
-            catch (Exception e)
-            {
-                if (errors++ < 10) ModdingToolkitPlugin.LogSource?.LogWarning("[hints] drawing failed: " + e);
+                catch (Exception e)
+                {
+                    if (errors++ < 10) ModdingToolkitPlugin.LogSource?.LogWarning("[hints] drawing failed: " + e);
+                }
             }
         }
 

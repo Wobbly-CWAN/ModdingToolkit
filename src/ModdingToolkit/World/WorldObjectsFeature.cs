@@ -255,7 +255,7 @@ namespace ModdingToolkit
                     if (Time.realtimeSinceStartup >= nextCancel)
                     {
                         nextCancel = Time.realtimeSinceStartup + 0.25f;
-                        foreach (var h in Live.Values.Where(h => h.Cancelling).ToList()) CancelHold(h.Object);
+                        foreach (var h in Live.Values.Where(h => h.Cancelling).ToList()) h.Object.CancelHold();
                     }
                     if (Time.realtimeSinceStartup >= nextSecond)
                     {
@@ -496,6 +496,10 @@ namespace ModdingToolkit
                 Place(t, body, position, rotation);
                 SetColliders(h, true);
                 if (!MakeRoom(h.Wdo, ignoreFixed: true)) return ModRespawnResult.Blocked;
+                // Carried back from another square it still belongs to that one's scene, and would go when that unloads.
+                var home = SceneManager.GetSceneByName(h.Origin.Scene);
+                if (home.isLoaded && t.parent == null && !h.Wdo.IsOrignalObject() && h.Wdo.gameObject.scene.name != h.Origin.Scene)
+                    SceneManager.MoveGameObjectToScene(h.Wdo.gameObject, home);
                 h.Held = false;
                 if (!h.Fixed) h.Wdo.SetMoveSceneOnChunkChanged(h.MovedBefore);   // Fix saves what it finds here
                 done = Fix(o, position, rotation);

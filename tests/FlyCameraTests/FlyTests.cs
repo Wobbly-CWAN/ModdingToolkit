@@ -124,7 +124,7 @@ public class FlyButtonTests
     [Fact]
     public void UseAndBackNeverRepeat()
     {
-        foreach (var b in new[] { ModFlyButton.Use, ModFlyButton.Back, ModFlyButton.Change, ModFlyButton.Catalog })
+        foreach (var b in new[] { ModFlyButton.Use, ModFlyButton.Back, ModFlyButton.Extra1, ModFlyButton.Extra2 })
         {
             var s = new FlyButtonState();
             s.Step(b, false, false, 0f);
