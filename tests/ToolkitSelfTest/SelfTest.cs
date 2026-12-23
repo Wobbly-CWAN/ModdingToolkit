@@ -218,10 +218,17 @@ namespace ToolkitSelfTest
             yield return Guard("0.5.0 interop: calls, world", CallWorldChecks050(), 90f);
             yield return Guard("0.4 patch groups", PatchGroupChecks04());   // its failing groups change this mod's page and the debug screen
             yield return Guard("0.5.0 patchcheck, world", PatchCheckWorldChecks050());   // after 0.4 patch groups: a group that's off on Game Pass
+            yield return Guard("claims: before a world load", ClaimsBeforeLoad050p());
             yield return Guard("0.4.1 time on a world load", TimeReloadChecks041(), 420f);   // last: it leaves the world and loads it again
+            yield return Guard("claims: after a world load", ClaimsAfterLoad050p());
             yield return Guard("0.4.3 map after a world load", MapReloadChecks043());
             yield return Guard("0.4.4 map filters after a world load", MapEntryReloadChecks044());
             yield return Guard("0.6.0 worldobjects", WorldObjectsChecks060w(), 420f);
+            yield return Guard("claims", ClaimsChecks050p(), 90f);
+            yield return Guard("meter", MeterChecks050p(), 120f);
+            yield return Guard("camerafix", CameraChecks050p(), 120f);
+            yield return Guard("pipelinepage", PipelinePageChecks050p(), 60f);
+            yield return RemoveCar050p();   // outside any Guard: --only must not leave the car behind
             yield return Guard("0.4.5 a death and respawn", DeathChecks045());   // last: it kills the player
         }
 

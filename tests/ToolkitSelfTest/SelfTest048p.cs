@@ -34,7 +34,7 @@ namespace ToolkitSelfTest
 
         private void Update() => _pbUpdate++;
         private void LateUpdate() => _pbLate++;
-        private void FixedUpdate() => _pbFixed++;
+        private void FixedUpdate() { _pbFixed++; _p5Fixed?.Invoke(); }
         private void OnEnable() => _pbEnable++;
         private void OnDisable() => _pbDisable++;
 

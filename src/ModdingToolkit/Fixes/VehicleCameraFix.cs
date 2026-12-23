@@ -186,6 +186,9 @@ namespace ModdingToolkit
             foreach (var k in stale) States.Remove(k);
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static float Timer(object focus) => timeSinceMoved[ModInterop.As<CameraFocusVehicle>(focus)];
+
         internal static void ResetForTest()
         {
             TestNoSelfOff = false;

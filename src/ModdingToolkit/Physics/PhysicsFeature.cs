@@ -21,6 +21,9 @@ namespace ModdingToolkit
 
         internal static double StepMeanMs => steps == 0 ? 0 : stepTicks * 1000.0 / Stopwatch.Frequency / steps;
 
+        /// <summary>For the self-test: a mean over the steps from here on.</summary>
+        internal static void ResetStepStats() => stepTicks = steps = 0;
+
         internal static void Init(ModdingToolkitPlugin plugin)
         {
             PushMeter.Plugin = plugin;
