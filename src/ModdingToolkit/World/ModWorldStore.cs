@@ -36,7 +36,7 @@ namespace ModdingToolkit
         Newer = 3,
         /// <summary>The file can't be read, checked or moved aside. It isn't touched, and saving is off.</summary>
         Blocked = 4,
-        /// <summary>The last write failed; it's retried until it works.</summary>
+        /// <summary>The last write failed (it's retried until it works), or one has been running for over 10 s (later changes wait for it).</summary>
         WriteFailing = 5,
     }
 
@@ -49,7 +49,7 @@ namespace ModdingToolkit
     public sealed class ModWorldStore
     {
         private const string Log = "[world store] ";
-        private const float WriteDelay = 2f, ReadGap = 0.5f;
+        private const float WriteDelay = 2f, ReadGap = 0.5f, StuckAfter = 10f;
         private const int ReadTries = 5, QuitTries = 3, KeepNewest = 5, KeepDays = 7, PieceChars = 32 * 1024;
         private const string StampFormat = "yyyyMMdd-HHmmss";
         private static readonly float[] Backoff = { 5f, 15f, 60f };
@@ -62,6 +62,8 @@ namespace ModdingToolkit
         private static readonly HashSet<string> BackedUp = new HashSet<string>();
         // At most one writer per file: whoever finds one here leaves the file alone.
         private static readonly Dictionary<string, Job> Running = new Dictionary<string, Job>();
+        // Writes given up while hung: their threads may still be running, so their temp files are theirs.
+        private static readonly List<Job> GivenUp = new List<Job>();
         // Length and time of each file that was Good at load: while they're unchanged it needs no check before its backup.
         private static readonly Dictionary<string, Tuple<long, DateTime>> GoodAtLoad = new Dictionary<string, Tuple<long, DateTime>>();
         private static bool ready;
@@ -95,6 +97,8 @@ namespace ModdingToolkit
             internal string[] Lines;
             internal bool FirstWrite, CopyFirst;
             internal Thread Thread;
+            internal float Since;       // when the thread was started
+            internal bool Stuck;        // still running long after that
             // Held while the file is replaced; Abandoned is set under it, so an abandoned job never touches the file again.
             internal readonly object Gate = new object();
             internal bool Abandoned;
@@ -167,7 +171,8 @@ namespace ModdingToolkit
 
         /// <summary>How the loaded file is doing.</summary>
         public ModWorldStoreState State =>
-            loaded && at != null && Writes.TryGetValue(at.File, out var p) && p.Failures > 0 ? ModWorldStoreState.WriteFailing : loadState;
+            loaded && at != null && (Writes.TryGetValue(at.File, out var p) && p.Failures > 0 || Running.TryGetValue(at.File, out var job) && job.Stuck)
+                ? ModWorldStoreState.WriteFailing : loadState;
 
         /// <summary>While <see cref="ModWorldStoreState.Recovered"/>: when the backup that was opened was made (local time). Otherwise null.</summary>
         public DateTime? RecoveredFrom => State == ModWorldStoreState.Recovered ? recoveredFrom : null;
@@ -289,7 +294,7 @@ namespace ModdingToolkit
                             ModdingToolkitPlugin.LogSource?.LogError($"{Log}quitting while {file} is still being replaced");
                             continue;
                         }
-                        Running.Remove(file);
+                        GiveUp(job);
                         temp = job.Temp + ".quit";
                     }
                     if (!Writes.TryGetValue(file, out var p)) continue;
@@ -312,7 +317,7 @@ namespace ModdingToolkit
             foreach (var p in Writes.Values.Where(x => x.Owner.at != x.At && Directory.Exists(x.At.Root) && !File.Exists(x.At.SlotDir + "SlotInfo.sav")).ToList())
             {
                 Writes.Remove(p.At.File);
-                if (Running.TryGetValue(p.At.File, out var job)) Abandon(job);
+                if (Running.TryGetValue(p.At.File, out var job) && Abandon(job)) GiveUp(job);
                 ModdingToolkitPlugin.LogSource?.LogWarning($"{Log}{p.At.File} wasn't saved: its world was deleted");
             }
         }
@@ -328,6 +333,13 @@ namespace ModdingToolkit
                     float now = Time.realtimeSinceStartup;
                     if (Running.Count > 0)
                         foreach (var job in Running.Values.Where(x => x.Thread.Join(0)).ToList()) Settle(job);
+                    if (Running.Count > 0)
+                        foreach (var job in Running.Values.Where(x => !x.Stuck && now - x.Since > StuckAfter).ToList())
+                        {
+                            job.Stuck = true;
+                            ModdingToolkitPlugin.LogSource?.LogError($"{Log}{job.At.File} is still being written after {(int)StuckAfter} s; later changes wait for it");
+                            Notify(job.At.File);
+                        }
                     DropDeleted();
                     if (Writes.Count > 0)
                         foreach (var p in Writes.Values.Where(x => now >= x.Due && !Running.ContainsKey(x.At.File)).ToList())
@@ -552,7 +564,7 @@ namespace ModdingToolkit
             var store = p.Owner;
             // Another thread is writing this file: it waits.
             if (Running.ContainsKey(at.File)) return false;
-            if (temp == null) temp = at.Temp;
+            if (temp == null) temp = FreeTemp(at);
             if (p.Lines != null)
             {
                 var job = Prepare(p, temp);
@@ -602,10 +614,11 @@ namespace ModdingToolkit
             if (failures == 0) Notify(file);
         }
 
-        private static void Succeeded(Pending written)
+        /// <summary>True when it told the mods that the state changed.</summary>
+        private static bool Succeeded(Pending written)
         {
             var file = written.At.File;
-            if (!Writes.TryGetValue(file, out var p)) return;
+            if (!Writes.TryGetValue(file, out var p)) return false;
             int failures = p.Failures;
             // A newer one that came meanwhile stays, and waits its turn.
             if (p == written) Writes.Remove(file); else p.Failures = 0;
@@ -614,6 +627,7 @@ namespace ModdingToolkit
                 ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}saved {file} after {failures} failed attempt(s)");
                 Notify(file);
             }
+            return failures > 0;
         }
 
         // ------------------------------------------------------------------ writing lines
@@ -645,11 +659,12 @@ namespace ModdingToolkit
 
         private static void Start(Pending p)
         {
-            var job = Prepare(p, p.At.Temp);
+            var job = Prepare(p, FreeTemp(p.At));
             if (job == null) return;
             try
             {
                 job.Thread = new Thread(() => Write(job)) { IsBackground = true, Name = "toolkit world store" };
+                job.Since = Time.realtimeSinceStartup;
                 job.Thread.Start();
                 Running[p.At.File] = job;
             }
@@ -758,10 +773,12 @@ namespace ModdingToolkit
             Warn(job.Warning);
             if (job.Error != null)
             {
+                bool waiting = Writes.ContainsKey(file);
                 Failed(file, job.Error);
+                if (job.Stuck && !waiting) Notify(file);
                 return false;
             }
-            Succeeded(job.Of);
+            if (!Succeeded(job.Of) && job.Stuck) Notify(file);
             return true;
         }
 
@@ -780,6 +797,22 @@ namespace ModdingToolkit
             job.Abandoned = true;
             Monitor.Exit(job.Gate);
             return true;
+        }
+
+        /// <summary>Forgets an abandoned write, so the next one of its file doesn't wait for a hung thread.</summary>
+        private static void GiveUp(Job job)
+        {
+            Running.Remove(job.At.File);
+            GivenUp.Add(job);
+        }
+
+        /// <summary>The file's temp path, or one beside it while a given-up thread still has that.</summary>
+        private static string FreeTemp(Places at)
+        {
+            GivenUp.RemoveAll(x => !x.Thread.IsAlive);
+            var temp = at.Temp;
+            for (int i = 2; GivenUp.Any(x => x.Temp == temp); i++) temp = at.Temp + "." + i;
+            return temp;
         }
 
         private static void Notify(string file)

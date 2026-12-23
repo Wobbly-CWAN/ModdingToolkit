@@ -55,6 +55,8 @@ public sealed class StoreTests : IDisposable
         foreach (var job in running.Values.Cast<object>().ToList())
             ((Thread)job.GetType().GetField("Thread", Hidden).GetValue(job)).Join();
         running.Clear();
+        JoinGivenUp();
+        ((IList)Static("GivenUp")).Clear();
         ((IList)Static("Stores")).Clear();
         ((IDictionary)Static("Writes")).Clear();
         ((IDictionary)Static("GoodAtLoad")).Clear();
@@ -63,6 +65,13 @@ public sealed class StoreTests : IDisposable
         ModWorldStore.Step = null;
         ModWorldStore.WorkerWaitMs = 10000;
         Application.Forget();
+    }
+
+    /// <summary>Waits for the threads of the writes the store gave up.</summary>
+    private static void JoinGivenUp()
+    {
+        foreach (var job in ((IList)Static("GivenUp")).Cast<object>())
+            Assert.True(((Thread)job.GetType().GetField("Thread", Hidden).GetValue(job)).Join(20000));
     }
 
     private void Init()
@@ -124,7 +133,7 @@ public sealed class StoreTests : IDisposable
         var running = (IDictionary)Static("Running");
         for (int i = 0; i < 2000 && (writes.Count > 0 || running.Count > 0); i++)
         {
-            Time.Now += 5;
+            if (running.Count == 0) Time.Now += 5;
             Tick();
             Thread.Sleep(2);
         }
@@ -459,7 +468,7 @@ public sealed class StoreTests : IDisposable
         Assert.True(reached.Wait(5000));
         store.SaveLines(Content("b"));
         if (withText) Assert.True(store.Save(Joined(c))); else store.SaveLines(c);
-        for (int i = 0; i < 5; i++) { Time.Now += 5; Tick(); }
+        for (int i = 0; i < 5; i++) { Time.Now += 1.9f; Tick(); }
         Assert.Equal(1, writers.Started);
         Assert.Equal(Joined(Content("old")), OnDisk);
         Assert.Equal(Joined(c), store.Text);
@@ -531,7 +540,7 @@ public sealed class StoreTests : IDisposable
         Settle();
         Assert.Equal(Joined(next), OnDisk);
         Assert.Equal(1, writers.Most);
-        Assert.Empty(Errors);
+        Assert.Contains("still being written", Assert.Single(Errors));
     }
 
     [Theory]
@@ -572,8 +581,63 @@ public sealed class StoreTests : IDisposable
         File.Delete(Slot + "SlotInfo.sav");
         Tick();
         release.Set();
-        Settle();
+        JoinGivenUp();
         Assert.Equal(Joined(Content("old")), OnDisk);
+    }
+
+    [Fact]
+    public void AHungWriteIsShownAsFailingAndClearsWhenItEnds()
+    {
+        Existing(Content("old"));
+        var states = new List<ModWorldStoreState>();
+        store.Changed += () => states.Add(store.State);
+        Block("compared");
+        store.SaveLines(Content("new"));
+        Due();
+        Assert.True(reached.Wait(5000));
+        Time.Now += 9;
+        Tick();
+        Assert.Equal(ModWorldStoreState.Ok, store.State);
+        for (int i = 0; i < 3; i++) { Time.Now += 2; Tick(); }
+        Assert.Equal(ModWorldStoreState.WriteFailing, store.State);
+        Assert.Equal(new[] { ModWorldStoreState.WriteFailing }, states);
+        Assert.Contains("still being written after 10 s", Assert.Single(Errors));
+        release.Set();
+        Settle();
+        Assert.Equal(new[] { ModWorldStoreState.WriteFailing, ModWorldStoreState.Ok }, states);
+        Assert.Equal(Joined(Content("new")), OnDisk);
+    }
+
+    /// <summary>The game deletes the slot's folder, and a new world is made in it.</summary>
+    private void NewWorldInTheSlot()
+    {
+        ModWorldStore.UnloadAll();
+        Directory.Delete(Slot, true);
+        Tick();
+        Directory.CreateDirectory(Slot);
+        File.WriteAllText(Slot + "SlotInfo.sav", "x");
+        LoadWorld();
+    }
+
+    [Fact]
+    public void AWorldInADeletedWorldsSlotDoesNotWaitForItsHungWrite()
+    {
+        Existing(Content("old"));
+        ModWorldStore.WorkerWaitMs = 100;
+        var writers = Block("compared");
+        store.SaveLines(Content("deleted"));
+        Due();
+        Assert.True(reached.Wait(5000));
+        NewWorldInTheSlot();
+        store.SaveLines(Content("fresh"));
+        Due();
+        SpinUntilIdle();                                      // with the old write still hanging
+        Assert.Equal(Joined(Content("fresh")), OnDisk);
+        Assert.Equal(ModWorldStoreState.Ok, store.State);
+        Assert.Equal(2, writers.Temps.Distinct().Count());
+        release.Set();
+        JoinGivenUp();
+        Assert.Equal(Joined(Content("fresh")), OnDisk);
     }
 
     // ------------------------------------------------------------------ another program, and backups
