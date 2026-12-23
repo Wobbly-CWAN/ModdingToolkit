@@ -1,0 +1,101 @@
+using System;
+using BepInEx;
+using UnityEngine;
+
+namespace ModdingToolkit
+{
+    /// <summary>Why a <see cref="ModFlyCamera"/> ended. This enum may gain values: treat unknown ones as <see cref="Failed"/>.</summary>
+    public enum ModFlyEnd
+    {
+        /// <summary>Something went wrong (logged). Also what a variable holds before it's set.</summary>
+        Failed = 0,
+        /// <summary><see cref="ModFlyCamera.Stop"/>.</summary>
+        Stopped,
+        /// <summary>The character died, is gone, or is a new one.</summary>
+        CharacterGone,
+        /// <summary>The character sat down or got into something.</summary>
+        Seated,
+        /// <summary>A cutscene holds the player (not told on game 0.9.6.5; <see cref="CameraTaken"/> covers it there).</summary>
+        Cutscene,
+        /// <summary>The game gave the camera something else to follow.</summary>
+        CameraTaken,
+        /// <summary>The player left.</summary>
+        PlayerLeft,
+        /// <summary>The world unloaded.</summary>
+        WorldUnloaded,
+    }
+
+    /// <summary>Settings for <see cref="ModFlyCamera.Start"/>.</summary>
+    public sealed class ModFlyOptions
+    {
+        /// <summary>How far from the character the camera can fly, in metres.</summary>
+        public float Range = 80f;
+
+        /// <summary>Called once when a camera that started ends, for any reason, after everything is back as it was.</summary>
+        public Action<ModFlyEnd> Ended;
+    }
+
+    /// <summary>
+    /// A camera one local player flies around their character, while the character stays where it stands: its movement and
+    /// interaction are off, so are the game's map, emote wheel and camera button. Every split-screen player can have their
+    /// own. Sticks or WASD and mouse to fly and look, RB/LB (E or Space, Q or Ctrl) up and down, LT (Shift) faster. Main thread.
+    /// </summary>
+    public sealed class ModFlyCamera : IDisposable
+    {
+        internal readonly PluginBase Mod;
+        internal readonly float Range;
+        internal readonly Action<ModFlyEnd> Ended;
+        internal readonly bool[] Presses = new bool[FlyButtonState.Count];
+        internal readonly FlyButtonState Buttons = new FlyButtonState();
+        internal readonly FlyMotion Motion = new FlyMotion();
+        internal FlySession Session;
+
+        private ModFlyCamera(PluginBase mod, ModPlayer player, ModFlyOptions options)
+        {
+            Mod = mod;
+            Player = player;
+            Range = options?.Range ?? 80f;
+            Ended = options?.Ended;
+        }
+
+        /// <summary>
+        /// Starts flying. Never null: when it can't (the player isn't on this machine, has no character, is dead, seated or in
+        /// a cutscene, already flies, or the game's free camera is on), <see cref="Active"/> is false and <see cref="Error"/>
+        /// says why, and <see cref="ModFlyOptions.Ended"/> isn't called.
+        /// </summary>
+        public static ModFlyCamera Start(PluginBase mod, ModPlayer player, ModFlyOptions options = null)
+        {
+            if (mod == null) throw new ArgumentNullException(nameof(mod));
+            var camera = new ModFlyCamera(mod, player, options);
+            FlyCameraFeature.Begin(camera);
+            return camera;
+        }
+
+        /// <summary>It's flying.</summary>
+        public bool Active { get; internal set; }
+
+        /// <summary>Why <see cref="Start"/> failed, or what ended it with <see cref="ModFlyEnd.Failed"/>; else null.</summary>
+        public string Error { get; internal set; }
+
+        /// <summary>The player it was started for.</summary>
+        public ModPlayer Player { get; }
+
+        /// <summary>From the camera through the centre of the player's view.</summary>
+        public Ray Aim => new Ray(Motion.Position, Motion.Forward);
+
+        /// <summary>
+        /// The button was pressed in the toolkit's last update (turning and raising also repeat while held). It keeps that
+        /// value until the next update, so reading it once in each Update sees every press exactly once.
+        /// </summary>
+        public bool Pressed(ModFlyButton b) => Active && (uint)b < (uint)Presses.Length && Presses[(int)b];
+
+        /// <summary>The camera is at <see cref="ModFlyOptions.Range"/> and held there.</summary>
+        public bool AtRange => Active && Motion.AtRange;
+
+        /// <summary>Ends it and gives the camera and input back. Safe to call more than once.</summary>
+        public void Stop() => FlyCameraFeature.End(this, ModFlyEnd.Stopped);
+
+        /// <summary>The same as <see cref="Stop"/>.</summary>
+        public void Dispose() => Stop();
+    }
+}

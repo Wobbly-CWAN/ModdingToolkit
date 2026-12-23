@@ -134,3 +134,6 @@ Facepunch.Steamworks.Win64|Steamworks.SteamClient|method|Init|System.UInt32,Syst
 #
 # World/WorldObjectsFeature.cs, Respawn: ModInterop.Method, which RefCheck can't read
 Game|NetworkPrefab|method|SpawnNetworkPrefab|*
+#
+# Player/FlyInput.cs: whether the gameplay camera takes input (a GameField).
+Game|GameplayCamera|field|bInputAllowed|

@@ -104,6 +104,8 @@ namespace ModdingToolkit
             MapEntries.Tick();
             KeyboardHold.Tick();
             NotifyFeature.Tick();
+            FlyCameraFeature.Tick();
+            HintsFeature.Tick();
             SteamWait.Tick();
             bool label = showModdedLabel != null && showModdedLabel.Value;
             if (labelBroken || (!label && LocalSaves.NoteText == null)) { menuVisible = false; return; }
@@ -138,6 +140,8 @@ namespace ModdingToolkit
                 Logger.LogWarning("Modded label turned off after an error: " + e);
             }
         }
+
+        private void LateUpdate() => FlyCameraFeature.LateTick();
 
         /// <summary>
         /// "Modded", plus the copy's name in a CWAN copy. CWAN names a copy's folder after the

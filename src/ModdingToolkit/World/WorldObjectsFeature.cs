@@ -35,6 +35,13 @@ namespace ModdingToolkit
             internal int RegisteredFrame;
             internal bool Announced, Gone, Fixed, MovedBefore, Refixed, DeleteWhenSeen, FixWhenSeen, Blocked;
             internal float DeleteBy;
+            // Held (Hold to PutDown or CancelHold): where it was, and the colliders switched off for it. Cancelling: the cancel
+            // waits for its old place to be clear.
+            internal bool Held, Cancelling;
+            internal Vector3 HeldFrom;
+            internal Quaternion HeldFromRotation;
+            internal List<Collider> HeldColliders;
+            internal Bounds LocalBox;
 
             internal bool Alive() => Wdo != null;
             internal GameObject GameObject() => Wdo.gameObject;
@@ -228,7 +235,7 @@ namespace ModdingToolkit
 
         private static IEnumerator Pump()
         {
-            float nextSecond = 0f;
+            float nextSecond = 0f, nextCancel = 0f;
             bool failed = false;
             while (true)
             {
@@ -244,6 +251,11 @@ namespace ModdingToolkit
                         if (!s.Over && Time.realtimeSinceStartup < s.Deadline) continue;
                         Spawns.RemoveAt(i);
                         if (!s.Over) { s.Over = true; Report(s.Done, ModRespawnResult.Failed, null); }
+                    }
+                    if (Time.realtimeSinceStartup >= nextCancel)
+                    {
+                        nextCancel = Time.realtimeSinceStartup + 0.25f;
+                        foreach (var h in Live.Values.Where(h => h.Cancelling).ToList()) CancelHold(h.Object);
                     }
                     if (Time.realtimeSinceStartup >= nextSecond)
                     {
@@ -290,6 +302,11 @@ namespace ModdingToolkit
             if (done != null) Callbacks.Guard(toolkit, $"a ModWorldObjects.Respawn callback of {WorldEvents.Owner(done)}", () => done(result, o));
         }
 
+        internal static void Tell(Action<ModRespawnResult> done, ModRespawnResult result)
+        {
+            if (done != null) Callbacks.Guard(toolkit, $"a ModWorldObject.PutDown callback of {WorldEvents.Owner(done)}", () => done(result));
+        }
+
         /// <summary>Answers Failed from the pump, a frame later at the earliest: the caller of Respawn has returned by then.</summary>
         private static void ReportFailedLater(Action<ModRespawnResult, ModWorldObject> done)
         {
@@ -319,7 +336,7 @@ namespace ModdingToolkit
             // The game sets isKinematic itself while it unloads a scene, so a fixed object is only ever made kinematic again.
             foreach (var h in Live.Values)
             {
-                if (!h.Fixed || !h.Wdo.gameObject.scene.isLoaded) continue;
+                if (!h.Fixed || h.Held || !h.Wdo.gameObject.scene.isLoaded) continue;
                 var d = h.Wdo.GetComponent<DynamicObject>();
                 var body = d == null ? null : d.GetRigidbody();
                 if (body == null || body.isKinematic) continue;
@@ -345,7 +362,7 @@ namespace ModdingToolkit
 
         internal static bool Fix(ModWorldObject o, Vector3? position, Quaternion? rotation)
         {
-            if (!CanChange(o, out var d, out var body)) return false;
+            if (o.H.Held || !CanChange(o, out var d, out var body)) return false;
             var t = o.H.Wdo.gameObject.transform;
             if (!InHomeArea(o, t.position) || position.HasValue && !InHomeArea(o, position.Value)) return false;
             d.ForceUngrabAll();
@@ -365,7 +382,7 @@ namespace ModdingToolkit
 
         internal static bool Loosen(ModWorldObject o)
         {
-            if (!o.H.Fixed || !CanChange(o, out var d, out var body)) return false;
+            if (o.H.Held || !o.H.Fixed || !CanChange(o, out var d, out var body)) return false;
             o.H.Fixed = false;
             o.H.Wdo.SetMoveSceneOnChunkChanged(o.H.MovedBefore);
             d.SetOverrideDestroyInWater(false);
@@ -380,6 +397,8 @@ namespace ModdingToolkit
             if (!CanChange(o, out var d, out _) || Time.frameCount <= o.H.RegisteredFrame) return false;
             var net = d.networkObject;
             if (net == null) return false;
+            // A held piece goes back first (without colliders if someone stands there; it's destroyed either way).
+            if (o.H.Held) CancelHold(o);
             d.ForceUngrabAll();
             if (o.H.Wdo.IsReplaced())
             {
@@ -394,6 +413,133 @@ namespace ModdingToolkit
             Live.Remove(key);
             net.Destroy();
             return true;
+        }
+
+        // ------------------------------------------------------------------ hold
+
+        internal static bool Hold(ModWorldObject o)
+        {
+            var h = o.H;
+            if (h.Held || !CanChange(o, out var d, out var body) || Time.frameCount <= h.RegisteredFrame || h.Wdo.IsReplaced()) return false;
+            d.ForceUngrabAll();
+            var t = h.Wdo.gameObject.transform;
+            h.HeldFrom = t.position;
+            h.HeldFromRotation = t.rotation;
+            if (!body.isKinematic)
+            {
+                body.velocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+            }
+            body.isKinematic = true;
+            var solid = Solid(h.Wdo.gameObject);
+            h.LocalBox = Measure(t, body, solid);   // before they're switched off: a disabled collider's bounds are empty
+            h.HeldColliders = solid;
+            h.Held = true;
+            SetColliders(h, false);
+            if (!h.Fixed) h.MovedBefore = h.Wdo.IsMoveSceneOnChunkChanged();
+            h.Wdo.SetMoveSceneOnChunkChanged(false);
+            d.SetOverrideDestroyInWater(true);
+            return true;
+        }
+
+        /// <summary>The colliders' box with the rotation taken out, relative to the pivot.</summary>
+        private static Bounds Measure(Transform t, Rigidbody body, List<Collider> solid)
+        {
+            if (solid.Count == 0) return new Bounds();
+            var position = t.position;
+            var rotation = t.rotation;
+            Place(t, body, position, Quaternion.identity);
+            Physics.SyncTransforms();
+            var box = solid[0].bounds;
+            foreach (var c in solid) box.Encapsulate(c.bounds);
+            Place(t, body, position, rotation);
+            Physics.SyncTransforms();
+            box.center -= position;
+            return box;
+        }
+
+        private static void Place(Transform t, Rigidbody body, Vector3 position, Quaternion rotation)
+        {
+            t.SetPositionAndRotation(position, rotation);
+            if (body.transform != t) return;
+            body.position = position;
+            body.rotation = rotation;
+        }
+
+        private static void SetColliders(Handle h, bool on)
+        {
+            if (h.HeldColliders == null) return;
+            foreach (var c in h.HeldColliders)
+                if (c != null) c.enabled = on;
+        }
+
+        internal static bool MoveHeld(ModWorldObject o, Vector3 position, Quaternion rotation)
+        {
+            // Never out of its home square: in one that isn't loaded the game destroys it.
+            if (!o.H.Held || o.H.Cancelling || !CanChange(o, out _, out var body) || !InHomeArea(o, position)) return false;
+            Place(o.H.Wdo.gameObject.transform, body, position, rotation);
+            return true;
+        }
+
+        internal static ModRespawnResult PutDown(ModWorldObject o, Vector3 position, Quaternion rotation)
+        {
+            var h = o.H;
+            if (!h.Held || h.Cancelling || !CanChange(o, out var d, out var body)) return ModRespawnResult.Failed;
+            if (!InHomeArea(o, position)) return ModRespawnResult.Blocked;
+            var t = h.Wdo.gameObject.transform;
+            var from = t.position;
+            var fromRotation = t.rotation;
+            bool done = false;
+            // Colliders on, room made and colliders off again all happen in this call, so physics never sees the overlap.
+            try
+            {
+                Place(t, body, position, rotation);
+                SetColliders(h, true);
+                if (!MakeRoom(h.Wdo, ignoreFixed: true)) return ModRespawnResult.Blocked;
+                h.Held = false;
+                if (!h.Fixed) h.Wdo.SetMoveSceneOnChunkChanged(h.MovedBefore);   // Fix saves what it finds here
+                done = Fix(o, position, rotation);
+                return done ? ModRespawnResult.Done : ModRespawnResult.Failed;
+            }
+            finally
+            {
+                if (done) h.HeldColliders = null;
+                else
+                {
+                    h.Held = true;
+                    SetColliders(h, false);
+                    h.Wdo.SetMoveSceneOnChunkChanged(false);
+                    d.SetOverrideDestroyInWater(true);
+                    Place(t, body, from, fromRotation);
+                }
+            }
+        }
+
+        internal static void CancelHold(ModWorldObject o)
+        {
+            var h = o.H;
+            if (!h.Held) return;
+            if (!CanChange(o, out var d, out var body))
+            {
+                if (!o.IsValid) h.Held = h.Cancelling = false;   // gone: nothing to put back
+                return;
+            }
+            Place(h.Wdo.gameObject.transform, body, h.HeldFrom, h.HeldFromRotation);
+            SetColliders(h, true);
+            // Someone may stand there now: switching the colliders on would fling them. Wait without them (the pump retries).
+            if (!MakeRoom(h.Wdo, ignoreFixed: true, quiet: h.Cancelling))
+            {
+                SetColliders(h, false);
+                h.Cancelling = true;
+                return;
+            }
+            h.Held = h.Cancelling = false;
+            h.HeldColliders = null;
+            if (h.Fixed) return;   // still kinematic, and kept in its square and out of the water as a fixed piece is
+            h.Wdo.SetMoveSceneOnChunkChanged(h.MovedBefore);
+            d.SetOverrideDestroyInWater(false);
+            body.isKinematic = false;
+            body.WakeUp();
         }
 
         // ------------------------------------------------------------------ respawn
@@ -458,9 +604,9 @@ namespace ModdingToolkit
         /// <summary>
         /// Before a respawned piece meets physics: loose things in its place are lifted straight up, together, until they're
         /// clear of it. False when something there can't be lifted (a player, a vehicle, a fixed piece) or has no room above;
-        /// then nothing has moved.
+        /// then nothing has moved. <paramref name="ignoreFixed"/>: fixed pieces don't count (a chair may touch a fixed table).
         /// </summary>
-        private static bool MakeRoom(WorldDynamicObject w)
+        private static bool MakeRoom(WorldDynamicObject w, bool ignoreFixed = false, bool quiet = false)
         {
             try
             {
@@ -479,7 +625,8 @@ namespace ModdingToolkit
                     bool player = c.GetComponentInParent<PlayerCharacter>() != null;
                     // Walls, floors, doors: they were there with the original too.
                     if (!player && (body == null || body.isKinematic && !IsFixedPiece(body))) continue;
-                    if (player || !CanLift(body)) return Blocked(w, c);
+                    if (!player && ignoreFixed && IsFixedPiece(body)) continue;
+                    if (player || !CanLift(body)) return Blocked(w, c, quiet);
                     bodies.Add(body);
                     parts.AddRange(Solid(body.gameObject));
                 }
@@ -488,7 +635,7 @@ namespace ModdingToolkit
                 float up = LiftStep;
                 while (true)
                 {
-                    if (up > box.max.y - parts.Min(p => p.bounds.min.y) + 2f * LiftStep) return Blocked(w, parts[0]);
+                    if (up > box.max.y - parts.Min(p => p.bounds.min.y) + 2f * LiftStep) return Blocked(w, parts[0], quiet);
                     if (parts.Any(p => own.Any(o => Depth(o, p, up) > 0f))) { up += LiftStep; continue; }
                     // The first height clear of the piece. What lies on top of the lifted things goes up with them.
                     Rigidbody more = null;
@@ -498,7 +645,8 @@ namespace ModdingToolkit
                         {
                             if (c == null || own.Any(o => o == c) || parts.Any(x => x == c) || Depth(c, p, up) <= Touching) continue;
                             var body = c.attachedRigidbody;
-                            if (body == null || c.GetComponentInParent<PlayerCharacter>() != null || !CanLift(body)) return Blocked(w, c);
+                            if (ignoreFixed && body != null && IsFixedPiece(body)) continue;
+                            if (body == null || c.GetComponentInParent<PlayerCharacter>() != null || !CanLift(body)) return Blocked(w, c, quiet);
                             more = body;
                             break;
                         }
@@ -524,10 +672,10 @@ namespace ModdingToolkit
             catch (Exception e) { Error("making room for a respawned object failed: " + e); return true; }
         }
 
-        private static bool Blocked(WorldDynamicObject w, Collider by)
+        private static bool Blocked(WorldDynamicObject w, Collider by, bool quiet)
         {
             var body = by.attachedRigidbody;
-            ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}{w.name} can't come back: {(body != null ? body.name : by.name)} is in the way "
+            if (!quiet) ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}{w.name} can't come back: {(body != null ? body.name : by.name)} is in the way "
                 + $"(it spans {by.bounds.min.ToString("F2")} to {by.bounds.max.ToString("F2")}; the piece's place is {w.gameObject.transform.position.ToString("F2")})");
             return false;
         }
@@ -567,7 +715,7 @@ namespace ModdingToolkit
                 if (cam.IsValid && player.Equals(cam.Player)) { forward = cam.Camera.transform.forward; break; }
             if (forward == null) return null;
             var look = new Vector3(forward.Value.x, 0f, forward.Value.z);
-            if (scanMask == 0) scanMask = ~LayerMask.GetMask("Audio", "Ragdoll", "OnlyRagdoll", "Tunnel");
+            ReadScanMask();
 
             Candidate? best = null, kept = null;
             foreach (var h in accept == null ? (IEnumerable<Handle>)Live.Values : Live.Values.ToList())   // accept is the mod's code
@@ -584,6 +732,44 @@ namespace ModdingToolkit
             if (best == null) return null;
             if (kept != null && best.Value.Score > kept.Value.Score - Stickiness) return kept.Value.H.Object;
             return best.Value.H.Object;
+        }
+
+        private static void ReadScanMask()
+        {
+            if (scanMask == 0) scanMask = ~LayerMask.GetMask("Audio", "Ragdoll", "OnlyRagdoll", "Tunnel");
+        }
+
+        /// <summary>The nearest solid thing along the ray that isn't a player's character.</summary>
+        private static bool Cast(Ray ray, float range, out RaycastHit nearest)
+        {
+            ReadScanMask();
+            nearest = default;
+            bool any = false;
+            int n = GameArrays.RaycastNonAlloc(ray, Hits, range, scanMask & ~(1 << 2), QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                var c = Hits[i].collider;
+                if (c == null || c.GetComponentInParent<PlayerCharacter>() != null || any && Hits[i].distance >= nearest.distance) continue;
+                nearest = Hits[i];
+                any = true;
+            }
+            return any;
+        }
+
+        internal static ModWorldObject At(Ray ray, float range, Func<ModWorldObject, bool> accept)
+        {
+            if (!Cast(ray, range, out var hit)) return null;
+            var t = hit.collider.transform;
+            var h = Live.Values.FirstOrDefault(x => x.Announced && x.Object.IsValid && t.IsChildOf(x.Wdo.gameObject.transform));
+            return h == null || accept != null && !accept(h.Object) ? null : h.Object;
+        }
+
+        internal static bool Surface(Ray ray, float range, out Vector3 point, out Vector3 normal)
+        {
+            bool any = Cast(ray, range, out var hit);
+            point = any ? hit.point : Vector3.zero;
+            normal = any ? hit.normal : Vector3.zero;
+            return any;
         }
 
         private static bool Score(GameObject go, Vector3 hips, Vector3 look, float range, out float score)

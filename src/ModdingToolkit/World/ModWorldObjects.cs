@@ -57,6 +57,28 @@ namespace ModdingToolkit
             WorldObjectsFeature.Safe("ModWorldObjects.Near", () => WorldObjectsFeature.Near(player, range, current, accept), (ModWorldObject)null);
 
         /// <summary>
+        /// The tracked object the ray hits first, within <paramref name="range"/> metres, or null: something else in front of
+        /// it hides it. Player characters are looked through, and a held object has no colliders, so it's never returned.
+        /// <paramref name="accept"/> limits it to the objects it returns true for. Null on a guest.
+        /// </summary>
+        public static ModWorldObject At(Ray ray, float range, Func<ModWorldObject, bool> accept = null) =>
+            WorldObjectsFeature.Safe("ModWorldObjects.At", () => WorldObjectsFeature.At(ray, range, accept), (ModWorldObject)null);
+
+        /// <summary>
+        /// Where the ray first hits anything solid within <paramref name="range"/> metres (tracked or not), player characters
+        /// aside, and which way that surface faces. False when it hits nothing.
+        /// </summary>
+        public static bool Surface(Ray ray, float range, out Vector3 point, out Vector3 normal)
+        {
+            var at = Vector3.zero;
+            var up = Vector3.zero;
+            bool hit = WorldObjectsFeature.Safe("ModWorldObjects.Surface", () => WorldObjectsFeature.Surface(ray, range, out at, out up), false);
+            point = at;
+            normal = up;
+            return hit;
+        }
+
+        /// <summary>
         /// Spawns the origin's prefab at its place. <paramref name="done"/> is always called exactly once, never before Respawn
         /// returns and at the latest when the world unloads, with what happened
         /// and, only for <see cref="ModRespawnResult.Done"/>, the new object (after its <see cref="Appeared"/>).
@@ -141,6 +163,53 @@ namespace ModdingToolkit
 
         /// <summary>Lets a fixed object loose again. False when it isn't fixed.</summary>
         public bool Loosen() => WorldObjectsFeature.Safe("ModWorldObject.Loosen", () => WorldObjectsFeature.Loosen(this), false);
+
+        /// <summary>
+        /// Something holds it: from <see cref="Hold"/> until <see cref="PutDown"/> or <see cref="CancelHold"/>, and after a
+        /// cancel for as long as someone stands where it goes back to. Meanwhile <see cref="Fix"/> and <see cref="Loosen"/>
+        /// return false and <see cref="IsFixed"/> keeps the value from before.
+        /// </summary>
+        public bool IsHeld => H.Held && IsValid;
+
+        /// <summary>
+        /// The box of its solid colliders with the rotation taken out, relative to its position. Measured by
+        /// <see cref="Hold"/> (a held object's colliders are off); empty before the first one.
+        /// </summary>
+        public Bounds LocalBox => H.LocalBox;
+
+        /// <summary>
+        /// Picks it up, to be moved with <see cref="MoveHeld"/>: it has no physics and no solid colliders until it's put down.
+        /// False when it's held already, the game is replacing it, in the frame it appeared, or when this machine doesn't own
+        /// the world.
+        /// </summary>
+        public bool Hold() => WorldObjectsFeature.Safe("ModWorldObject.Hold", () => WorldObjectsFeature.Hold(this), false);
+
+        /// <summary>
+        /// Moves a held object. False, leaving it where it was, when the place is outside its home area (see
+        /// <see cref="InHomeArea"/>), when it isn't held, or after <see cref="CancelHold"/>.
+        /// </summary>
+        public bool MoveHeld(Vector3 position, Quaternion rotation) =>
+            WorldObjectsFeature.Safe("ModWorldObject.MoveHeld", () => WorldObjectsFeature.MoveHeld(this, position, rotation), false);
+
+        /// <summary>
+        /// Puts a held object down there, fixed (see <see cref="Fix"/>); loose things in the way are lifted on top of it, and
+        /// fixed objects may touch it. <paramref name="done"/> is called exactly once, before PutDown returns:
+        /// <see cref="ModRespawnResult.Done"/>; <see cref="ModRespawnResult.Blocked"/> (a player or vehicle is in the way, or
+        /// the place is outside its home area); or <see cref="ModRespawnResult.Failed"/> (anything else). Unless it's Done, the
+        /// object stays held.
+        /// </summary>
+        public void PutDown(Vector3 position, Quaternion rotation, Action<ModRespawnResult> done)
+        {
+            var result = WorldObjectsFeature.Safe("ModWorldObject.PutDown", () => WorldObjectsFeature.PutDown(this, position, rotation), ModRespawnResult.Failed);
+            WorldObjectsFeature.Tell(done, result);
+        }
+
+        /// <summary>
+        /// Puts a held object back where <see cref="Hold"/> found it, loose or fixed as it was. While a player or vehicle is
+        /// there it waits without colliders, still held, and settles once the place is clear.
+        /// </summary>
+        public void CancelHold() =>
+            WorldObjectsFeature.Safe("ModWorldObject.CancelHold", () => { WorldObjectsFeature.CancelHold(this); return true; }, false);
 
         /// <summary>Removes it until its area loads again. False in the frame it appeared, or when this machine doesn't own the world.</summary>
         public bool Delete() => WorldObjectsFeature.Safe("ModWorldObject.Delete", () => WorldObjectsFeature.Delete(this), false);

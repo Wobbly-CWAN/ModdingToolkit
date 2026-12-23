@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Offline tests for the fly camera's movement and buttons: no game, no Unity. They compile the toolkit's own source files
+    (linked below) against the few vector members in UnityStubs.cs. Run: dotnet test tests/FlyCameraTests
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);1591;CS1573</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../src/ModdingToolkit/Player/FlyMotion.cs" Link="Engine/FlyMotion.cs" />
+    <Compile Include="../../src/ModdingToolkit/Player/FlyButtons.cs" Link="Engine/FlyButtons.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,123 @@
+using System;
+using System.Collections.Generic;
+using Rewired;
+using UnityEngine;
+
+namespace ModdingToolkit
+{
+    /// <summary>
+    /// The fly camera's input. Movement and look go through the GameplayCamera's own getters, which give nothing while a
+    /// window or prompt has the input. The buttons are read from the pad (Rewired actions, only while a pad is the player's
+    /// last active controller: Space is also Jump) and from the keyboard and mouse (only for the player who has them), and
+    /// count only while the game would let the camera take input.
+    /// </summary>
+    internal static class FlyInput
+    {
+        internal struct Frame
+        {
+            internal Vector3 Move;   // sideways, up, forward
+            internal bool Boost;
+            internal float LookX, LookY;
+        }
+
+        private sealed class Fed
+        {
+            internal readonly bool[] Buttons = new bool[FlyButtonState.Count];
+            internal Vector3 Move;
+            internal Vector2 Look;
+        }
+
+        /// <summary>The Rewired actions on a pad, in <see cref="ModFlyButton"/>'s order.</summary>
+        internal static readonly string[] Actions =
+            { "Jump", "UICancel", "Ragdoll", "ActionEnterExitInteract", "Character_Special_01", "Character_Special_02", "Map", "EmoteWheel" };
+
+        private static readonly Dictionary<uint, Fed> Feeds = new Dictionary<uint, Fed>();
+        private static readonly int[] ids = new int[FlyButtonState.Count];
+        private static bool idsRead;
+        private static GameField<GameplayCamera, bool> inputAllowed;
+
+        /// <summary>Throws on a game without what it reads: the fly camera stays off.</summary>
+        internal static void Init() => inputAllowed = new GameField<GameplayCamera, bool>("bInputAllowed");
+
+        /// <summary>The test seam: <paramref name="button"/> is down for this player in the next update.</summary>
+        internal static void Feed(ModPlayer player, ModFlyButton button) => FedFor(player).Buttons[(int)button] = true;
+
+        /// <summary>The test seam: movement (sideways, up, forward) and look axes for this player in the next update.</summary>
+        internal static void FeedMove(ModPlayer player, Vector3 move, Vector2 look)
+        {
+            var f = FedFor(player);
+            f.Move = move;
+            f.Look = look;
+        }
+
+        private static Fed FedFor(ModPlayer player)
+        {
+            if (!Feeds.TryGetValue(player.NetworkId, out var f)) Feeds[player.NetworkId] = f = new Fed();
+            return f;
+        }
+
+        internal static void Forget(ModPlayer player) => Feeds.Remove(player.NetworkId);
+
+        internal static Frame Read(PlayerController controller, GameplayCamera camera, ModPlayer player, FlyButtonState state, bool[] pressed, float now)
+        {
+            if (Feeds.TryGetValue(player.NetworkId, out var fed)) Feeds.Remove(player.NetworkId);
+            var frame = new Frame();
+            Array.Clear(pressed, 0, pressed.Length);
+            if (!inputAllowed[camera]) { state.Disarm(); return frame; }
+
+            frame.Move = new Vector3(
+                camera.GetAxisNonRelative("FreeCameraSideward"),
+                (camera.GetButton("FreeCameraUp") ? 1f : 0f) - (camera.GetButton("FreeCameraDown") ? 1f : 0f),
+                camera.GetAxisNonRelative("FreeCameraForward"));
+            frame.Boost = camera.GetButton("FreeCameraBoost");
+            frame.LookX = camera.GetAxisDeltaX();
+            frame.LookY = camera.GetAxisDeltaY();
+            if (fed != null)
+            {
+                frame.Move += fed.Move;
+                frame.LookX += fed.Look.x;
+                frame.LookY += fed.Look.y;
+            }
+
+            var rp = controller.GetPlayerControllerInputManager()?.GetRewiredPlayer();
+            bool pad = rp != null && GameInput.LastActive(rp)?.type == ControllerType.Joystick;
+            bool keys = rp != null && rp.controllers.hasKeyboard && !ModNotify.IsTyping;
+            float wheel = keys ? Input.mouseScrollDelta.y : 0f;
+            bool shift = keys && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+            for (int i = 0; i < FlyButtonState.Count; i++)
+            {
+                var b = (ModFlyButton)i;
+                bool down = fed != null && fed.Buttons[i];
+                if (pad) down |= ActionDown(rp, i);
+                if (keys) down |= KeyDown(b);
+                bool notch = b == ModFlyButton.TurnLeft && wheel < 0f && !shift || b == ModFlyButton.TurnRight && wheel > 0f && !shift
+                             || b == ModFlyButton.Raise && wheel > 0f && shift || b == ModFlyButton.Lower && wheel < 0f && shift;
+                pressed[i] = state.Step(b, down, notch, now);
+            }
+            return frame;
+        }
+
+        private static bool ActionDown(Player rp, int button)
+        {
+            if (!idsRead)
+            {
+                if (!ReInput.isReady) return false;
+                for (int i = 0; i < ids.Length; i++) ids[i] = ReInput.mapping.GetActionId(Actions[i]);
+                idsRead = true;
+            }
+            return ids[button] >= 0 && rp.GetButton(ids[button]);
+        }
+
+        private static bool KeyDown(ModFlyButton b)
+        {
+            switch (b)
+            {
+                case ModFlyButton.Use: return Input.GetMouseButton(0);
+                case ModFlyButton.Back: return Input.GetMouseButton(1);
+                case ModFlyButton.Change: return Input.GetKey(KeyCode.F);
+                case ModFlyButton.Catalog: return Input.GetKey(KeyCode.C);
+                default: return false;
+            }
+        }
+    }
+}
