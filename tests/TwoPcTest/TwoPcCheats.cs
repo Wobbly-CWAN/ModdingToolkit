@@ -96,7 +96,9 @@ namespace TwoPcTest
             {
                 case "cheats-off":
                 {
-                    yield return WaitFor(() => ModPermissions.Can(me, MoneyCap).State != ModPermissionState.Unknown, 10f);
+                    // The host's cheats off comes through the world settings (flushed every 0.2 s), after this step's message; until then the
+                    // commands section's Yes stands.
+                    yield return WaitFor(() => !ModCheats.On && ModPermissions.Can(me, MoneyCap).State == ModPermissionState.No, 10f);
                     var can = ModPermissions.Can(me, MoneyCap);
                     Check("client cheats-off: money is No", can.State == ModPermissionState.No && can.Reason.Contains("Cheats are off"), can.ToString());
                     int m0 = me.Money.Value;

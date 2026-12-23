@@ -123,6 +123,10 @@ namespace TwoPcTest
         private static void CheckRefused(string what, HostLineResult r, string text) =>
             Check(what, r.Ran != null && r.Ran.Result == ModCommandResult.Refused && (r.Ran.Reason ?? "").Contains(text), r.Detail);
 
+        // Her PC never answered: Failed, not Refused (plan-slice2 6.2 step 5; PlayerMoney.cs:249), so no refusal is logged for her.
+        private static void CheckFailed(string what, HostLineResult r, string text) =>
+            Check(what, r.Ran != null && r.Ran.Result == ModCommandResult.Failed && (r.Ran.Reason ?? "").Contains(text), r.Detail);
+
         private static void CheckRan(string what, HostLineResult r) => Check(what, r.Ran != null && r.Ran.Result == ModCommandResult.Ran, r.Detail);
 
         // ================================================================== client state, for the host's checks
@@ -338,7 +342,7 @@ namespace TwoPcTest
             yield return Seam("drop");
             r = new HostLineResult();
             yield return HostLine($"money {c} -1", r, 30f);
-            CheckRefused("gifts g: no answer is reported once", r, "No answer from " + c + "'s PC; the money may still change.");
+            CheckFailed("gifts g: no answer is reported once", r, "No answer from " + c + "'s PC; the money may still change.");
 
             // h: a forwarded line that waits past the first deadline
             KitProbe.MoneyPromptSeconds(20f);
@@ -439,6 +443,14 @@ namespace TwoPcTest
             var client = RemoteFirst;
             var me = Me;
             if (client == null) { Check("leaving: the client is still there", false); yield break; }
+            // The cheats section ends with cheats off (off-again); money aimed at another player needs cheats on (D105).
+            if (!ModCheats.On)
+            {
+                var on = new Said();
+                yield return TypeAndWait("cheats on", 8f, on);
+                if (on.Text.Contains("cheats confirm")) yield return TypeAndWait("cheats confirm", 8f, on);
+                Check("leaving: cheats are on again for the gift", ModCheats.On, on.Text);
+            }
             yield return Step("cmd-banner-arm");
             var s = ModNotify.Banner(this, client, "tpc banner");
             Check("leaving: Banner to the client is queued", s == ModSendResult.Queued, $"{s}");
@@ -498,6 +510,15 @@ namespace TwoPcTest
             if (said.Text.Contains("cheats confirm")) yield return TypeAndWait("cheats confirm", 8f, said);
             string c = client.Name;
             yield return Until(() => client.Money.HasValue, 30f);
+            // The laptop copy's player may have 0 money, and then a take of 20 is Unchanged. Seed it through the game alone: on the host,
+            // UpdateMoney on her controller changes the host's copy and sends RPC_CLIENT_UPDATE_MONEY to her PC
+            // (PlayerControllerEmployment.UpdateMoney, decompiled 1.0.0.3 :152-161); no toolkit call, so nothing is marked or reported.
+            if (client.Money.HasValue && client.Money.Value < 50)
+            {
+                RawMoney(client, 100 - client.Money.Value);
+                yield return Until(() => client.Money >= 50, 5f);
+            }
+            Check("old client: there is money to take", client.Money >= 50, $"{client.Money}");
 
             var r = new HostLineResult();
             yield return HostLine($"money {c} +1", r);
