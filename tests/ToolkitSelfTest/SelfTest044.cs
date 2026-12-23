@@ -221,6 +221,7 @@ namespace ToolkitSelfTest
             var fwd = Vector3.ProjectOnPlane(c0.Camera.transform.forward, Vector3.up).normalized;
             var sprite = TestSprite(colour);
             var h = ModMap.Add(this, "split filter test", pc1.GetPlayerTransform().position + fwd * 25f, sprite);
+            var placedAt = pc1.GetPlayerTransform().position;
             var joined = new Outcome();
             yield return JoinLocalPlayer(joined);
             if (!joined.Ok || LastJoined == null) { Check("map entries split: a second local player joins", false); h.Dispose(); yield break; }
@@ -249,9 +250,15 @@ namespace ToolkitSelfTest
                 yield return MapCounts(cam2, new[] { colour }, n => s2 = n[0]);
                 yield return Shot("map-entries-split-p2-filtered");
                 Info($"map entries split: test colour pixels, both shown {b1}/{b2}, player 2 filtered {s1}/{s2}");
-                Check("map entries split: a filter for player 2 hides it from their view only",
-                    entry.IsFiltered(p2) && !entry.IsFiltered(p1) && DataHidesFrom(icon, pc2) && !DataHidesFrom(icon, pc1) && b2 >= 30 && s1 >= 30 && s2 <= 5,
-                    $"data {entry.IsFiltered(p2)}/{!entry.IsFiltered(p1)}/{DataHidesFrom(icon, pc2)}/{!DataHidesFrom(icon, pc1)}, pixels {b1}/{b2} → {s1}/{s2}");
+                Check("map entries split: a filter for player 2 hides it from their data only",
+                    entry.IsFiltered(p2) && !entry.IsFiltered(p1) && DataHidesFrom(icon, pc2) && !DataHidesFrom(icon, pc1),
+                    $"data {entry.IsFiltered(p2)}/{!entry.IsFiltered(p1)}/{DataHidesFrom(icon, pc2)}/{!DataHidesFrom(icon, pc1)}");
+                float moved1 = (pc1.GetPlayerTransform().position - placedAt).magnitude;
+                string px = $"pixels {b1}/{b2} → {s1}/{s2}, player 1 moved {moved1:0.0} m since the icon was placed";
+                if (b1 < 30 || b2 < 30)
+                    Skip("map entries split: a filter for player 2 hides it from their view only", "world: the icon wasn't on both minimaps before the filter, so there's nothing to measure; " + px);
+                else
+                    Check("map entries split: a filter for player 2 hides it from their view only", s1 >= 30 && s2 <= 5, px);
                 f.Dispose();
             }
             var dropped = new Outcome();

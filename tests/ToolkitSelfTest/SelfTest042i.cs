@@ -401,7 +401,7 @@ namespace ToolkitSelfTest
                 yield return WaitFor(() => h.IsTargetedBy(p1), 3f);
                 CheckStill(pc, boxAt, "interact: the game's scan picks the box, and IsTargetedBy(player 1) is true", h.IsTargetedBy(p1) && NearbyIs(pc, box), $"nearby {NearbyName(pc)}");
                 yield return WaitFor(() => _lastPrompt == prompt, 1f);
-                Check("interact: the prompt shows the mod's text", _lastPrompt == prompt, $"prompt \"{_lastPrompt}\"");
+                CheckStill(pc, boxAt, "interact: the prompt shows the mod's text", _lastPrompt == prompt, $"prompt \"{_lastPrompt}\"");
                 prompt = null;
                 yield return WaitFor(() => _lastPrompt != "Press the selftest box", 1f);
                 Check("interact: a null Prompt shows the game's own text", !string.IsNullOrEmpty(_lastPrompt) && _lastPrompt != "Press the selftest box", $"prompt \"{_lastPrompt}\"");

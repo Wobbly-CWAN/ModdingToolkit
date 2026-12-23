@@ -138,6 +138,7 @@ namespace ModdingToolkit.Testing
             var signIn = new Outcome();
             yield return WaitForSignIn(signIn);
             if (!signIn.Ok) { Finish(); yield break; }
+            yield return WaitForSaveList(SaveListSeconds);
             yield return Section("main menu", MenuChecks(), WorldLimit, false);
             var world = new Outcome();
             yield return EnterWorld(SaveSlot.Value, world, BeforeWorld);
@@ -382,6 +383,26 @@ namespace ModdingToolkit.Testing
             yield return Wait(SettleSeconds);
             yield return SkipDialogs();
             result.Ok = true;
+        }
+
+        private const float SaveListSeconds = 300f;
+
+        /// <summary>
+        /// Steam: waits for the game's save list before the main-menu checks (Steam started after the game: the toolkit's
+        /// SteamWait loads the saves once it connects; until then the game's slot picker can't show). Logs "save list: ..."
+        /// every 30 s while waiting; a timeout is a FAIL and the run goes on, as before. No line when it's already known.
+        /// </summary>
+        protected IEnumerator WaitForSaveList(float limit)
+        {
+            if (GameReady.SaveListKnown()) yield break;
+            float t0 = Time.realtimeSinceStartup, lastNote = -100f;
+            while (!GameReady.SaveListKnown() && Time.realtimeSinceStartup - t0 < limit)
+            {
+                if (Time.realtimeSinceStartup - lastNote > 30f) { Info($"save list: waiting (Steam not connected yet?) ({Time.realtimeSinceStartup - t0:F0} s)"); lastNote = Time.realtimeSinceStartup; }
+                yield return Wait(0.5f);
+            }
+            if (GameReady.SaveListKnown()) Info($"save list: known after {Time.realtimeSinceStartup - t0:F0} s");
+            else Check("the save list loads before the main-menu checks", false, $"{limit:F0} s");
         }
 
         /// <summary>

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The Mods menu on a client says when the host has no ModdingToolkit.
+- **ModdingToolkit.Testing:** the self-test waits for the game's save list before the main-menu checks (Steam started after the game).
 
 ## 0.4.9 (2026-12-23)
 
