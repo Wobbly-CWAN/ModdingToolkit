@@ -231,6 +231,25 @@ namespace ModdingToolkit
             Invoke(e, e.WordsRun, call);
         }
 
+        /// <summary>
+        /// Takes the trailing options off the words: "confirm" and p1 to p4, each at most once, unquoted words only (so
+        /// money "p2" 500 names a player called p2). <paramref name="explicitIndex"/> is -1 without a player option.
+        /// </summary>
+        internal static void TakeOptions(List<Word> words, out bool confirmed, out int explicitIndex)
+        {
+            confirmed = false;
+            explicitIndex = -1;
+            for (int pass = 0; pass < 2 && words.Count > 0; pass++)
+            {
+                var last = words[words.Count - 1];
+                if (last.Quoted) break;
+                if (!confirmed && CommandLine.IsConfirm(last.Text)) confirmed = true;
+                else if (explicitIndex < 0 && CommandLine.IsPlayerOption(last.Text)) explicitIndex = last.Text[1] - '1';
+                else break;
+                words.RemoveAt(words.Count - 1);
+            }
+        }
+
         private static ModPlayer LocalPlayer(int index)
         {
             try
