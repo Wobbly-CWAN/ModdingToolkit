@@ -22,6 +22,7 @@ namespace ModdingToolkit
         /// taken, or a toolkit name. Add copies Name, Help, NeedsCheats, Audience, Runs, Cooldown and the capability; later changes
         /// to the object are ignored. The default capability is written back to command.Capability. The capability is declared.
         /// The host answers every capability, so a command that runs on a client works only when the host runs the mod too.
+        /// It runs only with a player in a world: elsewhere the gate refuses it ("No player." or "Not in a world.").
         /// </summary>
         public static bool Add(PluginBase mod, ModCommand command) => ConsoleFeature.Add(mod, command);
 
@@ -83,7 +84,7 @@ namespace ModdingToolkit
         /// <summary>Three numbers from <paramref name="start"/> on.</summary>
         public bool TryVector3(int start, out Vector3 value) => ConsoleFeature.TryVector3(Args, start, out value);
 
-        /// <summary>The line as typed, trimmed (on the host, the forwarded line).</summary>
+        /// <summary>The line as typed, trimmed (on the host, the forwarded line). For a command added with Add(mod, name, help, run), rebuilt from the console library's arguments.</summary>
         public string Line { get; internal set; }
         /// <summary>The words after the name, with quoted groups whole, without the trailing p1-p4 and "confirm".</summary>
         public IReadOnlyList<string> Words { get; internal set; } = new string[0];

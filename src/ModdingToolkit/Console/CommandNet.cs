@@ -98,7 +98,7 @@ namespace ModdingToolkit
         {
             if (actor == null) { ConsoleFeature.Say(sink, "No player in the world yet.", true); return; }
             if (line.Length > MaxLine) { ConsoleFeature.Say(sink, "That line is too long to send to the host (300 characters at most).", true); return; }
-            if (Pending.Count >= MaxPending) { ConsoleFeature.Say(sink, "Too many commands are waiting for the host.", true); return; }
+            if (Unanswered >= MaxPending) { ConsoleFeature.Say(sink, "Too many commands are waiting for the host.", true); return; }
             if (channel == null) { ConsoleFeature.Say(sink, "The line couldn't be sent to the host (NoChannel).", true); return; }
             uint id = ++nextId;
             var words = new List<Word>();

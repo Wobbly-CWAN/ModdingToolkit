@@ -368,9 +368,12 @@ namespace ModdingToolkit
             Log("reported by " + peer.Name + "'s PC (not checked): " + actor.Name + ": \"" + line + "\" -> " + result);
             var words = new List<Word>();
             if (!CommandLine.Split(line, words, out _) || words.Count == 0) return;
-            var rest = new string[words.Count - 1];
-            for (int i = 0; i < rest.Length; i++) rest[i] = words[i + 1].Text;
-            ConsoleFeature.FireRan(actor, peer, words[0].Text, rest, null, ModCommandResult.Ran, result, false, true);
+            var name = words[0].Text;
+            words.RemoveAt(0);
+            ConsoleFeature.TakeOptions(words, out _, out _);
+            var rest = new string[words.Count];
+            for (int i = 0; i < rest.Length; i++) rest[i] = words[i].Text;
+            ConsoleFeature.FireRan(actor, peer, name, rest, null, ModCommandResult.Ran, result, false, true);
         }
     }
 }

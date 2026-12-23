@@ -198,7 +198,7 @@ namespace ModdingToolkit
             if (c.NeedsCheats && !CheatsOn) return No(CheatsOffReason);
             var row = GrantsNet.Inbox.Row(player.NetworkId);
             if (row == null) return Unknown(WaitingForHost);
-            return row.TryGetValue(c.Name, out var answer) ? answer : No("No such capability: " + capability + ".");
+            return row.TryGetValue(c.Name, out var answer) ? answer : No(HostLacksMod);
         }
 
         /// <summary>The host's answer. On the authority, main thread.</summary>
@@ -240,6 +240,7 @@ namespace ModdingToolkit
         }
 
         internal const string HostOnlyReason = "Only the host's player 1 can do that.";
+        internal const string HostLacksMod = "The host doesn't have the mod that adds this command.";
 
         internal const string CheatsOffReason = "Cheats are off in this world. The host turns them on with cheats on.";
 

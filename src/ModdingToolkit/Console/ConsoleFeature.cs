@@ -382,7 +382,13 @@ namespace ModdingToolkit
             var player = LocalPlayer(playerIndex);
             if (player == null && explicitPlayer) { PrintError("There is no local player p" + (playerIndex + 1)); return; }
 
-            var call = new ConsoleCall(e.Name, args, player) { Words = raw ?? new string[0] };
+            var words = raw ?? new string[0];
+            if (explicitPlayer && words.Length > 0 && PlayerArg.IsMatch(words[words.Length - 1]?.Trim() ?? ""))
+            {
+                words = new string[words.Length - 1];
+                Array.Copy(raw, words, words.Length);
+            }
+            var call = new ConsoleCall(e.Name, args, player) { Words = words };
             call.Line = e.Name + (call.Words.Count > 0 ? " " + string.Join(" ", call.Words) : "");
             bool threw = false;
             Callbacks.Guard(e.Owner, "console command '" + e.Name + "'", () =>

@@ -36,6 +36,7 @@ namespace ModdingToolkit
         {
             toolkit = plugin;
             channel = NetFeature.Channel(plugin, ChannelName);
+            channel.MaxMessageSize = 1000;
             channel.On(TypeApply, OnApply);
             channel.On(TypeResult, OnResult);
             NetFeature.PeerLeft += OnPeerLeft;
@@ -62,6 +63,7 @@ namespace ModdingToolkit
         private static readonly Dictionary<uint, Sent> Pending = new Dictionary<uint, Sent>();
         private static readonly Dictionary<uint, float> UnknownLogged = new Dictionary<uint, float>();   // by ConnectionId
         private static readonly HashSet<uint> WrongSender = new HashSet<uint>();
+        private static readonly HashSet<uint> BadFrame = new HashSet<uint>();
         private static uint nextId;
 
         internal static int PendingCount => Pending.Count;
@@ -86,9 +88,9 @@ namespace ModdingToolkit
                 w.Write(set);
                 w.Write(amount);
                 w.Write((ushort)prompt);
-                w.Write(actorName ?? "");
+                w.Write(CutBytes(actorName ?? "", 120));
                 w.Write(mod.Info.Metadata.GUID);
-                w.Write(mod.Info.Metadata.Name ?? "");
+                w.Write(CutBytes(mod.Info.Metadata.Name ?? "", 120));
             });
             if (result == ModSendResult.Queued) return;
             Pending.Remove(id);
@@ -116,7 +118,11 @@ namespace ModdingToolkit
                 has = r.ReadBoolean(); v = r.ReadInt32(); if (has) after = v;
                 detail = r.ReadString();
             }
-            catch (Exception e) { Warn("an answer from " + msg.From.Name + " couldn't be read: " + e.Message); return; }
+            catch (Exception e)
+            {
+                if (BadFrame.Add(msg.From.ConnectionId)) Warn("an answer from " + msg.From.Name + " couldn't be read (logged once a session): " + e.Message);
+                return;
+            }
             uint from = msg.From.ConnectionId;
             if (!Pending.TryGetValue(id, out var s))
             {
@@ -133,9 +139,18 @@ namespace ModdingToolkit
                 if (WrongSender.Add(from)) Warn(msg.From.Name + " answered for another player's money; ignored (logged once a session)");
                 return;
             }
-            Pending.Remove(id);
+            // The sender's bytes: only known values, and one short line of detail.
+            var st = (ModMoneyStatus)status;
             var what = (ModMoneyOutcome)outcome;
-            Complete(s, (ModMoneyStatus)status, what, before, after, ReasonFor(s, what, detail));
+            if (!Enum.IsDefined(typeof(ModMoneyStatus), st) || !Enum.IsDefined(typeof(ModMoneyOutcome), what) || what == ModMoneyOutcome.NoToolkit)
+            {
+                st = ModMoneyStatus.Failed;
+                what = ModMoneyOutcome.Failed;
+                detail = "";
+            }
+            detail = CutBytes((detail ?? "").Replace('\r', ' ').Replace('\n', ' '), DetailBytes);
+            Pending.Remove(id);
+            Complete(s, st, what, before, after, ReasonFor(s, what, detail));
         }
 
         private static string ReasonFor(Sent s, ModMoneyOutcome outcome, string detail)
@@ -147,7 +162,7 @@ namespace ModdingToolkit
                 case ModMoneyOutcome.Refused: return s.Name + " said no to the gift.";
                 case ModMoneyOutcome.TimedOut: return s.Name + " didn't answer within " + s.PromptSeconds.ToString(CultureInfo.InvariantCulture) + " s, so nothing changed.";
                 case ModMoneyOutcome.GiftPending: return s.Name + " already has a gift waiting.";
-                case ModMoneyOutcome.RecentlyRefused: return s.Name + " just turned a gift down; try again in a moment";
+                case ModMoneyOutcome.RecentlyRefused: return s.Name + " just turned a gift down; try again in a moment.";
                 case ModMoneyOutcome.TargetLeft: return s.Name + " left before answering.";
                 default:
                     return string.IsNullOrEmpty(detail) ? "That didn't work on " + s.Name + "'s PC (see their log)." : s.Name + "'s PC: " + detail;
@@ -158,6 +173,7 @@ namespace ModdingToolkit
         {
             UnknownLogged.Remove(peer.ConnectionId);
             WrongSender.Remove(peer.ConnectionId);
+            BadFrame.Remove(peer.ConnectionId);
             foreach (var kv in new List<KeyValuePair<uint, Sent>>(Pending))
                 if (kv.Value.ConnectionId == peer.ConnectionId && Pending.Remove(kv.Key))
                     Complete(kv.Value, ModMoneyStatus.Failed, ModMoneyOutcome.TargetLeft, null, null, kv.Value.Name + " left before answering.");
@@ -214,6 +230,7 @@ namespace ModdingToolkit
             FailAll();
             UnknownLogged.Clear();
             WrongSender.Clear();
+            BadFrame.Clear();
             notHostLogged = false;
             session++;   // the closed prompts answer nothing
             var open = new List<Gift>(GiftPrompts.Values);
@@ -336,7 +353,7 @@ namespace ModdingToolkit
 
         private static void Reply(Gift g, ModMoneyStatus status, ModMoneyOutcome outcome, int? before, int? after, string detail)
         {
-            detail = Cut(detail ?? "", DetailBytes);
+            detail = CutBytes(detail ?? "", DetailBytes);
             g.Message.Reply(TypeResult, w =>
             {
                 w.Write(g.Id);
@@ -350,8 +367,9 @@ namespace ModdingToolkit
             });
         }
 
-        private static string Cut(string s, int bytes)
+        private static string CutBytes(string s, int bytes)
         {
+            s = s ?? "";
             int n = Math.Min(s.Length, bytes);
             while (n > 0 && (Encoding.UTF8.GetByteCount(s.Substring(0, n)) > bytes || char.IsHighSurrogate(s[n - 1]))) n--;
             return s.Substring(0, n);
