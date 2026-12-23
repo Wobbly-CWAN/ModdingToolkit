@@ -78,9 +78,7 @@ namespace ModdingToolkit
 
             var s = c.Session = new FlySession { Controller = pc, Input = input, Camera = camera, Character = character };
             s.Sweep = (Vector3 from, Vector3 direction, float distance, out float hit, out Vector3 normal) => Sweep(camera, from, direction, distance, out hit, out normal);
-            var t = camera.transform;
-            var angles = t.eulerAngles;
-            c.Motion.Start(t.position, angles.x, angles.y);
+            c.Motion.StartBehind(character.GetPlayerPosition(), camera.transform.eulerAngles.y, s.Sweep);
             var key = GameTypes.Key(s.Handle);
 
             // Each step is recorded before it's done, so a throw in it is undone too.

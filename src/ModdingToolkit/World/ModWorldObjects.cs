@@ -196,20 +196,25 @@ namespace ModdingToolkit
         /// fixed objects may touch it. <paramref name="done"/> is called exactly once, possibly before PutDown returns:
         /// <see cref="ModRespawnResult.Done"/>; <see cref="ModRespawnResult.Blocked"/> (a player or vehicle is in the way, or
         /// the place is outside its home area); or <see cref="ModRespawnResult.Failed"/> (anything else). Unless it's Done, the
-        /// object stays held.
+        /// object stays held. <paramref name="mayStepAside"/> says which players on this machine may be moved out of the way
+        /// (one whose character stands idle, say): up to 4 m, on the same floor, in the same room. Null: nobody.
         /// </summary>
-        public void PutDown(Vector3 position, Quaternion rotation, Action<ModRespawnResult> done)
+        public void PutDown(Vector3 position, Quaternion rotation, Action<ModRespawnResult> done, Func<ModPlayer, bool> mayStepAside = null)
         {
-            var result = WorldObjectsFeature.Safe("ModWorldObject.PutDown", () => WorldObjectsFeature.PutDown(this, position, rotation), ModRespawnResult.Failed);
+            var result = WorldObjectsFeature.Safe("ModWorldObject.PutDown", () => WorldObjectsFeature.PutDown(this, position, rotation, mayStepAside), ModRespawnResult.Failed);
             WorldObjectsFeature.Tell(done, result);
         }
+
+        /// <summary>The player who was in the way when <see cref="PutDown"/> last answered Blocked; null when it wasn't a player.</summary>
+        public ModPlayer BlockedBy => H.BlockedBy;
 
         /// <summary>
         /// Puts a held object back where <see cref="Hold"/> found it, loose or fixed as it was. While a player or vehicle is
         /// there it waits without colliders, still held, and settles once the place is clear.
+        /// <paramref name="mayStepAside"/> is as in <see cref="PutDown"/>, and asked in this call only.
         /// </summary>
-        public void CancelHold() =>
-            WorldObjectsFeature.Safe("ModWorldObject.CancelHold", () => { WorldObjectsFeature.CancelHold(this); return true; }, false);
+        public void CancelHold(Func<ModPlayer, bool> mayStepAside = null) =>
+            WorldObjectsFeature.Safe("ModWorldObject.CancelHold", () => { WorldObjectsFeature.CancelHold(this, mayStepAside); return true; }, false);
 
         /// <summary>Removes it until its area loads again. False in the frame it appeared, or when this machine doesn't own the world.</summary>
         public bool Delete() => WorldObjectsFeature.Safe("ModWorldObject.Delete", () => WorldObjectsFeature.Delete(this), false);

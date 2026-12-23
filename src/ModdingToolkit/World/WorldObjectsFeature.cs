@@ -18,7 +18,7 @@ namespace ModdingToolkit
     /// over when the game replaces them (OnReplacement, on a first grab). A WorldDynamicObject's place is always read from
     /// gameObject.transform: its own field of that name is null until it has started.
     /// </summary>
-    internal static class WorldObjectsFeature
+    internal static partial class WorldObjectsFeature
     {
         private const string Log = "[world objects] ";
         private const float RespawnWait = 20f;
@@ -38,6 +38,7 @@ namespace ModdingToolkit
             // Held (Hold to PutDown or CancelHold): where it was, and the colliders switched off for it. Cancelling: the cancel
             // waits for its old place to be clear.
             internal bool Held, Cancelling;
+            internal ModPlayer BlockedBy;   // who stood in the way at the last refusal
             internal Vector3 HeldFrom;
             internal Quaternion HeldFromRotation;
             internal List<Collider> HeldColliders;
@@ -481,9 +482,10 @@ namespace ModdingToolkit
             return true;
         }
 
-        internal static ModRespawnResult PutDown(ModWorldObject o, Vector3 position, Quaternion rotation)
+        internal static ModRespawnResult PutDown(ModWorldObject o, Vector3 position, Quaternion rotation, Func<ModPlayer, bool> mayStepAside)
         {
             var h = o.H;
+            h.BlockedBy = null;
             if (!h.Held || h.Cancelling || !CanChange(o, out var d, out var body)) return ModRespawnResult.Failed;
             if (!InHomeArea(o, position)) return ModRespawnResult.Blocked;
             var t = h.Wdo.gameObject.transform;
@@ -495,7 +497,12 @@ namespace ModdingToolkit
             {
                 Place(t, body, position, rotation);
                 SetColliders(h, true);
-                if (!MakeRoom(h.Wdo, ignoreFixed: true)) return ModRespawnResult.Blocked;
+                var moved = StepAside(h.Wdo, mayStepAside);
+                if (!MakeRoom(h.Wdo, ignoreFixed: true))
+                {
+                    StepBack(moved);
+                    return ModRespawnResult.Blocked;
+                }
                 // Carried back from another square it still belongs to that one's scene, and would go when that unloads.
                 var home = SceneManager.GetSceneByName(h.Origin.Scene);
                 if (home.isLoaded && t.parent == null && !h.Wdo.IsOrignalObject() && h.Wdo.gameObject.scene.name != h.Origin.Scene)
@@ -519,7 +526,7 @@ namespace ModdingToolkit
             }
         }
 
-        internal static void CancelHold(ModWorldObject o)
+        internal static void CancelHold(ModWorldObject o, Func<ModPlayer, bool> mayStepAside = null)
         {
             var h = o.H;
             if (!h.Held) return;
@@ -530,6 +537,7 @@ namespace ModdingToolkit
             }
             Place(h.Wdo.gameObject.transform, body, h.HeldFrom, h.HeldFromRotation);
             SetColliders(h, true);
+            StepAside(h.Wdo, mayStepAside);
             // Someone may stand there now: switching the colliders on would fling them. Wait without them (the pump retries).
             if (!MakeRoom(h.Wdo, ignoreFixed: true, quiet: h.Cancelling))
             {
@@ -679,6 +687,8 @@ namespace ModdingToolkit
         private static bool Blocked(WorldDynamicObject w, Collider by, bool quiet)
         {
             var body = by.attachedRigidbody;
+            var character = by.GetComponentInParent<PlayerCharacter>();
+            if (character != null && Live.TryGetValue(w.GetInstanceID(), out var h)) h.BlockedBy = Players.For(character.GetPlayerController());
             if (!quiet) ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}{w.name} can't come back: {(body != null ? body.name : by.name)} is in the way "
                 + $"(it spans {by.bounds.min.ToString("F2")} to {by.bounds.max.ToString("F2")}; the piece's place is {w.gameObject.transform.position.ToString("F2")})");
             return false;

@@ -33,6 +33,31 @@ namespace ModdingToolkit
             AtRange = false;
         }
 
+        internal const float StartBack = 3.5f, StartUp = 1.5f, StartPitch = 15f, StartNear = 2f;
+
+        /// <summary>
+        /// A start behind the character and above their head, looking slightly down past it along <paramref name="yaw"/>. With
+        /// a wall close behind them, from the side with the least turn that has room; else from where there's most.
+        /// </summary>
+        internal void StartBehind(Vector3 hips, float yaw, FlySweep sweep)
+        {
+            var over = Reach(hips, new Vector3(0f, 1f, 0f), StartUp, sweep);
+            float best = -1f;
+            foreach (float turn in new[] { 0f, 30f, -30f, 60f, -60f, 90f, -90f, 135f, -135f, 180f })
+            {
+                double y = (yaw + turn) * Math.PI / 180.0;
+                var at = Reach(over, new Vector3((float)-Math.Sin(y), 0f, (float)-Math.Cos(y)), StartBack, sweep);
+                float far = (at - over).magnitude;
+                if (far <= best + 0.01f) continue;
+                best = far;
+                Start(at, StartPitch, yaw + turn);
+                if (far >= StartNear) return;
+            }
+        }
+
+        private static Vector3 Reach(Vector3 from, Vector3 way, float length, FlySweep sweep) =>
+            from + way * (sweep != null && sweep(from, way, length + Skin, out float hit, out _) ? Clamp(hit - Skin, 0f, length) : length);
+
         internal Vector3 Forward
         {
             get
