@@ -20,6 +20,7 @@ Additions, and two changes noted below.
 - **Changed:** lines sent through `DebugLogConsole.ExecuteCommand` to the toolkit's own commands use the toolkit's parser and forwarding.
 - **Note:** HostTools owns the forms of commands aimed at other players.
 - A player's own money change on an online client reaches the host's save a second later.
+- **Fixed (Game Pass):** the save redirect now runs before the rest of the toolkit's startup. If another startup step failed after a game update, the game could run modded on the Xbox cloud saves.
 
 ## 0.4.9 (2026-12-23)
 

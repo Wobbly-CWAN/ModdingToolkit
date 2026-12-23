@@ -49,6 +49,11 @@ namespace ToolkitSelfTest
             string root = Path.GetFullPath(SaveGameManager.Instance.GetFullSavePath());
             _gpBase = Path.GetFullPath(Application.persistentDataPath + "/CWAN/" + (GameInfo.InstanceId ?? "GamePass") + "/Save/");
             Check("saves: the save folder is the copy's own", root.StartsWith(_gpBase, StringComparison.OrdinalIgnoreCase), root);
+            var rest = ModdingToolkit.Testing.KitProbe.SaveGateProbe(applyThrows: false);
+            Check("saves: a throwing startup step leaves the redirect in place", rest.threw && !rest.told && !rest.quit
+                && Path.GetFullPath(SaveGameManager.Instance.GetFullSavePath()) == root, rest.ToString());
+            var apply = ModdingToolkit.Testing.KitProbe.SaveGateProbe(applyThrows: true);
+            Check("saves: a throwing redirect takes the quit path (stubbed)", !apply.threw && apply.told && apply.quit && !apply.ran, apply.ToString());
             if (!StGame.GamePass)
             {
                 foreach (var what in new[] { "GetUserPath is /DEVELOPER/", "the unmodded display settings were copied", "the one-time note was handled",

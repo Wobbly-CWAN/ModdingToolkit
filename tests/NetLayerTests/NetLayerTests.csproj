@@ -21,6 +21,8 @@
     <Compile Include="../../src/ModdingToolkit/Net/DirectIpArgs.cs" Link="Engine/DirectIpArgs.cs" />
     <!-- The console's own line parser (CommandLineTests.cs). -->
     <Compile Include="../../src/ModdingToolkit/Console/CommandLine.cs" Link="Engine/CommandLine.cs" />
+    <!-- The save redirect's place in Awake (SaveGateTests.cs). -->
+    <Compile Include="../../src/ModdingToolkit/SaveGate.cs" Link="Engine/SaveGate.cs" />
   </ItemGroup>
 
   <ItemGroup>

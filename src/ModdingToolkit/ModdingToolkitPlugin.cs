@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using BepInEx;
 using BepInEx.Configuration;
 using HarmonyLib;
@@ -35,8 +36,47 @@ namespace ModdingToolkit
 
         internal static void NotifyRegistered(ToolkitMod mod) { /* list is read when the banner prints */ }
 
-        private void Awake()
+        // Thin on purpose: .NET compiles a whole method before running it, so a game type missing after an update would skip
+        // everything in the method that names it. The save redirect must not share a method with anything like that.
+        private void Awake() => SaveGate.Run(ApplySaves, () => SaveIsolation.FailReason, TellSavesUnsafe, Quit, Kill, StartRest);
+
+        // First, before the game can load a save: give a CWAN copy (on Game Pass, every install) its own save folder.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private bool ApplySaves()
         {
+#if SAVEGATE_FAULT_APPLY
+            throw new InvalidOperationException("SaveGate fault build: apply");
+#else
+            return SaveIsolation.Apply(Logger);
+#endif
+        }
+
+        // Stop the game rather than let a modded game write into the Steam-synced or Xbox cloud saves.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void TellSavesUnsafe(string reason)
+        {
+            if (LocalSaves.Required)
+            {
+                Logger.LogFatal("Game Pass: modded saves could not be kept apart from the Xbox cloud saves. Quitting before the game loads any save. " + reason);
+                LocalSaves.Tell("Your mods can't keep their worlds apart from your Xbox cloud worlds on this version of Wobbly Life, so the game will close now. Your Xbox worlds haven't been touched.\n\n"
+                    + "This usually happens after a game update. Update your mods, or remove them (in CWAN: Unmod) to play without mods.\n\n"
+                    + "Details: " + reason + " (full log: BepInEx\\LogOutput.log)");
+            }
+            else Logger.LogFatal("This is a CWAN modded copy, but its saves could not be kept separate. Quitting before the game loads any save. " + reason);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Quit() => Application.Quit();
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Kill() => System.Diagnostics.Process.GetCurrentProcess().Kill();
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void StartRest()
+        {
+#if SAVEGATE_FAULT_REGISTER
+            throw new InvalidOperationException("SaveGate fault build: register");
+#else
             Injected.Register();   // Game Pass: the toolkit's own components, before any is added; nothing on Steam
             NetFeature.MarkMainThread();
             try
@@ -46,22 +86,6 @@ namespace ModdingToolkit
             }
             catch (Exception e) { Logger.LogError("Could not bind the ShowModdedLabel setting: " + e); }
 
-            // First, before the game can load a save: give a CWAN copy its own save folder.
-            // If this folder is a copy and the redirect fails, stop the game rather than let a
-            // modded game write into the Steam-synced saves.
-            if (!SaveIsolation.Apply(Logger))
-            {
-                if (LocalSaves.Required)
-                {
-                    Logger.LogFatal("Game Pass: modded saves could not be kept apart from the Xbox cloud saves. Quitting before the game loads any save.");
-                    LocalSaves.Tell("Your mods can't keep their worlds apart from your Xbox cloud worlds on this version of Wobbly Life, so the game will close now. Your Xbox worlds haven't been touched.\n\n"
-                        + "This usually happens after a game update. Update your mods, or remove them (in CWAN: Unmod) to play without mods.\n\n"
-                        + "Details: " + SaveIsolation.FailReason + " (full log: BepInEx\\LogOutput.log)");
-                }
-                else Logger.LogFatal("This is a CWAN modded copy, but its saves could not be kept separate. Quitting before the game loads any save.");
-                Application.Quit();
-                return;
-            }
             SteamWait.Enable();
 
             // Every BepInEx plugin is a component on one manager GameObject. Wobbly Life
@@ -87,6 +111,7 @@ namespace ModdingToolkit
                 Application.quitting += GameDelegate.Of<GameAction>((Action)(() => quitting = true));
             }
             catch (Exception e) { Logger.LogError("Could not hook sceneLoaded: " + e); }
+#endif
         }
 
         private void Start()
