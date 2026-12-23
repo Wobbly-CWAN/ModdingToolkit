@@ -23,6 +23,10 @@
     <Compile Include="../../src/ModdingToolkit/Console/CommandLine.cs" Link="Engine/CommandLine.cs" />
     <!-- The save redirect's place in Awake (SaveGateTests.cs). -->
     <Compile Include="../../src/ModdingToolkit/SaveGate.cs" Link="Engine/SaveGate.cs" />
+    <!-- The camera fix's rule, the claim registry and the push meter's math (PipelineTests.cs). -->
+    <Compile Include="../../src/ModdingToolkit/Fixes/CameraStanding.cs" Link="Engine/CameraStanding.cs" />
+    <Compile Include="../../src/ModdingToolkit/Physics/ClaimBook.cs" Link="Engine/ClaimBook.cs" />
+    <Compile Include="../../src/ModdingToolkit/Physics/MotionMath.cs" Link="Engine/MotionMath.cs" />
   </ItemGroup>
 
   <ItemGroup>
