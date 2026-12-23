@@ -5,6 +5,7 @@
 Additions only.
 
 - **`ModWorldStore`:** a safe text file per world, in the save slot's `Mods/` folder. Writes go through a temp file that's read back and checked, failed writes are retried, the last backups are kept, and a damaged or missing file is recovered from the newest good one. The mod judges its own text (`ModWorldStoreVerdict`); `State` says what happened. The file name starts with the mod's GUID, and `Save` works in a `ModWorld.Unloading` handler.
+- **`ModWorldStore.SaveLines`:** saves a big text given as pieces (one string per record, say) without a hitch: the file is written and read back on another thread. The mod's check isn't called on it. `Save` is unchanged.
 - **`ModWorldObjects`:** the world's own loose objects. A mod names prefabs with `Track`; each object then has an origin (where its scene's file puts it) that's the same after every reload. `Fix`, `Loosen`, `Delete`, `Respawn`, and `Near` for what a player is facing. Works on the machine that owns the world.
 - **`ModFlyCamera`:** a camera a local player flies around their character (pad or keyboard and mouse, each split-screen player their own), with `Aim`, `Pressed`, `Tapped`, `HeldFor` and `Wheeled` for ten buttons, and a range. The character stays put; everything is put back when it ends.
 - **`ModHints`:** a line of button hints at the bottom of one player's view, with the game's own pictures of the pad's buttons, or of the mouse and keys, and a dot in the middle.
