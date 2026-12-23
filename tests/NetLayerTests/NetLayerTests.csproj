@@ -27,6 +27,8 @@
     <Compile Include="../../src/ModdingToolkit/Fixes/CameraStanding.cs" Link="Engine/CameraStanding.cs" />
     <Compile Include="../../src/ModdingToolkit/Physics/ClaimBook.cs" Link="Engine/ClaimBook.cs" />
     <Compile Include="../../src/ModdingToolkit/Physics/MotionMath.cs" Link="Engine/MotionMath.cs" />
+    <!-- Where a menu window's page goes to show a row (KitScrollMathTests.cs). -->
+    <Compile Include="../../src/ModdingToolkit/UI/Kit/KitScrollMath.cs" Link="Engine/KitScrollMath.cs" />
   </ItemGroup>
 
   <ItemGroup>
