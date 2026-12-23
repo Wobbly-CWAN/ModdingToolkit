@@ -65,6 +65,7 @@ namespace ModdingToolkit
             internal int Load;
             internal bool Over;
             internal bool Fresh;   // Spawn: a new piece, not a scene file's
+            internal Action<GameObject> Prepare;   // Spawn's own, run in the callback before the piece is taken over
         }
         private struct Answer { internal Action<ModRespawnResult, ModWorldObject> Done; internal int Frame; internal ModRespawnResult Result; internal ModWorldObject Object; }
         private struct Candidate { internal Handle H; internal float Score; }
@@ -689,12 +690,20 @@ namespace ModdingToolkit
             });
         }
 
-        internal static void Spawn(string prefabId, Vector3 position, Quaternion rotation, Action<ModRespawnResult, ModWorldObject> done)
+        internal static bool IsKnown(string prefabId)
+        {
+            if (!Guid.TryParse(prefabId, out var id) || !HawkNetworkManager.InstanceExists) return false;
+            var manager = HawkNetworkManager.DefaultInstance;
+            return manager != null && manager.GetNetworkAssetReference(GameGuids.ToGame(id)) != null;   // what the game's spawn asks
+        }
+
+        internal static void Spawn(string prefabId, Vector3 position, Quaternion rotation, Action<ModRespawnResult, ModWorldObject> done,
+            Action<GameObject> prepare = null)
         {
             var id = Normalize(prefabId);
             if (!Active || !Net.IsAuthority || id.Length != 32 || AreaAt(position) == null) { ReportFailedLater(done); return; }
             var origin = new ModWorldOrigin { Scene = "", PrefabId = id, Position = position, Rotation = rotation };
-            Request(new Respawning { Origin = origin, Done = done, Fresh = true, Deadline = Time.realtimeSinceStartup + RespawnWait });
+            Request(new Respawning { Origin = origin, Done = done, Prepare = prepare, Fresh = true, Deadline = Time.realtimeSinceStartup + RespawnWait });
         }
 
         private static void Request(Respawning s)
@@ -737,6 +746,21 @@ namespace ModdingToolkit
                 {
                     var d = w.GetComponent<DynamicObject>();
                     var body = d == null ? null : d.GetRigidbody();
+                    if (body != null && s.Prepare != null)
+                    {
+                        try
+                        {
+                            s.Prepare(w.gameObject);
+                            // It may have changed or removed components.
+                            d = w == null ? null : w.GetComponent<DynamicObject>();
+                            body = d == null ? null : d.GetRigidbody();
+                        }
+                        catch (Exception e)
+                        {
+                            Error($"the prepare of a spawn of {s.Origin.PrefabId} by {WorldEvents.Owner(s.Prepare)} failed: {e}");
+                            body = null;
+                        }
+                    }
                     if (body == null)
                     {
                         if (nb.networkObject != null) nb.networkObject.Destroy();

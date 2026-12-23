@@ -123,6 +123,24 @@ namespace ModdingToolkit
             WorldObjectsFeature.Spawn(prefabId, position, rotation, done);
 
         /// <summary>
+        /// As <see cref="Spawn(string,Vector3,Quaternion,Action{ModRespawnResult,ModWorldObject})"/>, but
+        /// <paramref name="prepare"/> is called with the object in the frame it's made, before its components' <c>Start</c>
+        /// and before the toolkit takes it over, so it can change or remove components first. If it throws, the object is
+        /// destroyed and <paramref name="done"/> gets <see cref="ModRespawnResult.Failed"/>. It isn't called for an object
+        /// that arrives late or is thrown away. Null does nothing.
+        /// </summary>
+        public static void Spawn(string prefabId, Vector3 position, Quaternion rotation, Action<GameObject> prepare,
+            Action<ModRespawnResult, ModWorldObject> done) =>
+            WorldObjectsFeature.Spawn(prefabId, position, rotation, done, prepare);
+
+        /// <summary>
+        /// Whether this game version has a prefab of this id to spawn (32 hex digits, dashes allowed). False for anything else,
+        /// and before the game's network has started.
+        /// </summary>
+        public static bool IsKnown(string prefabId) =>
+            WorldObjectsFeature.Safe("ModWorldObjects.IsKnown", () => WorldObjectsFeature.IsKnown(prefabId), false);
+
+        /// <summary>
         /// A mod's own solid object joins the world objects: a root with its colliders and no Rigidbody, which moves to the
         /// island's own scene and stays there, whatever square it's put in. <paramref name="id"/> is its
         /// <see cref="ModWorldOrigin.PrefabId"/>, as given. <paramref name="localBox"/> is its
