@@ -80,6 +80,9 @@ namespace ModdingToolkit
         /// <summary>Oldest first.</summary>
         internal IEnumerable<Entry> Entries => entries.Values.OrderBy(e => e.Open[0].Seq);
 
+        /// <summary>Unordered and allocation-free, for the per-step check; don't change the book while iterating.</summary>
+        internal Dictionary<int, Entry>.ValueCollection Values => entries.Values;
+
         private void CloseAll(Entry e)
         {
             foreach (var c in e.Open) { c.Open = false; Count--; }

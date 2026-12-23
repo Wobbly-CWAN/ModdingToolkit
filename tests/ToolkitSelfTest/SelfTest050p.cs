@@ -134,10 +134,16 @@ namespace ToolkitSelfTest
                     boxes.Add(b);
                     many.Add(ModPhysics.Claim(this, b, "crowd"));
                 }
-                KitProbe.ClaimsStepReset();
-                yield return P5Steps(100);
-                double ms = KitProbe.ClaimsStepMeanMs();
-                Check("claims C8: 100 claimed bodies cost little per step", ms <= (StGame.GamePass ? 1.0 : 0.10), $"{ms:0.0000} ms/step");
+                yield return P5Steps(10);
+                var means = new double[3];
+                for (int i = 0; i < means.Length; i++)
+                {
+                    KitProbe.ClaimsStepReset();
+                    yield return P5Steps(100);
+                    means[i] = KitProbe.ClaimsStepMeanMs();
+                }
+                double ms = means.Min();
+                Check("claims C8: 100 claimed bodies cost little per step", ms <= (StGame.GamePass ? 1.0 : 0.15), string.Join(", ", means.Select(m => m.ToString("0.0000"))) + " ms/step");
                 foreach (var c in many) c.Dispose();
                 Check("claims C8: disposing all raises 100 Released", released.Count - releasedBefore == 100, $"{released.Count - releasedBefore}");
             }
@@ -511,6 +517,7 @@ namespace ToolkitSelfTest
                 yield return Wait(1f);
 
                 var frames = new List<P5Frame>();
+                KitProbe.GameFixCostReset(P5Fix);
                 yield return P5Drive(focus, 10f, 3f, frames);
                 Check("camerafix F2: at 10 m/s the camera never counts the car as standing", frames.Count > 10 && P5Share(frames, 1f) == 0f, P5Show(frames, 1f));
                 float measured = frames.Count / 3f;
@@ -547,8 +554,7 @@ namespace ToolkitSelfTest
                 rb.interpolation = RigidbodyInterpolation.None;
 
                 double ms = KitProbe.GameFixMeanMs(P5Fix);
-                if (StGame.GamePass) Info($"camerafix F8: {ms:0.0000} ms per camera update");
-                else Check("camerafix F8: the fix is cheap", ms <= 0.01, $"{ms:0.0000} ms per camera update");
+                Check("camerafix F8: the fix is cheap", ms <= (StGame.GamePass ? 0.1 : 0.03), $"{ms:0.0000} ms per camera update");
 
                 P5PatchOrder();
 

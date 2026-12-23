@@ -44,6 +44,9 @@ namespace ModdingToolkit.Testing
         /// <summary>Back on after a test's self-off.</summary>
         public static void GameFixResetForTest(string id) { if (GameFixes.Find(id) != null) VehicleCameraFix.ResetForTest(); }
 
+        /// <summary>Starts a new mean for <see cref="GameFixMeanMs"/>.</summary>
+        public static void GameFixCostReset(string id) { if (GameFixes.Find(id) != null) VehicleCameraFix.ResetCost(); }
+
         /// <summary>Mean cost per camera update, ms.</summary>
         public static double GameFixMeanMs(string id) => GameFixes.Find(id) == null ? 0 : VehicleCameraFix.MeanMs;
 

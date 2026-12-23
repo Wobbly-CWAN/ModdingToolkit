@@ -39,6 +39,7 @@ namespace ModdingToolkit
         internal static int Frames, StandingFrames, Disagreements;
         private static long ticks, calls;
         internal static double MeanMs => calls == 0 ? 0 : ticks * 1000.0 / Stopwatch.Frequency / calls;
+        internal static void ResetCost() => ticks = calls = 0;
 
         internal static int TestDisagreeFrames, TestShortFrames;
         internal static bool TestNoSelfOff;

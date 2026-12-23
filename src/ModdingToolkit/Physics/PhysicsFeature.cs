@@ -152,28 +152,32 @@ namespace ModdingToolkit
             while (Disposals.TryDequeue(out var queued)) Close(queued.Inner);
         }
 
+        private static readonly List<Book.Entry> gone = new List<Book.Entry>();
+
         /// <summary>Once per physics step, from PhysicsTick.</summary>
         internal static void Step()
         {
             Drain();
             if (Claims.BodyCount == 0) return;
             long start = Stopwatch.GetTimestamp();
-            List<Book.Entry> ended = null;
-            foreach (var e in Claims.Entries.ToList())
+            foreach (var e in Claims.Values)
             {
                 try
                 {
                     var player = (ModPlayer)e.Player;
-                    bool gone = e.Body == null || player != null && (!player.IsValid || Hip(player) != e.Body);
-                    if (!gone) { e.Last = PoseOf(e.Body); continue; }
-                    Claims.End(e.Key);
-                    (ended ?? (ended = new List<Book.Entry>())).Add(e);
+                    bool isGone = e.Body == null || player != null && (!player.IsValid || Hip(player) != e.Body);
+                    if (isGone) gone.Add(e); else e.Last = PoseOf(e.Body);
                 }
                 catch (Exception ex) { LogOnce("physics-step", "checking a claimed body failed: " + ex); }
             }
             stepTicks += Stopwatch.GetTimestamp() - start;
             steps++;
-            if (ended != null) foreach (var e in ended) RaiseEnded(e);
+            if (gone.Count == 0) return;
+            var ended = new List<Book.Entry>(gone);   // rare path; handlers may claim or dispose, so copy out first
+            gone.Clear();
+            if (ended.Count > 1) ended.Sort((a, b) => a.Open[0].Seq.CompareTo(b.Open[0].Seq));   // oldest first, as before
+            foreach (var e in ended) Claims.End(e.Key);
+            foreach (var e in ended) RaiseEnded(e);
         }
 
         private static void RaiseEnded(Book.Entry e)
