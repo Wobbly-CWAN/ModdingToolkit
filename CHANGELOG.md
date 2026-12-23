@@ -16,6 +16,7 @@ Additions only.
 - **`ModPlayerRespawns.Offer`** (`ModPlayerRespawnOffer`, `ModPlayerRespawn`, `ModPlayerPlace`): a mod says where a local player who died comes back; **`ModWorld.WaterDepth`** says how far under deep water a place is.
 - **`ModPromptOptions.BackChoice`:** Back (B on a pad, Esc) can answer a local player's prompt with one of its choices.
 - The Mods menu on a client says when the host has no ModdingToolkit.
+- A menu window opens at the very top, and going back to its first row scrolls there, so the headings over that row show.
 - **ModdingToolkit.Testing:** the self-test waits for the game's save list before the main-menu checks (Steam started after the game).
 - **ModdingToolkit.Testing:** several self-tests can share an offline run too: the one with `Auto` on drives and the others are its guests, whose sections run only if the driver calls them. A log line says so.
 
