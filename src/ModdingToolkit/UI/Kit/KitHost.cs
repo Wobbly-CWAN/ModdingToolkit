@@ -923,10 +923,13 @@ namespace ModdingToolkit
             bool pad = PadActive();
             bool search = pad && HasSearch();
             string key = (pad ? "pad" : "keys") + (sel != null && sel.Spec != null && KitValues.IsArrow(sel.Spec.Kind) ? "+arrows" : "") + (HasTabs ? "+tabs" : "") + (search ? "+search" : "");
+            bool options = sel?.Spec?.Kind == RowKind.Cell && sel.Spec.ListSpec?.IconOptions?.OnOptions != null;
+            if (options) key += "+options";
             if (key != hintsKey)
             {
                 hintsKey = key;
-                hints.text = HintsLine(pad, key.Contains("+arrows"), out var asset) + (search ? KitHints.More("Y", "Search") : "");
+                hints.text = HintsLine(pad, key.Contains("+arrows"), out var asset)
+                    + (options ? KitHints.More(pad ? "X" : "F", "Options") : "") + (search ? KitHints.More("Y", "Search") : "");
                 hints.spriteAsset = asset;
             }
         }
