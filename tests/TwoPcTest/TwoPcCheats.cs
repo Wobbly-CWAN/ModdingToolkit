@@ -42,6 +42,10 @@ namespace TwoPcTest
             return all;
         }
 
+        /// <summary>Test setup: changes this PC's player's money through the game alone (no command, so no mark and no report).</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RawMoney(ModPlayer p, int delta) => ((PlayerController)p.GameController).GetPlayerControllerEmployment().UpdateMoney(delta);
+
         private static string SlotInfoPath() =>
             SaveGameManager.Instance.GetFullSavePath().TrimEnd('/', '\\') + "/GameSaves/SaveSlot_" + ModWorld.SaveSlot + "/SlotInfo.sav";
 
@@ -106,9 +110,13 @@ namespace TwoPcTest
                     yield return WaitFor(() => ModCheats.On && ModPermissions.Can(me, MoneyCap).State == ModPermissionState.Yes, 10f);
                     var can = ModPermissions.Can(me, MoneyCap);
                     Check("client allowed: cheats on and money Yes", ModCheats.On && can.State == ModPermissionState.Yes, $"{ModCheats.On}, {can}");
+                    // A known balance to take from, below the game's 1,000-in-the-bank achievement; a raw game change, so the
+                    // own world stays unmarked for add-confirm and nothing is reported to the host.
+                    int start = me.Money.Value;
+                    if (start < 600) RawMoney(me, 600 - start);
                     int m0 = me.Money.Value;
                     string mark0 = KitProbe.MyWorldMark();
-                    Check("client allowed: there is money to take", m0 > 0, $"{m0}");
+                    Check("client allowed: there is money to take", m0 >= 600, $"{start} -> {m0}");
                     var text = Type("money -500");
                     Check("client allowed: money -500 takes from this PC's player", me.Money == Math.Max(0, m0 - 500) && text.Contains("\u2192"), $"{m0} -> {me.Money}; {text}");
                     Check("client allowed: taking never marks the own world", KitProbe.MyWorldMark() == mark0, $"'{mark0}' -> '{KitProbe.MyWorldMark()}'");
@@ -161,7 +169,7 @@ namespace TwoPcTest
                     bool read = false;
                     KitProbe.SlotMoneyOnDisk(ModWorld.SaveSlot, v => { disk = v; read = true; });
                     yield return WaitFor(() => read, 20f);
-                    Check("client saved-check: the own slot on disk holds it", disk == 4321, read ? $"{disk}" : "no answer");
+                    Check("client saved-check: the own slot on disk holds it", disk == 4321, read ? (disk.HasValue ? disk.Value.ToString() : "null") : "no answer");
                     var written = File.GetLastWriteTimeUtc(SlotInfoPath());
                     Check("client saved-check: SlotInfo.sav was written since", written > _slotWritten, $"{_slotWritten:O} -> {written:O}, set at {_savedAt:O}");
                     break;

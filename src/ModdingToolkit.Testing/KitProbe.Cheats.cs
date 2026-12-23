@@ -42,7 +42,10 @@ namespace ModdingToolkit.Testing
             catch (Exception) { return null; }
         }
 
-        /// <summary>The money in a slot's SlotInfo.sav, read from disk without changing the active slot; null when it can't be read.</summary>
+        /// <summary>
+        /// The money of a slot's last selected character (its PlayerData_n.sav), read from disk without changing the active slot;
+        /// null when it can't be read. LoadSlot reads SlotInfo.sav alone, so the slot's player files are loaded after it.
+        /// </summary>
         public static void SlotMoneyOnDisk(int slot, Action<int?> done)
         {
             try { LoadSlotMoney(slot, done); }
@@ -52,9 +55,20 @@ namespace ModdingToolkit.Testing
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void LoadSlotMoney(int slot, Action<int?> done)
         {
-            // Through a System delegate: on Game Pass the game takes the interop's Action, which converts from it.
-            Action<SaveSlotInfoData> loaded = x => done(x?.GetPlayerPersistentData(x.lastSelectedPlayerSlot)?.MiscData?.money);
-            SaveGameManager.Instance.LoadSlot(loaded, slot);
+            // Through System delegates: on Game Pass the game takes the interop's Action, which converts from them.
+            Action<SaveSlotInfoData> files = y =>
+            {
+                int? money = null;
+                try { money = y?.GetPlayerPersistentData(y.lastSelectedPlayerSlot)?.MiscData?.money; }
+                catch (Exception) { }
+                done(money);
+            };
+            Action<SaveSlotInfoData> info = x =>
+            {
+                try { if (x == null) done(null); else x.Load_Internal(files); }
+                catch (Exception) { done(null); }
+            };
+            SaveGameManager.Instance.LoadSlot(info, slot);
         }
 
         /// <summary>Checks the permission list's encoding and a client's handling of its parts, without a network. "ok" or the first failure.</summary>
