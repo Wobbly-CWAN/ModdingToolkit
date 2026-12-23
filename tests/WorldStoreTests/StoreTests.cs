@@ -701,6 +701,25 @@ public sealed class StoreTests : IDisposable
         return clock.ElapsedMilliseconds;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void QuittingFromANewWorldTheGameHasNotSavedYetKeepsItsEdits(bool savedBefore)
+    {
+        var next = Content("newest");
+        LoadWorld();
+        File.Delete(Slot + "SlotInfo.sav");                   // the game writes it at its first save
+        if (savedBefore)
+        {
+            store.SaveLines(Content("first"));
+            Settle();
+        }
+        store.SaveLines(next);
+        QuitFromAWorld();
+        Assert.Equal(Joined(next), OnDisk);
+        Assert.Empty(Errors);
+    }
+
     [Fact]
     public void TheWorldsQuitHandlerStartsTheQuitsClockBeforeItUnloads()
     {
