@@ -660,6 +660,14 @@ namespace ToolkitSelfTest
 
         private sealed class Wo6Pull { public bool Held; public string Note = "not run"; }
 
+        // Through ModInterop: on Game Pass a direct call throws for the empty Vector3?.
+        private static void Wo6ForceGrab(RagdollHandJoint hand, GameObject go)
+        {
+            var grab = ModInterop.Method(typeof(RagdollHandJoint), "ForceGrab", typeof(GameObject), typeof(Vector3?), typeof(bool));
+            if (grab == null) throw new MissingMethodException("RagdollHandJoint.ForceGrab");
+            ModInterop.Call(grab, hand, go, null, true);
+        }
+
         private IEnumerator Wo6Grab(ModWorldObject o, Wo6Pull r)
         {
             var go = o.GameObject;
@@ -672,8 +680,8 @@ namespace ToolkitSelfTest
             var left = body.GetLeftHand();
             var right = body.GetRightHand();
             var away = Wo6Flat(at.Value - centre);
-            left.ForceGrab(go, null, true);
-            right.ForceGrab(go, null, true);
+            Wo6ForceGrab(left, go);
+            Wo6ForceGrab(right, go);
             int steps = 0, held = 0;
             float t0 = Time.fixedTime;
             while (Time.fixedTime - t0 < 1.5f)
