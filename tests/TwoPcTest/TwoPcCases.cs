@@ -95,8 +95,10 @@ namespace TwoPcTest
             if (Want("big")) yield return Guard("big", BigRound(10, (1 << 20) - 64, "big"), SectionLimit);
             if (Want("cap")) yield return Guard("cap", HostCap(), SectionLimit);
             if (Want("drops")) yield return Guard("drops", HostDrops(), SectionLimit);
+            if (Want("commands")) yield return Guard("commands", HostCommandCases(), SectionLimit);
             if (Want("cheats")) yield return Guard("cheats", HostCheats(), SectionLimit);
-            yield return Guard("leave", HostLeave(), SectionLimit);
+            if (Want("commands")) yield return Guard("leaving", HostCommandLeave(), SectionLimit);
+            if (!_kicked) yield return Guard("leave", HostLeave(), SectionLimit);   // not after the leaving case sent the client out
         }
 
         private IEnumerator HostPeers()
@@ -450,6 +452,10 @@ namespace TwoPcTest
                     yield return ClientCheats(name);
                     break;
                 case "leave":
+                    _expectKick = arg == "kick";
+                    break;
+                case string n when n.StartsWith("cmd-", StringComparison.Ordinal):
+                    yield return ClientCommands(name, parts, detail);
                     break;
                 default:
                     Check($"client: knows the case '{name}'", false);

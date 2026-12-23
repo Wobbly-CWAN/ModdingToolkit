@@ -27,6 +27,7 @@ namespace TwoPcTest
         internal const string ToolkitGuid = "cwan.moddingtoolkit";
 
         private readonly ConfigEntry<string> _only, _ordered, _peerMode;
+        private readonly ConfigEntry<string> _htRefusal;
 
         protected override bool AutoPatch => false;
         protected override float SectionLimit => 600f;
@@ -42,7 +43,8 @@ namespace TwoPcTest
         public TwoPc()
         {
             _ordered = BindConfig("TwoPc", "Ordered", "", "on or off: sets the toolkit's hidden Network/OrderedDelivery before the session (the runner puts the config back afterwards); empty leaves it.");
-            _peerMode = BindConfig("TwoPc", "PeerMode", "", "old: the client uses only the API toolkit 0.4.4 has (raw channel bytes), so it can run on the released 0.4.4; the host runs the old-peer cases. oldhost or vanillahost: the client checks money against a host with toolkit 0.4.8 or none (tests/NetPartner).");
+            _peerMode = BindConfig("TwoPc", "PeerMode", "", "old: the client uses only the API toolkit 0.4.4 has (raw channel bytes), so it can run on the released 0.4.4; the host runs the old-peer cases. oldhost or vanillahost: the client checks money against a host with toolkit 0.4.8, 0.4.9 or none (tests/NetPartner). oldclient (host side): the client is tests/NetPartner with toolkit 0.4.9.");
+            _htRefusal = BindConfig("TwoPc", "HostToolsRefusal", "", "Host only: what HostTools says when a client aims money at the host; empty skips that exact-text check.");
             _only = BindConfig("TwoPc", "Only", "", "Run only the cases whose names contain one of these comma-separated words (empty: all).");
         }
 
@@ -69,6 +71,7 @@ namespace TwoPcTest
             {
                 SetUp();
                 if (!OldPeer) SetUpCheats();
+                if (!OldPeer) SetUpCommands();
             }
 #endif
         }
@@ -79,7 +82,7 @@ namespace TwoPcTest
             Check("the old-client build only joins (NetRole = client)", false);
             yield break;
 #else
-            yield return OldPeer ? HostRunOld() : HostRun();
+            yield return OldPeer ? HostRunOld() : _peerMode.Value == "oldclient" ? HostOldClient() : HostRun();
 #endif
         }
 
@@ -92,7 +95,14 @@ namespace TwoPcTest
 #endif
         }
 
-        protected override IEnumerator ClientLeave() => OldPeer ? ClientLeaveOld() : base.ClientLeave();
+        protected override IEnumerator ClientLeave()
+        {
+            if (OldPeer) return ClientLeaveOld();
+#if !OLDCLIENT
+            if (_expectKick) return ClientKicked();
+#endif
+            return base.ClientLeave();
+        }
 
         protected override IEnumerator WorldChecks() { yield break; }
 
