@@ -65,6 +65,13 @@ namespace ModdingToolkit
             WorldObjectsFeature.Safe("ModWorldObjects.At", () => WorldObjectsFeature.At(ray, range, accept), (ModWorldObject)null);
 
         /// <summary>
+        /// Outlines the object in this player's view, as <see cref="ModInteractable"/> targets are while their prompt shows,
+        /// and instead of them. Null ends it, and so does the object going away or the world unloading.
+        /// </summary>
+        public static void Highlight(ModPlayer player, ModWorldObject o) =>
+            WorldObjectsFeature.Safe("ModWorldObjects.Highlight", () => { InteractOutline.Highlight(player, o); return true; }, false);
+
+        /// <summary>
         /// Where the ray first hits anything solid within <paramref name="range"/> metres (tracked or not), player characters
         /// aside, and which way that surface faces. False when it hits nothing.
         /// </summary>

@@ -8,7 +8,7 @@ Additions only.
 - **`ModWorldObjects`:** the world's own loose objects. A mod names prefabs with `Track`; each object then has an origin (where its scene's file puts it) that's the same after every reload. `Fix`, `Loosen`, `Delete`, `Respawn`, and `Near` for what a player is facing. Works on the machine that owns the world.
 - **`ModFlyCamera`:** a camera a local player flies around their character (pad or keyboard and mouse, each split-screen player their own), with `Aim`, `Pressed`, `Tapped`, `HeldFor` and `Wheeled` for ten buttons, and a range. The character stays put; everything is put back when it ends.
 - **`ModHints`:** a line of button hints at the bottom of one player's view, with the game's own pictures of the pad's buttons, or of the mouse and keys, and a dot in the middle.
-- **`ModWorldObjects.At`, `Surface`** and, on `ModWorldObject`, `Hold`, `MoveHeld`, `PutDown`, `CancelHold`, `IsHeld`, `LocalBox` and `BlockedBy`: pick an object up, move it and put it down; `PutDown` and `CancelHold` can move players you name out of the way.
+- **`ModWorldObjects.At`, `Surface`, `Highlight`** (an outline in one player's view) and, on `ModWorldObject`, `Hold`, `MoveHeld`, `PutDown`, `CancelHold`, `IsHeld`, `LocalBox` and `BlockedBy`: pick an object up, move it and put it down; `PutDown` and `CancelHold` can move players you name out of the way.
 - The Mods menu on a client says when the host has no ModdingToolkit.
 - **ModdingToolkit.Testing:** the self-test waits for the game's save list before the main-menu checks (Steam started after the game).
 - **ModdingToolkit.Testing:** several self-tests can share an offline run too: the one with `Auto` on drives and the others are its guests, whose sections run only if the driver calls them. A log line says so.

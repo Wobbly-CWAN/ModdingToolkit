@@ -221,14 +221,14 @@ namespace ModdingToolkit
         }
 
         /// <summary>How many submeshes DrawRenderer may draw: one per material, no more than the mesh has.</summary>
-        private static int SubMeshCount(Renderer r)
+        internal static int SubMeshCount(Renderer r)
         {
             int n = Mathf.Max(1, r.sharedMaterials.Length);
             Mesh mesh = r is SkinnedMeshRenderer smr ? smr.sharedMesh : r.GetComponent<MeshFilter>()?.sharedMesh;
             return mesh != null ? Mathf.Clamp(mesh.subMeshCount, 1, n) : n;
         }
 
-        private static Renderer[] FindRenderers(GameObject target)
+        internal static Renderer[] FindRenderers(GameObject target)
         {
             var all = target.GetComponentsInChildren<Renderer>(true);
             var keep = new List<Renderer>(all.Length);

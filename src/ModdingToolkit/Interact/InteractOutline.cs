@@ -30,6 +30,61 @@ namespace ModdingToolkit
     /// </summary>
     internal static class InteractOutline
     {
+        /// <summary>What to outline in one camera: the renderers, how many submeshes each, and the two colours.</summary>
+        internal struct OutlineLook
+        {
+            internal Renderer[] Renderers;
+            internal int[] SubMeshes;
+            internal Color Band, Rim;
+        }
+
+        private struct Highlighted
+        {
+            internal ModWorldObject Object;
+            internal OutlineLook Look;
+        }
+
+        // ModWorldObjects.Highlight, by GameRef.Key of the player's controller.
+        private static readonly Dictionary<object, Highlighted> World = new Dictionary<object, Highlighted>();
+
+        internal static void Highlight(ModPlayer player, ModWorldObject o)
+        {
+            if (player == null || player.GameController == null) return;
+            var key = GameRef.Key(player.GameController);
+            if (o == null || !o.IsValid) { World.Remove(key); return; }
+            if (World.TryGetValue(key, out var old) && old.Object == o) return;
+            var renderers = InteractFeature.FindRenderers(o.GameObject);
+            var subMeshes = new int[renderers.Length];
+            for (int i = 0; i < renderers.Length; i++) subMeshes[i] = InteractFeature.SubMeshCount(renderers[i]);
+            World[key] = new Highlighted
+            {
+                Object = o,
+                Look = new OutlineLook
+                {
+                    Renderers = renderers, SubMeshes = subMeshes,
+                    Band = ModInteract.DefaultHighlightColor, Rim = ModInteract.DefaultHighlightRimColor,
+                },
+            };
+        }
+
+        /// <summary>The highlighted world object of this controller's player, else the target whose prompt they're shown.</summary>
+        private static bool LookFor(object controller, out OutlineLook look)
+        {
+            if (World.Count > 0 && controller != null)
+            {
+                var key = GameRef.Key(controller);
+                if (World.TryGetValue(key, out var w))
+                {
+                    if (w.Object.IsValid) { look = w.Look; return true; }
+                    World.Remove(key);
+                }
+            }
+            var h = InteractFeature.ShownFor(controller);
+            look = h == null || !h.Highlight ? default(OutlineLook)
+                : new OutlineLook { Renderers = h.Renderers, SubMeshes = h.SubMeshes, Band = h.HighlightColor, Rim = h.HighlightRimColor };
+            return look.Renderers != null;
+        }
+
         internal static bool Ready;
         internal static string MaskShader;
         private const float BandPx = 3f, RimPx = 2f;   // at 1080 pixels of viewport height
@@ -81,6 +136,7 @@ namespace ModdingToolkit
             var hook = CamerasFeature.Hook(true, plugin, "ModInteract outline", OnCamera, int.MaxValue);
             if (!hook.Active) throw new InvalidOperationException("the camera hook didn't start: " + hook.Error);
             CamerasFeature.RemovedHandlers += Release;
+            ModWorld.Unloading += _ => World.Clear();
             Ready = true;
         }
 
@@ -109,15 +165,15 @@ namespace ModdingToolkit
         {
             var cam = mc.Camera;
             if (cam == null) return;
-            var h = InteractFeature.ShownFor(CamerasFeature.ControllerOf(mc));
+            bool found = LookFor(CamerasFeature.ControllerOf(mc), out var look);
             States.TryGetValue(mc, out var st);
-            if (h == null || !h.Highlight || h.Renderers.Length == 0 || h.HighlightColor.a <= 0f && h.HighlightRimColor.a <= 0f)
+            if (!found || look.Renderers.Length == 0 || look.Band.a <= 0f && look.Rim.a <= 0f)
             {
                 if (st != null && st.Filled) { st.Buffer.Clear(); st.Filled = false; }
                 return;
             }
             if (st == null || st.Camera != cam) st = Make(mc, cam, st);
-            Fill(st, cam, h);
+            Fill(st, cam, look);
         }
 
         private static State Make(ModCamera mc, Camera cam, State old)
@@ -135,7 +191,7 @@ namespace ModdingToolkit
             return st;
         }
 
-        private static void Fill(State st, Camera cam, ModInteractable h)
+        private static void Fill(State st, Camera cam, OutlineLook h)
         {
             var rect = cam.pixelRect;
             int w = Mathf.RoundToInt(rect.width), ht = Mathf.RoundToInt(rect.height);
@@ -149,8 +205,8 @@ namespace ModdingToolkit
                 st.Rim.mainTexture = st.Mask;
             }
             float scale = rect.height / 1080f;
-            float rim = h.HighlightRimColor.a > 0f ? Mathf.Max(1f, Mathf.Round(RimPx * scale)) : 0f;
-            float outer = rim + (h.HighlightColor.a > 0f ? Mathf.Max(1f, Mathf.Round(BandPx * scale)) : 0f);
+            float rim = h.Rim.a > 0f ? Mathf.Max(1f, Mathf.Round(RimPx * scale)) : 0f;
+            float outer = rim + (h.Band.a > 0f ? Mathf.Max(1f, Mathf.Round(BandPx * scale)) : 0f);
             // Not GL.GetGPUProjectionMatrix: SetViewProjectionMatrices converts for the GPU and the target itself, and a second
             // conversion remaps depth twice.
             var view = cam.worldToCameraMatrix;
@@ -159,8 +215,8 @@ namespace ModdingToolkit
             var cb = st.Buffer;
             cb.Clear();
             float zTest = Shader.GetGlobalFloat(GuiZTest);
-            if (h.HighlightColor.a > 0f) Pass(cb, h, view, proj, st, rect, outer, st.Band, h.HighlightColor);
-            if (rim > 0f) Pass(cb, h, view, proj, st, rect, rim, st.Rim, h.HighlightRimColor);
+            if (h.Band.a > 0f) Pass(cb, h, view, proj, st, rect, outer, st.Band, h.Band);
+            if (rim > 0f) Pass(cb, h, view, proj, st, rect, rim, st.Rim, h.Rim);
             cb.SetGlobalFloat(GuiZTest, zTest);
             st.Filled = true;
         }
@@ -186,7 +242,7 @@ namespace ModdingToolkit
         }
 
         /// <summary>The silhouette grown by <paramref name="radius"/> pixels, minus the silhouette, blitted in one colour.</summary>
-        private static void Pass(CommandBuffer cb, ModInteractable h, Matrix4x4 view, Matrix4x4 proj, State st, Rect rect, float radius, Material composite, Color color)
+        private static void Pass(CommandBuffer cb, OutlineLook h, Matrix4x4 view, Matrix4x4 proj, State st, Rect rect, float radius, Material composite, Color color)
         {
             composite.color = color;
             cb.SetRenderTarget(st.Mask);   // the whole mask is the camera's viewport
@@ -215,7 +271,7 @@ namespace ModdingToolkit
             cb.DrawMesh(quad, Matrix4x4.identity, composite, 0, 0);
         }
 
-        private static void Draw(CommandBuffer cb, ModInteractable h, Material m)
+        private static void Draw(CommandBuffer cb, OutlineLook h, Material m)
         {
             var renderers = h.Renderers;
             var subMeshes = h.SubMeshes;
