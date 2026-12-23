@@ -773,8 +773,10 @@ namespace ModdingToolkit
         /// Before a respawned piece meets physics: loose things in its place are lifted straight up, together, until they're
         /// clear of it. False when something there can't be lifted (a player, a vehicle, a fixed piece) or has no room above;
         /// then nothing has moved. <paramref name="ignoreFixed"/>: fixed pieces don't count (a chair may touch a fixed table).
+        /// <paramref name="mustLift"/> false: loose things that can't be lifted out of the way don't block, physics pushes them out.
         /// </summary>
-        private static bool MakeRoom(GameObject piece, Handle handle, bool ignoreFixed = false, bool quiet = false, float maxLift = float.MaxValue)
+        private static bool MakeRoom(GameObject piece, Handle handle, bool ignoreFixed = false, bool quiet = false, float maxLift = float.MaxValue,
+            bool mustLift = true)
         {
             try
             {
@@ -803,7 +805,7 @@ namespace ModdingToolkit
                 float up = LiftStep;
                 while (true)
                 {
-                    if (up > maxLift || up > box.max.y - parts.Min(p => p.bounds.min.y) + 2f * LiftStep) return Blocked(piece, handle, parts[0], quiet);
+                    if (up > maxLift || up > box.max.y - parts.Min(p => p.bounds.min.y) + 2f * LiftStep) return !mustLift || Blocked(piece, handle, parts[0], quiet);
                     if (parts.Any(p => own.Any(o => Depth(o, p, up) > 0f))) { up += LiftStep; continue; }
                     // The first height clear of the piece. What lies on top of the lifted things goes up with them.
                     Rigidbody more = null;
@@ -814,7 +816,7 @@ namespace ModdingToolkit
                             if (c == null || own.Any(o => o == c) || parts.Any(x => x == c) || Depth(c, p, up) <= Touching) continue;
                             var body = c.attachedRigidbody;
                             if (ignoreFixed && body != null && IsFixedPiece(body)) continue;
-                            if (body == null || c.GetComponentInParent<PlayerCharacter>() != null || !CanLift(body)) return Blocked(piece, handle, c, quiet);
+                            if (body == null || c.GetComponentInParent<PlayerCharacter>() != null || !CanLift(body)) return !mustLift || Blocked(piece, handle, c, quiet);
                             more = body;
                             break;
                         }

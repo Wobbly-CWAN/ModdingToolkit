@@ -124,7 +124,7 @@ namespace ModdingToolkit
             SetColliders(h, true);
             StepAside(h.Plain, h, mayStepAside);
             // Someone may stand there now. Wait without colliders (the pump retries).
-            if (!MakeRoom(h.Plain, h, ignoreFixed: true, quiet: h.Cancelling, maxLift: PlainLift))
+            if (!MakeRoom(h.Plain, h, ignoreFixed: true, quiet: h.Cancelling, maxLift: PlainLift, mustLift: false))
             {
                 SetColliders(h, false);
                 h.Cancelling = true;
