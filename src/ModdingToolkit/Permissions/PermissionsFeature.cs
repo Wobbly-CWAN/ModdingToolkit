@@ -9,7 +9,7 @@ namespace ModdingToolkit
     /// <summary>The toolkit's per-frame work for console commands and cheats.</summary>
     internal static class CommandsTick
     {
-        private static bool cheatsWarned, permissionsWarned, holdsWarned, commandsWarned, moneyWarned, uploadWarned, bindsWarned;
+        private static bool cheatsWarned, permissionsWarned, holdsWarned, commandsWarned, moneyWarned, uploadWarned, exitWarned, bindsWarned;
 
         internal static void Run()
         {
@@ -25,6 +25,8 @@ namespace ModdingToolkit
             catch (Exception e) { if (!moneyWarned) { moneyWarned = true; ModdingToolkitPlugin.LogSource?.LogWarning("[money] update failed (later failures aren't logged): " + e); } }
             try { PlayerMoney.Tick(); }
             catch (Exception e) { if (!uploadWarned) { uploadWarned = true; ModdingToolkitPlugin.LogSource?.LogWarning("[money] sending saves failed (later failures aren't logged): " + e); } }
+            try { SessionExit.Tick(); }
+            catch (Exception e) { if (!exitWarned) { exitWarned = true; ModdingToolkitPlugin.LogSource?.LogWarning("[session] update failed (later failures aren't logged): " + e); } }
             try { BindsFeature.Tick(); }
             catch (Exception e) { if (!bindsWarned) { bindsWarned = true; ModdingToolkitPlugin.LogSource?.LogWarning("[binds] update failed (later failures aren't logged): " + e); } }
         }

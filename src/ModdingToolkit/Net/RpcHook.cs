@@ -251,8 +251,34 @@ namespace ModdingToolkit
 
         // ---- sending ----
 
-        // Built in step S8.
-        internal static int NumberOf(Component behaviour, string handler) => -1;
+        /// <summary>
+        /// The RPC on the behaviour's network object handled by that method of this behaviour, else by that name on its type
+        /// (on Game Pass the wrapper matches that way), or -1.
+        /// </summary>
+        internal static int NumberOf(Component behaviour, string handler)
+        {
+            try { return Available && behaviour != null && !string.IsNullOrEmpty(handler) ? NumberOfGame(behaviour, handler) : -1; }
+            catch (Exception e) { LogOnce("numberof:" + handler, "ModRpc.NumberOf " + handler + " failed: " + e.Message); return -1; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int NumberOfGame(Component behaviour, string handler)
+        {
+            var no = NetworkObjectOf(behaviour);
+            var list = no != null ? callbacks[no] : null;
+            if (list == null) return -1;
+            var type = behaviour.GetType();
+            int byName = -1;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var cb = list[i]?.callback;
+                if (cb == null || RpcGame.HandlerName(cb) != handler) continue;
+                var target = RpcGame.Target(cb);
+                if (ReferenceEquals(target, behaviour)) return i;
+                if (byName < 0 && target != null && type.IsAssignableFrom(target.GetType())) byName = i;
+            }
+            return byName;
+        }
 
         internal static bool Send(Component behaviour, byte rpc, ModRpcTarget to, object[] args)
         {
@@ -295,7 +321,7 @@ namespace ModdingToolkit
             return parent != null ? parent.networkObject : null;
         }
 
-        private static HawkConnection Connection(uint id)
+        internal static HawkConnection Connection(uint id)
         {
             var m = HawkNetworkManager.InstanceExists ? HawkNetworkManager.DefaultInstance : null;
             if (m == null) return null;

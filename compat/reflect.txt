@@ -134,3 +134,10 @@ Facepunch.Steamworks.Win64|Steamworks.SteamClient|method|Init|System.UInt32,Syst
 #
 # World/WorldObjectsFeature.cs, Respawn: ModInterop.Method, which RefCheck can't read
 Game|NetworkPrefab|method|SpawnNetworkPrefab|*
+#
+# Net/SessionExit, Notify/NotifyBanner (0.4.10)
+Game|NotificationManager|method|ClientRecievePrompt|*
+Game|LocalPlayerMessage|field|localPlayerid|
+Game|LocalPlayerMessage|field|playerControllerid|
+Game|LocalPlayerMessage|field|displayName|
+Game|LocalPlayerManager|method|ServerRequestLocalPlayerDropout|System.ArraySegment`1<System.Byte>,HawkNetworking.HawkConnection

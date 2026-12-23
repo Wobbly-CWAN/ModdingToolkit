@@ -60,6 +60,7 @@ namespace ModdingToolkit
             Start("the prompt", () => NotifyPrompts.Init(plugin));
             Start("the input line", () => NotifyInput.Init(plugin));
             Start("text for other machines' players", () => NotifyNet.Init(plugin));
+            Start("banners", NotifyBanner.Init);
             ModdingToolkitPlugin.LogSource?.LogInfo("[notify] on: text in each player's view" + (NotifyPrompts.Ready ? $", prompts with up to {NotifyPrompts.MaxChoices} choices" : "")
                 + (NotifyInput.Ready ? ", the input line" : "") + (NotifyNet.Ready ? ", to other machines' players from the host" : ""));
         }

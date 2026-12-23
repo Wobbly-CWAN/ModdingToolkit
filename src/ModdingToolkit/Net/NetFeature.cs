@@ -83,6 +83,8 @@ namespace ModdingToolkit
             Ready = true;
             plugin.StartCoroutine(Pump());
             Log("network feature on (mod channel message id " + GameNet.MessageId + ")");
+            try { SessionExit.Init(); }
+            catch (Exception e) { LogWarn("disconnecting players is off: " + e.GetType().Name + ": " + e.Message); }
         }
 
         /// <summary>ConfigurationManager's convention, which the Mods window follows: Browsable = false keeps it off the page.</summary>
