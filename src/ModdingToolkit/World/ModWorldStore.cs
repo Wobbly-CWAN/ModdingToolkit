@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -67,8 +68,12 @@ namespace ModdingToolkit
         // Length and time of each file that was Good at load: while they're unchanged it needs no check before its backup.
         private static readonly Dictionary<string, Tuple<long, DateTime>> GoodAtLoad = new Dictionary<string, Tuple<long, DateTime>>();
         private static bool ready;
-        // How long Flush, an unload and the quit wait for a write on the other thread.
+        // How long Flush and an unload wait for a write on the other thread.
         internal static int WorkerWaitMs = 10000;
+        // The quit has one such limit for waiting on writes already running, all together, and one for its own writes:
+        // the game saves only after Application.quitting, and a player ends a window that doesn't answer.
+        internal static int QuitWaitMs = 5000;
+        private static Stopwatch quitClock;
         // For the offline tests, null otherwise: called between the steps of a SaveLines write, on the writing thread.
         internal static Action<string, string> Step;
 
@@ -251,7 +256,8 @@ namespace ModdingToolkit
         private static void WriteNow(string file)
         {
             Finish(file);
-            if (Writes.TryGetValue(file, out var p)) Run(p);
+            // At quit a big text is left to OnQuit, which writes it with a limit.
+            if (Writes.TryGetValue(file, out var p) && (quitClock == null || p.Lines == null)) Run(p);
         }
 
         // ------------------------------------------------------------------ the toolkit's side
@@ -277,11 +283,19 @@ namespace ModdingToolkit
             foreach (var s in Stores.ToList()) s.UnloadNow();
         }
 
+        /// <summary>The game is quitting: from here the waits share one limit, and no <see cref="SaveLines"/> file is written on the main thread.</summary>
+        internal static void QuitBegins()
+        {
+            if (quitClock == null) quitClock = Stopwatch.StartNew();
+        }
+
         private static void OnQuit()
         {
             try
             {
+                QuitBegins();
                 DropDeleted();
+                var writing = new Stopwatch();   // runs only while the quit waits for one of its own writes
                 foreach (var file in Writes.Values.Select(x => x.At.File).ToList())
                 {
                     Finish(file);
@@ -298,17 +312,36 @@ namespace ModdingToolkit
                         temp = job.Temp + ".quit";
                     }
                     if (!Writes.TryGetValue(file, out var p)) continue;
-                    bool done = false;
-                    for (int i = 0; i < QuitTries && !done; i++)
+                    bool done = false, hung = false;
+                    for (int i = 0; i < QuitTries && !done && !hung; i++)
                     {
                         if (i > 0) System.Threading.Thread.Sleep(150);
-                        done = Run(p, temp);
+                        done = p.Lines == null ? Run(p, temp) : QuitWrite(p, temp, writing, out hung);
                     }
-                    if (!done) ModdingToolkitPlugin.LogSource?.LogError($"{Log}quitting with {p.At.File} not saved after {QuitTries} tries");
+                    // A hung one isn't given up: it holds the newest text and may still finish.
+                    if (hung) ModdingToolkitPlugin.LogSource?.LogError($"{Log}quitting while {p.At.File} is still being written");
+                    else if (!done) ModdingToolkitPlugin.LogSource?.LogError($"{Log}quitting with {p.At.File} not saved after {QuitTries} tries");
                 }
             }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError(Log + "writing at quit failed: " + e); }
         }
+
+        /// <summary>One try at a lines write during the quit, on a thread of its own so that the wait has a limit.</summary>
+        private static bool QuitWrite(Pending p, string temp, Stopwatch writing, out bool hung)
+        {
+            hung = false;
+            if (!Writes.TryGetValue(p.At.File, out var current) || current != p) return true;
+            var job = Start(p, temp ?? FreeTemp(p.At));
+            if (job == null) return false;
+            writing.Start();
+            bool ended = job.Thread.Join(Left(writing));
+            writing.Stop();
+            if (ended) return Settle(job);
+            hung = true;
+            return false;
+        }
+
+        private static int Left(Stopwatch clock) => (int)Math.Max(0, QuitWaitMs - clock.ElapsedMilliseconds);
 
         /// <summary>A write still waiting for a world the player has deleted must not reach the next world in that slot.</summary>
         private static void DropDeleted()
@@ -343,7 +376,7 @@ namespace ModdingToolkit
                     DropDeleted();
                     if (Writes.Count > 0)
                         foreach (var p in Writes.Values.Where(x => now >= x.Due && !Running.ContainsKey(x.At.File)).ToList())
-                            if (p.Lines != null) Start(p); else Run(p);
+                            if (p.Lines != null) Start(p, FreeTemp(p.At)); else Run(p);
                     for (int i = 0; i < Stores.Count; i++)
                     {
                         var s = Stores[i];
@@ -657,18 +690,24 @@ namespace ModdingToolkit
             }
         }
 
-        private static void Start(Pending p)
+        /// <summary>Starts a lines write on its own thread; null when that failed.</summary>
+        private static Job Start(Pending p, string temp)
         {
-            var job = Prepare(p, FreeTemp(p.At));
-            if (job == null) return;
+            var job = Prepare(p, temp);
+            if (job == null) return null;
             try
             {
                 job.Thread = new Thread(() => Write(job)) { IsBackground = true, Name = "toolkit world store" };
                 job.Since = Time.realtimeSinceStartup;
                 job.Thread.Start();
                 Running[p.At.File] = job;
+                return job;
             }
-            catch (Exception e) { Failed(p.At.File, e); }
+            catch (Exception e)
+            {
+                Failed(p.At.File, e);
+                return null;
+            }
         }
 
         /// <summary>The files' part of a write. No Unity, game, BepInEx or mod code, and nothing thrown: it may be on a thread of its own.</summary>
@@ -703,6 +742,7 @@ namespace ModdingToolkit
                 lock (job.Gate)
                 {
                     if (job.Abandoned) throw new IOException("the write was given up");
+                    Step?.Invoke("replacing", job.Temp);
                     if (File.Exists(at.File)) File.Replace(job.Temp, at.File, null); else File.Move(job.Temp, at.File);
                 }
                 Step?.Invoke("replaced", job.Temp);
@@ -782,12 +822,13 @@ namespace ModdingToolkit
             return true;
         }
 
-        /// <summary>Waits up to <see cref="WorkerWaitMs"/> for the file's running write. One that takes longer stays in <see cref="Running"/>.</summary>
+        /// <summary>Waits up to <see cref="WorkerWaitMs"/> (at quit, what's left of the quit's limit) for the file's running write. One that takes longer stays in <see cref="Running"/>.</summary>
         private static void Finish(string file)
         {
             if (!Running.TryGetValue(file, out var job)) return;
-            if (job.Thread.Join(WorkerWaitMs)) Settle(job);
-            else ModdingToolkitPlugin.LogSource?.LogWarning($"{Log}{file} is still being written after {WorkerWaitMs / 1000} s");
+            int wait = quitClock == null ? WorkerWaitMs : Left(quitClock);
+            if (job.Thread.Join(wait)) Settle(job);
+            else ModdingToolkitPlugin.LogSource?.LogWarning($"{Log}{file} is still being written after a wait of {wait} ms");
         }
 
         /// <summary>Stops a running write from replacing the file. False when it's in the middle of doing that.</summary>

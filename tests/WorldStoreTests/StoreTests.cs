@@ -64,6 +64,8 @@ public sealed class StoreTests : IDisposable
         typeof(ModWorldStore).GetField("ready", Hidden).SetValue(null, false);
         ModWorldStore.Step = null;
         ModWorldStore.WorkerWaitMs = 10000;
+        ModWorldStore.QuitWaitMs = 5000;
+        typeof(ModWorldStore).GetField("quitClock", Hidden).SetValue(null, null);
         Application.Forget();
     }
 
@@ -511,7 +513,11 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
-    public void TheWaitForAWriteIsTenSeconds() => Assert.Equal(10000, ModWorldStore.WorkerWaitMs);
+    public void TheWaitsAreTenSecondsAndFiveAtQuit()
+    {
+        Assert.Equal(10000, ModWorldStore.WorkerWaitMs);
+        Assert.Equal(5000, ModWorldStore.QuitWaitMs);
+    }
 
     [Theory]
     [InlineData("flush")]
@@ -546,11 +552,11 @@ public sealed class StoreTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void QuitPastTenSecondsWritesTheNewestAndTheHungWriteNeverLands(bool newer)
+    public void QuitPastItsLimitWritesTheNewestAndTheHungWriteNeverLands(bool newer)
     {
         var next = Content("newest");
         Existing(Content("old"));
-        if (!newer) ModWorldStore.WorkerWaitMs = 100;         // one of the two waits the real ten seconds
+        if (!newer) ModWorldStore.QuitWaitMs = 100;           // one of the two waits the real five seconds
         var writers = Block("compared");
         store.SaveLines(newer ? Content("a") : next);
         Due();
@@ -559,13 +565,137 @@ public sealed class StoreTests : IDisposable
         var clock = System.Diagnostics.Stopwatch.StartNew();
         Release(30000);                                       // only so a broken store ends the test
         Application.Quit();
-        Assert.InRange(clock.ElapsedMilliseconds, newer ? 9900 : 90, 25000);
+        Assert.InRange(clock.ElapsedMilliseconds, newer ? 4900 : 90, 8000);
         Assert.Equal(Joined(next), OnDisk);
         Assert.Equal(2, writers.Temps.Distinct().Count());    // never the same temp file from two threads
         release.Set();
         Thread.Sleep(300);                                    // the hung thread goes on
         Assert.Equal(Joined(next), OnDisk);
         Assert.Single(Directory.GetFiles(Path.Combine(dir, "run")).Concat(Directory.GetFiles(Mods)));
+    }
+
+    // ------------------------------------------------------------------ quitting from a world
+
+    /// <summary>As the game does it: WorldEvents' handler starts the quit's clock and unloads, then the store's own runs.</summary>
+    private static long QuitFromAWorld()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        ModWorldStore.QuitBegins();
+        ModWorldStore.UnloadAll();
+        Application.Quit();
+        return clock.ElapsedMilliseconds;
+    }
+
+    [Fact]
+    public void TheWorldsQuitHandlerStartsTheQuitsClockBeforeItUnloads()
+    {
+        // WorldEvents needs the whole game, so its source is read.
+        var source = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Here()), "../../src/ModdingToolkit/World/WorldEvents.cs"));
+        int quit = source.IndexOf("static void OnQuit()", StringComparison.Ordinal);
+        int begins = source.IndexOf("ModWorldStore.QuitBegins();", quit, StringComparison.Ordinal);
+        Assert.InRange(begins, quit, source.IndexOf("BeginUnload();", quit, StringComparison.Ordinal));
+    }
+
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = null) => path;
+
+    [Fact]
+    public void QuittingFromAWorldWaitsOnce()
+    {
+        var next = Content("newest");
+        Existing(Content("old"));
+        Block("compared");
+        store.SaveLines(Content("a"));
+        Due();
+        Assert.True(reached.Wait(5000));
+        store.SaveLines(next);
+        Release(30000);
+        Assert.InRange(QuitFromAWorld(), 4900, 7000);
+        Assert.Equal(Joined(next), OnDisk);
+        release.Set();
+        JoinGivenUp();
+        Assert.Equal(Joined(next), OnDisk);
+    }
+
+    [Fact]
+    public void AWriteNotStartedYetIsNotWrittenOnTheMainThreadAtQuit()
+    {
+        Existing(Content("old"));
+        ModWorldStore.QuitWaitMs = 500;
+        Block("compared");
+        store.SaveLines(Content("new"));                      // its delay hasn't passed
+        Release(30000);
+        Assert.InRange(QuitFromAWorld(), 400, 3000);
+        Assert.Equal(Joined(Content("old")), OnDisk);
+        Assert.Contains(Errors, x => x.Contains("quitting while") && x.Contains("still being written"));
+        release.Set();                                        // it wasn't given up, so it still lands
+        Settle();
+        Assert.Equal(Joined(Content("new")), OnDisk);
+    }
+
+    [Fact]
+    public void ASecondWriteThatHangsTooStillLetsTheQuitReturn()
+    {
+        var next = Content("newest");
+        Existing(Content("old"));
+        ModWorldStore.Step = (s, temp) =>
+        {
+            if (s != "compared") return;
+            reached.Set();
+            release.Wait();                                   // every write hangs
+        };
+        store.SaveLines(Content("a"));
+        Due();
+        Assert.True(reached.Wait(5000));
+        store.SaveLines(next);
+        Release(40000);
+        Assert.InRange(QuitFromAWorld(), 9800, 13000);
+        Assert.Equal(Joined(Content("old")), OnDisk);
+        release.Set();
+        JoinGivenUp();
+        Settle();
+        Assert.Equal(Joined(next), OnDisk);
+    }
+
+    [Fact]
+    public void AReplaceThatHangsDoesNotHoldUpTheQuit()
+    {
+        var first = Content("a");
+        Existing(Content("old"));
+        ModWorldStore.QuitWaitMs = 500;
+        Block("replacing");
+        store.SaveLines(first);
+        Due();
+        Assert.True(reached.Wait(5000));
+        store.SaveLines(Content("newest"));
+        Release(30000);
+        Assert.InRange(QuitFromAWorld(), 1400, 4000);        // the limit, and 1 s to try to give the write up
+        Assert.Contains(Errors, x => x.Contains("still being replaced"));
+        Assert.Equal(Joined(Content("old")), OnDisk);
+        release.Set();
+        SpinUntilIdle();
+        Assert.Equal(Joined(first), OnDisk);
+    }
+
+    [Fact]
+    public void ADeletedWorldsHangingReplaceIsReportedToTheNextWorldWhichWritesAfterIt()
+    {
+        Existing(Content("old"));
+        ModWorldStore.WorkerWaitMs = 100;
+        Block("replacing");
+        store.SaveLines(Content("deleted"));
+        Due();
+        Assert.True(reached.Wait(5000));
+        NewWorldInTheSlot();                                  // the write can't be given up now
+        Time.Now += 11;
+        Tick();
+        Assert.Equal(ModWorldStoreState.WriteFailing, store.State);     // with nothing of its own waiting
+        store.SaveLines(Content("fresh"));
+        Due();
+        Assert.Null(OnDisk);
+        release.Set();
+        Settle();
+        Assert.Equal(Joined(Content("fresh")), OnDisk);
+        Assert.Equal(ModWorldStoreState.Ok, store.State);
     }
 
     [Fact]
