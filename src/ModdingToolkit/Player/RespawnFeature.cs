@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace ModdingToolkit
 {
-    /// <summary>Behind <see cref="ModRespawn"/>: the postfix on the game's choice of a respawn place, and loading it ahead.</summary>
+    /// <summary>Behind <see cref="ModPlayerRespawns"/>: the postfix on the game's choice of a respawn place, and loading it ahead.</summary>
     internal static class RespawnFeature
     {
         private const string Log = "[respawn] ";
@@ -17,8 +17,8 @@ namespace ModdingToolkit
         private sealed class Offered : IDisposable
         {
             internal PluginBase Mod;
-            internal Func<ModPlayer, Vector3, Vector3?> Soon;
-            internal Func<ModPlayer, Vector3, Vector3?, ModRespawnPlace?> Place;
+            internal Func<ModPlayerRespawn, Vector3?> Soon;
+            internal Func<ModPlayerRespawn, ModPlayerPlace?> Place;
             public void Dispose() => Offers.Remove(this);
         }
 
@@ -48,16 +48,16 @@ namespace ModdingToolkit
             ModWorld.Unloading += _ => Forget();
         }
 
-        internal static IDisposable Offer(PluginBase mod, Func<ModPlayer, Vector3, Vector3?> soon,
-            Func<ModPlayer, Vector3, Vector3?, ModRespawnPlace?> place)
+        internal static IDisposable Offer(PluginBase mod, ModPlayerRespawnOffer what)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
-            if (place == null) throw new ArgumentNullException(nameof(place));
+            if (what == null) throw new ArgumentNullException(nameof(what));
+            if (what.Place == null) throw new ArgumentException("Place is required.", nameof(what));
             if (group == null && toolkit != null)
                 group = ModPatches.Group(toolkit, "respawn places", g =>
                     g.Patch(g.Method(typeof(FreemodeGamemode), "GetPlayerRespawnPoint", typeof(PlayerController)),
                         postfix: new HarmonyMethod(typeof(RespawnFeature), nameof(Postfix))));
-            var offer = new Offered { Mod = mod, Soon = soon, Place = place };
+            var offer = new Offered { Mod = mod, Soon = what.Soon, Place = what.Place };
             Offers.Add(offer);
             return offer;
         }
@@ -71,12 +71,13 @@ namespace ModdingToolkit
                 var player = Players.For(__0);
                 if (player == null || !player.IsLocal || !Died(__0, out var body)) return;
                 var game = GamePlace(__result);
+                var death = new ModPlayerRespawn(player, body, game);
                 foreach (var offer in Offers.ToList())
                 {
-                    ModRespawnPlace? answer;
-                    try { answer = offer.Place(player, body, game); }
+                    ModPlayerPlace? answer;
+                    try { answer = offer.Place(death); }
                     catch (Exception e) { Blame(offer.Mod, e); continue; }
-                    if (!(answer is ModRespawnPlace at) || !Finite(at.Position) || !Finite(at.Yaw)) continue;
+                    if (!(answer is ModPlayerPlace at) || !Finite(at.Position) || !Finite(at.Yaw)) continue;
                     var point = Point(player.LocalIndex, at);
                     if (point == null) return;
                     __result = point;
@@ -110,7 +111,7 @@ namespace ModdingToolkit
 
         // Kept until the world unloads: the game calls it again after the spawn.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static PlayerCharacterSpawnPoint Point(int localIndex, ModRespawnPlace at)
+        private static PlayerCharacterSpawnPoint Point(int localIndex, ModPlayerPlace at)
         {
             var turned = Quaternion.Euler(0f, at.Yaw, 0f);
             if (Points.TryGetValue(localIndex, out var point) && point != null)
@@ -180,7 +181,7 @@ namespace ModdingToolkit
             {
                 if (offer.Soon == null) continue;
                 Vector3? at;
-                try { at = offer.Soon(player, body); }
+                try { at = offer.Soon(new ModPlayerRespawn(player, body, null)); }
                 catch (Exception e) { Blame(offer.Mod, e); continue; }
                 if (!(at is Vector3 place) || !Finite(place)) continue;
                 Keep(player.NetworkId, place, now);

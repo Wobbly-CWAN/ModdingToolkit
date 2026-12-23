@@ -12,7 +12,7 @@ Additions only.
 - **`ModWorldObjects.Adopt`** (`ModWorldObject.IsPlain`): a mod's own solid object without physics joins the world objects, to be held, moved, put down and deleted like furniture. **`ModWorld.LoadsAtOnce`** says when the game shows its loading screen.
 - **`ModWorldObjects.ChristmasTree`:** the island's indoor Christmas trees as tracked objects. A tree is cut out of its square's mesh the first time it's needed (`Prepare`, `IsReady`, `CantPrepare`), then holds, moves and deletes like furniture; `PutBack` returns it to its own place (`IsScenery`, `CanChangeScenery`). Game 1.2 places them.
 - **`ModWorldObjects.At`, `Surface`, `Highlight`** (an outline in one player's view) and, on `ModWorldObject`, `Hold`, `MoveHeld`, `PutDown`, `CancelHold`, `IsHeld`, `LocalBox` and `BlockedBy`: pick an object up, move it and put it down; `PutDown` and `CancelHold` can move players you name out of the way.
-- **`ModRespawn.Offer`** (`ModRespawnPlace`): a mod says where a local player who died comes back; **`ModWorld.WaterDepth`** says how far under deep water a place is.
+- **`ModPlayerRespawns.Offer`** (`ModPlayerRespawnOffer`, `ModPlayerRespawn`, `ModPlayerPlace`): a mod says where a local player who died comes back; **`ModWorld.WaterDepth`** says how far under deep water a place is.
 - **`ModPromptOptions.BackChoice`:** Back (B on a pad, Esc) can answer a local player's prompt with one of its choices.
 - The Mods menu on a client says when the host has no ModdingToolkit.
 - **ModdingToolkit.Testing:** the self-test waits for the game's save list before the main-menu checks (Steam started after the game).
