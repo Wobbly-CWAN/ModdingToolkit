@@ -7,6 +7,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using ModdingToolkit;
 using TMPro;
 using UnityEngine;
@@ -195,6 +196,18 @@ namespace ToolkitSelfTest
             Check("clone button: the Mods button still lines up with the row afterwards", p0 == "", p0 + " | " + d0);
         }
 
+        // Another mod's prefix on RagdollController.Knockout (Cheats Menu's "No knockouts") stops the game's knockout; null when none.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string KnockoutBlockedBy045()
+        {
+            var m = HarmonyLib.AccessTools.Method(typeof(RagdollController), "Knockout", Type.EmptyTypes);
+            var info = m == null ? null : HarmonyLib.Harmony.GetPatchInfo(m);
+            if (info == null) return null;
+            var owners = info.Prefixes.Select(p => p.owner)
+                .Where(o => o != null && !o.StartsWith("cwan.moddingtoolkit") && !o.StartsWith("cwan.toolkitselftest")).Distinct().ToArray();
+            return owners.Length == 0 ? null : string.Join(", ", owners);
+        }
+
         // ModPlayer's nullable state reads, on this machine (the authority). Remote and client-side nulls are two-PC checks.
         private IEnumerator PlayerReadChecks045()
         {
@@ -228,7 +241,9 @@ namespace ToolkitSelfTest
             bool? ko = p1.IsKnockedOut;
             rc.Wakeup(true);
             yield return WaitFor(() => p1.IsKnockedOut == false, 5f);
-            Check("reads: IsKnockedOut follows the game's knockout and wake-up", ko == true && p1.IsKnockedOut == false, $"knocked out {ko}, after wake-up {p1.IsKnockedOut}");
+            var koBy = ko == true ? null : KnockoutBlockedBy045();
+            if (koBy != null) Skip("reads: IsKnockedOut follows the game's knockout and wake-up", "another mod stops knockouts (" + koBy + ")");
+            else Check("reads: IsKnockedOut follows the game's knockout and wake-up", ko == true && p1.IsKnockedOut == false, $"knocked out {ko}, after wake-up {p1.IsKnockedOut}");
             // The true cases that need a vehicle, water or a death: seen by hand (and on the two-PC test for remote players).
             Skip("reads: seated in a vehicle or a bed, IsSeated is true and Position is still the body, not the seat");
             Skip("reads: swimming, InWater is true");

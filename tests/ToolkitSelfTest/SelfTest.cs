@@ -198,7 +198,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.5 typed messages", TypedChecks045());
             yield return Guard("0.4.8 ModRpc", RpcChecks048(), 60f);
             yield return Guard("0.4.8 ModRpc, a game handler", RpcGameChecks048(), 60f);
-            yield return Guard("0.4.9 cheats switch, permissions and money", CheatsChecks049(), 300f);
+            yield return Guard("0.4.9 cheats switch, permissions and money", CheatsChecks049(), 900f);
             yield return Guard("0.4.9 money, split-screen", CheatsSplitChecks049(), 300f);
             yield return Guard("0.4.5 game exceptions keep their trace", TraceChecks045());
             yield return Guard("0.4.5 on-screen text", NotifyChecks045(), 240f);
@@ -756,7 +756,8 @@ namespace ToolkitSelfTest
 
             var off = Rows(player).Where(r => r.Kind != "back").ToList();
             Check("menu: a mod whose activation is off isn't listed", !HasRow(player, "Self-test menu") && !HasRow(player, "ST Toggle"), RowsText(player));
-            if (off.Count == 1) Check("menu: an empty root says so", off[0].Kind == "info" && off[0].Label.Contains("No mods are on in this world"), off[0].ToString());
+            var others = off.Where(r => r.Kind != "info").ToList();
+            if (others.Count == 0) Check("menu: an empty root says so", off.Count == 1 && off[0].Label.Contains("No mods are on in this world"), RowsText(player));
             else Info("menu: other mods are on, root rows: " + RowsText(player));
             yield return Shot("menu-activation-off");
             _wsActive.Value = true;

@@ -6,7 +6,9 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using BepInEx;
+using HawkNetworking;
 using IngameDebugConsole;
 using ModdingToolkit;
 using ModdingToolkit.Testing;
@@ -335,11 +337,68 @@ namespace ToolkitSelfTest
             yield return TripAndWait049(me, WorldKind.Island);
         }
 
+        // Every gate the toolkit's Travel (Travel.cs Blocked/Ready) and the game's local-player join
+        // (LocalPlayerManager.IsLocalPlayerAbleToJoin, ClientRequestLocalPlayerJoin) look at; "" when none holds.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string TripBlockers049()
+        {
+            var me = Net.LocalPlayers.FirstOrDefault();
+            var pc = me?.GameController as PlayerController;
+            if (pc == null) return "no local player";
+            var b = new List<string>();
+            var ch = pc.GetPlayerCharacter();
+            if (!ch) b.Add("no character");
+            else
+            {
+                if (ch.IsDead()) b.Add("dead");
+                var rag = ch.GetRagdollController();
+                if (rag && rag.IsKnockedout()) b.Add("knocked out");
+            }
+            if (me.InCutscene == true) b.Add("character in a cutscene");
+            if (!pc.IsAllowedToRespawn()) b.Add("not allowed to respawn");
+            var wm = UnitySingleton<WorldMissionManager>.GetRawInstance();
+            if (wm && wm.IsPlayingCutscene(pc)) b.Add("mission cutscene for player 1");
+            if (wm && wm.IsACutscenePlaying()) b.Add("a mission cutscene is playing (no joins)");
+            var net = HawkNetworkManager.DefaultInstance;
+            if (net != null && !net.IsJoinable()) b.Add("session not joinable");
+            var emp = pc.GetPlayerControllerEmployment();
+            if (emp && !emp.CanWork() && !emp.IsAlreadyOnAJob()) b.Add("employment: can't work, not on a job");
+            var t = UnityEngine.Object.FindObjectOfType<WobblySceneTransition>();
+            if (!t) b.Add("no scene transition"); else if (t.networkObject == null) b.Add("transition not on the network");
+            var ui = pc.GetPlayerBasedUI();
+            if (!ui || !ui.GetUIPromptCanvas()) b.Add("no prompt canvas");
+            return string.Join(", ", b.ToArray());
+        }
+
+        // After a trip: 5 s for chunks, then up to 180 s until no gate holds (logged every 10 s), then 5 s more.
+        private IEnumerator SettleAfterTrip049(WorldKind to)
+        {
+            float t0 = Time.realtimeSinceStartup, nextLog = 0f;
+            yield return new WaitForSecondsRealtime(5f);
+            string why = TripBlockers049();
+            while (why.Length > 0 && Time.realtimeSinceStartup - t0 < 180f)
+            {
+                if (Time.realtimeSinceStartup >= nextLog) { Info($"money: in {to}, waiting for the game ({Time.realtimeSinceStartup - t0:0} s): {why}"); nextLog = Time.realtimeSinceStartup + 10f; }
+                yield return new WaitForSecondsRealtime(1f);
+                why = TripBlockers049();
+            }
+            Info($"money: in {to}, the game settled after {Time.realtimeSinceStartup - t0:0} s" + (why.Length > 0 ? "; still: " + why : ""));
+            yield return new WaitForSecondsRealtime(5f);
+        }
+
         // The toolkit's trip: the game asks Yes/No first.
         private IEnumerator TripAndWait049(ModPlayer me, WorldKind to)
         {
             var result = ModWorld.Travel(me, to);
-            Check($"money: the trip to {to} starts", result == ModTravelResult.Started, result.ToString());
+            float tr = Time.realtimeSinceStartup;
+            while (result == ModTravelResult.NotNow && Time.realtimeSinceStartup - tr < 90f)
+            {
+                yield return new WaitForSecondsRealtime(3f);
+                me = Net.LocalPlayers.FirstOrDefault();
+                result = ModWorld.Travel(me, to);
+            }
+            if (Time.realtimeSinceStartup - tr > 1f) Info($"money: the trip to {to} answered {result} after {Time.realtimeSinceStartup - tr:0} s of NotNow");
+            Check($"money: the trip to {to} starts", result == ModTravelResult.Started, result == ModTravelResult.Started ? "Started" : $"{result}; holding it back: {TripBlockers049()}");
             if (result != ModTravelResult.Started) yield break;
             Func<UnityEngine.UI.Button> yes = () => UnityEngine.Object.FindObjectsOfType<UIPlayerBasedPromptBasicPrompt>()
                 .SelectMany(p => p.GetComponentsInChildren<UnityEngine.UI.Button>()).FirstOrDefault(b => b && b.isActiveAndEnabled && b.interactable);
@@ -350,7 +409,7 @@ namespace ToolkitSelfTest
             button.onClick.Invoke();
             yield return WaitFor(() => ModWorld.Kind == to && ModWorld.IsFreeRoam && Net.LocalPlayers.Count > 0, 180f);
             Check($"money: arrived in {to}", ModWorld.Kind == to && ModWorld.IsFreeRoam, ModWorld.Kind.ToString());
-            yield return new WaitForSecondsRealtime(15f);   // chunks and the arrival cutscene
+            yield return SettleAfterTrip049(to);
         }
 
         private static string Digits049(string s) => s == null ? "" : new string(s.Where(char.IsDigit).ToArray());
