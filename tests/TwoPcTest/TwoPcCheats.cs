@@ -189,6 +189,82 @@ namespace TwoPcTest
             }
         }
 
+        // ================================================================== a client's own marked world (0.5.0, D109)
+
+        private byte[] _ownCfg;   // client: the own slot's toolkit file before the test mark; null if there was none
+        private bool _ownCfgKept;
+
+        private IEnumerator HostOwnMark()
+        {
+            if (Achievements.OffInThisWorld) { Skip("ownmark: a client's own marked world", "the host's world is marked already"); yield break; }
+            yield return Step("ownmark-clear");
+            yield return Step("ownmark-set");
+            // The join is what reads the mark from disk: the toolkit drops its cached value when the session changes.
+            var o = new Outcome();
+            yield return ClientRejoin(o, 10f);
+            Check("ownmark: the client rejoins with its own slot marked", o.Ok, $"{o.Seconds:F0} s");
+            yield return Step("ownmark-blocked", "", 90f);
+            yield return Step("ownmark-restore");   // the commands and cheats cases need the client's slot unmarked
+        }
+
+        private static string OwnSlotCfg() => Path.Combine(Path.GetDirectoryName(SlotInfoPath()), "Mods", "cwan.moddingtoolkit.cfg");
+
+        private static Type Feature(string name) => HarmonyLib.AccessTools.TypeByName("ModdingToolkit." + name);
+
+        private static bool AllowHere(string name) =>
+            (bool)HarmonyLib.AccessTools.Method(Feature("AchievementsFeature"), "Allow", new[] { typeof(string) }).Invoke(null, new object[] { name });
+
+        private IEnumerator ClientOwnMark(string step)
+        {
+            const string Name = "COMPLETE_JOB_JELLY";   // only the decision is asked: nothing is granted
+            if (step == "ownmark-set")
+            {
+                var cfg = OwnSlotCfg();
+                _ownCfg = File.Exists(cfg) ? File.ReadAllBytes(cfg) : null;
+                _ownCfgKept = true;
+                var save = SaveGameManager.Instance.GetFullSavePath().TrimEnd('/', '\\');
+                var mark = HarmonyLib.AccessTools.Method(Feature("AchievementsFeature"), "MarkOnDisk",
+                    new[] { typeof(string), typeof(string), typeof(int), typeof(string), typeof(string), typeof(bool) });
+                bool wrote = (bool)mark.Invoke(null, new object[] { Path.GetDirectoryName(SlotInfoPath()), Path.GetDirectoryName(save), ModWorld.SaveSlot, Guid, "two-PC test", false });
+                Check("client ownmark: the own slot is marked on disk", wrote && (KitProbe.MyWorldMark() ?? "").Contains(Guid), $"{wrote}, '{KitProbe.MyWorldMark()}'");
+                yield break;
+            }
+            if (step == "ownmark-restore")
+            {
+                if (!_ownCfgKept) yield break;
+                var cfg = OwnSlotCfg();
+                if (_ownCfg != null) File.WriteAllBytes(cfg, _ownCfg);
+                else if (File.Exists(cfg)) File.Delete(cfg);
+                HarmonyLib.AccessTools.Method(Feature("AchievementsFeature"), "ForgetMine").Invoke(null, null);
+                Check("client ownmark: the own slot's toolkit file is as before", !(KitProbe.MyWorldMark() ?? "").Contains(Guid), $"'{KitProbe.MyWorldMark()}'");
+                yield break;
+            }
+
+            var waiting = HarmonyLib.AccessTools.Method(Feature("WorldFeature"), "WaitingForHost");
+            yield return WaitFor(() => !(bool)waiting.Invoke(null, null), 30f);
+            if (step == "ownmark-clear")
+            {
+                var mark = KitProbe.MyWorldMark();
+                if (mark != "") { Skip("client ownmark: an unmarked slot on an unmarked host earns", mark == null ? "the own slot can't be read" : "the own slot is marked already: " + mark); yield break; }
+                Check("client ownmark: an unmarked slot on an unmarked host earns", !Achievements.OffInThisWorld && AllowHere(Name), $"host's world off {Achievements.OffInThisWorld}");
+                yield break;
+            }
+
+            using (var log = new LogCapture(true))
+            {
+                bool allowed = AllowHere(Name);
+                Check("client ownmark: a marked slot blocks on an unmarked host", !allowed && !Achievements.OffInThisWorld, $"allowed {allowed}, host's world off {Achievements.OffInThisWorld}");
+                var line = $"suppressed {Name}: this machine's own world is marked";
+                Check("client ownmark: the log says it is the own world's mark", log.Lines.Exists(l => l.Contains(line)), string.Join(" | ", log.Lines.FindAll(l => l.Contains("[achievements]")).ToArray()));
+            }
+            var reads = HarmonyLib.AccessTools.Field(Feature("AchievementsFeature"), "MineReads");
+            HarmonyLib.AccessTools.Method(Feature("AchievementsFeature"), "ForgetMine").Invoke(null, null);
+            int before = (int)reads.GetValue(null);
+            bool first = AllowHere(Name), second = AllowHere(Name);
+            int added = (int)reads.GetValue(null) - before;
+            Check("client ownmark: two checks read the slot once", !first && !second && added == 1, $"allowed {first}, {second}; reads +{added}");
+        }
+
         // ================================================================== a host without console cheats
 
         protected override IEnumerator ClientCases()

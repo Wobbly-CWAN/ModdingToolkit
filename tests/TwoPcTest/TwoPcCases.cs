@@ -95,6 +95,8 @@ namespace TwoPcTest
             if (Want("big")) yield return Guard("big", BigRound(10, (1 << 20) - 64, "big"), SectionLimit);
             if (Want("cap")) yield return Guard("cap", HostCap(), SectionLimit);
             if (Want("drops")) yield return Guard("drops", HostDrops(), SectionLimit);
+            // Before commands and cheats: they mark the host's world and this case needs it unmarked.
+            if (Want("ownmark")) yield return Guard("ownmark", HostOwnMark(), SectionLimit);
             if (Want("commands")) yield return Guard("commands", HostCommandCases(), SectionLimit);
             if (Want("cheats")) yield return Guard("cheats", HostCheats(), SectionLimit);
             if (Want("commands")) yield return Guard("leaving", HostCommandLeave(), SectionLimit);
@@ -450,6 +452,9 @@ namespace TwoPcTest
                 }
                 case "cheats-off": case "allowed": case "refused": case "add-confirm": case "saved-set": case "saved-check": case "off-again":
                     yield return ClientCheats(name);
+                    break;
+                case "ownmark-clear": case "ownmark-set": case "ownmark-blocked": case "ownmark-restore":
+                    yield return ClientOwnMark(name);
                     break;
                 case "leave":
                     _expectKick = arg == "kick";
