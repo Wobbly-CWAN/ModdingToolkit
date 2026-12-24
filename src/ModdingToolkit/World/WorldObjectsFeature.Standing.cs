@@ -29,6 +29,7 @@ namespace ModdingToolkit
             internal bool Drives;   // a working vehicle
             internal Color? Tint, OwnTint;   // the vehicle paint; no OwnTint: it can't be painted
             internal PlayerSeat[] Seats;   // the real vehicle's, read when it was made
+            internal Component Balloon;   // it has a lever and no seat
             internal PlayerVehicle Settling;   // holds our handle against being optimized
             internal int SettleFrame;
             internal float SettleBy, StillSince;
@@ -211,11 +212,12 @@ namespace ModdingToolkit
         internal static bool IsInUse(ModWorldObject o)
         {
             if (!o.IsValid) return false;
-            var read = o.H.Stand?.Seats;
-            if (read == null || read.Length == 0) read = o.H.GameObject().GetComponentsInChildren<PlayerSeat>(true);
+            var s = o.H.Stand;
+            // A vehicle without seats has an empty list: it isn't searched again at every look.
+            var read = s?.Seats ?? o.H.GameObject().GetComponentsInChildren<PlayerSeat>(true);
             foreach (var seat in read)
                 if (seat != null && seat.GetOccupier() != null) return true;
-            return false;
+            return s != null && s.Balloon != null && LeverHeld(s.Balloon);
         }
 
         private static bool OwnStand(ModWorldObject o) => Net.IsAuthority && o.IsValid;
@@ -248,6 +250,7 @@ namespace ModdingToolkit
             StopSettling(h);
             s.Real = null;
             s.Seats = null;
+            s.Balloon = null;
             HoldCopy(h);
             Key(h, s.Copy);
             ThrowAwayStand(real);
@@ -366,6 +369,7 @@ namespace ModdingToolkit
                 {
                     ThrowAwayStand(made);
                     s.Seats = null;
+                    s.Balloon = null;
                 }
             }
         }

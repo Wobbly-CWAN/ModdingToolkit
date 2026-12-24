@@ -317,7 +317,7 @@ namespace ModdingToolkit
         /// </summary>
         public bool SetTint(Color? tint) => WorldObjectsFeature.Safe("ModWorldObject.SetTint", () => WorldObjectsFeature.SetTint(this, tint), false);
 
-        /// <summary>A player's character sits, lies or rides in one of its seats.</summary>
+        /// <summary>A player's character sits, lies or rides in one of its seats, or holds the lever of a hot-air balloon.</summary>
         public bool IsInUse => WorldObjectsFeature.Safe("ModWorldObject.IsInUse", () => WorldObjectsFeature.IsInUse(this), false);
 
         /// <summary>It can be held, fixed and deleted. Always true unless it's scenery that <see cref="Prepare"/> hasn't cut loose yet.</summary>

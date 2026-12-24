@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using HawkNetworking;
 using UnityEngine;
 
@@ -126,12 +127,27 @@ namespace ModdingToolkit
         /// <summary>The game's object was just made, before its components' Start.</summary>
         private static void DressReal(Standing s, GameObject real)
         {
-            if (s.Drives) s.Seats = real.GetComponentsInChildren<PlayerSeat>(true);
+            if (s.Drives)
+            {
+                s.Seats = real.GetComponentsInChildren<PlayerSeat>(true);
+                s.Balloon = BalloonOf(real);
+            }
             if (s.OwnTint == null) return;
             // Some cars take a random colour in Start. A placed one keeps the colour of its picture and of what was in the hand.
             var random = real.GetComponentInChildren<PlayerVehicleCustomizeColourRnd>(true);
             if (random != null) random.enabled = false;
             if (s.Tint != null) PaintReal(s, real, s.Tint.Value);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Component BalloonOf(GameObject real) => real.GetComponentInChildren<PlayerHotAirBalloon>(true);
+
+        // Nobody sits in a balloon: whoever holds its lever flies it.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool LeverHeld(Component balloon)
+        {
+            var b = ModInterop.As<PlayerHotAirBalloon>(balloon);
+            return b != null && b.GetHotAirDriverController() != null;
         }
 
         // ------------------------------------------------------------------ settling
