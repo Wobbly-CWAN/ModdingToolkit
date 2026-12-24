@@ -52,4 +52,9 @@ public class WiringTests
     [Fact]
     public void GamePassKeepsOneListForThePadsButtonMaps() =>
         Assert.Contains("GameInput::found", Toolkit.Uses("net6.0", "GameInput", "ButtonMaps"));
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void LoadsAtOnceCallsTheGameDirectly(string edition) =>
+        Assert.Contains("GameInstance::ShouldSceneUseLoadDelay", Toolkit.Uses(edition, "WorldObjectsFeature", "UsesLoadDelay"));
 }

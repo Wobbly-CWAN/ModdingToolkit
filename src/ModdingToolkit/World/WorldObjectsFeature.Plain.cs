@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
+using System.Runtime.CompilerServices;
 using BepInEx;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -183,8 +183,7 @@ namespace ModdingToolkit
 
         // ------------------------------------------------------------------ the game's loading
 
-        private static MethodInfo loadDelay;
-        private static bool loadDelayAsked;
+        private static bool hasLoadDelay, loadDelayAsked;
 
         internal static bool LoadsAtOnce()
         {
@@ -192,9 +191,13 @@ namespace ModdingToolkit
             if (!loadDelayAsked)
             {
                 loadDelayAsked = true;
-                loadDelay = ModInterop.Method(typeof(GameInstance), "ShouldSceneUseLoadDelay");
+                hasLoadDelay = ModInterop.Method(typeof(GameInstance), "ShouldSceneUseLoadDelay") != null;
             }
-            return loadDelay != null && ModInterop.Call(loadDelay, UnitySingleton<GameInstance>.Instance) is bool delay && !delay;
+            return hasLoadDelay && !UsesLoadDelay(UnitySingleton<GameInstance>.Instance);
         }
+
+        // A direct call, callers may ask every frame. 1.0 and later, so in a method of its own.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool UsesLoadDelay(GameInstance game) => game.ShouldSceneUseLoadDelay();
     }
 }
