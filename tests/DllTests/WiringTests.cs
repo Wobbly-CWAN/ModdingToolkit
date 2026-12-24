@@ -78,6 +78,20 @@ public class WiringTests
         Assert.Contains("Rigidbody::MoveRotation", held);
     }
 
+    // A loose door hangs on the world by a joint anchored where it was made: after a move the anchor moves with it.
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void AMovedThingsJointsOnTheWorldAreAnchoredAnewBeforeItIsLetLoose(string edition)
+    {
+        var loosen = Toolkit.Uses(edition, "WorldObjectsFeature", "Loosen");
+        Assert.Contains("WorldObjectsFeature::Reanchor", loosen);
+        Assert.InRange(loosen.IndexOf("WorldObjectsFeature::Reanchor"), 0, loosen.IndexOf("Rigidbody::set_isKinematic") - 1);
+        var anchor = Toolkit.Uses(edition, "WorldObjectsFeature", "Reanchor");
+        foreach (var member in new[] { "Joint::set_autoConfigureConnectedAnchor", "Joint::set_axis", "Joint::set_connectedAnchor", "Transform::TransformPoint" })
+            Assert.Contains(member, anchor);
+        foreach (var method in new[] { "Fix", "PutDown" }) Assert.Contains("Handle::Moved", Toolkit.Uses(edition, "WorldObjectsFeature", method));
+    }
+
     // The arguments aren't members, so they're read from the source: no owner, in the chunk system, the transform sent.
     [Fact]
     public void AStandingThingsSpawnSendsItsPlace() =>

@@ -40,6 +40,7 @@ namespace ModdingToolkit
             internal bool Announced, Gone, Fixed, MovedBefore, Refixed, DeleteWhenSeen, FixWhenSeen, Blocked;
             internal bool Spawned;   // from Spawn: no scene's file has it
             internal bool PutOnce;   // a spawned piece that has been put down, so a cancel has a place to go back to
+            internal bool Moved;     // given another place since its joints on the world were anchored (Loosen)
             internal float DeleteBy;
             // Held (Hold to PutDown or CancelHold): where it was, and the colliders switched off for it. Cancelling: the cancel
             // waits for its old place to be clear.
@@ -492,6 +493,7 @@ namespace ModdingToolkit
             body.angularVelocity = Vector3.zero;
             var p = position ?? t.position;
             var r = rotation ?? t.rotation;
+            if (p != t.position || r != t.rotation) o.H.Moved = true;
             t.SetPositionAndRotation(p, r);
             if (body.transform == t) { body.position = p; body.rotation = r; }
             body.isKinematic = true;
@@ -509,9 +511,24 @@ namespace ModdingToolkit
             o.H.Fixed = false;
             o.H.Wdo.SetMoveSceneOnChunkChanged(o.H.MovedBefore);
             d.SetOverrideDestroyInWater(false);
+            if (o.H.Moved) Reanchor(body);
+            o.H.Moved = false;
             body.isKinematic = false;
             body.WakeUp();
             return true;
+        }
+
+        // A joint on the world (the loose doors, the Moving Block) holds its body where the object was first made: taken to
+        // where it is now. Writing the axis again makes the present turn the joint's zero.
+        private static void Reanchor(Rigidbody body)
+        {
+            foreach (var joint in body.GetComponents<Joint>())
+            {
+                if (joint == null || joint.connectedBody != null || !joint.autoConfigureConnectedAnchor) continue;
+                joint.autoConfigureConnectedAnchor = false;
+                joint.axis = joint.axis;
+                joint.connectedAnchor = joint.transform.TransformPoint(joint.anchor);
+            }
         }
 
         internal static bool Delete(ModWorldObject o)
@@ -658,7 +675,7 @@ namespace ModdingToolkit
                 if (done)
                 {
                     h.HeldColliders = null;
-                    h.PutOnce = true;
+                    h.PutOnce = h.Moved = true;
                 }
                 else
                 {
