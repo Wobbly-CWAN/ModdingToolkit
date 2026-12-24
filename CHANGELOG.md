@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-24)
 
 Additions, and one change to the game itself. No released member changed or was removed. From 0.5.0, until 1.0,
 released members may change in an organized way: each change is listed here with what to use instead.
