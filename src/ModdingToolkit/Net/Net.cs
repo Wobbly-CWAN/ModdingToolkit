@@ -72,6 +72,14 @@ namespace ModdingToolkit
             catch { return false; }
         }
 
+        /// <summary>
+        /// The ID a game connection carries (the game's HawkConnection, passed as object), for checks that run before the player has
+        /// a character, such as a ban at authentication or an RPC's sender. This machine's own connection gives this machine's own
+        /// account (as for its players). Unknown for null, a non-connection, a client asking about anyone but itself and the host, or
+        /// off the main thread. Never throws.
+        /// </summary>
+        public static ModPlatformId PlatformIdOf(object connection) { try { return PlayerIdentity.OfConnection(connection); } catch { return default; } }
+
         // Only the host knows which connection owns a player: on a client every ConnectionId reads 0 (GameNet.cs), and the
         // host peer's id there is the client's own id for its host connection (0 on Steam, a counter on EOS).
         internal static ModPeer PeerOf(ModPlayer player)

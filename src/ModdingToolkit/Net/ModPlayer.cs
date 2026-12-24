@@ -136,6 +136,29 @@ namespace ModdingToolkit
         /// </summary>
         public ModDisconnectResult Disconnect(PluginBase mod, string message = null, bool onlyThisPlayer = false) => SessionExit.Disconnect(this, mod, message, onlyThisPlayer);
 
+        // ---- identity: who this player's machine is, as far as this machine can tell (main thread) ----
+
+        /// <summary>
+        /// The ID of this player's machine: a Steam ID (Steam lobbies), an Epic product user ID (the Crossplay exe and Game Pass;
+        /// Steam players there too) or an IP address (direct IP). The host knows every machine's, as its connection to that machine
+        /// carries it. Any machine knows its own players': the account it signed in with (Steam on the Steam exe, Epic on the
+        /// Crossplay exe and Game Pass), also offline and in a direct-IP game. Null when unknown: another machine's player seen from
+        /// an online client, a remote player whose connection isn't there yet, Steam or Epic not signed in, off the main thread.
+        /// Split-screen players share their machine's. It's an account or an address, not a person: keep it out of logs and screens.
+        /// </summary>
+        public string PlatformId { get { try { return PlayerIdentity.Of(this).Id; } catch { return null; } } }
+
+        /// <summary>Which kind of ID <see cref="PlatformId"/> is (Unknown when it's null). How far the host can trust each kind: see the README.</summary>
+        public ModPlatform Platform { get { try { return PlayerIdentity.Of(this).Platform; } catch { return ModPlatform.Unknown; } } }
+
+        /// <summary>
+        /// The platform the player's game says it runs on ("Steam", "XboxWindows", "PlayStation", ...: the game's own names, which a
+        /// game update may change), or "" when it hasn't said, on game 0.9.6.5, or off the main thread. Known on every machine. For
+        /// display only: any modded game can send any value, and a Steam player on the Crossplay exe says "Steam" while its
+        /// <see cref="Platform"/> is Epic.
+        /// </summary>
+        public string ReportedPlatform { get { try { return PlayerIdentity.Reported(this); } catch { return ""; } } }
+
         // ---- state reads: null means this machine can't know (read them on the main thread) ----
 
         /// <summary>
