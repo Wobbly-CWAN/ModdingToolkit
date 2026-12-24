@@ -8,11 +8,15 @@ namespace ModdingToolkit
     /// Achievements.SwitchOffInMyWorld: the mark for the world this machine keeps its local players' characters in.
     /// On the host or offline that's the loaded world, so it's SwitchOffInThisWorld. On an online client it's the client's own
     /// active slot (the world picked before joining). A client never writes the host's values into files, so the mark goes
-    /// straight into that slot's toolkit file on disk. The host's mark still decides for the session; this one is read the next
-    /// time this machine loads that world itself.
+    /// straight into that slot's toolkit file on disk. It counts at once: on a client, achievements are off when the host's
+    /// world or this machine's own world is marked, whoever hosts (D109).
     /// </summary>
     internal static partial class AchievementsFeature
     {
+        private static int mineSlot = -1;
+        private static bool? mineValue;
+        internal static int MineReads;
+
         internal static bool SwitchOffMine(PluginBase mod, string reason)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
@@ -27,7 +31,37 @@ namespace ModdingToolkit
             catch (Exception e) { Warn(Id(mod) + " asked to switch achievements off in this machine's own world, which couldn't be found: " + e.Message); return false; }
             if (slot < 1 || root == null) { Warn(Id(mod) + " asked to switch achievements off in this machine's own world, but no save slot is active; nothing was marked"); return false; }
             var parent = Path.GetDirectoryName(root.TrimEnd('/', '\\'));
-            return MarkOnDisk(root + "GameSaves/SaveSlot_" + slot, parent, slot, Id(mod), reason, true);
+            bool ok = MarkOnDisk(root + "GameSaves/SaveSlot_" + slot, parent, slot, Id(mod), reason, true);
+            if (ok) { mineSlot = slot; mineValue = true; }
+            return ok;
+        }
+
+        /// <summary>
+        /// <see cref="MineMarked"/> on an online client, read once per slot and session. A null isn't kept, so a slot that was
+        /// briefly unreadable is read again at the next grant.
+        /// </summary>
+        internal static bool? MineMarkedCached()
+        {
+            int slot;
+            try { slot = GameWorld.ActiveSlot(); } catch (Exception) { return null; }
+            if (slot != mineSlot || mineValue == null) { mineSlot = slot; mineValue = MineMarked(); MineReads++; }
+            return mineValue;
+        }
+
+        internal static void ForgetMine() { mineSlot = -1; mineValue = null; }
+
+        /// <summary>A client's own world must be unmarked and readable. The self-test drives this.</summary>
+        internal static bool OwnMarkAllows(bool? mine, string name)
+        {
+            if (mine == false) return true;
+            Suppressed++;
+            if (mine == null)
+            {
+                if (Warned.Add("mine-unreadable")) Warn("this machine's own world can't be read, so achievements are held back on this client");
+                Log($"held back {name}: this machine's own world can't be read");
+            }
+            else Log($"suppressed {name}: this machine's own world is marked");
+            return false;
         }
 
         /// <summary>
@@ -70,7 +104,7 @@ namespace ModdingToolkit
             }
             bool ok = WorldFeature.WriteDirect(slotDir, tmpDir, slot, ModdingToolkitPlugin.PluginGuid, "Achievements", "OffBy",
                 old => { old = old ?? ""; return HasEntry(old, id) ? null : old.Length == 0 ? entry : old + "; " + entry; });
-            if (ok) Log($"achievements are off for good in this machine's own world (slot {slot}), from the next time it loads here: {entry}");
+            if (ok) Log($"achievements are off for good in this machine's own world (slot {slot}), now and in every world this machine joins: {entry}");
             return ok;
         }
     }

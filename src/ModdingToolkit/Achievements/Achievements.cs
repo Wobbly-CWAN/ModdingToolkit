@@ -48,8 +48,8 @@ namespace ModdingToolkit
         /// <item>Host or offline: the loaded world, exactly as <see cref="SwitchOffInThisWorld"/>.</item>
         /// <item>Online client: the player's own world (the save slot picked before joining). The mark is written into that slot's
         /// files, after backing the slot up the first time (unless a backup made since the game's last save exists, such as one
-        /// from <see cref="ModSaves.BackupMyWorld"/>). The host's mark still decides for this session; this one takes effect the
-        /// next time this machine loads that world itself. Refused (false, logged) when the slot has no SlotInfo.sav yet, because
+        /// from <see cref="ModSaves.BackupMyWorld"/>). From then on this machine earns no achievements, in its own world or anyone
+        /// else's. Refused (false, logged) when the slot has no SlotInfo.sav yet, because
         /// the toolkit would treat its file as an abandoned world's and replace it.</item>
         /// </list>
         /// Does nothing when <see cref="Available"/> is false. Calling it again, from the same mod or another, is harmless; each

@@ -54,6 +54,8 @@ namespace ModdingToolkit
             file.WorldChanged += () => { clientWarned = false; Achievements.RaiseChanged(); };
             DebugScreen.AddSection(plugin, "Achievements", () => new[] { "achievements: " + (!available ? "CAN'T be blocked (game code not found)" : Off ? "off in this world (" + Reason + ")" : "on") + (ErrorBlocks > 0 ? ", " + ErrorBlocks + " blocked by a failed check" : "") });
 
+            NetFeature.SessionChanged += ForgetMine;
+
             try { Patch(); }
             catch (Exception e)
             {
@@ -135,11 +137,15 @@ namespace ModdingToolkit
                         return false;
                     }
                 }
-                else if (WorldFeature.WaitingForHost())
+                else
                 {
-                    Suppressed++;
-                    Log($"held back {name}: the host's world settings haven't arrived yet (the game grants these again on the next load)");
-                    return false;
+                    if (WorldFeature.WaitingForHost())
+                    {
+                        Suppressed++;
+                        Log($"held back {name}: the host's world settings haven't arrived yet (the game grants these again on the next load)");
+                        return false;
+                    }
+                    if (!OwnMarkAllows(MineMarkedCached(), name)) return false;
                 }
                 if (!Off) { Allowed++; return true; }
                 Suppressed++;
