@@ -70,6 +70,7 @@ namespace ModdingToolkit
                 StripCanvases(s);
             }
             else s.CustomState = state;   // the block is kept, and so is what the kit's own block keeps about it
+            if (Host?.Extra != null) (s.CustomState as KitChips)?.Into(Host);
             if (s.CustomUpdate != null && block)
             {
                 Callbacks.Guard(s.Owner, $"custom block '{key}' update", () => s.CustomUpdate(block));

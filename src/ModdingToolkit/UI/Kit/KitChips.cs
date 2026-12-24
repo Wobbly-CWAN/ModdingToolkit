@@ -72,6 +72,11 @@ namespace ModdingToolkit
             spec.CustomTick = (host, rt, onTop) => (spec.CustomState as KitChips)?.Tick(host);
         }
 
+        /// <summary>
+        /// The window the block is in, told before its first draw: an ExtraWide one's chips have their size from the start.
+        /// </summary>
+        internal void Into(KitHost h) => host = h;
+
         /// <summary>The chips as this build wants them, drawn and measured.</summary>
         internal void Set(KitHost h, PluginBase mod, List<MenuChip> chips, Action<MenuChip> onPick, TMP_Text style)
         {
