@@ -266,6 +266,7 @@ namespace ModdingToolkit
                     Drain();
                     TellFailed();
                     PumpStands();
+                    PumpSettling();
                     for (int i = Spawns.Count - 1; i >= 0; i--)
                     {
                         var s = Spawns[i];
@@ -494,7 +495,8 @@ namespace ModdingToolkit
 
         internal static bool Loosen(ModWorldObject o)
         {
-            if (o.H.Stand != null || o.H.IsPlain || o.H.Tree != null || o.H.Held || !o.H.Fixed || !CanChange(o, out var d, out var body)) return false;
+            if (o.H.Stand != null) return LoosenStand(o);
+            if (o.H.IsPlain || o.H.Tree != null || o.H.Held || !o.H.Fixed || !CanChange(o, out var d, out var body)) return false;
             o.H.Fixed = false;
             o.H.Wdo.SetMoveSceneOnChunkChanged(o.H.MovedBefore);
             d.SetOverrideDestroyInWater(false);

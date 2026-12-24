@@ -27,7 +27,7 @@ namespace ModdingToolkit
         };
 
         /// <summary>A copy at that place, switched on, its colliders on. Throws, leaving nothing behind, when it can't be made harmless.</summary>
-        private static GameObject MakeCopy(GameObject prefab, Vector3 position, Quaternion rotation)
+        private static GameObject MakeCopy(GameObject prefab, Vector3 position, Quaternion rotation, bool drives = false)
         {
             var holder = new GameObject("ModdingToolkit copy holder");
             GameObject copy = null;
@@ -36,6 +36,7 @@ namespace ModdingToolkit
             {
                 holder.SetActive(false);   // before the copy is in it: nothing on the copy wakes
                 copy = UnityEngine.Object.Instantiate(prefab, holder.transform);
+                var wheels = drives ? NoteWheels(copy) : null;
                 copy = Strip(copy);
                 DimLights(copy);
                 var t = copy.transform;
@@ -45,6 +46,7 @@ namespace ModdingToolkit
                 if (active.IsValid() && active.isLoaded && copy.scene.name != active.name) SceneManager.MoveGameObjectToScene(copy, active);
                 copy.SetActive(true);
                 if (Solid(copy).Count == 0) BoxRound(copy);   // unrotated here, so the renderers' boxes are tight
+                if (wheels != null) WheelBoxes(copy, wheels);
                 t.rotation = rotation;
                 made = true;
                 return copy;

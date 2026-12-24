@@ -26,6 +26,12 @@ namespace ModdingToolkit
             internal Action<GameObject> Prepare;
             internal int Key;   // the instance id it's under in Stands
             internal float OffSince = -1f;   // since when the real one is switched off
+            internal bool Drives;   // a working vehicle
+            internal Color? Tint, OwnTint;   // the vehicle paint; no OwnTint: it can't be painted
+            internal PlayerSeat[] Seats;   // the real vehicle's, read when it was made
+            internal PlayerVehicle Settling;   // holds our handle against being optimized
+            internal int SettleFrame;
+            internal float SettleBy, StillSince;
         }
 
         /// <summary>One handle for each prefab id, with a count of the things and requests that need it.</summary>
@@ -44,7 +50,7 @@ namespace ModdingToolkit
         {
             internal ModWorldOrigin Origin;
             internal LoadedPrefab Loaded;
-            internal bool Works;
+            internal bool Works, Drives;
             internal Action<GameObject> Prepare;
             internal Action<ModRespawnResult, ModWorldObject> Done;
             internal int Frame;
@@ -109,7 +115,7 @@ namespace ModdingToolkit
                 StandRequests.Add(new StandRequest
                 {
                     Origin = new ModWorldOrigin { Scene = "", PrefabId = id, Position = position, Rotation = rotation },
-                    Loaded = Take(id), Works = options?.Works ?? false, Prepare = options?.Prepare, Done = done,
+                    Loaded = Take(id), Works = options?.Works ?? false, Drives = (options?.Works ?? false) && options.Drives, Prepare = options?.Prepare, Done = done,
                     Frame = Time.frameCount, Deadline = Time.realtimeSinceStartup + RespawnWait,
                 });
             }
@@ -141,10 +147,15 @@ namespace ModdingToolkit
             {
                 var prefab = r.Loaded.Prefab;
                 if (prefab == null || !Net.IsAuthority || AreaAt(r.Origin.Position) == null) return null;
-                copy = MakeCopy(prefab, r.Origin.Position, r.Origin.Rotation);
+                var stand = new Standing
+                {
+                    PrefabId = r.Origin.PrefabId, Loaded = r.Loaded, Works = r.Works, Drives = r.Drives, Prepare = r.Prepare,
+                    OwnTint = ReadOwnTint(prefab),
+                };
+                copy = stand.Copy = CopyFor(stand, prefab, r.Origin.Position, r.Origin.Rotation);
                 var h = new Handle
                 {
-                    Stand = new Standing { PrefabId = r.Origin.PrefabId, Loaded = r.Loaded, Copy = copy, Works = r.Works, Prepare = r.Prepare },
+                    Stand = stand,
                     Origin = r.Origin,
                     Spawned = true,
                     Announced = true,
@@ -198,7 +209,9 @@ namespace ModdingToolkit
         internal static bool IsInUse(ModWorldObject o)
         {
             if (!o.IsValid) return false;
-            foreach (var seat in o.H.GameObject().GetComponentsInChildren<PlayerSeat>(true))
+            var read = o.H.Stand?.Seats;
+            if (read == null || read.Length == 0) read = o.H.GameObject().GetComponentsInChildren<PlayerSeat>(true);
+            foreach (var seat in read)
                 if (seat != null && seat.GetOccupier() != null) return true;
             return false;
         }
@@ -229,8 +242,10 @@ namespace ModdingToolkit
             var prefab = s.Loaded.Prefab;
             if (prefab == null) return false;
             var t = real.transform;
-            s.Copy = MakeCopy(prefab, t.position, t.rotation);   // throws: the real one stays as it was
+            s.Copy = CopyFor(s, prefab, t.position, t.rotation);   // throws: the real one stays as it was
+            StopSettling(h);
             s.Real = null;
+            s.Seats = null;
             HoldCopy(h);
             Key(h, s.Copy);
             ThrowAwayStand(real);
@@ -314,6 +329,7 @@ namespace ModdingToolkit
                 if (made == null) return false;
                 s.Prepare?.Invoke(made.gameObject);
                 if (made == null) return false;
+                DressReal(s, made.gameObject);
                 var copy = s.Copy;
                 s.Real = made;
                 s.Copy = null;
@@ -332,7 +348,11 @@ namespace ModdingToolkit
             }
             finally
             {
-                if (!done) ThrowAwayStand(made);
+                if (!done)
+                {
+                    ThrowAwayStand(made);
+                    s.Seats = null;
+                }
             }
         }
 
@@ -343,6 +363,7 @@ namespace ModdingToolkit
             // The game lets no pet go when its bed is destroyed: it would sit there for good.
             foreach (var bed in real.gameObject.GetComponentsInChildren<PetBedActionInteract>(true))
                 if (bed != null && bed.networkObject != null) bed.EvaculateAllPets();
+            Unhitch(real.gameObject);
             real.gameObject.SetActive(false);
             if (real.networkObject != null) real.networkObject.Destroy();
             else UnityEngine.Object.Destroy(real.gameObject);
@@ -391,6 +412,8 @@ namespace ModdingToolkit
             var real = h.Stand.Real;
             // As for a loose piece: a destroy in the frame it was made never reaches players who join later.
             if (!OwnStand(o) || real != null && Time.frameCount <= h.RegisteredFrame) return false;
+            if (h.Stand.Drives && IsInUse(o)) return false;   // nobody is put out of a vehicle
+            StopSettling(h);
             if (real != null)
                 foreach (var seats in real.gameObject.GetComponentsInChildren<ActionEnterExitInteract>(true))
                     if (seats != null) seats.EvacuateAll(false);
@@ -409,6 +432,7 @@ namespace ModdingToolkit
         {
             h.Gone = true;
             HeldStands.Remove(h);
+            Settling.Remove(h);   // the object is gone or going: nothing to hand back
             Unkey(h);
             Return(h.Stand.Loaded);
             h.Stand.Loaded = null;
@@ -452,6 +476,7 @@ namespace ModdingToolkit
             }
             Stands.Clear();
             HeldStands.Clear();
+            Settling.Clear();
             return owed;
         }
     }

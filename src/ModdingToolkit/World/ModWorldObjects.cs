@@ -143,8 +143,9 @@ namespace ModdingToolkit
         /// down; it isn't a network object, so only this machine has it. With Works true, putting it down makes the game's own
         /// object at that place, which works (a door opens), and picking it up removes that one again; the
         /// <see cref="ModWorldObject"/> stays the same throughout. Its <see cref="ModWorldObject.Hold"/> is false while
-        /// <see cref="ModWorldObject.IsInUse"/>. <see cref="ModWorldObject.Delete"/> puts out whoever sits in it first.
-        /// <see cref="ModWorldObject.Loosen"/> is false, and <see cref="ModWorldObject.Fix"/> is true only without a place. It
+        /// <see cref="ModWorldObject.IsInUse"/>. <see cref="ModWorldObject.Delete"/> puts out whoever sits in it first; a
+        /// vehicle (<see cref="ModStandingOptions.Drives"/>) it leaves alone and returns false.
+        /// <see cref="ModWorldObject.Loosen"/> is false except on a vehicle, and <see cref="ModWorldObject.Fix"/> is true only without a place. It
         /// isn't in <see cref="All"/> and <see cref="Near"/> doesn't find it; <see cref="At"/> does. A copy is never removed by
         /// the game, so the mod deletes what's far away; a working one can go with its square or by being broken, and is then
         /// invalid. <paramref name="options"/> is read in this call. Null is Works false.
@@ -214,6 +215,14 @@ namespace ModdingToolkit
         /// stays in the hand, and <see cref="ModWorldObject.PutDown"/> answers <see cref="ModRespawnResult.Failed"/>.
         /// </summary>
         public Action<GameObject> Prepare { get; set; }
+
+        /// <summary>
+        /// Only with <see cref="Works"/>: it's one of the game's vehicles (<see cref="ModWorldObject.IsVehicle"/>). Its copy in
+        /// the hand has a box at each wheel, so it stands on its tyres; while a player sits in it, it can't be held or deleted;
+        /// a hitched trailer is unhitched before the game's object is removed; and once it's put down
+        /// <see cref="ModWorldObject.Loosen"/> lets it settle. A car that takes a random colour in the game keeps its own.
+        /// </summary>
+        public bool Drives { get; set; }
     }
 
     /// <summary>What <see cref="ModWorldObjects.Respawn"/> did. This enum may gain values: treat unknown ones as <see cref="Failed"/>.</summary>
@@ -290,6 +299,22 @@ namespace ModdingToolkit
         /// <summary>It came from <see cref="ModWorldObjects.SpawnStanding"/>.</summary>
         public bool IsStanding => H.Stand != null;
 
+        /// <summary>A standing thing that was spawned with <see cref="ModStandingOptions.Drives"/>.</summary>
+        public bool IsVehicle => H.Stand != null && H.Stand.Drives;
+
+        /// <summary>
+        /// The vehicle paint it comes with, or null when it can't be painted: only standing things with the game's vehicle
+        /// colour can.
+        /// </summary>
+        public Color? OwnTint => H.Stand?.OwnTint;
+
+        /// <summary>
+        /// Paints it with the game's vehicle paint, held or put down; null gives it its own colour back. The colour stays with
+        /// it through being picked up and put down. False when <see cref="OwnTint"/> is null, or when this machine doesn't own
+        /// the world.
+        /// </summary>
+        public bool SetTint(Color? tint) => WorldObjectsFeature.Safe("ModWorldObject.SetTint", () => WorldObjectsFeature.SetTint(this, tint), false);
+
         /// <summary>A player's character sits, lies or rides in one of its seats.</summary>
         public bool IsInUse => WorldObjectsFeature.Safe("ModWorldObject.IsInUse", () => WorldObjectsFeature.IsInUse(this), false);
 
@@ -322,7 +347,11 @@ namespace ModdingToolkit
         public bool Fix(Vector3? position = null, Quaternion? rotation = null) =>
             WorldObjectsFeature.Safe("ModWorldObject.Fix", () => WorldObjectsFeature.Fix(this, position, rotation), false);
 
-        /// <summary>Lets a fixed object loose again. False when it isn't fixed.</summary>
+        /// <summary>
+        /// Lets a fixed object loose again. False when it isn't fixed. On a vehicle that's put down (<see cref="IsVehicle"/>)
+        /// it lets it settle: it can move until it has been still for a second, 8 seconds at most, and
+        /// <see cref="IsFixed"/> stays true. Each time the game's object is made it needs a new call.
+        /// </summary>
         public bool Loosen() => WorldObjectsFeature.Safe("ModWorldObject.Loosen", () => WorldObjectsFeature.Loosen(this), false);
 
         /// <summary>
