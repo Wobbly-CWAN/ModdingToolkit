@@ -220,6 +220,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.4 map filters after a world load", MapEntryReloadChecks044());
             yield return Guard("0.6.0 worldobjects", WorldObjectsChecks060w(), 420f);
             yield return Guard("spawnprepare", SpawnPrepareChecks(), 90f);
+            yield return Guard("standing", StandingChecks(), 150f);
             yield return Guard("0.4.5 a death and respawn", DeathChecks045());   // last: it kills the player
         }
 
