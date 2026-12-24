@@ -32,6 +32,7 @@ namespace ModdingToolkit
             internal WorldDynamicObject Wdo;   // null for a tree and a mod's own object
             internal TreeRecord Tree;
             internal GameObject Plain;   // a mod's own solid object (Adopt)
+            internal Standing Stand;   // a standing thing (SpawnStanding)
             internal ModWorldOrigin Origin;
             internal ModWorldObject Object;
             internal int RegisteredFrame;
@@ -50,8 +51,8 @@ namespace ModdingToolkit
 
             // Not Unity's null test: a destroyed object is still a mod's own.
             internal bool IsPlain => (object)Plain != null;
-            internal bool Alive() => IsPlain ? Plain != null : Tree != null ? Tree.Root != null : Wdo != null;
-            internal GameObject GameObject() => IsPlain ? Plain : Tree != null ? Tree.Root.gameObject : Wdo.gameObject;
+            internal bool Alive() => Stand != null ? StandAlive(this) : IsPlain ? Plain != null : Tree != null ? Tree.Root != null : Wdo != null;
+            internal GameObject GameObject() => Stand != null ? StandObject(this) : IsPlain ? Plain : Tree != null ? Tree.Root.gameObject : Wdo.gameObject;
         }
 
         private struct Scanned { internal WorldDynamicObject Wdo; internal ModWorldOrigin Origin; }
@@ -241,11 +242,13 @@ namespace ModdingToolkit
             foreach (var h in Live.Values) h.Gone = true;
             UnloadTrees();
             UnloadPlains();
+            var standing = UnloadStands();
             Live.Clear(); ByScan.Clear(); Scenes.Clear(); Queue.Clear(); Spawns.Clear(); Answers.Clear();
             ByObject.Clear(); byObjectFrame = -1;
             foreach (var s in waiting) { s.Over = true; Report(s.Done, ModRespawnResult.Failed, null); }
             foreach (var q in queued) Report(q.Done, ModRespawnResult.Failed, null);
             foreach (var a in answers) Report(a.Done, ModRespawnResult.Failed, null);
+            foreach (var done in standing) Report(done, ModRespawnResult.Failed, null);
         }
 
         // ------------------------------------------------------------------ each frame
@@ -262,6 +265,7 @@ namespace ModdingToolkit
                     if (!Active) { TellFailed(); continue; }
                     Drain();
                     TellFailed();
+                    PumpStands();
                     for (int i = Spawns.Count - 1; i >= 0; i--)
                     {
                         var s = Spawns[i];
@@ -272,7 +276,7 @@ namespace ModdingToolkit
                     if (Time.realtimeSinceStartup >= nextCancel)
                     {
                         nextCancel = Time.realtimeSinceStartup + 0.25f;
-                        foreach (var h in Handles().Where(h => h.Cancelling).ToList()) h.Object.CancelHold();
+                        foreach (var h in Handles().Concat(HeldStands).Where(h => h.Cancelling).ToList()) h.Object.CancelHold();
                     }
                     if (Time.realtimeSinceStartup >= nextSecond)
                     {
@@ -371,6 +375,7 @@ namespace ModdingToolkit
             }
             SecondTrees();
             SecondPlains();
+            SecondStands();
         }
 
         // ------------------------------------------------------------------ fix, loosen, delete
@@ -432,7 +437,7 @@ namespace ModdingToolkit
 
         internal static bool IsGrabbed(ModWorldObject o)
         {
-            if (o.H.IsPlain || o.H.Tree != null || !o.IsValid) return false;
+            if (o.H.Stand != null || o.H.IsPlain || o.H.Tree != null || !o.IsValid) return false;
             var d = o.H.Wdo.GetComponent<DynamicObject>();
             return d != null && d.HasGrabbers();
         }
@@ -466,6 +471,7 @@ namespace ModdingToolkit
 
         internal static bool Fix(ModWorldObject o, Vector3? position, Quaternion? rotation)
         {
+            if (o.H.Stand != null) return FixStand(o, position, rotation);
             if (o.H.IsPlain) return FixPlain(o, position, rotation);
             if (o.H.Tree != null) return FixTree(o, position, rotation);
             if (o.H.Held || !CanChange(o, out var d, out var body)) return false;
@@ -488,7 +494,7 @@ namespace ModdingToolkit
 
         internal static bool Loosen(ModWorldObject o)
         {
-            if (o.H.IsPlain || o.H.Tree != null || o.H.Held || !o.H.Fixed || !CanChange(o, out var d, out var body)) return false;
+            if (o.H.Stand != null || o.H.IsPlain || o.H.Tree != null || o.H.Held || !o.H.Fixed || !CanChange(o, out var d, out var body)) return false;
             o.H.Fixed = false;
             o.H.Wdo.SetMoveSceneOnChunkChanged(o.H.MovedBefore);
             d.SetOverrideDestroyInWater(false);
@@ -499,6 +505,7 @@ namespace ModdingToolkit
 
         internal static bool Delete(ModWorldObject o)
         {
+            if (o.H.Stand != null) return DeleteStand(o);
             if (o.H.IsPlain) return DeletePlain(o);
             if (o.H.Tree != null) return DeleteTree(o);
             // A destroy inside the frame the object registered never reaches players who join later.
@@ -528,6 +535,7 @@ namespace ModdingToolkit
         internal static bool Hold(ModWorldObject o)
         {
             var h = o.H;
+            if (h.Stand != null) return HoldStand(o);
             if (h.IsPlain) return HoldPlain(o);
             if (h.Tree != null) return HoldTree(o);
             if (h.Held || !CanChange(o, out var d, out var body) || Time.frameCount <= h.RegisteredFrame || h.Wdo.IsReplaced()) return false;
@@ -590,6 +598,7 @@ namespace ModdingToolkit
 
         internal static bool MoveHeld(ModWorldObject o, Vector3 position, Quaternion rotation)
         {
+            if (o.H.Stand != null) return MoveHeldStand(o, position, rotation);
             if (o.H.IsPlain) return MoveHeldPlain(o, position, rotation);
             if (o.H.Tree != null) return MoveHeldTree(o, position, rotation);
             // Never out of its home square: in one that isn't loaded the game destroys it.
@@ -601,6 +610,7 @@ namespace ModdingToolkit
         internal static ModRespawnResult PutDown(ModWorldObject o, Vector3 position, Quaternion rotation, Func<ModPlayer, bool> mayStepAside)
         {
             var h = o.H;
+            if (h.Stand != null) return PutDownStand(o, position, rotation, mayStepAside);
             if (h.IsPlain) return PutDownPlain(o, position, rotation, mayStepAside);
             if (h.Tree != null) return PutDownTree(o, position, rotation, mayStepAside);
             h.BlockedBy = null;
@@ -654,6 +664,7 @@ namespace ModdingToolkit
         {
             var h = o.H;
             if (!h.Held) return;
+            if (h.Stand != null) { CancelStand(o, mayStepAside); return; }
             if (h.IsPlain) { CancelPlain(o, mayStepAside); return; }
             if (h.Tree != null) { CancelTree(o, mayStepAside); return; }
             if (h.Spawned && !h.PutOnce) return;   // it has no place to go back to: the caller deletes it
@@ -969,7 +980,8 @@ namespace ModdingToolkit
             if (!Cast(ray, range, out var hit)) return null;
             var t = hit.collider.transform;
             // A mod's own object is looked up by its root first: a town of them mustn't cost a walk through the others.
-            if (!Plains.TryGetValue(t.root.gameObject.GetInstanceID(), out var h) || !h.Object.IsValid)
+            int root = t.root.gameObject.GetInstanceID();
+            if ((!Plains.TryGetValue(root, out var h) && !Stands.TryGetValue(root, out h)) || !h.Object.IsValid)
                 h = Holder(t);
             return h == null || accept != null && !accept(h.Object) ? null : h.Object;
         }
@@ -989,7 +1001,10 @@ namespace ModdingToolkit
                 }
             }
             for (; t != null; t = t.parent)
-                if (ByObject.TryGetValue(t.gameObject.GetInstanceID(), out var h) && h.Object.IsValid) return h;
+            {
+                int id = t.gameObject.GetInstanceID();
+                if ((Stands.TryGetValue(id, out var h) || ByObject.TryGetValue(id, out h)) && h.Object.IsValid) return h;
+            }
             return null;
         }
 

@@ -134,6 +134,26 @@ namespace ModdingToolkit
             WorldObjectsFeature.Spawn(prefabId, position, rotation, done, prepare);
 
         /// <summary>
+        /// Spawns a standing thing: a door, a lamp post, a house, anything that stays where it's put and has no physics. It
+        /// arrives held, as from <see cref="Spawn(string,Vector3,Quaternion,Action{ModRespawnResult,ModWorldObject})"/>, and
+        /// <paramref name="done"/> is as there. <see cref="ModWorldObject.IsStanding"/> and <see cref="ModWorldObject.IsSpawned"/>
+        /// are true, <see cref="ModWorldObject.IsPlain"/> is false. What's in the hand is always a copy that only has the
+        /// prefab's meshes, up to 4 lights without shadows and its solid colliders: none of the game's scripts is on it, so
+        /// none of them ever runs. With <see cref="ModStandingOptions.Works"/> false (the default) that copy is also what's put
+        /// down; it isn't a network object, so only this machine has it. With Works true, putting it down makes the game's own
+        /// object at that place, which works (a door opens), and picking it up removes that one again; the
+        /// <see cref="ModWorldObject"/> stays the same throughout. Its <see cref="ModWorldObject.Hold"/> is false while
+        /// <see cref="ModWorldObject.IsInUse"/>. <see cref="ModWorldObject.Delete"/> puts out whoever sits in it first.
+        /// <see cref="ModWorldObject.Loosen"/> is false, and <see cref="ModWorldObject.Fix"/> is true only without a place. It
+        /// isn't in <see cref="All"/> and <see cref="Near"/> doesn't find it; <see cref="At"/> does. A copy is never removed by
+        /// the game, so the mod deletes what's far away; a working one can go with its square or by being broken, and is then
+        /// invalid. <paramref name="options"/> is read in this call. Null is Works false.
+        /// </summary>
+        public static void SpawnStanding(string prefabId, Vector3 position, Quaternion rotation, ModStandingOptions options,
+            Action<ModRespawnResult, ModWorldObject> done) =>
+            WorldObjectsFeature.SpawnStanding(prefabId, position, rotation, options, done);
+
+        /// <summary>
         /// Whether this game version has a prefab of this id to spawn (32 hex digits, dashes allowed). False for anything else,
         /// and before the game's network has started.
         /// </summary>
@@ -177,6 +197,23 @@ namespace ModdingToolkit
         /// </summary>
         public static string SceneBelow(Vector3 position) =>
             WorldObjectsFeature.Safe("ModWorldObjects.SceneBelow", () => WorldObjectsFeature.SceneBelow(position), (string)null);
+    }
+
+    /// <summary>How <see cref="ModWorldObjects.SpawnStanding"/> makes its thing.</summary>
+    public sealed class ModStandingOptions
+    {
+        /// <summary>
+        /// Put down, it's the game's own object with its scripts, so it does what it does in the game. False: only a copy of
+        /// its looks and solid colliders, on which no script of the game ever starts.
+        /// </summary>
+        public bool Works { get; set; }
+
+        /// <summary>
+        /// Only with <see cref="Works"/>: called with the game's object in the frame it's made (each time it's made), before its
+        /// components' <c>Start</c>, so it can change or remove components first. If it throws, the object is destroyed, it
+        /// stays in the hand, and <see cref="ModWorldObject.PutDown"/> answers <see cref="ModRespawnResult.Failed"/>.
+        /// </summary>
+        public Action<GameObject> Prepare { get; set; }
     }
 
     /// <summary>What <see cref="ModWorldObjects.Respawn"/> did. This enum may gain values: treat unknown ones as <see cref="Failed"/>.</summary>
@@ -249,6 +286,12 @@ namespace ModdingToolkit
 
         /// <summary>It came from <see cref="ModWorldObjects.Adopt"/>: a mod's own solid object, without physics.</summary>
         public bool IsPlain => H.IsPlain;
+
+        /// <summary>It came from <see cref="ModWorldObjects.SpawnStanding"/>.</summary>
+        public bool IsStanding => H.Stand != null;
+
+        /// <summary>A player's character sits, lies or rides in one of its seats.</summary>
+        public bool IsInUse => WorldObjectsFeature.Safe("ModWorldObject.IsInUse", () => WorldObjectsFeature.IsInUse(this), false);
 
         /// <summary>It can be held, fixed and deleted. Always true unless it's scenery that <see cref="Prepare"/> hasn't cut loose yet.</summary>
         public bool IsReady => H.Tree == null || H.Tree.Visual != null;

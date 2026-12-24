@@ -134,6 +134,8 @@ namespace ModdingToolkit
     internal static class GameCasts
     {
         internal static T As<T>(object o) where T : class => o as T;
+        /// <summary>The object's own class with its namespace.</summary>
+        internal static string ClassName(object o) => o?.GetType().FullName ?? "";
         /// <summary>Whether both are one and the same game object. Null is never the same.</summary>
         internal static bool SameObject(object a, object b) => a != null && ReferenceEquals(a, b);
         internal static bool IsA(object o, Type t) => t != null && t.IsInstanceOfType(o);
