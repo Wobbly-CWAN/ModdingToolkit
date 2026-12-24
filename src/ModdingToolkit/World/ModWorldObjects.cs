@@ -16,6 +16,9 @@ namespace ModdingToolkit
         /// <summary>
         /// Puts held objects back where <see cref="ModWorldObject.Hold"/> found them, all in this call, whatever stands there.
         /// Characters on this machine are moved clear; vehicles are left to the physics. One that was never put down stays held.
+        /// A player or thing another mod has claimed (<see cref="ModPhysics.Claim(PluginBase, Rigidbody, string)"/>) is left where it
+        /// is, even inside what comes back. On a host with guests, their characters and vehicles aren't moved from here: their
+        /// own game pushes them out, at its usual speed.
         /// </summary>
         public static void PutBackAll(IReadOnlyList<ModWorldObject> held) =>
             WorldObjectsFeature.Safe("ModWorldObjects.PutBackAll", () => { WorldObjectsFeature.PutBackAll(held); return true; }, false);
@@ -424,7 +427,8 @@ namespace ModdingToolkit
         /// <see cref="ModRespawnResult.Done"/>; <see cref="ModRespawnResult.Blocked"/> (a player or vehicle is in the way, or
         /// the place is outside its home area); or <see cref="ModRespawnResult.Failed"/> (anything else). Unless it's Done, the
         /// object stays held. <paramref name="mayStepAside"/> says which players on this machine may be moved out of the way
-        /// (one whose character stands idle, say): up to 4 m, on the same floor, in the same room. Null: nobody.
+        /// (one whose character stands idle, say): up to 4 m, on the same floor, in the same room. Null: nobody. A player or
+        /// thing another mod has claimed (ModPhysics) is never moved: it's in the way.
         /// </summary>
         public void PutDown(Vector3 position, Quaternion rotation, Action<ModRespawnResult> done, Func<ModPlayer, bool> mayStepAside = null)
         {

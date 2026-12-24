@@ -698,6 +698,8 @@ namespace ModdingToolkit
         private static readonly HashSet<Rigidbody> Pushed = new HashSet<Rigidbody>();   // in the way of something forced back
         private static readonly Dictionary<Rigidbody, (float was, float until)> Softened = new Dictionary<Rigidbody, (float, float)>();
 
+        // Only MakeRoom fills Pushed, and it leaves claimed bodies out. Anything else that moves what's in the way (a car, its
+        // driver, a trailer) has to skip them too: PhysicsFeature.IsClaimed.
         private static void Soften()
         {
             foreach (var body in Pushed)
@@ -883,6 +885,7 @@ namespace ModdingToolkit
         /// clear of it. False when something there can't be lifted (a player, a vehicle, a fixed piece) or has no room above;
         /// then nothing has moved. <paramref name="ignoreFixed"/>: fixed pieces don't count (a chair may touch a fixed table).
         /// <paramref name="mustLift"/> false: loose things that can't be lifted out of the way don't block, physics pushes them out.
+        /// A body another mod has claimed (ModPhysics) is never lifted or pushed: it counts as one that can't be lifted.
         /// <paramref name="force"/>: nothing blocks. What can't be lifted goes to <see cref="Pushed"/>, players are the caller's
         /// (ClearPlayers), and loose things are lifted 1 m at most.
         /// </summary>
@@ -908,10 +911,11 @@ namespace ModdingToolkit
                     // Walls, floors, doors: they were there with the original too.
                     if (!player && (body == null || body.isKinematic && !IsFixedPiece(body))) continue;
                     if (!player && ignoreFixed && IsFixedPiece(body)) continue;
-                    if (player || !CanLift(body))
+                    bool claimed = !player && PhysicsFeature.IsClaimed(body, out _, out _);   // another mod's: never touched
+                    if (player || claimed || !CanLift(body))
                     {
                         if (!force) return Blocked(piece, handle, c, quiet);
-                        if (!player) Pushed.Add(body);
+                        if (!player && !claimed) Pushed.Add(body);
                         continue;
                     }
                     bodies.Add(body);
@@ -933,7 +937,7 @@ namespace ModdingToolkit
                             if (c == null || own.Any(o => o == c) || parts.Any(x => x == c) || Depth(c, p, up) <= Touching) continue;
                             var body = c.attachedRigidbody;
                             if (ignoreFixed && body != null && IsFixedPiece(body)) continue;
-                            if (body == null || c.GetComponentInParent<PlayerCharacter>() != null || !CanLift(body)) return !mustLift || Blocked(piece, handle, c, quiet);
+                            if (body == null || c.GetComponentInParent<PlayerCharacter>() != null || !CanLift(body) || PhysicsFeature.IsClaimed(body, out _, out _)) return !mustLift || Blocked(piece, handle, c, quiet);
                             more = body;
                             break;
                         }

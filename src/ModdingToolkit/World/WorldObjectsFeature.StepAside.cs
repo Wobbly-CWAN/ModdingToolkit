@@ -47,7 +47,7 @@ namespace ModdingToolkit
                 foreach (var character in inside)
                 {
                     var player = Players.For(character.GetPlayerController());
-                    if (player == null || !player.IsLocal || player.IsDead == true || player.IsSeated == true || !may(player)) return moved;
+                    if (player == null || !player.IsLocal || player.IsDead == true || player.IsSeated == true || PhysicsFeature.IsClaimed(player) || !may(player)) return moved;
                     var ragdoll = character.GetRagdollController();
                     if (ragdoll != null && !ragdoll.IsActiveRagdoll()) { ragdoll.Wakeup(true); Stays(piece, "lying down"); return moved; }
                     if (!FreeSpot(character, own, spots, out var spot)) { Stays(piece, "no free spot"); return moved; }
@@ -88,6 +88,12 @@ namespace ModdingToolkit
                     var near = pieces.Where(p => p != null && p.enabled && p.bounds.SqrDistance(hips) <= NearPlayer * NearPlayer).ToList();
                     var body = Solid(character.gameObject);
                     if (!near.Any(p => body.Any(b => Depth(p, b, 0f) > Touching))) continue;
+                    // A claim says another mod holds them (ModPhysics): they stay where it has them.
+                    if (PhysicsFeature.IsClaimed(PhysicsFeature.Hip(player), out var holder, out var reason))
+                    {
+                        ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}a player in what came back stays: {Callbacks.Name(holder)} holds them ('{reason}')");
+                        continue;
+                    }
                     var ragdoll = character.GetRagdollController();
                     if (ragdoll != null && !ragdoll.IsActiveRagdoll()) ragdoll.Wakeup(true);
                     var stood = character.GetCenterFeetPosition();

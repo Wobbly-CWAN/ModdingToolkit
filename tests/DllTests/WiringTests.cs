@@ -7,4 +7,12 @@ public class WiringTests
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
     public void ATreeCutIsOnlyStartedAfterTheMeshCheck(string edition) =>
         Assert.Contains("WorldObjectsFeature::CanReadMeshes", Toolkit.Uses(edition, "WorldObjectsFeature", "Prepare"));
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void TheToolkitsOwnMovesAskForClaims(string edition)
+    {
+        foreach (var method in new[] { "StepAside", "ClearPlayers", "MakeRoom" })
+            Assert.Contains("PhysicsFeature::IsClaimed", Toolkit.Uses(edition, "WorldObjectsFeature", method));
+    }
 }
