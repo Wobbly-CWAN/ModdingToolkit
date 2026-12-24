@@ -119,6 +119,9 @@ namespace ModdingToolkit
         private readonly HashSet<int> bound = new HashSet<int>();
         private NoteView none;
         private int want = -1;                                          // an item asked for: drawn even out of view
+        private int takenFrame = -1, taken;                             // an icon grid's cells made in that frame
+        private bool more;                                              // some wait for the next one
+        private readonly List<int> missing = new List<int>();
         private float lastPos = float.NaN, lastView = -1f, lastWidth = -1f, lastTop = float.NaN;
         private GameObject lastSel;
         private bool lastNarrow;
@@ -311,7 +314,7 @@ namespace ModdingToolkit
             // Where the list starts in the rows: a row above it that grows or shrinks moves which items are in view.
             float spacerTop = content && Recycles ? SpacerTop(content) : 0f;
             bool grow = icons != null && spareStep < 2 * KitList.Spare && Time.frameCount != stepFrame;
-            if (!force && !grow && pos == lastPos && viewH == lastView && sel == lastSel && Mathf.Abs(width - lastWidth) < 0.5f && narrow == lastNarrow
+            if (!force && !grow && !more && pos == lastPos && viewH == lastView && sel == lastSel && Mathf.Abs(width - lastWidth) < 0.5f && narrow == lastNarrow
                 && Mathf.Abs(spacerTop - lastTop) < 0.5f) return false;
             if (grow) { spareStep++; stepFrame = Time.frameCount; }
             bool resized = FitCells(viewH);
@@ -327,7 +330,7 @@ namespace ModdingToolkit
             if (colsChanged) { Resize(); Host.Relayout(); }
             int count = shown.Count;
             need.Clear();
-            int selPos = -1;
+            int selPos = -1, seenFrom = 0, seenTo = int.MaxValue;
             foreach (var kv in realized) if (kv.Value.Go && kv.Value.Go == sel) { selPos = posOf[kv.Key]; break; }
             if (!Recycles)
             {
@@ -347,6 +350,7 @@ namespace ModdingToolkit
                 bool outside = icons != null && (b < 0 || a > lines - 1);
                 a = Mathf.Clamp(a, 0, lines - 1); b = Mathf.Clamp(b, 0, lines - 1);
                 if (b - a > KitList.MaxLines) b = a + KitList.MaxLines;
+                seenFrom = a * cols; seenTo = (b + 1) * cols - 1;
                 for (int line = a; line <= b && !outside; line++)
                     for (int c = 0; c < cols; c++)
                     {
@@ -379,9 +383,25 @@ namespace ModdingToolkit
                 if (p < 0 || (!need.Contains(p) && !(kv.Value.Go && kv.Value.Go == sel))) drop.Add(kv.Key);
             }
             foreach (int i in drop) { Free(realized[i]); realized.Remove(i); changed = true; }
-            foreach (int p in need)
+            missing.Clear();
+            foreach (int p in need) if (!realized.ContainsKey(shown[p])) missing.Add(p);
+            int now = missing.Count;
+            more = false;
+            if (icons != null && now > 0)
             {
-                int i = shown[p];
+                // A few a frame: the cursor's (and the one asked for) first, then the lines in view from the top, then the rest.
+                int wanted = want >= 0 && want < posOf.Length ? posOf[want] : -1, must = 0;
+                Func<int, int> rank = p => p == selPos || p == wanted ? 0 : p >= seenFrom && p <= seenTo ? 1 : 2;
+                missing.Sort((x, y) => rank(x) != rank(y) ? rank(x).CompareTo(rank(y)) : x.CompareTo(y));
+                while (must < now && rank(missing[must]) == 0) must++;
+                if (Time.frameCount != takenFrame) { takenFrame = Time.frameCount; taken = 0; }
+                now = KitGridMath.Take(now, must, taken);
+                taken += now;
+                more = now < missing.Count;
+            }
+            for (int m = 0; m < now; m++)
+            {
+                int p = missing[m], i = shown[p];
                 if (realized.ContainsKey(i)) continue;
                 var v = Take();
                 if (v == null) break;
@@ -407,7 +427,7 @@ namespace ModdingToolkit
         private bool FitCells(float viewH)
         {
             if (icons == null || fitLines <= 0 || viewH < 1f) return false;
-            int least = Host.IconColumnsCap == 3 ? Math.Min(2, fitLines) : fitLines;
+            int least = Host.SplitView ? Math.Min(2, fitLines) : fitLines;
             float fitted = KitGridMath.Fit(viewH, least, maxCell, KitList.CellGap, KitList.GridPad, out _);
             if (Mathf.Abs(fitted - cell) < 1f) return false;
             cell = fitted;
@@ -629,6 +649,7 @@ namespace ModdingToolkit
         private TextMeshProUGUI band;
         private Image bandBack, tint;
         private KitText.Badge badge;
+        private Image cross;
         private UIButtonCheckbox box;
         private bool badgeMade, boxTried;                               // made on first need: most cells never have them
         private float size = KitList.CellSize;
@@ -797,6 +818,21 @@ namespace ModdingToolkit
                 box.gameObject.SetActive(check);
                 ((RectTransform)box.transform).anchoredPosition = new Vector2(6f, v.Length > 0 ? -38f : -6f);
                 if (check) box.SetChecked(it.Checked.Value);
+            }
+            if (it.CrossMark && !cross)
+            {
+                cross = Part(Root, "Cross mark").gameObject.AddComponent<Image>();
+                cross.sprite = KitChips.CrossSprite();
+                cross.raycastTarget = false;
+                var crt = cross.rectTransform;
+                crt.anchorMin = crt.anchorMax = new Vector2(0f, 1f); crt.pivot = new Vector2(0f, 1f);
+                crt.sizeDelta = new Vector2(28f, 28f);
+            }
+            if (cross)
+            {
+                cross.gameObject.SetActive(it.CrossMark);
+                // Under the value band, and beside a checkbox.
+                cross.rectTransform.anchoredPosition = new Vector2(check ? 44f : 6f, v.Length > 0 ? -38f : -6f);
             }
             if (tint) tint.gameObject.SetActive(it.Selected);
         }

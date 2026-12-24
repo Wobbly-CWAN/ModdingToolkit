@@ -61,12 +61,23 @@ namespace ModdingToolkit
         /// The first tab an icon tab row shows: <paramref name="visible"/> of <paramref name="count"/> fit, the row showed from
         /// <paramref name="first"/>, and it slides only as far as <paramref name="chosen"/> needs to be in view.
         /// </summary>
-        internal static int Slide(int count, int visible, int chosen, int first)
+        internal static int Slide(int count, int visible, int chosen, int first, int around = 0)
         {
             if (visible <= 0 || count <= visible) return 0;
-            if (chosen < first) first = chosen;
-            else if (chosen >= first + visible) first = chosen - visible + 1;
+            around = System.Math.Max(0, System.Math.Min(around, (visible - 1) / 2));
+            if (chosen - around < first) first = chosen - around;
+            else if (chosen + around >= first + visible) first = chosen + around - visible + 1;
             return first < 0 ? 0 : first > count - visible ? count - visible : first;
         }
+
+        /// <summary>The most cells an icon grid makes or binds in a frame.</summary>
+        internal const int PerFrame = 8;
+
+        /// <summary>
+        /// How many of <paramref name="missing"/> cells to make now, <paramref name="done"/> already made this frame: up to
+        /// <see cref="PerFrame"/> in all, but always the <paramref name="must"/> first ones (the cursor's).
+        /// </summary>
+        internal static int Take(int missing, int must, int done) =>
+            System.Math.Min(missing, System.Math.Max(must, PerFrame - done));
     }
 }
