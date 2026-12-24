@@ -459,7 +459,7 @@ namespace ModdingToolkit
 
         internal override void SwitchTab(int dir)
         {
-            if (Window.Tabs.Count < 2 || KitField.Editing || ConfirmBusy) return;
+            if (Window.Tabs.Count < 2 || KitField.Editing || ConfirmBusy || Wheel != null) return;
             ShowTab(TabIndex + dir);
         }
 
@@ -540,6 +540,7 @@ namespace ModdingToolkit
         internal override void Escape()
         {
             if (KitField.Editing || EscapeAsk()) return;
+            if (Wheel != null) { Wheel.Leave(false); return; }
             var h = history[TabIndex];
             if (h.Count > 1)
             {
@@ -550,8 +551,31 @@ namespace ModdingToolkit
             Window.End(ModWindowEnd.ClosedByPlayer, null);
         }
 
-        protected override string HintsLine(bool pad, bool arrows, out TMP_SpriteAsset asset) =>
-            KitHints.WindowLine(Pc, pad, arrows, HasTabs, Depth > 1, out asset);
+        protected override string HintsLine(bool pad, bool arrows, out TMP_SpriteAsset asset)
+        {
+            if (Wheel == null) return KitHints.WindowLine(Pc, pad, arrows, HasTabs, Depth > 1, out asset);
+            asset = null;
+            return KitHints.WheelLine(pad);
+        }
+
+        /// <summary>
+        /// Goes back a page, as B does, unless the mod's callback did something else itself: closed the window, showed another
+        /// page, or asked for a rebuild (it shows something else on the same page).
+        /// </summary>
+        internal override void LeaveWheel(Action call)
+        {
+            var page = shown;
+            Dirty = false;
+            call();
+            if (!Window.Active || shown != page) return;
+            var h = history[TabIndex];
+            if (!Dirty && h.Count > 1)
+            {
+                h.RemoveAt(h.Count - 1);
+                Show(h[h.Count - 1], false);
+            }
+            else Dirty = true;
+        }
 
         // =====================================================================================================
         // per frame
@@ -572,7 +596,7 @@ namespace ModdingToolkit
                 if (sel && rootGo && sel.transform.IsChildOf(rootGo.transform)) ownSelected = sel;
                 // LB/RB from the pad directly: the game's event system fires its LB/RB only while something is selected,
                 // and a tab may have no row to select.
-                if (Time.frameCount > openedFrame && !KitField.Editing && Time.frameCount - KitField.PadClosedFrame > 1)
+                if (Time.frameCount > openedFrame && !KitField.Editing && Wheel == null && Time.frameCount - KitField.PadClosedFrame > 1)
                 {
                     if (PadPressed("UILB", ref lbActionId, "LB")) SwitchTab(-1);
                     else if (PadPressed("UIRB", ref rbActionId, "RB")) SwitchTab(1);

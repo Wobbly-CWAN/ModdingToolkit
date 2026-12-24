@@ -162,6 +162,31 @@ namespace ModdingToolkit
         /// <summary>A pad button for this frame ("B", "LB", "RB"), on <paramref name="p"/>'s pad (null: the main menu's).</summary>
         internal static void FeedPad(ModPlayer p, string button) => KitInput.FeedPad(p?.GameController as PlayerController, button);
 
+        private static KitSwatches SwatchRow(ModPlayer p, string key)
+        {
+            var w = Top(p);
+            if (w == null) return null;
+            foreach (var v in w.Views)
+                if (v is CustomRowView cv && v.Spec?.CustomState is KitSwatches s && v.Spec.Label == key) return s;
+            return null;
+        }
+
+        internal static bool Swatch(ModPlayer p, string key, int index, bool press)
+        {
+            var row = SwatchRow(p, key);
+            if (row == null) return false;
+            KitInput.FeedHover(p?.GameController as PlayerController, key, index);
+            return !press || row.Press(index);
+        }
+
+        internal static void Wheel(ModPlayer p, Vector2 stick, float light) => KitInput.FeedWheel(p?.GameController as PlayerController, stick, light);
+
+        internal static Color32? WheelColour(ModPlayer p)
+        {
+            var w = Top(p)?.Wheel;
+            return w != null ? w.Now : (Color32?)null;
+        }
+
         /// <summary>The input row's field is open for typing.</summary>
         internal static bool FieldOpen(string label) => KitField.EditingSpec != null && KitField.EditingSpec.Label == label;
 

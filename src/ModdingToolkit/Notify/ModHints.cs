@@ -37,6 +37,14 @@ namespace ModdingToolkit
         public static void Set(PluginBase mod, ModPlayer player, string title, IList<ModHint> hints, bool dot) =>
             Callbacks.Guard(mod, "ModHints.Set", () => HintsFeature.Set(mod, player, title, hints, dot));
 
+        /// <summary>
+        /// A square of <paramref name="colour"/> beside the middle of the view (a colour picked from the world), and the dot, if
+        /// any, becomes a ring with an open middle, so the middle stays readable. Null takes the square away. It goes with the
+        /// hints: <see cref="Clear"/>, or another mod's <see cref="Set"/>. (0.5.0)
+        /// </summary>
+        public static void SetSwatch(PluginBase mod, ModPlayer player, Color32? colour) =>
+            Callbacks.Guard(mod, "ModHints.SetSwatch", () => HintsFeature.SetSwatch(mod, player, colour));
+
         /// <summary>Takes it away, if this mod's is the one showing.</summary>
         public static void Clear(PluginBase mod, ModPlayer player) =>
             Callbacks.Guard(mod, "ModHints.Clear", () => HintsFeature.Clear(mod, player));
@@ -71,6 +79,8 @@ namespace ModdingToolkit
             internal RectTransform Minimap;
             internal TextMeshProUGUI TitleText;
             internal RectTransform DotRect;
+            internal Color32? Swatch;
+            internal Image SwatchRim, SwatchFill, Ring;
             internal readonly List<TextMeshProUGUI> Texts = new List<TextMeshProUGUI>();
             internal readonly List<Image> Pictures = new List<Image>(), Backs = new List<Image>();
             // For the self-test, in pixels of the screen.
@@ -80,7 +90,7 @@ namespace ModdingToolkit
         }
 
         private static readonly Dictionary<object, Bar> Bars = new Dictionary<object, Bar>();
-        private static Sprite dotSprite;
+        private static Sprite dotSprite, ringSprite;
         private static int errors;
 
         internal static void Init() => WorldEvents.UnloadingHandlers += _ =>
@@ -98,12 +108,36 @@ namespace ModdingToolkit
             var list = (hints ?? new ModHint[0]).Where(h => h != null).Select(h => new ModHint(h.Button, NotifyFeature.CleanText(h.Text))).ToArray();
             string guid = NotifyFeature.Guid(mod);
             if (bar.Guid == guid && bar.Title == title && bar.Dot == dot && Same(bar.Hints, list)) return;
+            if (bar.Guid != guid) bar.Swatch = null;
             bar.Guid = guid;
             bar.Title = title;
             bar.Hints = list;
             bar.Dot = dot;
             bar.Dirty = true;
         }
+
+        internal static void SetSwatch(PluginBase mod, ModPlayer player, Color32? colour)
+        {
+            if (player == null || !player.IsLocal || !player.IsValid) return;
+            var key = GameRef.Key(player.GameController);
+            string guid = NotifyFeature.Guid(mod);
+            if (!Bars.TryGetValue(key, out var bar) || bar.Guid != guid)
+            {
+                if (colour == null) return;
+                if (bar == null) Bars[key] = bar = new Bar { Controller = player.GameController };
+                bar.Guid = guid;
+                bar.Title = "";
+                bar.Hints = new ModHint[0];
+                bar.Dot = false;
+                bar.Swatch = null;
+                bar.Dirty = true;
+            }
+            if (bar.Swatch.HasValue == colour.HasValue && (colour == null || Equal(bar.Swatch.Value, colour.Value))) return;
+            bar.Swatch = colour;
+            bar.Dirty = true;
+        }
+
+        private static bool Equal(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
 
         private static bool Same(ModHint[] a, ModHint[] b) =>
             a != null && a.Length == b.Length && !a.Where((h, i) => h.Button != b[i].Button || h.Text != b[i].Text).Any();
@@ -166,8 +200,24 @@ namespace ModdingToolkit
             bar.Dirty = false;
 
             bool split = width * scale < Screen.width * 0.75f || root.rect.height * scale < Screen.height * 0.75f;
-            bar.DotRect.gameObject.SetActive(bar.Dot);
+            bool picked = bar.Swatch.HasValue;
+            bar.DotRect.gameObject.SetActive(bar.Dot && !picked);
             bar.DotRect.sizeDelta = Vector2.one * (HintLayout.Dot * unit);
+            bar.Ring.gameObject.SetActive(picked);
+            bar.SwatchRim.gameObject.SetActive(picked);
+            if (picked)
+            {
+                // The ring's open middle is 36 of its picture's 64: 18 units of the 32.
+                bar.Ring.rectTransform.sizeDelta = Vector2.one * (32f * unit);
+                var square = bar.SwatchRim.rectTransform;
+                square.sizeDelta = Vector2.one * (84f * unit);
+                square.anchoredPosition = new Vector2(60f * unit, 60f * unit);
+                var frame = (RectTransform)square.GetChild(0);
+                KitText.Stretch(frame, 3f * unit, 3f * unit, 3f * unit, 3f * unit);
+                KitText.Stretch(bar.SwatchFill.rectTransform, 4f * unit, 4f * unit, 4f * unit, 4f * unit);
+                var c = bar.Swatch.Value;
+                bar.SwatchFill.color = new Color32(c.r, c.g, c.b, 255);
+            }
 
             // A pair (a hint without text) belongs to the hint after it.
             var pictures = PicturesFor(bar.Hints, pad, rp);
@@ -256,7 +306,14 @@ namespace ModdingToolkit
         internal static string Probe(ModPlayer player)
         {
             if (player?.GameController == null || !Bars.TryGetValue(GameRef.Key(player.GameController), out var bar) || !bar.Root) return null;
-            return FormattableString.Invariant($"rows {bar.Rows}, pictures {bar.Shown}, words {bar.Words}, left {bar.LeftPx:F0}, minimap {bar.MinimapPx:F0}, text {bar.TextPx:F1}");
+            string said = FormattableString.Invariant($"rows {bar.Rows}, pictures {bar.Shown}, words {bar.Words}, left {bar.LeftPx:F0}, minimap {bar.MinimapPx:F0}, text {bar.TextPx:F1}");
+            if (bar.Swatch is Color32 c && bar.SwatchRim && bar.SwatchRim.gameObject.activeSelf)
+            {
+                var r = KitHost.OnScreen(bar.SwatchRim.rectTransform);
+                var ring = KitHost.OnScreen(bar.Ring.rectTransform);
+                said += FormattableString.Invariant($", swatch {c.r:x2}{c.g:x2}{c.b:x2} {r.xMin:F0} {r.yMin:F0} {r.width:F0} {r.height:F0}, ring {ring.center.x:F0} {ring.center.y:F0} {ring.width:F0}");
+            }
+            return said;
         }
 
         private static Vector2 PictureSize(Sprite s, float height)
@@ -409,6 +466,19 @@ namespace ModdingToolkit
             bar.DotRect.anchorMin = bar.DotRect.anchorMax = bar.DotRect.pivot = new Vector2(0.5f, 0.5f);
             bar.DotRect.anchoredPosition = Vector2.zero;
 
+            var ring = Picture(rt, "Ring");
+            ring.sprite = RingSprite();
+            bar.Ring = ring;
+            bar.SwatchRim = Picture(rt, "Swatch");
+            bar.SwatchRim.color = new Color(0.08f, 0.05f, 0.02f, 1f);
+            var white = Picture(bar.SwatchRim.rectTransform, "Frame");
+            bar.SwatchFill = Picture(white.rectTransform, "Colour");
+            foreach (var r in new[] { ring.rectTransform, bar.SwatchRim.rectTransform })
+                r.anchorMin = r.anchorMax = r.pivot = new Vector2(0.5f, 0.5f);
+            ring.rectTransform.anchoredPosition = Vector2.zero;
+            ring.gameObject.SetActive(false);
+            bar.SwatchRim.gameObject.SetActive(false);
+
             bar.Root = root;
             bar.Dirty = true;
             return true;
@@ -430,6 +500,20 @@ namespace ModdingToolkit
             var outline = NotifyView.OutlineMaterial(t.font);
             if (outline) t.fontSharedMaterial = outline;
             return t;
+        }
+
+        // A white ring from 36 to 48 of 64 across, dark rimmed on both sides, open in the middle.
+        private static Sprite RingSprite()
+        {
+            if (ringSprite) return ringSprite;
+            ringSprite = KitColourWheel.Drawn(64, (x, y) =>
+            {
+                float r = Mathf.Sqrt((x - 32f) * (x - 32f) + (y - 32f) * (y - 32f));
+                var c = r >= 21f && r <= 25f ? Color.white : new Color(0.08f, 0.05f, 0.02f, 0.85f);
+                c.a *= Mathf.Clamp01(r - 18f) * Mathf.Clamp01(29f - r);
+                return c;
+            });
+            return ringSprite;
         }
 
         // A white dot, 6 of the 10 units across, in a dark rim.

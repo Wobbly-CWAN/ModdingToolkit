@@ -281,6 +281,43 @@ namespace ModdingToolkit
                 Label = key ?? "", CustomKey = key ?? "", CustomHeight = float.IsNaN(height) ? 1f : Mathf.Clamp(height, 1f, 4000f), CustomCreate = create, CustomUpdate = update,
             });
 
+        /// <summary>
+        /// A grid of colour squares to pick from, with the pad, keys or mouse. <paramref name="onPick"/> gets the index of the
+        /// colour pressed. The square with the cursor (or the mouse) has a white frame, and the one
+        /// <see cref="MenuSwatchOptions.Selected"/> names has a tick, read every frame, so no rebuild is needed after a pick.
+        /// <paramref name="key"/> tells the page's swatch rows apart, as in <see cref="AddCustom"/>. (0.5.0)
+        /// </summary>
+        public MenuRow AddSwatches(string key, IList<Color32> colours, Action<int> onPick, MenuSwatchOptions options = null)
+        {
+            var o = options ?? new MenuSwatchOptions();
+            var list = colours != null ? new List<Color32>(colours) : new List<Color32>();
+            int columns = Mathf.Clamp(o.Columns, 1, 16), lines = Math.Max(1, (list.Count + columns - 1) / columns);
+            var spec = new RowSpec(this, RowKind.Custom) { Label = key ?? "", CustomKey = "swatches:" + key, CustomHeight = KitSwatches.Height(lines) };
+            KitSwatches.Wire(spec, list, onPick, o);
+            return Add(spec);
+        }
+
+        /// <summary>
+        /// A colour wheel with a light bar, for a page of its own, in a window (<see cref="ModUI"/>; on the Tab menu a note says
+        /// so instead). It holds its player's input from the moment the page shows: the left stick or D-pad (arrows) moves the
+        /// dot, LT / RT or LB / RB (Q / E) change the light, the mouse drags either. <paramref name="change"/> runs each time the
+        /// colour changes; A (Enter, "Use this colour") runs <paramref name="take"/>; B (Esc, "Back") runs
+        /// <paramref name="back"/>. After either the window goes back a page, as B does; a mod that shows something else on the
+        /// same page instead calls <see cref="ModWindow.Refresh"/> in the callback. It starts at <paramref name="before"/>,
+        /// shown beside the colour of now. Other players' windows go on working. (0.5.0)
+        /// </summary>
+        public MenuRow AddColourWheel(string key, Color32 before, Action<Color32> change, Action<Color32> take, Action back)
+        {
+            if (!(KitHost.BuildingHost is KitWindowView)) return AddNote("The colour wheel opens in a window.");
+            var spec = new RowSpec(this, RowKind.Custom) { Label = key ?? "", CustomKey = "wheel:" + key, CustomHeight = KitColourWheel.Height };
+            KitColourWheel.Wire(spec, KitHost.BuildingHost, before, change, take, back);
+            var row = Add(spec);
+            // For the mouse: the pad's cursor stays on the wheel.
+            AddButton("Use this colour", ModIcon.FromSprite(KitSwatches.TickSprite()), () => (spec.CustomState as KitColourWheel)?.Leave(true));
+            AddButton("Back", ModIcon.FromSprite(KitColourWheel.BackSprite()), () => (spec.CustomState as KitColourWheel)?.Leave(false));
+            return row;
+        }
+
         private MenuRow Add(RowSpec spec)
         {
             Rows.Add(spec);
@@ -292,6 +329,22 @@ namespace ModdingToolkit
         Search, Grid, Cell, ListBody, Custom }
 
     /// <summary>What a build asked for, one per row. The public handle (<see cref="MenuRow"/>) reads and writes it.</summary>
+    /// <summary>How <see cref="MenuPage.AddSwatches"/> looks and answers. (0.5.0)</summary>
+    public sealed class MenuSwatchOptions
+    {
+        /// <summary>Squares on a line, 1 to 16. In a narrow view they get smaller, not fewer.</summary>
+        public int Columns { get; set; } = 8;
+
+        /// <summary>The index of the colour in use (it gets a tick), -1 for none. Asked every frame.</summary>
+        public Func<int> Selected { get; set; }
+
+        /// <summary>The cursor or the mouse came to the colour with this index.</summary>
+        public Action<int> OnFocus { get; set; }
+
+        /// <summary>Neither the cursor nor the mouse is on a colour any more (also when the row goes).</summary>
+        public Action OnLeave { get; set; }
+    }
+
     internal sealed class RowSpec
     {
         internal RowSpec(MenuPage page, RowKind kind) : this(page?.Owner, kind) { }
@@ -333,6 +386,8 @@ namespace ModdingToolkit
         internal Action<string> Live;              // a search field: runs on every change while typing (the built-in search)
         internal bool Pinned;                      // a search field that's the page's first row: drawn above the scrolling rows
         internal string CustomKey; internal float CustomHeight; internal Action<RectTransform> CustomCreate, CustomUpdate;   // a custom block
+        internal Action<KitHost, RectTransform, bool> CustomTick;   // every frame: the host, the block, nothing is over the page
+        internal KitBlockState CustomState;                          // carried over to the next build's spec with the block
 
         /// <summary>Set while drawn: the row view (KitRowView) that shows this spec. Typed object so this class needs no kit types.</summary>
         internal object View;

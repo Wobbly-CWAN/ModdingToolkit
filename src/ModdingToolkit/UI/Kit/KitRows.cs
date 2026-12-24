@@ -84,6 +84,7 @@ namespace ModdingToolkit
         internal void Destroy()
         {
             if (Spec != null && ReferenceEquals(Spec.View, this)) Spec.View = null;
+            Spec?.CustomState?.Gone();
             if (Root) { Root.gameObject.SetActive(false); UnityEngine.Object.Destroy(Root.gameObject); }
             Root = null;
         }

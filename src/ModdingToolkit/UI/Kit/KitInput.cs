@@ -78,6 +78,100 @@ namespace ModdingToolkit
             return false;
         }
 
+        // ---- the colour wheel: the triggers, and what a self-test feeds it ----
+
+        private sealed class Trig
+        {
+            internal string Name;
+            internal string[] Elements;
+            internal readonly Dictionary<int, KeyValuePair<int, bool>> Ids = new Dictionary<int, KeyValuePair<int, bool>>();   // joystick id → element id (-1: none), is an axis
+        }
+
+        private static readonly Trig leftTrigger = new Trig { Name = "LT", Elements = new[] { "Left Trigger", "L2" } };
+        private static readonly Trig rightTrigger = new Trig { Name = "RT", Elements = new[] { "Right Trigger", "R2" } };
+
+        /// <summary>How far a trigger of <paramref name="pc"/>'s pads (null: any player's) is pulled, 0 to 1.</summary>
+        internal static float Trigger(PlayerController pc, bool right)
+        {
+            var t = right ? rightTrigger : leftTrigger;
+            float most = 0f;
+            try
+            {
+                if (!Rewired.ReInput.isReady) return 0f;
+                if (pc)
+                {
+                    var rp = pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
+                    if (rp != null) most = Pull(rp, t);
+                    return most;
+                }
+                var players = GameList.Items(Rewired.ReInput.players.Players);
+                for (int i = 0; i < players.Count; i++) if (players[i] != null) most = Mathf.Max(most, Pull(players[i], t));
+            }
+            catch { }
+            return most;
+        }
+
+        private static float Pull(Rewired.Player p, Trig t)
+        {
+            float most = 0f;
+            var pads = GameList.Items(p.controllers.Joysticks);
+            for (int k = 0; k < pads.Count; k++)
+            {
+                var j = pads[k];
+                if (j == null) continue;
+                if (!t.Ids.TryGetValue(j.id, out var id))
+                {
+                    id = new KeyValuePair<int, bool>(-1, false);
+                    var axes = GameList.Items(j.AxisElementIdentifiers);
+                    for (int e = 0; e < axes.Count; e++)
+                        if (axes[e] != null && Array.IndexOf(t.Elements, axes[e].name) >= 0) { id = new KeyValuePair<int, bool>(axes[e].id, true); break; }
+                    if (id.Key < 0)
+                    {
+                        var buttons = GameList.Items(j.ButtonElementIdentifiers);
+                        for (int e = 0; e < buttons.Count; e++)
+                            if (buttons[e] != null && Array.IndexOf(t.Elements, buttons[e].name) >= 0) { id = new KeyValuePair<int, bool>(buttons[e].id, false); break; }
+                    }
+                    t.Ids[j.id] = id;
+                    if (id.Key < 0) KitPrefabs.Once("kit pad " + t.Name + " " + j.hardwareName, $"Kit: no {t.Name} found on the pad '{j.hardwareName}'; LB / RB change the colour wheel's light.");
+                }
+                if (id.Key < 0) continue;
+                most = Mathf.Max(most, id.Value ? j.GetAxisById(id.Key) : j.GetButtonById(id.Key) ? 1f : 0f);
+            }
+            return Mathf.Clamp01(most);
+        }
+
+        private static int wheelFrame = -1, hoverFrame = -1, hoverIndex;
+        private static PlayerController wheelPc, hoverPc;
+        private static Vector2 wheelStick;
+        private static float wheelLight;
+        private static string hoverKey;
+
+        /// <summary>The test seam: <paramref name="pc"/>'s colour wheel gets this stick and light (+1 the right trigger, -1 the left) this frame.</summary>
+        internal static void FeedWheel(PlayerController pc, Vector2 stick, float light)
+        {
+            wheelFrame = Time.frameCount; wheelPc = pc; wheelStick = stick; wheelLight = light;
+        }
+
+        internal static bool WheelFed(PlayerController pc, out Vector2 stick, out float light)
+        {
+            bool fed = wheelFrame == Time.frameCount && (pc == null || !wheelPc || wheelPc == pc);
+            stick = fed ? wheelStick : Vector2.zero;
+            light = fed ? wheelLight : 0f;
+            return fed;
+        }
+
+        /// <summary>The test seam: <paramref name="pc"/>'s mouse came to swatch <paramref name="index"/> of the row <paramref name="key"/> this frame (-1: left them all).</summary>
+        internal static void FeedHover(PlayerController pc, string key, int index)
+        {
+            hoverFrame = Time.frameCount; hoverPc = pc; hoverKey = key; hoverIndex = index;
+        }
+
+        internal static bool HoverFed(PlayerController pc, string key, out int index)
+        {
+            index = hoverIndex;
+            return hoverFrame == Time.frameCount && hoverKey == key && (pc == null || !hoverPc || hoverPc == pc);
+        }
+
         private static bool Down(Rewired.Player p, Face face)
         {
             var pads = GameList.Items(p.controllers.Joysticks);

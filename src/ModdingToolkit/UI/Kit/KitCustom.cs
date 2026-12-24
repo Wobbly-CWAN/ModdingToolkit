@@ -5,6 +5,13 @@ using UnityEngine.UI;
 
 namespace ModdingToolkit
 {
+    /// <summary>What one of the kit's own custom blocks (swatches, the colour wheel) keeps for as long as the block is drawn.</summary>
+    internal abstract class KitBlockState
+    {
+        /// <summary>The block is being thrown away.</summary>
+        internal virtual void Gone() { }
+    }
+
     /// <summary>
     /// A custom block (<see cref="MenuPage.AddCustom"/>): the mod's own Unity UI in a row of its height. The block's content
     /// is made once per key (create) and kept while that key stays on the page; update runs on every build. The mod's
@@ -37,12 +44,14 @@ namespace ModdingToolkit
 
         internal override void Bind(RowSpec s)
         {
+            var state = Spec?.CustomState;
             Spec = s;
             SetHeight(s.CustomHeight);
             string key = s.CustomKey ?? "";
             object page = Host?.PageIdentity;
             if (!block || madeFor != key || !ReferenceEquals(madeOnPage, page) || !ReferenceEquals(madeByOwner, s.Owner))
             {
+                state?.Gone();
                 if (block) UnityEngine.Object.DestroyImmediate(block.gameObject);
                 block = KitText.NewUI("Custom: " + key, Root);
                 KitText.Stretch(block, 0f, 0f, 0f, 0f);
@@ -51,6 +60,7 @@ namespace ModdingToolkit
                 if (s.CustomCreate != null) Callbacks.Guard(s.Owner, $"custom block '{key}' create", () => s.CustomCreate(block));
                 StripCanvases(s);
             }
+            else s.CustomState = state;   // the block is kept, and so is what the kit's own block keeps about it
             if (s.CustomUpdate != null && block)
             {
                 Callbacks.Guard(s.Owner, $"custom block '{key}' update", () => s.CustomUpdate(block));

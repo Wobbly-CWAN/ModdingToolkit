@@ -62,6 +62,11 @@ namespace ModdingToolkit
 
         /// <summary>What a window's opening cost, counted while it opens (null otherwise).</summary>
         internal KitOpenStats OpenStats;
+        /// <summary>The colour wheel holding this host's input (this player's page only), or null.</summary>
+        internal KitColourWheel Wheel;
+
+        /// <summary>The wheel was left with A or B; <paramref name="call"/> tells the mod.</summary>
+        internal virtual void LeaveWheel(Action call) => call();
         /// <summary>Links the navigation again (a list's body drew other rows).</summary>
         internal void Relink()
         {
@@ -359,6 +364,7 @@ namespace ModdingToolkit
 
         protected void Expire()
         {
+            Wheel = null;   // a wheel drawn again takes it back
             // A slider moved but not let go yet: its value lands before the rows go (a rebuild, the window closing).
             foreach (var v in views) if (v is SliderRowView sv) sv.CommitPending();
             foreach (var s in specs) { s.Expired = true; s.View = null; if (KitField.EditingSpec == s) KitField.End(false); }
@@ -899,7 +905,7 @@ namespace ModdingToolkit
         /// <summary>Whether a rebuild must wait: a slider is held or a field is being typed in.</summary>
         protected bool Busy()
         {
-            if (KitField.EditingHost == this) return true;
+            if (KitField.EditingHost == this || Wheel != null) return true;
             foreach (var v in views) if (v is SliderRowView sv && sv.Holding) return true;
             return false;
         }
@@ -908,15 +914,21 @@ namespace ModdingToolkit
         protected void TickRows(bool onTop)
         {
             SyncLists(false);
-            if (onTop && !Modal && !KitField.Editing && Time.frameCount - KitField.PadClosedFrame > 1 && KitInput.PadY(Pc)) FocusSearch();
+            if (onTop && !Modal && !KitField.Editing && Wheel == null && Time.frameCount - KitField.PadClosedFrame > 1 && KitInput.PadY(Pc)) FocusSearch();
             if (pendingFocus != null)
             {
                 var f = pendingFocus; pendingFocus = null;
                 if (!f.Expired && f.View is KitRowView fv && fv.Sel) Select(fv.Go);
             }
+            for (int i = 0; i < views.Count; i++)   // by index: a block's tick may end the page
+                if (views[i] is CustomRowView cv && cv.Spec?.CustomTick != null && !cv.Spec.Expired && cv.Block)
+                {
+                    try { cv.Spec.CustomTick(this, cv.Block, onTop && !Modal && !KitField.Editing); }
+                    catch (Exception e) { Once("custom tick", "A kit block failed: " + e); }
+                }
             var sel = SelectedView;
             FocusCells(sel);
-            if (onTop && !Modal && !KitField.Editing)
+            if (onTop && !Modal && !KitField.Editing && Wheel == null)
             {
                 if (KitInput.PadX(Pc)) CellOptions(sel);
                 else if (Input.GetMouseButtonDown(1) && Hovered != null && Hovered.Root && Hovered.Root.gameObject.activeInHierarchy) CellOptions(Hovered);
@@ -937,11 +949,12 @@ namespace ModdingToolkit
             string key = (pad ? "pad" : "keys") + (sel != null && sel.Spec != null && KitValues.IsArrow(sel.Spec.Kind) ? "+arrows" : "") + (HasTabs ? "+tabs" : "") + (search ? "+search" : "");
             bool options = sel?.Spec?.Kind == RowKind.Cell && sel.Spec.ListSpec?.IconOptions?.OnOptions != null;
             if (options) key += "+options";
+            if (Wheel != null) key += "+wheel";
             if (key != hintsKey)
             {
                 hintsKey = key;
                 hints.text = HintsLine(pad, key.Contains("+arrows"), out var asset)
-                    + (options ? KitHints.More(pad ? "X" : "F", "Options") : "") + (search ? KitHints.More("Y", "Search") : "");
+                    + (options && Wheel == null ? KitHints.More(pad ? "X" : "F", "Options") : "") + (search && Wheel == null ? KitHints.More("Y", "Search") : "");
                 hints.spriteAsset = asset;
             }
         }
