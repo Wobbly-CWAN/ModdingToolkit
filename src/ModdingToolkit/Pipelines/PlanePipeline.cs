@@ -424,6 +424,7 @@ namespace ModdingToolkit
             Writes++;
             e.Owner = null;
             e.Why = why;
+            e.LastKind = 0;   // this pass's push follows the game's rule: the next Decide mustn't clear its residual
         }
 
         // Zero amounts are never written: parked planes and planes nobody pushes stay untouched.
