@@ -13,6 +13,12 @@ namespace ModdingToolkit
 
         /// <summary>The block's lines are wired: change where the cursor goes from some of its controls, through <paramref name="set"/>.</summary>
         internal virtual void Wire(Action<Selectable, Navigation> set) { }
+
+        /// <summary>The number of the control that opened a page, for <see cref="Control"/> when the page is left again; -1: none of its own.</summary>
+        internal virtual int NumberOf(GameObject control) => -1;
+
+        /// <summary>The control with that number, or null.</summary>
+        internal virtual GameObject Control(int number) => null;
     }
 
     /// <summary>

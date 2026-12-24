@@ -160,7 +160,7 @@ namespace ModdingToolkit
             var action = side[index];
             if (action.SubPage != null)
             {
-                if (host != null && host.HasPage) Callbacks.Guard(owner, $"opening '{action.Label}'", () => host.OpenFrom(owner, action.Label, action.SubPage));
+                if (host != null && host.HasPage) Callbacks.Guard(owner, $"opening '{action.Label}'", () => host.OpenFrom(owner, action.Label, action.SubPage, tiles[index].Root.gameObject));
             }
             else if (action.OnPress != null) Callbacks.Guard(owner, $"'{action.Label}'", action.OnPress);
         }
@@ -178,6 +178,11 @@ namespace ModdingToolkit
                 set(b, nav);
             }
         }
+
+        internal override int NumberOf(GameObject control) => tiles.FindIndex(t => t.Root && t.Root.gameObject == control);
+
+        internal override GameObject Control(int number) =>
+            number >= 0 && number < tiles.Count && tiles[number].Root ? tiles[number].Root.gameObject : null;
 
         private void Pick(int index)
         {

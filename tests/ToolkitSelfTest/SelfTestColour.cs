@@ -131,6 +131,7 @@ namespace ToolkitSelfTest
             KitProbe.FeedPad(p1, "B");
             yield return Frames(5);
             Check("colour: and B comes back", w.Active && KitProbe.Rows(p1).Count(x => x.Kind == "tile") == 3);
+            Check("colour: with the cursor on the tile that opened it", ClTile(p1) == "More colours", ClTile(p1));
             w.Close();
             yield return Frames(3);
         }
