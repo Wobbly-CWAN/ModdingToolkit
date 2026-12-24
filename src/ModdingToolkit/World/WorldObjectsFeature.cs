@@ -1055,6 +1055,33 @@ namespace ModdingToolkit
             return any;
         }
 
+        internal static bool Ground(Vector3 from, float down, out float height)
+        {
+            height = 0f;
+            bool any = false;
+            float best = 0f;
+            var hits = Physics.RaycastAll(from, Vector3.down, down, PointMask(), QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var hit = hits[i];
+                var c = hit.collider;
+                if (c == null || any && hit.distance >= best || c.attachedRigidbody != null || c.GetComponentInParent<PlayerCharacter>() != null || Placed(c.transform)) continue;
+                best = hit.distance;
+                height = hit.point.y;
+                any = true;
+            }
+            return any;
+        }
+
+        /// <summary><paramref name="t"/> is part of a tracked object.</summary>
+        private static bool Placed(Transform t)
+        {
+            if (Holder(t) != null) return true;
+            for (; t != null; t = t.parent)
+                if (Plains.ContainsKey(t.gameObject.GetInstanceID())) return true;
+            return false;
+        }
+
         private static bool Score(GameObject go, Vector3 hips, Vector3 look, float range, out float score)
         {
             score = 0f;

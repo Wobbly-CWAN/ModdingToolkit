@@ -81,8 +81,35 @@ namespace ModdingToolkit
         /// Outlines the object in this player's view, as <see cref="ModInteractable"/> targets are while their prompt shows,
         /// and instead of them. Null ends it, and so does the object going away or the world unloading.
         /// </summary>
-        public static void Highlight(ModPlayer player, ModWorldObject o) =>
-            WorldObjectsFeature.Safe("ModWorldObjects.Highlight", () => { InteractOutline.Highlight(player, o); return true; }, false);
+        public static void Highlight(ModPlayer player, ModWorldObject o)
+        {
+            One[0] = o;
+            Highlight(player, One, null);
+            One[0] = null;
+        }
+
+        private static readonly ModWorldObject[] One = new ModWorldObject[1];
+
+        /// <summary>
+        /// Outlines all of them together in this player's view, the outer band in <paramref name="band"/> (null: the usual
+        /// colour). It replaces what this player had, and stays until another call gives other objects or another colour (cheap
+        /// to call every frame). An empty or null list ends it. (0.6.0)
+        /// </summary>
+        public static void Highlight(ModPlayer player, IReadOnlyList<ModWorldObject> objects, Color? band) =>
+            WorldObjectsFeature.Safe("ModWorldObjects.Highlight", () => { InteractOutline.Highlight(player, objects, band); return true; }, false);
+
+        /// <summary>
+        /// The height of the ground below <paramref name="from"/>, at most <paramref name="down"/> metres under it: the world
+        /// itself, so loose things, characters, triggers and the objects in <see cref="All"/> (pieces, mod's own objects,
+        /// standing things, trees) are looked through. False, with 0, when there's none. (0.6.0)
+        /// </summary>
+        public static bool Ground(Vector3 from, float down, out float height)
+        {
+            float at = 0f;
+            bool hit = WorldObjectsFeature.Safe("ModWorldObjects.Ground", () => WorldObjectsFeature.Ground(from, down, out at), false);
+            height = at;
+            return hit;
+        }
 
         /// <summary>
         /// Where the ray first hits anything solid within <paramref name="range"/> metres (tracked or not), player characters

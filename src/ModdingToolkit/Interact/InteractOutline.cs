@@ -38,33 +38,62 @@ namespace ModdingToolkit
             internal Color Band, Rim;
         }
 
-        private struct Highlighted
+        private sealed class Highlighted
         {
-            internal ModWorldObject Object;
+            internal readonly List<ModWorldObject> Objects = new List<ModWorldObject>();
+            internal Color Color;
             internal OutlineLook Look;
+
+            internal bool AnyValid()
+            {
+                foreach (var o in Objects) if (o.IsValid) return true;
+                return false;
+            }
         }
 
         // ModWorldObjects.Highlight, by GameRef.Key of the player's controller.
         private static readonly Dictionary<object, Highlighted> World = new Dictionary<object, Highlighted>();
 
-        internal static void Highlight(ModPlayer player, ModWorldObject o)
+        private static bool Shows(ModWorldObject o) => o != null && o.IsValid && o.IsReady;   // a tree has no renderer before its cut
+
+        /// <summary>All of <paramref name="objects"/> in one look, its band in <paramref name="band"/> (null: the toolkit's).</summary>
+        internal static void Highlight(ModPlayer player, IReadOnlyList<ModWorldObject> objects, Color? band)
         {
             if (player == null || player.GameController == null) return;
             var key = GameRef.Key(player.GameController);
-            if (o == null || !o.IsValid || !o.IsReady) { World.Remove(key); return; }   // a tree has no renderer before its cut
-            if (World.TryGetValue(key, out var old) && old.Object == o) return;
-            var renderers = InteractFeature.FindRenderers(o.GameObject);
-            var subMeshes = new int[renderers.Length];
-            for (int i = 0; i < renderers.Length; i++) subMeshes[i] = InteractFeature.SubMeshCount(renderers[i]);
-            World[key] = new Highlighted
+            var color = band ?? ModInteract.DefaultHighlightColor;
+            int count = 0;
+            bool same = World.TryGetValue(key, out var old) && old.Color == color;
+            for (int i = 0; objects != null && i < objects.Count; i++)
             {
-                Object = o,
-                Look = new OutlineLook
+                var o = objects[i];
+                if (!Shows(o)) continue;
+                same = same && count < old.Objects.Count && old.Objects[count] == o;
+                count++;
+            }
+            if (count == 0) { World.Remove(key); return; }
+            if (same && count == old.Objects.Count) return;
+
+            var made = new Highlighted { Color = color };
+            var renderers = new List<Renderer>();
+            var subMeshes = new List<int>();
+            for (int i = 0; i < objects.Count; i++)
+            {
+                var o = objects[i];
+                if (!Shows(o)) continue;
+                made.Objects.Add(o);
+                foreach (var r in InteractFeature.FindRenderers(o.GameObject))
                 {
-                    Renderers = renderers, SubMeshes = subMeshes,
-                    Band = ModInteract.DefaultHighlightColor, Rim = ModInteract.DefaultHighlightRimColor,
-                },
+                    renderers.Add(r);
+                    subMeshes.Add(InteractFeature.SubMeshCount(r));
+                }
+            }
+            made.Look = new OutlineLook
+            {
+                Renderers = renderers.ToArray(), SubMeshes = subMeshes.ToArray(),
+                Band = color, Rim = ModInteract.DefaultHighlightRimColor,
             };
+            World[key] = made;
         }
 
         /// <summary>The highlighted world object of this controller's player, else the target whose prompt they're shown.</summary>
@@ -75,7 +104,7 @@ namespace ModdingToolkit
                 var key = GameRef.Key(controller);
                 if (World.TryGetValue(key, out var w))
                 {
-                    if (w.Object.IsValid) { look = w.Look; return true; }
+                    if (w.AnyValid()) { look = w.Look; return true; }
                     World.Remove(key);
                 }
             }
