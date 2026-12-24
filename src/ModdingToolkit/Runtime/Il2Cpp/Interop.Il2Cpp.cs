@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Il2CppInterop.Common;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.Injection;
@@ -290,6 +291,9 @@ namespace ModdingToolkit
     /// <summary>Casts by IL2CPP class.</summary>
     internal static class GameCasts
     {
+        /// <summary>Whether both are one and the same game object, through any wrapper. Null is never the same.</summary>
+        internal static bool SameObject(object a, object b) =>
+            a is Il2CppObjectBase x && b is Il2CppObjectBase y && x.Pointer != IntPtr.Zero && x.Pointer == y.Pointer;
         private static readonly MethodInfo TryCast = typeof(Il2CppObjectBase).GetMethod(nameof(Il2CppObjectBase.TryCast));
         private static readonly Dictionary<Type, Func<Il2CppObjectBase, object>> Casts = new Dictionary<Type, Func<Il2CppObjectBase, object>>();
 
@@ -300,6 +304,15 @@ namespace ModdingToolkit
             if (!(o is Il2CppObjectBase b) || !typeof(Il2CppObjectBase).IsAssignableFrom(typeof(T))) return null;
             try { return b.Pointer == IntPtr.Zero ? null : CastTo(typeof(T), b) as T; }
             catch (Exception) { return null; }
+        }
+
+        /// <summary>The object's own IL2CPP class with its namespace, whatever wrapper it comes in; empty when it can't be read.</summary>
+        internal static string ClassName(object o)
+        {
+            if (!(o is Il2CppObjectBase b) || b.Pointer == IntPtr.Zero) return "";
+            var k = IL2CPP.il2cpp_object_get_class(b.Pointer);
+            string ns = Marshal.PtrToStringAnsi(IL2CPP.il2cpp_class_get_namespace(k)), name = Marshal.PtrToStringAnsi(IL2CPP.il2cpp_class_get_name(k));
+            return string.IsNullOrEmpty(ns) ? name ?? "" : ns + "." + name;
         }
 
         internal static bool IsA(object o, Type t)

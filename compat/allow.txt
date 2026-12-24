@@ -28,3 +28,5 @@ GameCoreSaveGameManager
 # 1.0 and later: Space; PlayerMoney reads the real Space balance behind a guarded type getter (0.4.10)
 assembly Space
 SpacePlayerControllerEmployment
+# 1.0 and later. ModWorld.LoadsAtOnce looks it up by name; without it that answers false (0.7.0).
+GameInstance|method|ShouldSceneUseLoadDelay

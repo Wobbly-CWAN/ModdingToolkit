@@ -174,6 +174,8 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.7 windows, split-screen", WindowSplitChecks047(), 300f);
             yield return Guard("0.4.7b list in a window", ListChecks047b(), 300f);
             yield return Guard("0.4.7b list grid", GridChecks047b(), 240f);
+            yield return Guard("0.7.0 icongrid", IconGridChecks(), 240f);
+            yield return Guard("0.7.0 colour", ColourChecks(), 240f);
             yield return Guard("0.4.7b list on the Tab menu", TabListChecks047b(), 180f);
             yield return Guard("0.4.7b list split-screen", ListSplitChecks047b(), 300f);
             yield return Guard("0.4.7b list spike", ListSpike047b(), 420f);
@@ -229,6 +231,10 @@ namespace ToolkitSelfTest
             yield return Guard("camerafix", CameraChecks050p(), 120f);
             yield return Guard("pipelinepage", PipelinePageChecks050p(), 60f);
             yield return RemoveCar050p();   // outside any Guard: --only must not leave the car behind
+            yield return Guard("spawnprepare", SpawnPrepareChecks(), 90f);
+            yield return Guard("standing", StandingChecks(), 150f);
+            yield return Guard("vehicle", VehicleChecks(), 150f);
+            yield return Guard("orbit", OrbitChecks(), 120f);
             yield return Guard("0.4.5 a death and respawn", DeathChecks045());   // last: it kills the player
         }
 

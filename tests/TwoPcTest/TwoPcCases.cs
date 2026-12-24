@@ -82,9 +82,19 @@ namespace TwoPcTest
 
         // ================================================================== host
 
+#if !OLDCLIENT
+        /// <summary>Hosting, nobody in yet: the first of Net.HasGuests' three checks.</summary>
+        protected override IEnumerator HostBeforeJoin()
+        {
+            Check("guests: Net.HasGuests is false while the host is alone", !Net.HasGuests, $"players {Net.Players.Count}, peers {Net.Peers.Count}");
+            yield break;
+        }
+#endif
+
         /// <summary>The cases, once the kit has the client in (and has waited 3 s).</summary>
         private IEnumerator HostRun()
         {
+            Check("guests: Net.HasGuests is true once the guest is connected", Net.HasGuests, $"players {Net.Players.Count}, peers {Net.Peers.Count}");
             if (Want("peers")) yield return Guard("peers", HostPeers(), SectionLimit);
             if (Want("reads")) yield return Guard("reads", HostReads(), SectionLimit);
             if (Want("typed")) yield return Guard("typed", HostTyped(), SectionLimit);
@@ -101,6 +111,9 @@ namespace TwoPcTest
             if (Want("cheats")) yield return Guard("cheats", HostCheats(), SectionLimit);
             if (Want("commands")) yield return Guard("leaving", HostCommandLeave(), SectionLimit);
             if (!_kicked) yield return Guard("leave", HostLeave(), SectionLimit);   // not after the leaving case sent the client out
+            var gone = new Outcome();
+            yield return Until(() => !Net.HasGuests, 30f, gone);
+            Check("guests: Net.HasGuests is false after the guest left", gone.Ok, $"players {Net.Players.Count}, peers {Net.Peers.Count}");
         }
 
         private IEnumerator HostPeers()

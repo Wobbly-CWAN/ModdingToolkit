@@ -38,6 +38,9 @@ namespace ModdingToolkit
             Start("direct IP commands", () => DirectIpFeature.Init(plugin));
             Start("world stores", () => ModWorldStore.Init(plugin));
             Start("world objects", () => WorldObjectsFeature.Init(plugin));
+            Start("fly camera", () => FlyCameraFeature.Init(plugin));
+            Start("respawn places", () => RespawnFeature.Init(plugin));
+            Start("hint bar", () => HintsFeature.Init());
         }
 
         // Each Init is a separate method so a missing game type fails only that feature's JIT, inside this try.

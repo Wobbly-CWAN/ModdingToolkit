@@ -140,6 +140,9 @@ namespace ModdingToolkit
             MapEntries.Tick();
             KeyboardHold.Tick();
             NotifyFeature.Tick();
+            FlyCameraFeature.Tick();
+            RespawnFeature.Tick();
+            HintsFeature.Tick();
             SteamWait.Tick();
             bool label = showModdedLabel != null && showModdedLabel.Value;
             if (labelBroken || (!label && LocalSaves.NoteText == null)) { menuVisible = false; return; }
@@ -173,6 +176,12 @@ namespace ModdingToolkit
                 menuVisible = false;
                 Logger.LogWarning("Modded label turned off after an error: " + e);
             }
+        }
+
+        private void LateUpdate()
+        {
+            FlyCameraFeature.LateTick();
+            NotifyPrompts.LateTick();
         }
 
         /// <summary>

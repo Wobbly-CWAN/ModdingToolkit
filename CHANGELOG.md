@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+Additions only.
+
+- **`ModFlyCamera.Orbit`, `StopOrbit`, `Orbiting`:** the camera goes round a thing, keeping its distance. **`MoveInput`**, **`Arrow`** (D-pad on every pad, or the arrow keys) and **`Released`** (how long a button was held).
+- **`ModWorldObjects.PutBackAll`:** ends many holds at once, with everything solid again in the same call; players in the way are moved clear and vehicles pushed out slowly.
+- **`ModWorldObjects.Highlight`** for many objects in one look and colour, and **`ModWorldObjects.Ground`**: the height of the world itself below a place.
+- **`ModHint.Move`, `ModHint.Arrows`:** hints with the pictures of the left stick or WASD, and of the D-pad or the arrow keys.
+- **ModdingToolkit.Testing:** `KitProbe.FlyArrow`.
+- **`ModWorldObjects.SpawnStanding`** (`ModStandingOptions`, `ModWorldObject.IsStanding`, `IsInUse`): doors, lamp posts, houses and other things that stand still. In the hand each is a copy of its looks and solid colliders, on which no script of the game ever starts; with `Works`, putting it down makes the game's own working object. One without a solid collider that pointing can hit is pointed at (`ModWorldObjects.At`) on the box round what it shows. One that doesn't drive and whose solid colliders reach more than 0.5 m below what it shows rests on the bottom of what's shown (`ModWorldObject.LocalBox`).
+- **Vehicles as standing things** (`ModStandingOptions.Drives`, `ModWorldObject.IsVehicle`): in the hand they stand on their tyres, a vehicle with a player in it can't be held or deleted, hitched trailers are unhitched first, and `Loosen` lets one that's put down settle. **`ModWorldObject.OwnTint`, `SetTint`:** the game's vehicle paint, held or put down.
+- **`MenuPage.AddSwatches`** (`MenuSwatchOptions`): a grid of colour squares. **`MenuPage.AddColourWheel`:** a colour wheel with a light bar for a page of a window, held by its player's pad, keys or mouse. **`ModHints.SetSwatch`:** a colour square beside the middle of a player's view. Icon grids no longer bind their cells again when their width settles. `MenuSwatchOptions.Side` (`MenuSwatchAction`): up to three buttons with pictures in a column beside the squares.
+- **Per-world settings** in a new world the game hasn't saved yet survive a change of scene (island and Space) instead of being replaced by the defaults. An abandoned world's settings file is renamed to `<name>.old-<time>` instead of being written over.
+- **`ModWorldStore`:** a file left in the slot by an earlier world is set aside; in a new world the game hasn't saved yet, the first write asks the game to save it, and until then the world's own file is still read when it loads again.
+- **`ModWorldStore.SaveLines`:** saves a big text given as pieces (one string per record, say) without a hitch: the file is written and read back on another thread. The mod's check isn't called on it. `Save` is unchanged. `WriteFailing` also covers a write that has taken over 10 s, and quitting waits at most about 5 s for running writes and 5 s for the last ones.
+- **`ModFlyCamera`:** a camera a local player flies around their character (pad or keyboard and mouse, each split-screen player their own), with `Aim`, `Pressed`, `Tapped`, `HeldFor` and `Wheeled` for ten buttons, and a range. The character stays put; everything is put back when it ends.
+- **`ModHints`:** a line of button hints at the bottom of one player's view, with the game's own pictures of the pad's buttons, or of the mouse and keys, and a dot in the middle.
+- **`ModWorldObjects.Spawn`:** a new object of a prefab, which arrives held (`IsSpawned`); `AreaAt` names the loaded map square at a place, `SceneBelow` the scene of the floor under it. Outside the grid `AreaAt` names the island's own scene, and a spawned piece put there stays. `LoadedSquares`, `KeptSquares` and `ModWorldObject.IsGrabbed` let a mod spawn things only near players.
+- **`ModWorldObjects.Spawn` with `prepare`:** runs a mod's code on the new object in the frame it's made, before its components start; a throw destroys it and answers `Failed`. **`ModWorldObjects.IsKnown`:** whether this game version has a prefab of an id.
+- **`Net.HasGuests`:** true on the host from the moment someone on another PC connects, before their character is there.
+- **`ModWorldObjects.Adopt`** (`ModWorldObject.IsPlain`): a mod's own solid object without physics joins the world objects, to be held, moved, put down and deleted like furniture. **`ModWorld.LoadsAtOnce`** says when the game shows its loading screen.
+- **`ModWorldObjects.ChristmasTree`:** the island's indoor Christmas trees as tracked objects. A tree is cut out of its square's mesh the first time it's needed (`Prepare`, `IsReady`, `CantPrepare`), then holds, moves and deletes like furniture; `PutBack` returns it to its own place (`IsScenery`, `CanChangeScenery`). Game 1.2 places them.
+- **`ModWorldObjects.At`, `Surface`, `Highlight`** (an outline in one player's view) and, on `ModWorldObject`, `Hold`, `MoveHeld`, `PutDown`, `CancelHold`, `IsHeld`, `LocalBox` and `BlockedBy`: pick an object up, move it and put it down; `PutDown` and `CancelHold` can move players you name out of the way.
+- **`ModPlayerRespawns.Offer`** (`ModPlayerRespawnOffer`, `ModPlayerRespawn`, `ModPlayerPlace`): a mod says where a local player who died comes back; **`ModWorld.WaterDepth`** says how far under deep water a place is.
+- **`ModPromptOptions.BackChoice`:** Back (B on a pad, Esc) can answer a local player's prompt with one of its choices.
+- **`ModFlyButton.Undo`, `Redo`:** D-pad left / Ctrl+Z and D-pad right / Ctrl+Y.
+- **`ModMenu.AddAction`:** a Mods menu entry that closes the menu and then runs the mod's own action.
+- **`MenuPage.AddIconGrid`:** picture cells without labels that draw only what's in view, with `OnFocus`, `OnOptions` (X, F or right click) and pictures asked as they're drawn; `ModWindow.RedrawCells` asks for them again. Several grids on one page move as one. `MenuIconGridOptions.FitLines` sizes the cells so that at least that many whole lines fill the view.
+- **`ModWindowOptions.FocusLine`:** a band under a window's grid with the chosen item's name and help.
+- **Icon tabs and a wide window:** `ModWindowOptions.IconTabs` (`ModIconTab`), `ModWindow.TabId` and `ModWindowSize.Wide`. A Wide window with a focus line, outside split screen, is a little taller, shows the focus line on one line ("name: help") and names the tab in its title.
+
 ## 0.5.0 (2026-12-24)
 
 Additions, and one change to the game itself. No released member changed or was removed. From 0.5.0, until 1.0,

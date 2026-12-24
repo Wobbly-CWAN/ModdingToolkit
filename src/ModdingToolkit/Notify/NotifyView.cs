@@ -243,7 +243,7 @@ namespace ModdingToolkit
         private static TMP_FontAsset outlineFont;
 
         /// <summary>One material for every overlay text: the font's own, with a dark outline (so text reads on snow and sky).</summary>
-        private static Material OutlineMaterial(TMP_FontAsset font)
+        internal static Material OutlineMaterial(TMP_FontAsset font)
         {
             if (!font || !font.material) return null;
             if (outlineMat && outlineFont == font) return outlineMat;

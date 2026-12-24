@@ -5,6 +5,22 @@ using UnityEngine.UI;
 
 namespace ModdingToolkit
 {
+    /// <summary>What one of the kit's own custom blocks (swatches, the colour wheel) keeps for as long as the block is drawn.</summary>
+    internal abstract class KitBlockState
+    {
+        /// <summary>The block is being thrown away.</summary>
+        internal virtual void Gone() { }
+
+        /// <summary>The block's lines are wired: change where the cursor goes from some of its controls, through <paramref name="set"/>.</summary>
+        internal virtual void Wire(Action<Selectable, Navigation> set) { }
+
+        /// <summary>The number of the control that opened a page, for <see cref="Control"/> when the page is left again; -1: none of its own.</summary>
+        internal virtual int NumberOf(GameObject control) => -1;
+
+        /// <summary>The control with that number, or null.</summary>
+        internal virtual GameObject Control(int number) => null;
+    }
+
     /// <summary>
     /// A custom block (<see cref="MenuPage.AddCustom"/>): the mod's own Unity UI in a row of its height. The block's content
     /// is made once per key (create) and kept while that key stays on the page; update runs on every build. The mod's
@@ -37,12 +53,14 @@ namespace ModdingToolkit
 
         internal override void Bind(RowSpec s)
         {
+            var state = Spec?.CustomState;
             Spec = s;
             SetHeight(s.CustomHeight);
             string key = s.CustomKey ?? "";
             object page = Host?.PageIdentity;
             if (!block || madeFor != key || !ReferenceEquals(madeOnPage, page) || !ReferenceEquals(madeByOwner, s.Owner))
             {
+                state?.Gone();
                 if (block) UnityEngine.Object.DestroyImmediate(block.gameObject);
                 block = KitText.NewUI("Custom: " + key, Root);
                 KitText.Stretch(block, 0f, 0f, 0f, 0f);
@@ -51,6 +69,7 @@ namespace ModdingToolkit
                 if (s.CustomCreate != null) Callbacks.Guard(s.Owner, $"custom block '{key}' create", () => s.CustomCreate(block));
                 StripCanvases(s);
             }
+            else s.CustomState = state;   // the block is kept, and so is what the kit's own block keeps about it
             if (s.CustomUpdate != null && block)
             {
                 Callbacks.Guard(s.Owner, $"custom block '{key}' update", () => s.CustomUpdate(block));
@@ -149,6 +168,7 @@ namespace ModdingToolkit
                     wired[x] = nav;
                 }
             }
+            (Spec?.CustomState as KitBlockState)?.Wire((x, nav) => { x.navigation = nav; wired[x] = nav; });
         }
 
         private static bool SameNav(Navigation a, Navigation b) =>

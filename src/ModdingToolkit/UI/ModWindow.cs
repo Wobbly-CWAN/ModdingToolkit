@@ -17,6 +17,7 @@ namespace ModdingToolkit
         internal readonly Action<ModWindow> Done;
         internal KitWindowView View;
         internal int WantTab = -1;
+        internal readonly bool IconTabbed;   // its tabs are Options.IconTabs
         private string title;
         private bool ended;
 
@@ -24,9 +25,13 @@ namespace ModdingToolkit
         {
             Mod = mod; Player = player; this.title = title ?? "";
             Tabs = new List<ModWindowTab>();
-            if (tabs != null) foreach (var t in tabs) if (t != null) Tabs.Add(t);
-            Done = done;
             Options = options ?? new ModWindowOptions();
+            if (Options.IconTabs != null)
+                foreach (var t in Options.IconTabs)
+                    if (t != null) Tabs.Add(new ModWindowTab(t.Title, t.Build, t.Icon) { Id = t.Id });
+            IconTabbed = Tabs.Count > 0;
+            if (!IconTabbed && tabs != null) foreach (var t in tabs) if (t != null) Tabs.Add(t);
+            Done = done;
             Active = true;
         }
 
@@ -56,8 +61,28 @@ namespace ModdingToolkit
             set { if (Active && Tabs.Count > 0) { WantTab = Math.Max(0, Math.Min(Tabs.Count - 1, value)); View?.MarkDirty(); } }
         }
 
+        /// <summary>
+        /// The <see cref="ModIconTab.Id"/> of the tab showing, to remember it and to come back to it (null with text tabs).
+        /// Setting it works as <see cref="Tab"/>; an id no tab has does nothing. (0.7.0)
+        /// </summary>
+        public string TabId
+        {
+            get { int i = Tab; return i >= 0 && i < Tabs.Count ? Tabs[i].Id : null; }
+            set
+            {
+                if (value == null) return;
+                for (int i = 0; i < Tabs.Count; i++) if (Tabs[i].Id == value) { Tab = i; return; }
+            }
+        }
+
         /// <summary>Builds the page showing again (queued and coalesced to the end of the frame). Rows are reused.</summary>
         public void Refresh() { if (Active) View?.MarkDirty(); }
+
+        /// <summary>
+        /// Asks <see cref="MenuIconGridOptions.Icon"/> again for the icon cells drawn now, without a rebuild, so the cursor stays:
+        /// all of them, or with a <paramref name="tag"/> those of items whose <see cref="MenuListItem.Tag"/> equals it. (0.7.0)
+        /// </summary>
+        public void RedrawCells(object tag = null) { if (Active) View?.RedrawCells(tag); }
 
         /// <summary>Closes it (<see cref="How"/> = Closed). Safe to call again or after it closed.</summary>
         public void Close() => End(ModWindowEnd.Closed, null);
@@ -95,6 +120,26 @@ namespace ModdingToolkit
         public string Title { get; }
         public Action<MenuPage> Build { get; }
         public ModIcon Icon { get; }
+        internal string Id;   // an icon tab's
+    }
+
+    /// <summary>One icon tab of a window (<see cref="ModWindowOptions.IconTabs"/>). (0.7.0)</summary>
+    public sealed class ModIconTab
+    {
+        /// <summary>A tab with the picture <paramref name="icon"/>, built by <paramref name="build"/>. <paramref name="id"/> null: the title.</summary>
+        public ModIconTab(string id, string title, ModIcon icon, Action<MenuPage> build)
+        {
+            Title = title ?? "";
+            Id = string.IsNullOrEmpty(id) ? Title : id;
+            Icon = icon;
+            Build = build;
+        }
+
+        public string Id { get; }
+        /// <summary>Shown under the row of pictures while the tab is chosen.</summary>
+        public string Title { get; }
+        public ModIcon Icon { get; }
+        public Action<MenuPage> Build { get; }
     }
 
     /// <summary>How a window opens. Set before opening; later changes aren't read.</summary>
@@ -108,6 +153,19 @@ namespace ModdingToolkit
         public int Tab { get; set; }
         /// <summary>Rebuilds the page showing this often, in seconds; 0 (the default): only on <see cref="ModWindow.Refresh"/> and the rows' own changes.</summary>
         public float RefreshSeconds { get; set; }
+        /// <summary>
+        /// A fixed band under the rows with the chosen grid cell's <see cref="MenuListItem.Label"/> large and its
+        /// <see cref="MenuListItem.Help"/> under it (the help line stays empty for cells). On pages with a grid; in a
+        /// quarter of a split screen the name only. (0.7.0)
+        /// </summary>
+        public bool FocusLine { get; set; }
+
+        /// <summary>
+        /// A row of square picture tabs instead of text tabs, with the chosen one's title under it. LB/RB and Q/E switch them,
+        /// going round at the ends; when they don't all fit, the row slides to keep the chosen one in view. With these, the
+        /// window is built from them: the build or tabs passed to <c>OpenWindow</c> may be null and aren't used. (0.7.0)
+        /// </summary>
+        public IList<ModIconTab> IconTabs { get; set; }
 
         /// <summary>The window's main action, in the footer beside the close button (which then reads "Cancel"). Toolkit-only for now (the custom game's Start).</summary>
         internal KitFooterAction Footer;
@@ -139,6 +197,8 @@ namespace ModdingToolkit
         Large,
         Medium,
         Small,
+        /// <summary>Room for five 150 wide cells; in split screen as wide as Small, with icon grids at three columns. (0.7.0)</summary>
+        Wide,
     }
 
     /// <summary>Why a window closed. Later toolkits may add reasons.</summary>

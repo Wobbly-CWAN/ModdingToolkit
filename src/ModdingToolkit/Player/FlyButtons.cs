@@ -1,0 +1,228 @@
+using UnityEngine;
+
+namespace ModdingToolkit
+{
+    /// <summary>The buttons of <see cref="ModFlyCamera"/>, on a pad or the keyboard and mouse.</summary>
+    public enum ModFlyButton
+    {
+        /// <summary>A, or the left mouse button.</summary>
+        Use,
+        /// <summary>B, or the right mouse button.</summary>
+        Back,
+        /// <summary>X, or F.</summary>
+        Extra1,
+        /// <summary>Y, or C.</summary>
+        Extra2,
+        /// <summary>LB, or the mouse wheel down.</summary>
+        TurnLeft,
+        /// <summary>RB, R, or the mouse wheel up.</summary>
+        TurnRight,
+        /// <summary>D-pad up, or Shift and the mouse wheel up.</summary>
+        Raise,
+        /// <summary>D-pad down, or Shift and the mouse wheel down.</summary>
+        Lower,
+        /// <summary>LT, or Q.</summary>
+        FlyDown,
+        /// <summary>RT, or E.</summary>
+        FlyUp,
+        /// <summary>D-pad left, or Ctrl+Z.</summary>
+        Undo,
+        /// <summary>D-pad right, or Ctrl+Y.</summary>
+        Redo,
+    }
+
+    /// <summary>The fly camera's keyboard rules. No game types: the offline tests compile it.</summary>
+    internal static class FlyKeys
+    {
+        /// <summary>
+        /// Whether to fly down on the keys. The game's action is Q and Ctrl; Ctrl is undo and redo's, so with Ctrl held only Q
+        /// counts.
+        /// </summary>
+        internal static bool Down(bool action, bool ctrl, bool q) => action && (!ctrl || q);
+
+        /// <summary>A movement axis with the arrow key that's down (-1 or 1; 0: none) taken out of it.</summary>
+        internal static float Without(float axis, int arrow) => axis * arrow > 0f ? 0f : axis;
+
+        /// <summary>
+        /// The movement the camera counts. While orbiting, the arrow keys that are down belong to <c>Arrow</c> and are taken
+        /// out of it; while flying they move as the game has them bound.
+        /// </summary>
+        internal static Vector3 Movement(Vector3 move, bool orbiting, int keyArrowX, int keyArrowY) =>
+            orbiting ? new Vector3(Without(move.x, keyArrowX), move.y, Without(move.z, keyArrowY)) : move;
+
+        /// <summary>The US key ('Z', 'Y' or 'W') at a scan code; '\0' for any other.</summary>
+        internal static char PlaceOf(uint scan)
+        {
+            switch (scan)
+            {
+                case 0x2C: return 'Z';
+                case 0x15: return 'Y';
+                case 0x11: return 'W';
+                default: return '\0';
+            }
+        }
+    }
+
+    /// <summary>What the buttons are on a pad, in <see cref="ModFlyButton"/>'s order. No game types: the offline tests compile it.</summary>
+    internal static class FlyPad
+    {
+        /// <summary>
+        /// The Rewired actions the buttons are read from. UISubmit is A on every pad, a Nintendo one too (Jump is its B, the
+        /// same as Back). Raise is UIVertical's first button, D-pad up (Map is a PlayStation pad's touchpad).
+        /// </summary>
+        internal static readonly string[] Actions =
+            { "UISubmit", "UICancel", "Ragdoll", "ActionEnterExitInteract", "UILB", "UIRB", "UIVertical", "EmoteWheel",
+              "FreeCameraBoost", "FreeCameraScreenshot", "UIHorizontal", "UIHorizontal" };
+
+        /// <summary>What the game's InputGlyphs is asked for their pictures.</summary>
+        internal static readonly string[] Glyphs =
+            { "UISubmit", "UICancel", "Ragdoll", "ActionEnterExitInteract", "UILB", "UIRB", "UIVertical:P", "EmoteWheel",
+              "VehicleHeight:N", "VehicleHeight:P", "UIHorizontal:N", "UIHorizontal:P" };
+
+        /// <summary>The pad sets with a picture of the left stick and of the whole D-pad; Xbox One's stands in for the rest.</summary>
+        internal static readonly string[] StickSets = { "XboxOne_", "360_", "PS4_", "PS5_" };
+
+        /// <summary>The set a pad's picture of a button comes from, by the sprite's name ("PS5_Cross"): for the hints that
+        /// are no action of the game, so InputGlyphs can't be asked for them.</summary>
+        internal static string StickSet(string glyph)
+        {
+            foreach (var set in StickSets)
+                if (glyph != null && glyph.StartsWith(set, System.StringComparison.Ordinal)) return set;
+            return StickSets[0];
+        }
+
+        // The pad types the game has pictures of its own for: Xbox One and 360, PS4, PS5, the Steam Controller.
+        private static readonly string[] Pictured =
+        {
+            "d74a350e-fe8b-4e9e-bbcd-efff16d34115", "19002688-7406-4f4a-8340-8d25335406c8", "cd9718bf-a87a-44bc-8716-60a0def28a9f",
+            "5286706d-19b4-4a45-b635-207ce78d8394", "2694f4b9-9d84-4f55-9ee8-78fbba744b7d",
+        };
+
+        /// <summary>For any other pad InputGlyphs takes its button number from another pad's set: a wrong picture.</summary>
+        internal static bool HasPictures(string hardwareType) =>
+            System.Array.Exists(Pictured, g => string.Equals(g, hardwareType, System.StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// One player's presses. A button counts only once it has been seen up after <see cref="Disarm"/> (and at the start), so
+    /// the press that opened something doesn't also act in it. Raising and lowering repeat while held. No game types: the
+    /// offline tests compile it.
+    /// </summary>
+    internal sealed class FlyButtonState
+    {
+        internal const int Count = (int)ModFlyButton.Redo + 1;
+        internal const float RepeatAfter = 0.4f, RepeatEvery = 0.08f, TapWithin = 0.25f;
+
+        private readonly bool[] armed = new bool[Count], held = new bool[Count];
+        private readonly float[] next = new float[Count], since = new float[Count];
+
+        /// <summary>Let go in this frame, within <see cref="TapWithin"/> of the press.</summary>
+        internal readonly bool[] Tapped = new bool[Count];
+        /// <summary>A notch of the wheel in this frame.</summary>
+        internal readonly bool[] Notched = new bool[Count];
+        /// <summary>Seconds it has been held; 0 when up.</summary>
+        internal readonly float[] HeldFor = new float[Count];
+        /// <summary>Let go in this frame after this many seconds; 0 in every other frame.</summary>
+        internal readonly float[] Released = new float[Count];
+        /// <summary>The click of the left stick: fly faster until the stick is let go.</summary>
+        internal bool Fast;
+        /// <summary>The player's buttons are read from the pad. <see cref="Disarm"/> leaves it.</summary>
+        internal bool Pad { get; private set; }
+
+        /// <summary>
+        /// Whether to read the pad in this frame. It stays read while one of its buttons is still down, so a bumped mouse
+        /// doesn't count as letting go and pressing again.
+        /// </summary>
+        internal bool ReadPad(bool usedLast, bool buttonDown) => Pad = usedLast || Pad && buttonDown;
+
+        internal static bool Repeats(ModFlyButton b) => b == ModFlyButton.Raise || b == ModFlyButton.Lower;
+
+        /// <summary>A frame without input: every button has to be seen up again.</summary>
+        internal void Disarm()
+        {
+            for (int i = 0; i < Count; i++)
+            {
+                armed[i] = held[i] = Tapped[i] = Notched[i] = false;
+                HeldFor[i] = Released[i] = 0f;
+            }
+            Fast = false;
+        }
+
+        /// <summary>
+        /// One frame with input: <paramref name="down"/> while the button is held, <paramref name="impulse"/> for something
+        /// that has no up and down (a notch of the wheel). True when it counts as pressed in this frame.
+        /// </summary>
+        internal bool Step(ModFlyButton b, bool down, bool impulse, float now)
+        {
+            int i = (int)b;
+            Tapped[i] = !down && held[i] && now - since[i] < TapWithin;
+            Released[i] = !down && held[i] ? now - since[i] : 0f;
+            bool notch = Notched[i] = impulse && armed[i];
+            if (!down)
+            {
+                armed[i] = true;
+                held[i] = false;
+                HeldFor[i] = 0f;
+                return notch;
+            }
+            if (!armed[i]) return false;
+            if (!held[i])
+            {
+                held[i] = true;
+                since[i] = now;
+                HeldFor[i] = 0f;
+                next[i] = now + RepeatAfter;
+                return true;
+            }
+            HeldFor[i] = now - since[i];
+            if (!Repeats(b) || now < next[i]) return notch;
+            next[i] += RepeatEvery;
+            if (next[i] <= now) next[i] = now + RepeatEvery;   // a long frame gives one press, not a burst
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// One player's arrows (D-pad or arrow keys): a press gives one step, and holding repeats it after 0.4 s, ten times a
+    /// second. Like a button, a direction counts only once it has been seen up after <see cref="Disarm"/>.
+    /// </summary>
+    internal sealed class FlyArrowState
+    {
+        internal const float RepeatAfter = 0.4f, RepeatEvery = 0.1f;
+
+        private Axis x, y;
+
+        private struct Axis
+        {
+            private bool armed;
+            private int held;
+            private float next;
+
+            internal int Step(int down, float now)
+            {
+                if (down == 0)
+                {
+                    armed = true;
+                    held = 0;
+                    return 0;
+                }
+                if (!armed) return 0;
+                if (down != held)
+                {
+                    held = down;
+                    next = now + RepeatAfter;
+                    return down;
+                }
+                if (now < next) return 0;
+                next += RepeatEvery;
+                if (next <= now) next = now + RepeatEvery;   // a long frame gives one step, not a burst
+                return down;
+            }
+        }
+
+        internal void Disarm() => x = y = default(Axis);
+
+        /// <summary>One frame: what is down on each axis, -1 to 1. The result is the steps of this frame.</summary>
+        internal Vector2Int Step(int right, int up, float now) => new Vector2Int(x.Step(right, now), y.Step(up, now));
+    }
+}

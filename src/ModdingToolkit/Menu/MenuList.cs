@@ -74,6 +74,32 @@ namespace ModdingToolkit
         public string Empty { get; set; } = "Nothing here.";
     }
 
+    /// <summary>How <see cref="MenuPage.AddIconGrid"/> draws its cells and what it reports. (0.7.0)</summary>
+    public sealed class MenuIconGridOptions
+    {
+        /// <summary>Cells on a line; 0 fits as many as the width takes, and a larger number is cut to what fits.</summary>
+        public int Columns { get; set; }
+
+        /// <summary>A cell's width and height, 60 to 300.</summary>
+        public float CellSize { get; set; } = 150f;
+
+        /// <summary>
+        /// 0 (the default): off. Else cells are sized so that at least this many whole lines fill the view, never a part of
+        /// one, with <see cref="CellSize"/> the largest they get. A view too short for them at 96 wide shows fewer; in split
+        /// screen (a Wide window) at least two are asked.
+        /// </summary>
+        public int FitLines { get; set; }
+
+        /// <summary>The cursor came to another item (not the mouse).</summary>
+        public Action<MenuListItem> OnFocus { get; set; }
+
+        /// <summary>X on a pad or F on the keyboard with the cursor on an item, or a right click on one.</summary>
+        public Action<MenuListItem> OnOptions { get; set; }
+
+        /// <summary>An item's picture, asked only when its cell is drawn and by <see cref="ModWindow.RedrawCells"/>. Null, or a null answer: the item's own <see cref="MenuListItem.Icon"/>.</summary>
+        public Func<MenuListItem, ModIcon> Icon { get; set; }
+    }
+
     /// <summary>How a text field behaves (<see cref="MenuPage.AddInput"/>). (0.4.7)</summary>
     public sealed class MenuInputOptions
     {

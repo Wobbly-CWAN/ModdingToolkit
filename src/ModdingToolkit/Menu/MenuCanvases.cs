@@ -461,6 +461,30 @@ namespace ModdingToolkit
             Invoke(canvasOpenM, c);   // turns the player's gameplay input off and shows the cursor; the root page shows when the animation ends
         }
 
+        /// <summary>A root action: closes <paramref name="pc"/>'s menu and runs it once the menu is off the screen.</summary>
+        internal static void RunAction(PlayerController pc, MenuFeature.Registration entry)
+        {
+            var inst = Find(pc);
+            if (inst == null || !inst.Canvas || !canvasOpen[inst.Canvas]) return;   // closing already: a second press doesn't run it twice
+            var player = Players.For(pc);
+            CloseNow(inst);
+            plugin.StartCoroutine(AfterClose(inst, pc, player, entry));
+        }
+
+        private static IEnumerator AfterClose(Instance inst, PlayerController pc, ModPlayer player, MenuFeature.Registration entry)
+        {
+            float until = Time.unscaledTime + 3f;
+            while (inst.Canvas && inst.Canvas.gameObject.activeInHierarchy)
+            {
+                if (canvasOpen[inst.Canvas]) yield break;   // the player opened the menu again while it closed: that's what they want now
+                if (Time.unscaledTime >= until) { ForceHide(inst); break; }
+                yield return null;
+            }
+            yield return null;
+            if (!pc || player == null) yield break;   // the player or the world went while it closed
+            Callbacks.Guard(entry.Owner, $"menu action '{entry.Title}'", () => entry.Run(player));
+        }
+
         /// <summary>Always Close/ForceClose before hiding: input handles aren't dropped for hidden or destroyed canvases.</summary>
         private static void CloseNow(Instance inst)
         {
@@ -843,6 +867,7 @@ namespace ModdingToolkit
         {
             try
             {
+                if (NotifyPrompts.TakesEscape(playerController)) return false;   // Esc answers a prompt
                 if (Time.unscaledTime - pauseClosedAt < PauseGuard) return false;
                 if (KitWindows.CloseTopOnPause(playerController)) { pauseClosedAt = Time.unscaledTime; return false; }
                 var inst = Find(playerController);

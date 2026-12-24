@@ -1,0 +1,72 @@
+namespace ModdingToolkit
+{
+    // No Unity types: the offline tests link this file.
+    internal static class KitGridMath
+    {
+        /// <summary>
+        /// A square cell's size so that at least <paramref name="least"/> whole lines fill a view <paramref name="viewH"/> high
+        /// exactly, at most <paramref name="max"/> (and at least 60). A view too short for that at 96 gets as many lines of 96
+        /// or more as it takes. <paramref name="lines"/>: how many fill the view (fewer show when the cell is at the cap).
+        /// </summary>
+        internal static float Fit(float viewH, int least, float max, float gap, float pad, out int lines)
+        {
+            float usable = viewH - 2f * pad + gap;
+            lines = System.Math.Max(least, (int)System.Math.Ceiling(usable / (max + gap)));
+            float cell = (float)System.Math.Floor(usable / lines - gap);
+            if (cell < 96f)
+            {
+                lines = System.Math.Max(1, (int)System.Math.Floor(usable / (96f + gap)));
+                cell = (float)System.Math.Floor(usable / lines - gap);
+            }
+            return System.Math.Max(60f, System.Math.Min(max, cell));
+        }
+
+        /// <summary>
+        /// The width of <paramref name="cols"/> cells on a line <paramref name="room"/> wide, at most <paramref name="max"/>.
+        /// Never under 1: a page is wired before its first layout, when a row is 100 wide, and cells of a negative width would
+        /// run from right to left and put the cursor on the last one.
+        /// </summary>
+        internal static float CellWidth(float room, int cols, float max, float gap) =>
+            System.Math.Max(1f, (float)System.Math.Floor(System.Math.Min(max, (room - (cols - 1) * gap) / cols)));
+
+        /// <summary>The cursor leaves the grid: what's before or after it takes it.</summary>
+        internal const int Out = -1;
+
+        /// <summary>The cell above <paramref name="p"/>, or <see cref="Out"/> from the first line.</summary>
+        internal static int Up(int p, int cols) => p >= cols ? p - cols : Out;
+
+        /// <summary>The cell under <paramref name="p"/>: the last one when the last line is short there; <see cref="Out"/> from the last line.</summary>
+        internal static int Down(int p, int count, int cols) =>
+            p + cols < count ? p + cols : p / cols < (count - 1) / cols ? count - 1 : Out;
+
+        /// <summary>The cell left of <paramref name="p"/> on its line, or <see cref="Out"/>.</summary>
+        internal static int Left(int p, int cols) => p % cols > 0 ? p - 1 : Out;
+
+        /// <summary>The cell right of <paramref name="p"/> on its line, or <see cref="Out"/>.</summary>
+        internal static int Right(int p, int count, int cols) => p % cols < cols - 1 && p + 1 < count ? p + 1 : Out;
+
+        /// <summary>
+        /// The cell the cursor lands on coming into another grid in <paramref name="column"/>: on its first line from above,
+        /// on its last line from below. A shorter line gives its last cell. <see cref="Out"/> for an empty grid.
+        /// </summary>
+        internal static int Enter(int column, int count, int cols, bool fromBelow)
+        {
+            if (count <= 0 || cols <= 0) return Out;
+            int start = fromBelow ? (count - 1) / cols * cols : 0;
+            int p = start + (column < cols ? column : cols - 1);
+            return p < count ? p : count - 1;
+        }
+
+        /// <summary>
+        /// The first tab an icon tab row shows: <paramref name="visible"/> of <paramref name="count"/> fit, the row showed from
+        /// <paramref name="first"/>, and it slides only as far as <paramref name="chosen"/> needs to be in view.
+        /// </summary>
+        internal static int Slide(int count, int visible, int chosen, int first)
+        {
+            if (visible <= 0 || count <= visible) return 0;
+            if (chosen < first) first = chosen;
+            else if (chosen >= first + visible) first = chosen - visible + 1;
+            return first < 0 ? 0 : first > count - visible ? count - visible : first;
+        }
+    }
+}

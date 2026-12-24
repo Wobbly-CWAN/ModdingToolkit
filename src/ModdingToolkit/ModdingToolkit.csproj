@@ -55,6 +55,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The toolkit's own drawing: the icon of a root action without one. -->
+    <EmbeddedResource Include="Menu/action-icon.png" LogicalName="ModdingToolkit.action-icon.png" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="../../README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 
