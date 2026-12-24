@@ -905,13 +905,25 @@ namespace ToolkitSelfTest
                     control.Clear();
                     pushed.Clear();
                     yield return P6Flight(30f, two + 1, null, control);
+                    float fed = 0f, first = 0f;
+                    int seen = P6State?.PassStep ?? -1;
                     yield return P6Flight(30f, two + 1, i =>
                     {
                         if (i == 0) ModVehiclePipeline.Push(this, _p6Body, Vector3.up * 5f, ForceMode.VelocityChange, true);
+                        // each pass once, by its step: its residual is what that pass added
+                        var st = P6State;
+                        if (st != null && st.PassStep != seen)
+                        {
+                            seen = st.PassStep;
+                            float r = st.Residual.y;
+                            if (first == 0f && r != 0f) first = r;
+                            fed += r * P6Dt;
+                        }
                     }, pushed);
                     float rose = pushed[two].Position.y - control[two].Position.y;
-                    Check("planes P11c: on an axis the outside mod writes, the push is re-fed", Mathf.Abs(rose - expected) <= 0.3f * expected,
-                        $"{rose:0.00} m up (expected {expected:0.00}), pilot within {_p6Gap:0.0} m (info)");
+                    Check("planes P11c: on an axis the outside mod writes, the push is re-fed",
+                        Mathf.Abs(fed - expected) <= 0.05f * expected && Mathf.Abs(first - 5f) <= 0.05f && rose >= 0.5f * expected && rose <= 1.3f * expected,
+                        $"{rose:0.00} m up (expected {expected:0.00}), the toolkit fed {fed:0.00} m, first {first:0.00} m/s, pilot within {_p6Gap:0.0} m");
                 }
 
                 // P13b
