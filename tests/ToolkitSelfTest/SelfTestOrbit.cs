@@ -59,9 +59,9 @@ namespace ToolkitSelfTest
 
                 for (int i = 0; i < 10; i++) { KitProbe.FlyPress(player, ModFlyButton.Use); yield return null; }
                 yield return null;
-                float released = camera.Released(ModFlyButton.Use);
+                float released = camera.ReleasedAfter(ModFlyButton.Use);
                 yield return null;
-                Check("orbit: Released says how long, once", released > 0f && camera.Released(ModFlyButton.Use) == 0f, $"{released:F2} s");
+                Check("orbit: ReleasedAfter says how long, once", released > 0f && camera.ReleasedAfter(ModFlyButton.Use) == 0f, $"{released:F2} s");
 
                 ModHints.Set(this, player, "Orbit", new[] { ModHint.Move("Slide"), ModHint.Arrows("Nudge") }, false);
                 yield return Wait(1f);

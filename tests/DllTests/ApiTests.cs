@@ -28,4 +28,13 @@ public class ApiTests
             .Where(n => n.IndexOf("colour", System.StringComparison.OrdinalIgnoreCase) >= 0);
         Assert.Empty(bad);
     }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void TheHeldTimeOfAReleaseIsNotNamedLikeAYesOrNo(string edition)
+    {
+        var camera = Toolkit.Type(edition, "ModFlyCamera");
+        Assert.DoesNotContain(camera.Methods, m => m.IsPublic && m.Name == "Released");
+        Assert.Contains(camera.Methods, m => m.IsPublic && m.Name == "ReleasedAfter" && m.ReturnType.Name == "Single");
+    }
 }

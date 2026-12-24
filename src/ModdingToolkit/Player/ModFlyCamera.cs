@@ -109,7 +109,7 @@ namespace ModdingToolkit
         /// How long the button had been held, in seconds, in the toolkit's update in which it was let go; 0 in every other,
         /// and while the camera can't take input. (0.7.0)
         /// </summary>
-        public float Released(ModFlyButton b) => Active && (uint)b < (uint)Presses.Length ? Buttons.Released[(int)b] : 0f;
+        public float ReleasedAfter(ModFlyButton b) => Active && (uint)b < (uint)Presses.Length ? Buttons.Released[(int)b] : 0f;
 
         /// <summary>
         /// The movement the player asks for in the toolkit's last update: sideways, up and forward, each -1 to 1. Zero while
