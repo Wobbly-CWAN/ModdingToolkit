@@ -49,8 +49,28 @@ public class KitChipMathTests
         Assert.Equal((0f, 1), (x[1], line[1]));
     }
 
+    [Fact]
+    public void AChipWithLittleRoomBesideItStaysWhole()
+    {
+        Lay(new[] { 100f, 480f, 100f }, 500f, false, out var x, out _, out var w);
+        float to = KitChipMath.Slide(x, w, 3, 1, 500f, 0f);
+        Assert.True(x[1] - to >= 0f && x[1] + w[1] - to <= 500f);
+        Assert.Equal(x[1] - 20f, to);   // the 20 there are go to the one before
+        Lay(new[] { 100f, 900f, 100f }, 500f, false, out x, out _, out w);
+        Assert.Equal(x[1], KitChipMath.Slide(x, w, 3, 1, 500f, 0f));
+    }
+
+    [Fact]
+    public void LinesOfTallerChips()
+    {
+        Assert.Equal(96f, KitChipMath.Tall(1, 96f));
+        Assert.Equal(3 * 61f - 6f, KitChipMath.Tall(3, 55f));
+    }
+
     [Theory]
     [InlineData(-1, 0, 0)]       // no cursor: as it was
+    [InlineData(4, 0, 88)]       // past the right end: 64 of the next one stays in view
+    [InlineData(4, 554, 360)]    // past the left end: 64 of the one before
     [InlineData(9, 0, 554)]      // the last chip: to the end
     [InlineData(0, 554, 0)]      // back to the first
     [InlineData(2, 100, 100)]    // in view: the line stays
