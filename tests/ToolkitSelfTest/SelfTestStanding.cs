@@ -116,6 +116,24 @@ namespace ToolkitSelfTest
             yield return Wait(1f);
             Check("standing: the copy is gone", copy == null);
 
+            // ---- switched off by the game and never removed, as a broken traffic light ----
+            o = null;
+            result = null;
+            ModWorldObjects.SpawnStanding(StLampPost, at, Quaternion.identity, options, (r, x) => { result = r; o = x; });
+            yield return WaitFor(() => result != null, 25f);
+            put = null;
+            o?.PutDown(at, Quaternion.identity, r => put = r);
+            yield return Wait(1f);
+            var off = o != null && put == ModRespawnResult.Done ? o.GameObject : null;
+            Check("standing: one more is put down", off != null, $"result {result}, put {put}");
+            if (off != null)
+            {
+                off.SetActive(false);
+                Check("standing: switched off, it's gone for the mod", !o.IsValid);
+                yield return WaitFor(() => off == null, 10f);
+                Check("standing: and soon removed, so it can't come back beside a new one", off == null);
+            }
+
             var count = typeof(ModWorldObjects).Assembly.GetType("ModdingToolkit.WorldObjectsFeature")
                 .GetProperty("StandPrefabCount", BindingFlags.Static | BindingFlags.NonPublic);
             Check("standing: no prefab is kept loaded", count != null && (int)count.GetValue(null) == 0, count?.GetValue(null)?.ToString() ?? "no property");

@@ -25,6 +25,7 @@ namespace ModdingToolkit
             internal bool Works, FailureSaid;
             internal Action<GameObject> Prepare;
             internal int Key;   // the instance id it's under in Stands
+            internal float OffSince = -1f;   // since when the real one is switched off
         }
 
         /// <summary>One handle for each prefab id, with a count of the things and requests that need it.</summary>
@@ -56,6 +57,7 @@ namespace ModdingToolkit
         private static readonly List<LoadedPrefab> Leaving = new List<LoadedPrefab>();   // nobody needs them, still loading
         private static readonly List<StandRequest> StandRequests = new List<StandRequest>();
         private static MethodInfo spawnNow;
+        private const float StandOffWait = 5f;
 
         /// <summary>For the self-test: how many prefabs are kept loaded.</summary>
         internal static int StandPrefabCount => Prefabs.Count + Leaving.Count;
@@ -338,6 +340,9 @@ namespace ModdingToolkit
         private static void ThrowAwayStand(HawkNetworkBehaviour real)
         {
             if (real == null) return;
+            // The game lets no pet go when its bed is destroyed: it would sit there for good.
+            foreach (var bed in real.gameObject.GetComponentsInChildren<PetBedActionInteract>(true))
+                if (bed != null && bed.networkObject != null) bed.EvaculateAllPets();
             real.gameObject.SetActive(false);
             if (real.networkObject != null) real.networkObject.Destroy();
             else UnityEngine.Object.Destroy(real.gameObject);
@@ -409,10 +414,24 @@ namespace ModdingToolkit
             h.Stand.Loaded = null;
         }
 
-        // Destroyed by the game (broken, or its square unloaded). One that's only switched off may still be removed later.
+        /// <summary>
+        /// Destroyed by the game: forgotten. Switched off: the game removes a broken one within 2 s, but a broken traffic light
+        /// never, and a traffic light and a pet bed only go off with their square and come back on with it. The mod has made
+        /// another by then, so one that's off for good, or whose square is gone, is removed here.
+        /// </summary>
         private static void SecondStands()
         {
-            foreach (var h in Stands.Values.Where(h => StandObject(h) == null).ToList()) Forget(h);
+            float now = Time.realtimeSinceStartup;
+            foreach (var h in Stands.Values.ToList())
+            {
+                var go = StandObject(h);
+                if (go == null) { Forget(h); continue; }
+                if (h.Stand.Real == null || go.activeInHierarchy) { h.Stand.OffSince = -1f; continue; }
+                if (h.Stand.OffSince < 0f) h.Stand.OffSince = now;
+                if (now - h.Stand.OffSince < StandOffWait && AreaAt(go.transform.position) != null) continue;
+                ThrowAwayStand(h.Stand.Real);
+                Forget(h);
+            }
         }
 
         /// <summary>Everything goes with the world. Returns the callbacks still owed an answer.</summary>
