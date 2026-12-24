@@ -129,7 +129,7 @@ namespace ModdingToolkit
                     if (same != null) return new ModPipelineHook(mod, name, $"{Callbacks.Name(mod)} already owns {kind} movement as '{same.Hook.Name}'");
                 }
 
-                Install(kind);
+                Install(kind, scan: false);   // Rebuild scans, with the new registration counted
                 if (KindOff[(int)kind]) return new ModPipelineHook(mod, name, KindError[(int)kind]);
                 if (kind == ModVehicleKind.Plane && stage == ModVehicleContext.HostStage && !PlanePipeline.InputReachable)
                     return new ModPipelineHook(mod, name, "the game's plane input isn't reachable on this build");
@@ -224,7 +224,7 @@ namespace ModdingToolkit
 
         // ---- install ----
 
-        internal static void Install(ModVehicleKind kind)
+        internal static void Install(ModVehicleKind kind, bool scan = true)
         {
             int k = (int)kind;
             if (Tried[k]) return;
@@ -239,7 +239,7 @@ namespace ModdingToolkit
             }
             PlanePipeline.RecomputeLive();
             HeliPipeline.RecomputeLive();
-            OutsideScan();
+            if (scan) OutsideScan();
         }
 
         internal static void NotePush(ModVehicleKind kind) => Pushed[(int)kind] = true;
