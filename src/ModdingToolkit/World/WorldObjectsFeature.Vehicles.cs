@@ -76,7 +76,7 @@ namespace ModdingToolkit
         /// <summary>A copy of the prefab for this standing thing, in its colour.</summary>
         private static GameObject CopyFor(Standing s, GameObject prefab, Vector3 position, Quaternion rotation)
         {
-            var copy = MakeCopy(prefab, position, rotation, s.Drives);
+            var copy = MakeCopy(prefab, position, rotation, s.Works, s.Drives);
             PaintCopy(s, copy);
             return copy;
         }
