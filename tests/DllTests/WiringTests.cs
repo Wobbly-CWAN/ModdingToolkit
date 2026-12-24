@@ -15,4 +15,14 @@ public class WiringTests
         foreach (var method in new[] { "StepAside", "ClearPlayers", "MakeRoom" })
             Assert.Contains("PhysicsFeature::IsClaimed", Toolkit.Uses(edition, "WorldObjectsFeature", method));
     }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void ABoundKeyWaitsForTheFlyCameraAndMenus(string edition)
+    {
+        Assert.Contains("BindsFeature::KeysTaken", Toolkit.Uses(edition, "BindsFeature", "Tick"));
+        var asked = Toolkit.Uses(edition, "BindsFeature", "KeysTaken");
+        foreach (var check in new[] { "FlyCameraFeature::Flies", "MenuFeature::IsOpen", "KitWindows::HasWindow", "KitStack::Covered" })
+            Assert.Contains(check, asked);
+    }
 }

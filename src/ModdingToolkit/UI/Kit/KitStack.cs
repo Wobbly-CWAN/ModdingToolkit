@@ -64,7 +64,8 @@ namespace ModdingToolkit
             return false;
         }
 
-        private static bool Covered(PlayerController pc)
+        /// <summary>A prompt, or what <see cref="OverPrompt"/> names, is up for this player.</summary>
+        internal static bool Covered(PlayerController pc)
         {
             try
             {

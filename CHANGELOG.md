@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Additions only.
+Additions, and one change: a key bound with `bind` no longer runs while the keyboard's player has a menu, prompt or window open, or flies a `ModFlyCamera`.
 
 - **`ModFlyCamera.Orbit`, `StopOrbit`, `Orbiting`:** the camera goes round a thing, keeping its distance. **`MoveInput`**, **`Arrow`** (D-pad on every pad, or the arrow keys) and **`Released`** (how long a button was held).
 - **`ModWorldObjects.PutBackAll`:** ends many holds at once, with everything solid again in the same call; players in the way are moved clear and vehicles pushed out slowly.

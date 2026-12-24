@@ -106,6 +106,13 @@ namespace ModdingToolkit
             return null;
         }
 
+        internal static bool Flies(ModPlayer player)
+        {
+            foreach (var c in Flying)
+                if (c.Active && c.Player.Equals(player)) return true;
+            return false;
+        }
+
         internal static void Orbit(ModFlyCamera c, Func<Vector3> centre)
         {
             if (!c.Active) return;

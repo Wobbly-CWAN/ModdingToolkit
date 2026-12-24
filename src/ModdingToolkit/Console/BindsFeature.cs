@@ -193,10 +193,31 @@ namespace ModdingToolkit
             Bind hit = null;
             foreach (var b in Bound)
                 if (b.Ctrl == ctrl && b.Shift == shift && b.Alt == alt && Input.GetKeyDown(b.Code)) { hit = b; break; }
-            if (hit != null) Run(hit, locals[0]);
+            if (hit != null && !KeysTaken(locals)) Run(hit, locals[0]);
         }
 
         private static bool Held(KeyCode left, KeyCode right) => Input.GetKey(left) || Input.GetKey(right);
+
+        /// <summary>The keyboard's player flies the fly camera (the keys are its buttons) or has a menu up.</summary>
+        private static bool KeysTaken(IReadOnlyList<ModPlayer> locals)
+        {
+            try
+            {
+                foreach (var player in locals)
+                {
+                    var pc = player.GameController as PlayerController ?? ModInterop.As<PlayerController>(player.GameController);
+                    if (!pc || pc.GetPlayerControllerInputManager()?.GetRewiredPlayer()?.controllers.hasKeyboard != true) continue;
+                    if (FlyCameraFeature.Flies(player) || MenuFeature.IsOpen(player) || KitWindows.HasWindow(pc) || KitStack.Covered(pc)) return true;
+                }
+            }
+            catch (Exception e)
+            {
+                if (!menuWarned) { menuWarned = true; Warn("the open menus couldn't be checked: " + e.GetType().Name + ": " + e.Message); }
+            }
+            return false;
+        }
+
+        private static bool menuWarned;
 
         /// <summary>Runs a key's line as the key would, for the self-test.</summary>
         internal static void Fire(string key)
