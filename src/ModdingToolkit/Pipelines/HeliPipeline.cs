@@ -130,6 +130,12 @@ namespace ModdingToolkit
                 if (Math.Abs(e.VerticalResidual) < PushMath.Cutoff) e.VerticalResidual = 0f;
                 if (e.VerticalResidual == 0f && e.VerticalQueued == 0f) PushRouter.Deactivate(e);
             }
+            else if (e.VerticalResidual != 0f)
+            {
+                // Not host, no driver or kinematic: no hover target to move, so the push mustn't keep the hooks on.
+                e.VerticalResidual = e.VerticalQueued = 0f;
+                PushRouter.Deactivate(e);
+            }
         }
 
         // Forces add up, so the push is applied now; only the hover target needs the pass.

@@ -206,6 +206,9 @@ namespace ModdingToolkit
             if (!e.Driven || e.Locked)
             {
                 // Nothing is written; a mod that flew it is handed back without a write.
+                // The game doesn't write the velocity here, physics keeps what is in it: nothing is left to ease.
+                e.Residual = default;
+                e.ForwardResidual = 0f;
                 e.Owner = null;
                 e.Why = e.Locked ? StepWhy.Locked : StepWhy.NoRole;
                 return;
