@@ -19,6 +19,8 @@ namespace ModdingToolkit
         private static readonly ConcurrentQueue<ModClaim> Disposals = new ConcurrentQueue<ModClaim>();
         private static long stepTicks, steps;
 
+        internal static bool Started;
+
         internal static double StepMeanMs => steps == 0 ? 0 : stepTicks * 1000.0 / Stopwatch.Frequency / steps;
 
         /// <summary>For the self-test: a mean over the steps from here on.</summary>
@@ -28,6 +30,7 @@ namespace ModdingToolkit
         {
             PushMeter.Plugin = plugin;
             ModWorld.Loaded += _ => PipelinePage.Scan();
+            Started = true;
         }
 
         internal static void LogOnce(string key, string message) => ModdingToolkitPlugin.LogSource?.LogOnce(key, "[physics] " + message, LogLevel.Warning);
@@ -104,6 +107,14 @@ namespace ModdingToolkit
             if (!NetFeature.OnMain) { LogOnce("physics-thread-isclaimed", "ModPhysics.IsClaimed off the main thread answers false"); return false; }
             return player != null && player.IsValid && IsClaimed(Hip(player), out _, out _);
         }, false);
+
+        internal static ModMotion Since(Rigidbody body) => Safe("Since", () =>
+        {
+            if (!NetFeature.OnMain) { LogOnce("physics-thread-since", "ModPhysics.Since off the main thread answers nothing"); return default; }
+            if (body == null) return default;
+            var w = PushMeter.Since(body);
+            return new ModMotion { Outside = w.Outside, Teleported = w.Teleported, Dt = w.Dt, At = w.At };
+        }, default(ModMotion));
 
         internal static void Dispose(ModClaim claim)
         {

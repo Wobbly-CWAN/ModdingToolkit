@@ -79,6 +79,31 @@ namespace ModdingToolkit
             add => PhysicsFeature.Released += value;
             remove => PhysicsFeature.Released -= value;
         }
+
+        /// <summary>True once the toolkit's physics feature started.</summary>
+        public static bool Available => PhysicsFeature.Started;
+
+        /// <summary>
+        /// What changed the body's motion in its last complete window that nobody explained (gravity and damping taken out).
+        /// Called inside a vehicle's pass (a <see cref="ModVehicleStage.Read"/> handler), it is this step's window. Asking keeps
+        /// the body tracked for 1 s; the first call returns <see cref="ModMotion.Dt"/> 0. Pushes routed through
+        /// <c>ModVehiclePipeline.Push</c> show in <see cref="ModMotion.Outside"/> too. Nothing for a null or destroyed body, or
+        /// off the main thread.
+        /// </summary>
+        public static ModMotion Since(Rigidbody body) => PhysicsFeature.Since(body);
+    }
+
+    /// <summary>One body's window, from <see cref="ModPhysics.Since"/>.</summary>
+    public struct ModMotion
+    {
+        /// <summary>The velocity change nobody explained, in m/s.</summary>
+        public Vector3 Outside;
+        /// <summary>The body moved further than its velocity explains.</summary>
+        public bool Teleported;
+        /// <summary>The window's length in seconds; 0 when there is none yet.</summary>
+        public float Dt;
+        /// <summary>The window's <c>Time.fixedTime</c>.</summary>
+        public float At;
     }
 
     /// <summary>One claim. Dispose is safe to call more than once: the mod and its scope may both call it.</summary>
