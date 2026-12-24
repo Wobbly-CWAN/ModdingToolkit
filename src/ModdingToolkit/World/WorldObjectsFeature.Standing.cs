@@ -217,7 +217,7 @@ namespace ModdingToolkit
             var read = s?.Seats ?? o.H.GameObject().GetComponentsInChildren<PlayerSeat>(true);
             foreach (var seat in read)
                 if (seat != null && seat.GetOccupier() != null) return true;
-            return s != null && s.Balloon != null && LeverHeld(s.Balloon);
+            return s != null && s.Balloon != null && (LeverHeld(s.Balloon) || InBasket(s.Balloon));
         }
 
         private static bool OwnStand(ModWorldObject o) => Net.IsAuthority && o.IsValid;

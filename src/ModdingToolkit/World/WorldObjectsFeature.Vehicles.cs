@@ -150,6 +150,23 @@ namespace ModdingToolkit
             return b != null && b.GetHotAirDriverController() != null;
         }
 
+        // Without the lever too: picking it up, or taking it away, would let them fall. Every player, guests too.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool InBasket(Component balloon)
+        {
+            if (balloon == null || !UnitySingleton<GameInstance>.InstanceExists) return false;
+            var players = UnitySingleton<GameInstance>.Instance.GetPlayerControllers();
+            var basket = balloon.transform;
+            for (int i = 0; i < players.Count; i++)
+            {
+                var character = players[i] == null ? null : players[i].GetPlayerCharacter();
+                if (character == null) continue;
+                var at = basket.InverseTransformPoint(character.GetPlayerPosition());
+                if (BalloonBasket.Holds(at.x, at.y, at.z)) return true;
+            }
+            return false;
+        }
+
         // ------------------------------------------------------------------ settling
 
         // A vehicle that was just made hangs where it was put: the game pins it until a player comes. Let go, it settles.
