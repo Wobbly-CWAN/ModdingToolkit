@@ -112,7 +112,7 @@ namespace ModdingToolkit
                 interactor.ForceRequestExit();
             }
             finally { vehicle.SetShouldKnockoutbPlayerIfGoingFast(was); }
-            return "set false, restored " + (guard[vehicle] == was ? "true" : "false");
+            return "set false, restored " + (guard[vehicle] ? "true" : "false");
         }
 
         private static GameField<ActionEnterExitInteract, bool> Guard()
