@@ -27,6 +27,7 @@ namespace ModdingToolkit
             internal readonly Dictionary<string, IBound> BoundById = new Dictionary<string, IBound>();
             internal readonly Dictionary<string, object> Settings = new Dictionary<string, object>();
             internal bool Active, Dirty; internal int Slot; internal string Path, TmpPath;
+            internal object World;   // GameWorld.ActiveWorld at the last load; kept through unloads
             internal int Failures; internal float RetryAt;
             internal readonly HashSet<string> Warned = new HashSet<string>();
             internal WorldSetting<bool> Activation; internal string ActivationLabel; internal string ActivationConfirm; internal string ChangesConfirm;
@@ -325,10 +326,19 @@ namespace ModdingToolkit
             st.TmpPath = parent == null ? null : Path.Combine(parent, ".cwan-toolkit-" + TempName(st.Guid) + "-slot" + slot + ".tmp");
             st.Raw.Clear(); st.Dirty = false; st.Failures = 0; st.RetryAt = 0f;
             bool hadFile = File.Exists(st.Path);
-            if (hadFile && stale)
+            // No SlotInfo.sav but the same world as last time: a new world the game hasn't saved yet, and the file is its own.
+            var world = GameWorld.ActiveWorld();
+            if (stale && GameCasts.SameObject(st.World, world)) stale = false;
+            st.World = world;
+            if (hadFile && (stale || LeftoverSettings.Waits(st.Path)))
             {
-                Log($"{st.Guid}: slot {slot} has no SlotInfo.sav, so its settings file is from an abandoned world; replacing it");
-                st.Dirty = true;   // the first flush overwrites the stale file
+                try
+                {
+                    var old = LeftoverSettings.SetAside(st.Path);
+                    Log($"{st.Guid}: slot {slot} has no SlotInfo.sav, so its settings file is from an abandoned world; set aside as {Path.GetFileName(old)}");
+                }
+                // The world starts with the defaults; Write tries again before it puts anything in the file's place.
+                catch (Exception e) { Warn($"{st.Guid}: cannot set aside {st.Path} of an abandoned world: {e.Message}"); }
             }
             else if (hadFile) { try { Parse(st); } catch (Exception e) { Warn($"{st.Guid}: cannot read {st.Path}: {e.Message}; using defaults"); st.Raw.Clear(); } }
             st.Active = true;
@@ -438,6 +448,7 @@ namespace ModdingToolkit
                 Directory.CreateDirectory(Path.GetDirectoryName(st.Path));
                 // The temp file sits beside the save root, not inside it: the game's backup copies the whole save tree.
                 tmp = st.TmpPath ?? st.Path + ".tmp";
+                if (LeftoverSettings.Waits(st.Path)) LeftoverSettings.SetAside(st.Path);   // throws: nothing is written over it
                 File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
                 if (File.Exists(st.Path)) File.Replace(tmp, st.Path, null); else File.Move(tmp, st.Path);
                 if (st.Failures > 0) Log($"{st.Guid}: saved {st.Path} after {st.Failures} failed attempt(s)");

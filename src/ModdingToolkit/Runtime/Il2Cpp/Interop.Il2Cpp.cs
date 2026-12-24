@@ -290,6 +290,9 @@ namespace ModdingToolkit
     /// <summary>Casts by IL2CPP class.</summary>
     internal static class GameCasts
     {
+        /// <summary>Whether both are one and the same game object, through any wrapper. Null is never the same.</summary>
+        internal static bool SameObject(object a, object b) =>
+            a is Il2CppObjectBase x && b is Il2CppObjectBase y && x.Pointer != IntPtr.Zero && x.Pointer == y.Pointer;
         private static readonly MethodInfo TryCast = typeof(Il2CppObjectBase).GetMethod(nameof(Il2CppObjectBase.TryCast));
         private static readonly Dictionary<Type, Func<Il2CppObjectBase, object>> Casts = new Dictionary<Type, Func<Il2CppObjectBase, object>>();
 

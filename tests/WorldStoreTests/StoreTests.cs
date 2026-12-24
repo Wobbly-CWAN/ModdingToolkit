@@ -69,6 +69,10 @@ public sealed class StoreTests : IDisposable
         ModWorldStore.WorkerWaitMs = 10000;
         ModWorldStore.QuitWaitMs = 5000;
         typeof(ModWorldStore).GetField("quitClock", Hidden).SetValue(null, null);
+        typeof(ModWorldStore).GetField("saveAsked", Hidden).SetValue(null, false);
+        typeof(ModWorldStore).GetField("newWorld", Hidden).SetValue(null, null);
+        SavesFeature.Asked.Clear();
+        GameWorld.World = new object();
         Application.Forget();
     }
 
@@ -209,6 +213,107 @@ public sealed class StoreTests : IDisposable
         using var cp = System.Diagnostics.Process.Start("cp", new[] { "-a", from, to });
         cp.WaitForExit();
         Assert.Equal(0, cp.ExitCode);
+    }
+
+    // ------------------------------------------------------------------ a world the game hasn't saved yet
+
+    private string SlotInfo => Slot + "SlotInfo.sav";
+    private string[] SetAside => Directory.GetFiles(Mods, Name + ".old-*");
+
+    /// <summary>A new world: no SlotInfo.sav, and a text written in it.</summary>
+    private string WrittenInANewWorld()
+    {
+        File.Delete(SlotInfo);
+        LoadWorld();
+        var text = Joined(Content("built"));
+        Assert.True(store.Save(text));
+        Settle();
+        Assert.Equal(text, OnDisk);
+        return text;
+    }
+
+    [Fact]
+    public void AnUnsavedWorldLoadedAgainKeepsItsText()
+    {
+        var text = WrittenInANewWorld();
+        ModWorldStore.UnloadAll();
+        LoadWorld();
+        Assert.Equal(text, store.Text);
+        Assert.Equal(text, OnDisk);
+        Assert.Empty(SetAside);
+    }
+
+    [Fact]
+    public void AnotherWorldInTheSlotSetsItAside()
+    {
+        var text = WrittenInANewWorld();
+        ModWorldStore.UnloadAll();
+        GameWorld.World = new object();
+        LoadWorld();
+        Assert.Null(store.Text);
+        Assert.Null(OnDisk);
+        Assert.Equal(text, File.ReadAllText(Assert.Single(SetAside)));
+    }
+
+    [Fact]
+    public void ALeftoverMarkerSetsAsideEvenInTheSameWorld()
+    {
+        var text = WrittenInANewWorld();
+        ModWorldStore.UnloadAll();
+        File.WriteAllText(Map + ".abandoned", "");
+        LoadWorld();
+        Assert.Null(store.Text);
+        Assert.Equal(text, File.ReadAllText(Assert.Single(SetAside)));
+        Assert.False(File.Exists(Map + ".abandoned"));
+    }
+
+    [Fact]
+    public void ACrashBeforeTheGamesFirstSaveSetsItAside()
+    {
+        var text = WrittenInANewWorld();
+        Restart();
+        Assert.Null(store.Text);
+        Assert.Equal(text, File.ReadAllText(Assert.Single(SetAside)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWriteInAnUnsavedWorldAsksForOneSave(bool lines)
+    {
+        File.Delete(SlotInfo);
+        LoadWorld();
+        Assert.Empty(SavesFeature.Asked);
+        void Write(string tag)
+        {
+            if (lines) Assert.True(store.SaveLines(Content(tag))); else Assert.True(store.Save(Joined(Content(tag))));
+            Settle();
+        }
+        Write("a");
+        Assert.Single(SavesFeature.Asked);
+        Write("b");
+        Assert.Single(SavesFeature.Asked);                    // one at a time
+        SavesFeature.Asked[0](false);
+        Write("c");
+        Assert.Equal(2, SavesFeature.Asked.Count);            // a failed one is made again after the next write
+        SavesFeature.Asked[1](true);
+        File.WriteAllText(SlotInfo, "x");
+        Write("d");
+        Assert.Equal(2, SavesFeature.Asked.Count);
+        Assert.Single(ModdingToolkitPlugin.LogSource.Lines, x => x.Contains("asking the game to save it"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NoSaveIsAskedForWhileQuitting(bool lines)
+    {
+        File.Delete(SlotInfo);
+        LoadWorld();
+        if (lines) store.SaveLines(Content("a")); else store.Save(Joined(Content("a")));
+        Application.Quit();
+        Assert.Equal(Joined(Content("a")), OnDisk);
+        Assert.Empty(SavesFeature.Asked);
     }
 
     // ------------------------------------------------------------------ the text
