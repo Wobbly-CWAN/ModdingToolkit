@@ -40,4 +40,16 @@ public class WiringTests
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
     public void AnOutlineIsMadeAgainWhenItsRenderersAreGone(string edition) =>
         Assert.Contains("InteractOutline::AllThere", Toolkit.Uses(edition, "InteractOutline", "Highlight"));
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void HintsAreComparedBeforeTheyAreCleaned(string edition)
+    {
+        var uses = Toolkit.Uses(edition, "HintsFeature", "Set");
+        Assert.InRange(uses.IndexOf("HintList::Same"), 0, uses.IndexOf("NotifyFeature::CleanText") - 1);
+    }
+
+    [Fact]
+    public void GamePassKeepsOneListForThePadsButtonMaps() =>
+        Assert.Contains("GameInput::found", Toolkit.Uses("net6.0", "GameInput", "ButtonMaps"));
 }

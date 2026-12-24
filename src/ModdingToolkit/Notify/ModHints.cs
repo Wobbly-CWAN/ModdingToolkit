@@ -10,37 +10,6 @@ using UnityEngine.UI;
 
 namespace ModdingToolkit
 {
-    /// <summary>One entry of <see cref="ModHints"/>: a button and what it does.</summary>
-    public sealed class ModHint
-    {
-        /// <summary>An empty <paramref name="text"/> puts the button right before the next one, so two can share a text.</summary>
-        public ModHint(ModFlyButton button, string text)
-        {
-            Button = button;
-            Text = text ?? "";
-        }
-
-        // Hints for more than one button. Numbers past ModFlyButton's: that enum stays as it is, its arrays are as long as it.
-        internal const ModFlyButton MoveCode = (ModFlyButton)FlyButtonState.Count, ArrowsCode = (ModFlyButton)(FlyButtonState.Count + 1);
-
-        /// <summary>
-        /// A hint for moving: the left stick, or WASD. Its <see cref="Button"/> is no named <see cref="ModFlyButton"/>. (0.7.0)
-        /// </summary>
-        public static ModHint Move(string text) => new ModHint(MoveCode, text);
-
-        /// <summary>
-        /// A hint for <see cref="ModFlyCamera.Arrow"/>: the D-pad, or the arrow keys. Its <see cref="Button"/> is no named
-        /// <see cref="ModFlyButton"/>. (0.7.0)
-        /// </summary>
-        public static ModHint Arrows(string text) => new ModHint(ArrowsCode, text);
-
-        /// <summary>The button.</summary>
-        public ModFlyButton Button { get; }
-
-        /// <summary>What it does.</summary>
-        public string Text { get; }
-    }
-
     /// <summary>
     /// A title and the buttons that work right now, at the bottom of one local player's view, beside the minimap: the pad's glyphs while a pad is
     /// in use, else the game's pictures of mouse and keys (words when it has none). One per player: the last call wins. Cleared when the world unloads. Main thread.
@@ -88,6 +57,8 @@ namespace ModdingToolkit
             internal object Controller;
             internal string Guid, Title;
             internal ModHint[] Hints;
+            internal string GivenTitle;    // as Set got them, before cleaning: compared on every call
+            internal ModHint[] Given;
             internal bool Dot, Dirty = true, Pad;
             internal float Width = -1f, Unit, MinimapRight, NextLook;
             internal int LastController = -1;
@@ -120,14 +91,14 @@ namespace ModdingToolkit
             if (player == null || !player.IsLocal || !player.IsValid) return;
             var key = GameRef.Key(player.GameController);
             if (!Bars.TryGetValue(key, out var bar)) Bars[key] = bar = new Bar { Controller = player.GameController };
-            title = NotifyFeature.CleanText(title);
-            var list = (hints ?? new ModHint[0]).Where(h => h != null).Select(h => new ModHint(h.Button, NotifyFeature.CleanText(h.Text))).ToArray();
             string guid = NotifyFeature.Guid(mod);
-            if (bar.Guid == guid && bar.Title == title && bar.Dot == dot && Same(bar.Hints, list)) return;
+            if (bar.Guid == guid && bar.GivenTitle == title && bar.Dot == dot && HintList.Same(hints, bar.Given)) return;
             if (bar.Guid != guid) bar.Swatch = null;
             bar.Guid = guid;
-            bar.Title = title;
-            bar.Hints = list;
+            bar.GivenTitle = title;
+            bar.Given = (hints ?? new ModHint[0]).Where(h => h != null).ToArray();
+            bar.Title = NotifyFeature.CleanText(title);
+            bar.Hints = bar.Given.Select(h => new ModHint(h.Button, NotifyFeature.CleanText(h.Text))).ToArray();
             bar.Dot = dot;
             bar.Dirty = true;
         }
@@ -142,8 +113,8 @@ namespace ModdingToolkit
                 if (colour == null) return;
                 if (bar == null) Bars[key] = bar = new Bar { Controller = player.GameController };
                 bar.Guid = guid;
-                bar.Title = "";
-                bar.Hints = new ModHint[0];
+                bar.Title = bar.GivenTitle = "";
+                bar.Hints = bar.Given = new ModHint[0];
                 bar.Dot = false;
                 bar.Swatch = null;
                 bar.Dirty = true;
@@ -154,9 +125,6 @@ namespace ModdingToolkit
         }
 
         private static bool Equal(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
-
-        private static bool Same(ModHint[] a, ModHint[] b) =>
-            a != null && a.Length == b.Length && !a.Where((h, i) => h.Button != b[i].Button || h.Text != b[i].Text).Any();
 
         internal static void Clear(PluginBase mod, ModPlayer player)
         {

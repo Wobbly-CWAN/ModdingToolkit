@@ -191,11 +191,15 @@ namespace ModdingToolkit
     /// <summary>Rewired reads that differ between editions.</summary>
     internal static class GameInput
     {
+        private static Il2CppSystem.Collections.Generic.List<Rewired.ActionElementMap> found;
+
         /// <summary>This player's pad button maps for an action, into <paramref name="into"/> (cleared first).</summary>
         internal static void ButtonMaps(Rewired.Player p, int action, List<Rewired.ActionElementMap> into)
         {
             into.Clear();
-            var found = new Il2CppSystem.Collections.Generic.List<Rewired.ActionElementMap>();
+            // One list for good: a pad player's D-pad is asked about twice a frame.
+            if (found == null) found = new Il2CppSystem.Collections.Generic.List<Rewired.ActionElementMap>();
+            found.Clear();
             p.controllers.maps.GetButtonMapsWithAction(Rewired.ControllerType.Joystick, action, true, found);
             for (int i = 0; i < found.Count; i++) into.Add(found[i]);
         }
