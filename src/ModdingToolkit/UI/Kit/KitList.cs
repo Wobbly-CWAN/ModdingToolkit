@@ -697,6 +697,7 @@ namespace ModdingToolkit
             band = KitText.NewText("Value", top, "", 21f, KitLayout.Paper, TextAlignmentOptions.Center, Host.Style);
             band.enableWordWrapping = false; band.overflowMode = TextOverflowModes.Ellipsis; band.fontStyle = FontStyles.Bold;
             KitText.Stretch(band.rectTransform, 4f, 0f, 4f, 0f);
+            if (box) top.SetSiblingIndex(box.transform.GetSiblingIndex());   // under a checkbox made before it
         }
 
         /// <summary>The badge in the top right corner, under a checkbox made before it.</summary>
