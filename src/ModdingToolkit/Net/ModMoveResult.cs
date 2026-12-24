@@ -1,8 +1,9 @@
 using System.Globalization;
+using BepInEx;
 
 namespace ModdingToolkit
 {
-    /// <summary>The result of <see cref="ModPlayer.Teleport"/> or <see cref="ModPlayer.Respawn(BepInEx.PluginBase, System.Action{ModMoveResult})"/>.</summary>
+    /// <summary>The result of <see cref="ModPlayer.Teleport"/> or <see cref="ModPlayer.Respawn(PluginBase, System.Action{ModMoveResult})"/>.</summary>
     public sealed class ModMoveResult
     {
         internal ModMoveResult(ModPlayer player, ModMoveStatus status, UnityEngine.Vector3? position, string reason)
