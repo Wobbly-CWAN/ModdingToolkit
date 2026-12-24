@@ -39,7 +39,7 @@ namespace ModdingToolkit
     /// </summary>
     internal static class HintsFeature
     {
-        // By ModFlyButton, then ModHint's Move and Arrows. The pictures are the game's own; null: this button has none here and is
+        // By ModFlyButton. The pictures are the game's own; null: this button has none here and is
         // left out.
         private static readonly string[] PadPictures = { "A", "B", "X", "Y", "LB", "RB", "Dpad_Up", "Dpad_Down", "LT", "RT", "Dpad_Left", "Dpad_Right", "Left_Stick", "Dpad" };
         private static readonly string[] PadWords = { "A", "B", "X", "Y", "LB", "RB", "Up", "Down", "LT", "RT", "Left", "Right", "Left stick", "D-pad" };

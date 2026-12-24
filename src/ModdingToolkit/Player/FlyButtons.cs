@@ -2,7 +2,11 @@ using UnityEngine;
 
 namespace ModdingToolkit
 {
-    /// <summary>The buttons of <see cref="ModFlyCamera"/>, on a pad or the keyboard and mouse.</summary>
+    /// <summary>
+    /// The buttons of <see cref="ModFlyCamera"/>, on a pad or the keyboard and mouse. Their names are those of an editing
+    /// layout; a mod may give each another use. <see cref="Move"/> and <see cref="Arrows"/> are for <see cref="ModHint"/>
+    /// only.
+    /// </summary>
     public enum ModFlyButton
     {
         /// <summary>A, or the left mouse button.</summary>
@@ -29,6 +33,11 @@ namespace ModdingToolkit
         Undo,
         /// <summary>D-pad right, or Ctrl+Y.</summary>
         Redo,
+        /// <summary>Not a button, never pressed: a hint's picture of the left stick, or WASD. (0.7.0)</summary>
+        Move,
+        /// <summary>Not a button, never pressed: a hint's picture of the D-pad, or the arrow keys, which
+        /// <see cref="ModFlyCamera.Arrow"/> reads. (0.7.0)</summary>
+        Arrows,
     }
 
     /// <summary>The fly camera's keyboard rules. No game types: the offline tests compile it.</summary>

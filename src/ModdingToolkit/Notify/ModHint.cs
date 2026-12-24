@@ -12,19 +12,11 @@ namespace ModdingToolkit
             Text = text ?? "";
         }
 
-        // Hints for more than one button. Numbers past ModFlyButton's: that enum stays as it is, its arrays are as long as it.
-        internal const ModFlyButton MoveCode = (ModFlyButton)FlyButtonState.Count, ArrowsCode = (ModFlyButton)(FlyButtonState.Count + 1);
+        /// <summary>A hint for moving: <see cref="ModFlyButton.Move"/>. (0.7.0)</summary>
+        public static ModHint Move(string text) => new ModHint(ModFlyButton.Move, text);
 
-        /// <summary>
-        /// A hint for moving: the left stick, or WASD. Its <see cref="Button"/> is no named <see cref="ModFlyButton"/>. (0.7.0)
-        /// </summary>
-        public static ModHint Move(string text) => new ModHint(MoveCode, text);
-
-        /// <summary>
-        /// A hint for <see cref="ModFlyCamera.Arrow"/>: the D-pad, or the arrow keys. Its <see cref="Button"/> is no named
-        /// <see cref="ModFlyButton"/>. (0.7.0)
-        /// </summary>
-        public static ModHint Arrows(string text) => new ModHint(ArrowsCode, text);
+        /// <summary>A hint for <see cref="ModFlyCamera.Arrow"/>: <see cref="ModFlyButton.Arrows"/>. (0.7.0)</summary>
+        public static ModHint Arrows(string text) => new ModHint(ModFlyButton.Arrows, text);
 
         /// <summary>The button.</summary>
         public ModFlyButton Button { get; }

@@ -63,7 +63,10 @@ namespace ModdingToolkit
         internal static void Init() => inputAllowed = new GameField<GameplayCamera, bool>("bInputAllowed");
 
         /// <summary>The test seam: <paramref name="button"/> is down for this player in the next update.</summary>
-        internal static void Feed(ModPlayer player, ModFlyButton button) => FedFor(player).Buttons[(int)button] = true;
+        internal static void Feed(ModPlayer player, ModFlyButton button)
+        {
+            if ((uint)button < FlyButtonState.Count) FedFor(player).Buttons[(int)button] = true;   // Move and Arrows are no buttons
+        }
 
         /// <summary>The test seam: movement (sideways, up, forward) and look axes for this player in the next update.</summary>
         internal static void FeedMove(ModPlayer player, Vector3 move, Vector2 look)
