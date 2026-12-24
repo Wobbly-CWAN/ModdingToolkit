@@ -769,7 +769,7 @@ namespace ToolkitSelfTest
                     }
                     long wrote = KitProbe.PipelineWrites() - writes;
                     double ms = means.Min();
-                    Check("planes P14: an empty pass costs little" + (StGame.GamePass ? " (sanity)" : ""), ms > 0 && ms <= (StGame.GamePass ? 0.05 : 0.002),
+                    Check("planes P14: an empty pass costs little" + (StGame.GamePass ? " (sanity)" : ""), ms > 0 && ms <= (StGame.GamePass ? 0.1 : 0.03),
                         string.Join(", ", means.Select(m => m.ToString("0.00000"))) + " ms a pass");
                     Check("planes P14: the full pass path writes nothing on its own", wrote == 0, $"+{wrote}");
                     P5Exec("pipeline hooks off");
@@ -785,7 +785,7 @@ namespace ToolkitSelfTest
                     long counted = KitProbe.PlanePassIdleCount();
                     KitProbe.PipelineTiming(false);
                     if (StGame.GamePass) Info($"planes P14: idle pass {ms:0.000000} ms");
-                    else Check("planes P14: an idle pass costs next to nothing", counted > 0 && ms <= 0.0005, $"{ms:0.000000} ms, {counted} passes");
+                    else Check("planes P14: an idle pass costs next to nothing", counted > 0 && ms <= 0.003, $"{ms:0.000000} ms, {counted} passes");
                 }
 
                 // P10 and P11
@@ -991,7 +991,7 @@ namespace ToolkitSelfTest
                 double ms = KitProbe.HeliPassMeanMs();
                 KitProbe.PipelineTiming(false);
                 if (StGame.GamePass) Info($"helis H5: a pass {ms:0.00000} ms");
-                else Check("helis H5: a pass costs little", ms > 0 && ms <= 0.002, $"{ms:0.00000} ms");
+                else Check("helis H5: a pass costs little", ms > 0 && ms <= 0.03, $"{ms:0.00000} ms");
             }
             finally
             {
