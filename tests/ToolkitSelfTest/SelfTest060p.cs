@@ -51,7 +51,12 @@ namespace ToolkitSelfTest
         {
             var t = _p6Self;
             if (t != null && __instance == t._p6Veh && t._p6Body)
-                Info($"planes: the game tried to wreck the test plane at {Time.fixedTime:0.00}, velocity {P6V(t._p6Body.velocity)}, at {P6V(t._p6Body.position)}");
+            {
+                var hip = t.P6Hip();
+                string pilot = "";
+                if (hip) pilot = $", pilot {P6V(hip.velocity)} {(hip.position - t._p6Body.position).magnitude:0.0} m away";
+                Info($"planes: the game tried to wreck the test plane at {Time.fixedTime:0.00}, velocity {P6V(t._p6Body.velocity)}, at {P6V(t._p6Body.position)}{pilot}");
+            }
             return true;
         }
 
