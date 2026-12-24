@@ -197,7 +197,7 @@ namespace ModdingToolkit
         }
 
         // The loaded plugin whose GUID is the Harmony id, or its longest "guid." prefix; else the id itself.
-        private static string OwnerName(string id)
+        internal static string OwnerName(string id)
         {
             string name = null;
             int best = -1;

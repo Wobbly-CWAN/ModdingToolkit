@@ -73,6 +73,8 @@ namespace ModdingToolkit
         {
             try { PhysicsFeature.EndAllForUnload(); }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[physics] unload: " + e); }
+            try { VehicleIndex.EndAllForUnload(); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[pipeline] unload: " + e); }
         }
 
         /// <summary>Marks a dispatch of Loaded or ActiveHereChanged; an unload asked for inside it runs when the outermost ends.</summary>

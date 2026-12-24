@@ -14,6 +14,7 @@ namespace ModdingToolkit
             Start("per-world settings", () => WorldFeature.Init(plugin));
             Start("world events", () => WorldEvents.Init(plugin));
             Start("physics claims", () => PhysicsFeature.Init(plugin));
+            Start("vehicle pipelines", () => PipelineEngine.Init(plugin));
             Start("trips between worlds", () => TravelFeature.Init(plugin));
             Start("cameras", () => CamerasFeature.Init(plugin));
             Start("game fixes", () => GameFixes.Init(plugin));

@@ -77,7 +77,7 @@ namespace ModdingToolkit
         {
             Plugin = plugin;
             // The toolkit's own page reads the plugin's config each time it's shown, so entries other features bind later show up.
-            registrations.Add(new Registration { Owner = plugin, Title = ToolkitPageTitle, IsToolkit = true, Build = page => AddConfigRows(page, plugin.Config, true) });
+            registrations.Add(new Registration { Owner = plugin, Title = ToolkitPageTitle, IsToolkit = true, Build = page => { AddConfigRows(page, plugin.Config, true); PlaneFlightPick.AddRow(page); } });
             InstallHooks(plugin);
             Enabled = true;
         }

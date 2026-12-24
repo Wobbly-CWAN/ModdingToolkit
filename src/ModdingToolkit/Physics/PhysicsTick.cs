@@ -19,6 +19,8 @@ namespace ModdingToolkit
             catch (Exception e) { PhysicsFeature.LogOnce("physics-tick", "the claims step failed: " + e); }
             try { PushMeter.Before(); }
             catch (Exception e) { PhysicsFeature.LogOnce("meter-tick", "the push meter step failed: " + e); }
+            try { PushRouter.Before(); }
+            catch (Exception e) { PhysicsFeature.LogOnce("pipeline-tick", "the pipeline step failed: " + e); }
         }
     }
 }
