@@ -31,6 +31,8 @@ Additions, and one change: a key bound with `bind` no longer runs while the keyb
 - **`ModMenu.AddAction`:** a Mods menu entry that closes the menu and then runs the mod's own action.
 - **`MenuPage.AddIconGrid`:** picture cells without labels that draw only what's in view, with `OnFocus`, `OnOptions` (X, F or right click) and pictures asked as they're drawn; `ModWindow.RedrawCells` asks for them again. Several grids on one page move as one. `MenuIconGridOptions.FitLines` sizes the cells so that at least that many whole lines fill the view.
 - **`ModWindowOptions.FocusLine`:** a band under a window's grid with the chosen item's name and help.
+- **For a picture catalogue:** `ModWindowSize.ExtraWide` (six cells across in a whole screen, four in a half, six in a quarter; icon tabs sized so that all fit where they can, with a neighbour of the chosen one in view), **`ModIconTab.Dim`**, **`MenuPage.AddChips`** and **`MenuChip`** (a line or wrapped block of small buttons), an **`AddSearch`** overload with up to four chips beside the field, **`MenuListItem.CrossMark`** (a small grey cross on a cell) and **`MenuIconGridOptions.OptionsText`**. Lines of chips above a grid stay in view with the search field.
+- **Icon grids make at most 8 cells a frame**, the cursor's first, and fill the rest of the view in the next frames.
 - **Icon tabs and a wide window:** `ModWindowOptions.IconTabs` (`ModIconTab`), `ModWindow.TabId` and `ModWindowSize.Wide`. A Wide window with a focus line, outside split screen, is a little taller, shows the focus line on one line ("name: help") and names the tab in its title.
 
 ## 0.5.0 (2026-12-24)
