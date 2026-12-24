@@ -229,7 +229,7 @@ namespace ModdingToolkit
             h.HeldFrom = t.position;
             h.HeldFromRotation = t.rotation;
             var solid = Solid(h.Stand.Copy);
-            h.LocalBox = Rested(t, Measure(t, null, solid));
+            h.LocalBox = Rested(t, Measure(t, null, solid), h.Stand.Drives);
             h.HeldColliders = solid;
             h.Held = true;
             HeldStands.Add(h);
@@ -238,7 +238,7 @@ namespace ModdingToolkit
 
         // The box with its bottom raised to what it rests on (ShownBox.RestingBottom). Only what's carried reads it: a thing
         // that's already placed keeps its place.
-        private static Bounds Rested(Transform t, Bounds box)
+        private static Bounds Rested(Transform t, Bounds box, bool drives)
         {
             var position = t.position;
             var rotation = t.rotation;
@@ -254,7 +254,7 @@ namespace ModdingToolkit
             Place(t, null, position, rotation);
             var min = box.min;
             var max = box.max;
-            min.y = ShownBox.RestingBottom(min.y, shown);
+            min.y = ShownBox.RestingBottom(min.y, shown, drives);
             max.y = Mathf.Max(max.y, min.y);
             box.SetMinMax(min, max);
             return box;

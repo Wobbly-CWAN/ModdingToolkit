@@ -72,6 +72,9 @@ public class ShownBoxTests
     [InlineData(0f, -3f, 0f)]              // a blade that's low for the moment: the bottom is never lowered
     public void RestsOnWhatIsShownWhenCollidersReachFarBelow(float solid, float shown, float rests) =>
         Assert.Equal(rests, ShownBox.RestingBottom(solid, shown));
+    // The Super Yacht: put 0.52 m into the ground, physics would lift it off its spot.
+    [Fact]
+    public void OneThatDrivesRestsOnItsColliders() => Assert.Equal(-2.87f, ShownBox.RestingBottom(-2.87f, -2.35f, drives: true));
 
     [Fact]
     public void NothingShownRestsOnTheColliders() => Assert.Equal(-6f, ShownBox.RestingBottom(-6f, null));
