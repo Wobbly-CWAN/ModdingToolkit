@@ -313,7 +313,10 @@ namespace ModdingToolkit
 
         internal void SetTitle()
         {
-            if (titleText) titleText.text = GameFont.Clean(Window.Title);
+            if (!titleText) return;
+            // A compact window has no tab name line: the title says which tab.
+            var tab = compact && tabName && TabIndex < Window.Tabs.Count ? Window.Tabs[TabIndex] : null;
+            titleText.text = GameFont.Clean(tab == null ? Window.Title : Window.Title + ": " + tab.Title);
         }
 
         // =====================================================================================================
@@ -345,6 +348,7 @@ namespace ModdingToolkit
             if (muted) ApplyMute(muted, null);
             int start = Window.WantTab >= 0 ? Window.WantTab : Window.Options.Tab;
             Window.WantTab = -1;
+            OpenStats = new KitOpenStats();
             Layout(true);
             ShowTab(Mathf.Clamp(start, 0, Math.Max(0, Window.Tabs.Count - 1)));
             openedAtTop = Content && Selected && Selected == FirstSelectable();
@@ -443,6 +447,7 @@ namespace ModdingToolkit
             h.Add(new Page { Owner = Window.Mod, Title = tab?.Title ?? Window.Title, Build = tab?.Build });
             RefreshTabs();
             if (tabName) tabName.text = GameFont.Clean(tab?.Title ?? "");
+            SetTitle();
             Show(h[h.Count - 1], false);
         }
 
@@ -589,9 +594,22 @@ namespace ModdingToolkit
                 }
             }
             TickRows(onTop);
+            LogOpening();
             TickTabKeys();
             if (onTop) TickAsk();
             if (onTop && Time.frameCount > openedFrame + 1 && CancelPressed()) Escape();
+        }
+
+        /// <summary>Once, when the opening's redraw and spare lines are done: what it cost, for a window with icon grids.</summary>
+        private void LogOpening()
+        {
+            var s = OpenStats;
+            if (s == null || Time.frameCount < openedFrame + 8) return;
+            OpenStats = null;
+            if (s.Made == 0) return;
+            double ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            ModdingToolkitPlugin.LogSource?.LogDebug($"Kit window '{Window.Title}' opened: {s.Made} icon cells made, {s.Binds} binds (most on one cell {s.MostOnOne}); "
+                + $"building the page {s.BuildTicks * ms:0.0} ms, making cells {s.CellTicks * ms:0.0} ms, layout {s.LayoutTicks * ms:0.0} ms");
         }
 
         /// <summary>A pad button (a Rewired action) pressed this frame by this window's player's pad (anyone's on the main menu).</summary>
@@ -673,6 +691,9 @@ namespace ModdingToolkit
             var share = ViewShare();
             bool split = share.x < SplitShare || share.y < SplitShare;
             iconCap = Window.Options.Size == ModWindowSize.Wide && split ? 3 : int.MaxValue;
+            // A Wide window with a focus line in the whole screen: a taller frame and less above and below the rows.
+            compact = Window.Options.Placement != ModWindowPlacement.DockedRight && Window.Options.Size == ModWindowSize.Wide && !split && Window.Options.FocusLine;
+            SetTitle();
             if (Window.Options.Placement == ModWindowPlacement.DockedRight)
             {
                 float w = Mathf.Clamp(avail.x * 0.46f, Mathf.Min(560f + padL + padR, avail.x * 0.96f), 900f + padL + padR);
@@ -688,7 +709,7 @@ namespace ModdingToolkit
                     case ModWindowSize.Medium: fw = 0.7f; fh = 0.8f; break;
                     case ModWindowSize.Wide:
                         if (split) { fw = 0.5f; fh = 0.9f; }
-                        else { fw = 0f; fh = 0.9f; }
+                        else { fw = 0f; fh = compact ? 0.96f : 0.9f; }
                         break;
                     default: fw = 0.92f; fh = 0.9f; break;
                 }
@@ -738,6 +759,7 @@ namespace ModdingToolkit
         protected override void LayoutPage()
         {
             if (!scrollView) return;
+            long from = OpenStats != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             LayoutRebuilder.ForceRebuildLayoutImmediate(Content);
             float rows = 0f;
             foreach (var v in views) if (v.Root && v.Root.gameObject.activeSelf) rows += v.Root.rect.height;
@@ -769,6 +791,7 @@ namespace ModdingToolkit
             scrollView.offsetMin = new Vector2(svMin0.x, rowsBottom);
             scrollView.offsetMax = new Vector2(svMax0.x, rowsTop);
             hintsKey = null;
+            if (OpenStats != null) OpenStats.LayoutTicks += System.Diagnostics.Stopwatch.GetTimestamp() - from;
         }
 
         // =====================================================================================================
@@ -782,6 +805,7 @@ namespace ModdingToolkit
         private float tabsRoom, iconTabSize;
         private int firstTab;
         private int iconCap = int.MaxValue;
+        private bool compact;                      // see Layout
 
         internal override int IconColumnsCap => iconCap;
 
@@ -832,10 +856,12 @@ namespace ModdingToolkit
             rt.pivot = new Vector2(0.5f, 1f);
         }
 
-        /// <summary>Places the chosen tab's title at the top of the page; returns its height, 0 without icon tabs.</summary>
+        /// <summary>Places the chosen tab's title at the top of the page; returns its height, 0 without icon tabs or in a compact window.</summary>
         private float LayoutTabName()
         {
             if (!tabName) return 0f;
+            tabName.gameObject.SetActive(!compact);
+            if (compact) return 0f;
             tabName.rectTransform.offsetMin = new Vector2(svMin0.x, svMax0.y - TabNameHeight);
             tabName.rectTransform.offsetMax = new Vector2(svMax0.x, svMax0.y);
             return TabNameHeight;
@@ -894,8 +920,9 @@ namespace ModdingToolkit
             if (!grid) return 0f;
             var share = ViewShare();
             bool quarter = share.x < SplitShare && share.y < SplitShare;
-            focusHelp.gameObject.SetActive(!quarter);
-            float h = 2f + FocusNameHeight + (quarter ? 0f : KitLayout.HelpHeight);
+            bool oneLine = quarter || compact;   // compact: the help follows the name (ShowFocus)
+            focusHelp.gameObject.SetActive(!oneLine);
+            float h = 2f + FocusNameHeight + (oneLine ? 0f : KitLayout.HelpHeight);
             focusLine.offsetMin = new Vector2(svMin0.x, bottom);
             focusLine.offsetMax = new Vector2(svMax0.x, bottom + h);
             return h;
@@ -910,6 +937,7 @@ namespace ModdingToolkit
             var item = s?.Kind == RowKind.Cell ? s.Item : null;
             string name = item == null ? "" : GameFont.Clean(item.Label ?? "");
             string help = item == null ? "" : GameFont.Clean(s.Help ?? s.ListSpec?.Help ?? "", false);
+            if (compact && help.Length > 0) name += ": <size=" + (int)KitLayout.HelpSize + ">" + help.Replace('\n', ' ') + "</size>";
             if (focusName.text != name) focusName.text = name;
             if (focusHelp.text != help) focusHelp.text = help;
         }

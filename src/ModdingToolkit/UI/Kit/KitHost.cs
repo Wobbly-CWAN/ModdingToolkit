@@ -8,6 +8,13 @@ using UnityEngine.UI;
 
 namespace ModdingToolkit
 {
+    /// <summary>A window's opening: icon cells made and bound, and the time building the page, making cells and laying out.</summary>
+    internal sealed class KitOpenStats
+    {
+        internal int Made, Binds, MostOnOne;
+        internal long BuildTicks, CellTicks, LayoutTicks;
+    }
+
     /// <summary>
     /// What every kit host shares (the Tab menu's <see cref="KitPageView"/>, a window's <see cref="KitWindowView"/>): the rows
     /// drawn from a page's specs and reused by drawer and label (the nth of that label), explicit up/down navigation, the
@@ -52,6 +59,9 @@ namespace ModdingToolkit
 
         /// <summary>Lays the page out again (a list's body changed its height).</summary>
         internal void Relayout() { if (HasPage) LayoutPage(); }
+
+        /// <summary>What a window's opening cost, counted while it opens (null otherwise).</summary>
+        internal KitOpenStats OpenStats;
         /// <summary>Links the navigation again (a list's body drew other rows).</summary>
         internal void Relink()
         {
@@ -309,8 +319,10 @@ namespace ModdingToolkit
             infoLines.Clear();
             var outer = BuildingHost;
             BuildingHost = this;
+            long from = OpenStats != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             try { specs = build(infoLines) ?? new List<RowSpec>(); }
             finally { BuildingHost = outer; }
+            if (OpenStats != null) OpenStats.BuildTicks += System.Diagnostics.Stopwatch.GetTimestamp() - from;
             // A list's search as the page last had it, before its field and its body draw.
             // A list without a field this build drops its saved search: nothing filters it, and no list after inherits it.
             foreach (var s in specs)

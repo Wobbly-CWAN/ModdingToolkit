@@ -83,6 +83,13 @@ namespace ModdingToolkit
         /// <summary>A cell's width and height, 60 to 300.</summary>
         public float CellSize { get; set; } = 150f;
 
+        /// <summary>
+        /// 0 (the default): off. Else cells are sized so that at least this many whole lines fill the view, never a part of
+        /// one, with <see cref="CellSize"/> the largest they get. A view too short for them at 96 wide shows fewer; in split
+        /// screen (a Wide window) at least two are asked.
+        /// </summary>
+        public int FitLines { get; set; }
+
         /// <summary>The cursor came to another item (not the mouse).</summary>
         public Action<MenuListItem> OnFocus { get; set; }
 

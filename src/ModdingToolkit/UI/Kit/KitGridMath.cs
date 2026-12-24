@@ -3,6 +3,24 @@ namespace ModdingToolkit
     // No Unity types: the offline tests link this file.
     internal static class KitGridMath
     {
+        /// <summary>
+        /// A square cell's size so that at least <paramref name="least"/> whole lines fill a view <paramref name="viewH"/> high
+        /// exactly, at most <paramref name="max"/> (and at least 60). A view too short for that at 96 gets as many lines of 96
+        /// or more as it takes. <paramref name="lines"/>: how many fill the view (fewer show when the cell is at the cap).
+        /// </summary>
+        internal static float Fit(float viewH, int least, float max, float gap, float pad, out int lines)
+        {
+            float usable = viewH - 2f * pad + gap;
+            lines = System.Math.Max(least, (int)System.Math.Ceiling(usable / (max + gap)));
+            float cell = (float)System.Math.Floor(usable / lines - gap);
+            if (cell < 96f)
+            {
+                lines = System.Math.Max(1, (int)System.Math.Floor(usable / (96f + gap)));
+                cell = (float)System.Math.Floor(usable / lines - gap);
+            }
+            return System.Math.Max(60f, System.Math.Min(max, cell));
+        }
+
         /// <summary>The cursor leaves the grid: what's before or after it takes it.</summary>
         internal const int Out = -1;
 
