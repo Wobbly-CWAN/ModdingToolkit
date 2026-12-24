@@ -7,7 +7,7 @@ using UnityEngine.UI;
 namespace ModdingToolkit
 {
     /// <summary>
-    /// <see cref="MenuPage.AddColourWheel"/>, a custom block: the disc (hue the angle, saturation the distance from the
+    /// <see cref="MenuPage.AddColorWheel"/>, a custom block: the disc (hue the angle, saturation the distance from the
     /// middle), the light bar, Before and Now. While it shows it is its host's <see cref="KitHost.Wheel"/>: the host's own
     /// keys, B and LB / RB come here, and the disc's Selectable leads nowhere, so the cursor stays. Per host, not static:
     /// another player's window goes on working.

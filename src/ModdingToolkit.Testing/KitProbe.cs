@@ -205,7 +205,7 @@ namespace ModdingToolkit.Testing
         public static void Wheel(ModPlayer player, Vector2 stick, float light) => KitWindowProbe.Wheel(player, stick, light);
 
         /// <summary>The colour the wheel in the player's top window is on, or null without a wheel.</summary>
-        public static Color32? WheelColour(ModPlayer player) => KitWindowProbe.WheelColour(player);
+        public static Color32? WheelColor(ModPlayer player) => KitWindowProbe.WheelColor(player);
 
         /// <summary>True while the input row labelled <paramref name="label"/> is open for typing.</summary>
         public static bool FieldOpen(string label) => KitWindowProbe.FieldOpen(label);

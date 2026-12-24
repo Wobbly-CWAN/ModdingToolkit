@@ -16,4 +16,16 @@ public class ApiTests
         foreach (var name in new[] { first, second })
             Assert.Contains(t.Properties, p => p.Name == name && p.GetMethod.IsPublic && p.SetMethod.IsPublic);
     }
+
+    /// <summary>Public names follow Unity's spelling.</summary>
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void NoPublicNameSaysColour(string edition)
+    {
+        var bad = Toolkit.Dll(edition).Types.Where(t => t.IsPublic)
+            .SelectMany(t => t.Methods.Where(m => m.IsPublic).SelectMany(m => m.Parameters.Select(p => p.Name).Append(m.Name))
+                .Concat(t.Properties.Select(p => p.Name)).Append(t.Name).Select(n => t.Name + ": " + n))
+            .Where(n => n.IndexOf("colour", System.StringComparison.OrdinalIgnoreCase) >= 0);
+        Assert.Empty(bad);
+    }
 }

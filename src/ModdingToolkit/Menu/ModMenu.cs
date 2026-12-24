@@ -289,10 +289,10 @@ namespace ModdingToolkit
         /// <paramref name="key"/> tells the page's swatch rows apart, as in <see cref="AddCustom"/>. <see cref="MenuSwatchOptions.Side"/>
         /// puts up to three buttons beside the squares. (0.7.0)
         /// </summary>
-        public MenuRow AddSwatches(string key, IList<Color32> colours, Action<int> onPick, MenuSwatchOptions options = null)
+        public MenuRow AddSwatches(string key, IList<Color32> colors, Action<int> onPick, MenuSwatchOptions options = null)
         {
             var o = options ?? new MenuSwatchOptions();
-            var list = colours != null ? new List<Color32>(colours) : new List<Color32>();
+            var list = colors != null ? new List<Color32>(colors) : new List<Color32>();
             int columns = Mathf.Clamp(o.Columns, 1, 16), lines = Math.Max(1, (list.Count + columns - 1) / columns);
             var side = o.Side?.Where(a => a != null).Take(KitSwatches.MostSide).ToList() ?? new List<MenuSwatchAction>();
             var spec = new RowSpec(this, RowKind.Custom) { Label = key ?? "", CustomKey = "swatches:" + key, CustomHeight = KitSwatches.Height(lines, side.Count) };
@@ -309,7 +309,7 @@ namespace ModdingToolkit
         /// same page instead calls <see cref="ModWindow.Refresh"/> in the callback. It starts at <paramref name="before"/>,
         /// shown beside the colour of now. Other players' windows go on working. (0.7.0)
         /// </summary>
-        public MenuRow AddColourWheel(string key, Color32 before, Action<Color32> change, Action<Color32> take, Action back)
+        public MenuRow AddColorWheel(string key, Color32 before, Action<Color32> change, Action<Color32> take, Action back)
         {
             if (!(KitHost.BuildingHost is KitWindowView)) return AddNote("The colour wheel opens in a window.");
             var spec = new RowSpec(this, RowKind.Custom) { Label = key ?? "", CustomKey = "wheel:" + key, CustomHeight = KitColourWheel.Height };

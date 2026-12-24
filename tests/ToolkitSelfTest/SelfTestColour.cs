@@ -26,7 +26,7 @@ namespace ToolkitSelfTest
         {
             p.AddSwatches("st", ClColours(), i => { _clPicked.Add(i); _clChosen = i; },
                 new MenuSwatchOptions { Selected = () => _clChosen, OnFocus = _clFocused.Add, OnLeave = () => _clLeft++ });
-            p.AddSubMenu("ST More colours", w => w.AddColourWheel("stwheel", ClWhite,
+            p.AddSubMenu("ST More colours", w => w.AddColorWheel("stwheel", ClWhite,
                 c => { _clChange = c; _clChanges++; }, c => _clTaken = c, () => _clBacks++));
         }
 
@@ -173,22 +173,22 @@ namespace ToolkitSelfTest
             // The wheel.
             KitProbe.Press(p1, "ST More colours");
             yield return Frames(5);
-            Check("colour: the wheel starts on the colour before", ClHex(KitProbe.WheelColour(p1)) == "#ffffff" && _clChanges == 0, $"{ClHex(KitProbe.WheelColour(p1))}, {_clChanges} changes");
+            Check("colour: the wheel starts on the colour before", ClHex(KitProbe.WheelColor(p1)) == "#ffffff" && _clChanges == 0, $"{ClHex(KitProbe.WheelColor(p1))}, {_clChanges} changes");
             var before = KitProbe.Rows(p1).FirstOrDefault(r => r.Focused)?.Label;
             yield return ClKey(KeyCode.DownArrow);
             var after = KitProbe.Rows(p1).FirstOrDefault(r => r.Focused)?.Label;
             Check("colour: the cursor stays on the wheel", before == "stwheel" && after == "stwheel", $"'{before}' then '{after}'");
             yield return ClFeed(p1, Vector2.right, 0f, ClAfter(1.6f));
-            yield return ClFeed(p1, Vector2.zero, -1f, () => KitProbe.WheelColour(p1) is Color32 c && c.g <= 10 && c.b <= 10);
-            var red = KitProbe.WheelColour(p1);
+            yield return ClFeed(p1, Vector2.zero, -1f, () => KitProbe.WheelColor(p1) is Color32 c && c.g <= 10 && c.b <= 10);
+            var red = KitProbe.WheelColor(p1);
             Check("colour: stick to the right and the left trigger walk to red", red is Color32 r0 && r0.r >= 250 && r0.g <= 10 && r0.b <= 10 && ClHex(_clChange) == ClHex(red),
                 $"{ClHex(red)}, change said {ClHex(_clChange)}");
             KitProbe.FeedPad(p1, "LB");
             yield return Frames(3);
-            var darker = KitProbe.WheelColour(p1);
+            var darker = KitProbe.WheelColor(p1);
             KitProbe.FeedPad(p1, "RB");
             yield return Frames(3);
-            var again = KitProbe.WheelColour(p1);
+            var again = KitProbe.WheelColor(p1);
             Check("colour: LB darkens a step and RB lightens it", darker?.r < red?.r && again?.r > darker?.r, $"{ClHex(red)} {ClHex(darker)} {ClHex(again)}");
             yield return Shot("colour-wheel");
 
@@ -207,7 +207,7 @@ namespace ToolkitSelfTest
                 KitProbe.FeedPad(p2, "RB");
                 yield return Frames(3);
                 Check("colour: and switches tabs", _clPicked.Count == picks + 1 && other.Tab == 1, $"{_clPicked.Count - picks} picks, tab {other.Tab}");
-                Check("colour: player 1's wheel kept its colour", ClHex(KitProbe.WheelColour(p1)) == ClHex(again), ClHex(KitProbe.WheelColour(p1)));
+                Check("colour: player 1's wheel kept its colour", ClHex(KitProbe.WheelColor(p1)) == ClHex(again), ClHex(KitProbe.WheelColor(p1)));
                 other.Close();
                 yield return Frames(3);
             }
@@ -216,16 +216,16 @@ namespace ToolkitSelfTest
             // B goes back without the colour, A takes it.
             KitProbe.FeedPad(p1, "B");
             yield return Frames(5);
-            Check("colour: B calls back, takes nothing and shows the squares again", _clBacks == 1 && _clTaken == null && KitProbe.WheelColour(p1) == null && w.Active
+            Check("colour: B calls back, takes nothing and shows the squares again", _clBacks == 1 && _clTaken == null && KitProbe.WheelColor(p1) == null && w.Active
                 && KitProbe.Rows(p1).Any(x => x.Label == "ST More colours"), $"backs {_clBacks}, taken {ClHex(_clTaken)}");
             KitProbe.Press(p1, "ST More colours");
             yield return Frames(5);
             yield return ClFeed(p1, Vector2.up, 0f, ClAfter(1.6f));
-            yield return ClFeed(p1, Vector2.zero, -1f, () => KitProbe.WheelColour(p1) is Color32 c && c.b <= 10);
-            var chosen = KitProbe.WheelColour(p1);
+            yield return ClFeed(p1, Vector2.zero, -1f, () => KitProbe.WheelColor(p1) is Color32 c && c.b <= 10);
+            var chosen = KitProbe.WheelColor(p1);
             KitProbe.FeedPad(p1, "A");
             yield return Frames(5);
-            Check("colour: A takes the colour and goes back", ClHex(_clTaken) == ClHex(chosen) && KitProbe.WheelColour(p1) == null && w.Active && _clBacks == 1,
+            Check("colour: A takes the colour and goes back", ClHex(_clTaken) == ClHex(chosen) && KitProbe.WheelColor(p1) == null && w.Active && _clBacks == 1,
                 $"taken {ClHex(_clTaken)} of {ClHex(chosen)}");
             w.Close();
             yield return Frames(3);

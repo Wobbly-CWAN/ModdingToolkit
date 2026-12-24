@@ -21,12 +21,12 @@ namespace ModdingToolkit
             Callbacks.Guard(mod, "ModHints.Set", () => HintsFeature.Set(mod, player, title, hints, dot));
 
         /// <summary>
-        /// A square of <paramref name="colour"/> beside the middle of the view (a colour picked from the world), and the dot, if
+        /// A square of <paramref name="color"/> beside the middle of the view (a colour picked from the world), and the dot, if
         /// any, becomes a ring with an open middle, so the middle stays readable. Null takes the square away. It goes with the
         /// hints: <see cref="Clear"/>, or another mod's <see cref="Set"/>. (0.7.0)
         /// </summary>
-        public static void SetSwatch(PluginBase mod, ModPlayer player, Color32? colour) =>
-            Callbacks.Guard(mod, "ModHints.SetSwatch", () => HintsFeature.SetSwatch(mod, player, colour));
+        public static void SetSwatch(PluginBase mod, ModPlayer player, Color32? color) =>
+            Callbacks.Guard(mod, "ModHints.SetSwatch", () => HintsFeature.SetSwatch(mod, player, color));
 
         /// <summary>Takes it away, if this mod's is the one showing.</summary>
         public static void Clear(PluginBase mod, ModPlayer player) =>

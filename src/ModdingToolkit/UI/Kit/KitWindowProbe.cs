@@ -245,7 +245,7 @@ namespace ModdingToolkit
 
         internal static void Wheel(ModPlayer p, Vector2 stick, float light) => KitInput.FeedWheel(p?.GameController as PlayerController, stick, light);
 
-        internal static Color32? WheelColour(ModPlayer p)
+        internal static Color32? WheelColor(ModPlayer p)
         {
             var w = Top(p)?.Wheel;
             return w != null ? w.Now : (Color32?)null;
