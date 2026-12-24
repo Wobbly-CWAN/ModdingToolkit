@@ -55,6 +55,17 @@ public class WiringTests
 
     [Theory]
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void AVehicleInTheWayOfSomethingPutBackIsMovedBeforeThePush(string edition)
+    {
+        var uses = Toolkit.Uses(edition, "WorldObjectsFeature", "PutBackAll");
+        Assert.Contains("WorldObjectsFeature::ClearCars", uses);
+        Assert.InRange(uses.IndexOf("WorldObjectsFeature::ClearCars"), 0, uses.IndexOf("WorldObjectsFeature::Soften") - 1);
+        Assert.Contains("WorldObjectsFeature::Claimed", Toolkit.Uses(edition, "WorldObjectsFeature", "ClearCars"));
+        Assert.Contains("PhysicsFeature::IsClaimed", Toolkit.Uses(edition, "WorldObjectsFeature", "Claimed"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
     public void LoadsAtOnceCallsTheGameDirectly(string edition) =>
         Assert.Contains("GameInstance::ShouldSceneUseLoadDelay", Toolkit.Uses(edition, "WorldObjectsFeature", "UsesLoadDelay"));
 }

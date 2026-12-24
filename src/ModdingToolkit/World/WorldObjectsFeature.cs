@@ -271,6 +271,7 @@ namespace ModdingToolkit
                     TellFailed();
                     PumpStands();
                     PumpSettling();
+                    PumpCars();
                     for (int i = Spawns.Count - 1; i >= 0; i--)
                     {
                         var s = Spawns[i];
@@ -672,7 +673,8 @@ namespace ModdingToolkit
 
         /// <summary>
         /// Every held object back to where it was, in this call, whatever stands there. Then, before any physics step, the local
-        /// characters in them are moved clear, and what else was in the way is pushed out slowly.
+        /// characters in them are moved clear, a vehicle in the way goes to the nearest free ground (<see cref="ClearCars"/>),
+        /// and what else was in the way is pushed out slowly.
         /// </summary>
         internal static void PutBackAll(IReadOnlyList<ModWorldObject> held)
         {
@@ -691,6 +693,7 @@ namespace ModdingToolkit
             }
             Physics.SyncTransforms();
             ClearPlayers(back);
+            ClearCars(back);
             Soften();
         }
 
@@ -702,20 +705,23 @@ namespace ModdingToolkit
         // driver, a trailer) has to skip them too: PhysicsFeature.IsClaimed.
         private static void Soften()
         {
-            foreach (var body in Pushed)
-            {
-                if (body == null || body.isKinematic) continue;
-                float was = Softened.TryGetValue(body, out var s) ? s.was : body.maxDepenetrationVelocity;
-                Softened[body] = (was, Time.realtimeSinceStartup + SoftFor);
-                body.maxDepenetrationVelocity = Mathf.Min(was, SoftSpeed);
-            }
+            foreach (var body in Pushed) Slow(body);
             Pushed.Clear();
+        }
+
+        private static void Slow(Rigidbody body)
+        {
+            if (body == null || body.isKinematic) return;
+            float was = Softened.TryGetValue(body, out var s) ? s.was : body.maxDepenetrationVelocity;
+            Softened[body] = (was, Time.realtimeSinceStartup + SoftFor);
+            body.maxDepenetrationVelocity = Mathf.Min(was, SoftSpeed);
         }
 
         private static void Harden()
         {
             if (Softened.Count == 0) return;
-            foreach (var kv in Softened.Where(kv => Time.realtimeSinceStartup >= kv.Value.until).ToList())
+            // A vehicle still waiting for a place keeps its limit.
+            foreach (var kv in Softened.Where(kv => Time.realtimeSinceStartup >= kv.Value.until && !Waits(kv.Key)).ToList())
             {
                 if (kv.Key != null) kv.Key.maxDepenetrationVelocity = kv.Value.was;
                 Softened.Remove(kv.Key);
