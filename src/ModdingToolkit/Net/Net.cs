@@ -15,6 +15,12 @@ namespace ModdingToolkit
         /// </summary>
         public static bool IsAuthority => Safe(() => NetFeature.IsAuthority(), false);
 
+        /// <summary>
+        /// True on the host from the moment someone on another PC connects, before their character is there.
+        /// False offline, for a guest, and with split-screen players only.
+        /// </summary>
+        public static bool HasGuests => Safe(() => NetFeature.HasGuests(), false);
+
         /// <summary>True in offline play (including split-screen).</summary>
         public static bool IsOffline => Safe(() => NetFeature.IsOffline(), false);
 

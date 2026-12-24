@@ -51,6 +51,15 @@ namespace ModdingToolkit
             return s;
         }
 
+        /// <summary>This machine hosts and someone on another PC is connected, greeted or not. Creates no manager.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool HasGuests()
+        {
+            if (!HawkNetworkManager.InstanceExists) return false;
+            var m = HawkNetworkManager.DefaultInstance;
+            return m != null && m.IsConnected() && m.IsServer() && m.HasPlayersConnected();
+        }
+
         /// <summary>
         /// Receives toolkit messages through a prefix on HawkNetworkManager.OnReadMessage, the method that raises the game's
         /// message event, and hooks the connection events. The event itself can't be used on Game Pass: its delegate has an
