@@ -28,6 +28,7 @@ namespace ToolkitSelfTest
         private ModVehicle _p6Vehicle;
         private Vector3 _p6Ground, _p6Home;
         private float _p6Yaw, _p6Throttle;
+        private float _p6Gap;   // the pilot's largest hip-to-plane distance in the last flight
         private ModPipelineHook _p6Holder;
         private bool _p6Capture, _p6Captured;
         private float _p6HcSpeed;
@@ -161,12 +162,46 @@ namespace ToolkitSelfTest
         private void P6Place(Vector3 at, float speed)
         {
             var rot = Quaternion.Euler(0f, _p6Yaw, 0f);
+            // The pilot's hip is a dynamic body jointed to the plane's (PlayerAttach): move the pilot with it, or the joint drags them together for the next steps.
+            var pilot = P6Pilot();
+            Vector3 oldPos = _p6Body.position;
+            Quaternion turn = rot * Quaternion.Inverse(_p6Body.rotation);
+            var poses = pilot.Select(b => (b, at + turn * (b.position - oldPos), turn * b.rotation)).ToArray();
+            var v = rot * Vector3.forward * speed;
             _p6Move.transform.SetPositionAndRotation(at, rot);
             _p6Body.position = at;
             _p6Body.rotation = rot;
-            _p6Body.velocity = rot * Vector3.forward * speed;
+            _p6Body.velocity = v;
             _p6Body.angularVelocity = Vector3.zero;
+            foreach (var (b, p, r) in poses)
+            {
+                b.position = p;
+                b.rotation = r;
+                b.velocity = v;
+                b.angularVelocity = Vector3.zero;
+            }
             KitProbe.SetPlaneSpeed(_p6Body, speed);
+        }
+
+        // The seated local player's ragdoll bodies (empty when not in the test plane).
+        private Rigidbody[] P6Pilot()
+        {
+            if (P5Seat() != _p6Veh) return new Rigidbody[0];
+            var ch = LocalPcs().First().GetPlayerCharacter();
+            if (!ch) return new Rigidbody[0];
+            var list = ch.GetComponentsInChildren<Rigidbody>().Where(b => b && !b.isKinematic && b != _p6Body).ToList();
+            var hip = ch.GetHipRigidbody();
+            if (hip && !hip.isKinematic && hip != _p6Body && !list.Contains(hip)) list.Add(hip);
+            return list.ToArray();
+        }
+
+        private Rigidbody P6Hip()
+        {
+            var pc = LocalPcs().FirstOrDefault();
+            if (!pc) return null;
+            var ch = pc.GetPlayerCharacter();
+            if (!ch) return null;
+            return ch.GetHipRigidbody();
         }
 
         private IEnumerator P6Fly(float speed)
@@ -194,11 +229,14 @@ namespace ToolkitSelfTest
         {
             yield return P6Fly(speed);
             var wait = new WaitForFixedUpdate();
+            _p6Gap = 0f;
             for (int i = 0; i < steps; i++)
             {
                 act?.Invoke(i);
                 yield return wait;
                 if (!_p6Body) throw new InvalidOperationException("the test plane is gone: the game destroyed it");
+                var hip = P6Hip();
+                if (hip) _p6Gap = Mathf.Max(_p6Gap, (hip.position - _p6Body.position).magnitude);
                 into.Add((_p6Vehicle.ForwardSpeed, _p6Body.velocity, _p6Body.position));
             }
         }
@@ -839,7 +877,7 @@ namespace ToolkitSelfTest
                     float moved = Vector3.Dot(pushed[two].Position - control[two].Position, Quaternion.Euler(0f, _p6Yaw, 0f) * Vector3.right);
                     Check("planes P11: a lasting push is re-fed after the outside mod and eases away",
                         Mathf.Abs(moved - expected) <= 0.3f * expected && P6State.Residual == Vector3.zero,
-                        $"{moved:0.00} m sideways (expected {expected:0.00}), residual {P6V(P6State.Residual)}");
+                        $"{moved:0.00} m sideways (expected {expected:0.00}), residual {P6V(P6State.Residual)}, pilot within {_p6Gap:0.0} m (info)");
 
                     // P11b
                     P6Place(_p6Ground, 0f);
@@ -869,7 +907,7 @@ namespace ToolkitSelfTest
                     }, pushed);
                     float rose = pushed[two].Position.y - control[two].Position.y;
                     Check("planes P11c: on an axis the outside mod writes, the push is re-fed", Mathf.Abs(rose - expected) <= 0.3f * expected,
-                        $"{rose:0.00} m up (expected {expected:0.00})");
+                        $"{rose:0.00} m up (expected {expected:0.00}), pilot within {_p6Gap:0.0} m (info)");
                 }
 
                 // P13b
