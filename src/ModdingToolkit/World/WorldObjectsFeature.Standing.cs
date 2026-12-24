@@ -298,13 +298,14 @@ namespace ModdingToolkit
             LookForSolid(h);
         }
 
-        // Once for each object that's put down. No collider is added: it could trip players or set off a ride's triggers.
+        // Once for each object that's put down. One whose solid colliders are all on layers that pointing skips (a present is on
+        // the characters' layer) counts as having none. No collider is added: it could trip players or set off a ride's triggers.
         private static void LookForSolid(Handle h)
         {
             var go = StandObject(h);
             Boxed.Remove(h);
             h.Stand.Shown = null;
-            if (go == null || Solid(go).Count > 0) return;
+            if (go == null || ShownBox.PointedAt(Solid(go).Select(c => c.gameObject.layer), PointMask())) return;
             h.Stand.Shown = go.GetComponentsInChildren<Renderer>(true);
             Boxed.Add(h);
         }
