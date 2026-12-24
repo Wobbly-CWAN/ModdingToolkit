@@ -190,12 +190,13 @@ namespace ModdingToolkit
         }
 
         /// <summary>
-        /// A search row that is the page's first row sits above the scrolling rows, under the text area (moved out of the
-        /// rows' content into the area beside it). Returns where the rows' top is then.
+        /// The pinned rows (a search field that is the page's first row, chips before a grid) sit above the scrolling rows,
+        /// under the text area, one under another (moved out of the rows' content into the area beside it). Returns where the
+        /// rows' top is then.
         /// </summary>
         protected float PinRows(RectTransform scrollView, Vector2 svMin, Vector2 svMax, float top)
         {
-            pinned = null;
+            pinned.Clear();
             var area = band ? band.parent as RectTransform : null;
             if (!area || !scrollView) return top;
             foreach (var v in views)
@@ -207,15 +208,16 @@ namespace ModdingToolkit
                 rt.anchorMax = scrollView.anchorMax;
                 rt.pivot = new Vector2(0.5f, 1f);
                 float h = v.Height;
-                pinned = rt; pinnedView = scrollView; pinnedLeft = svMin.x; pinnedRight = svMax.x;
+                pinned.Add(rt); pinnedView = scrollView; pinnedLeft = svMin.x; pinnedRight = svMax.x;
                 rt.offsetMin = new Vector2(svMin.x, top - h);
                 rt.offsetMax = new Vector2(svMax.x - RowsInset(scrollView), top);
-                return top - h - 6f;
+                top -= h + 6f;
             }
             return top;
         }
 
-        private RectTransform pinned, pinnedView;
+        private readonly List<RectTransform> pinned = new List<RectTransform>();
+        private RectTransform pinnedView;
         private float pinnedLeft, pinnedRight;
 
         /// <summary>
@@ -239,15 +241,19 @@ namespace ModdingToolkit
         }
         private static bool staleLogged;
 
-        /// <summary>Each tick: the pinned row's width follows the rows' viewport once the window has its size.</summary>
+        /// <summary>Each tick: the pinned rows' width follows the rows' viewport once the window has its size.</summary>
         private void FitPinned()
         {
-            if (!pinned || !pinnedView || !rowsScroll || !rowsScroll.viewport || pinned.parent != pinnedView.parent) return;
+            if (pinned.Count == 0 || !pinnedView || !rowsScroll || !rowsScroll.viewport) return;
             float right = pinnedRight - RowsInset(pinnedView);
-            if (Mathf.Abs(pinned.offsetMax.x - right) > 0.5f || Mathf.Abs(pinned.offsetMin.x - pinnedLeft) > 0.5f)
+            foreach (var rt in pinned)
             {
-                pinned.offsetMin = new Vector2(pinnedLeft, pinned.offsetMin.y);
-                pinned.offsetMax = new Vector2(right, pinned.offsetMax.y);
+                if (!rt || rt.parent != pinnedView.parent) continue;
+                if (Mathf.Abs(rt.offsetMax.x - right) > 0.5f || Mathf.Abs(rt.offsetMin.x - pinnedLeft) > 0.5f)
+                {
+                    rt.offsetMin = new Vector2(pinnedLeft, rt.offsetMin.y);
+                    rt.offsetMax = new Vector2(right, rt.offsetMax.y);
+                }
             }
         }
 
@@ -378,7 +384,7 @@ namespace ModdingToolkit
             var was = Selected;
             var control = number >= 0 && target != null && KeyOf(target) == cursor ? (target.Spec?.CustomState as KitBlockState)?.Control(number) : null;
             if (control) Select(control, !keep);
-            else if (target is CustomRowView && was && was.activeInHierarchy && was.transform.IsChildOf(target.Root)) Select(was, !keep);   // the same control in the block
+            else if ((target is CustomRowView || (target is InputRowView field && field.HasChip(was))) && was && was.activeInHierarchy && was.transform.IsChildOf(target.Root)) Select(was, !keep);   // the same control in the block or among the search's chips
             else if (target != null) Select(target.Go, !keep);
             else if (BackButton) Select(BackButton.gameObject, !keep);
         }
@@ -576,6 +582,7 @@ namespace ModdingToolkit
             {
                 if (v is ListBodyView b) { var bv = b.ViewOf(go); if (bv != null) return bv; continue; }
                 if (v.Root && v.Root.gameObject == go) return v;
+                if (v is InputRowView field && field.HasChip(go)) return v;
             }
             foreach (var v in views) if (v is CustomRowView && v.Root && go.transform.IsChildOf(v.Root)) return v;   // a control inside a custom block
             return null;
@@ -948,6 +955,7 @@ namespace ModdingToolkit
                     catch (Exception e) { Once("custom tick", "A kit block failed: " + e); }
                 }
             var sel = SelectedView;
+            foreach (var v in views) if (v is InputRowView field) field.ChipFrames(Selected);
             FocusCells(sel);
             if (onTop && !Modal && !KitField.Editing && Wheel == null)
             {
@@ -969,13 +977,15 @@ namespace ModdingToolkit
             bool search = pad && HasSearch();
             string key = (pad ? "pad" : "keys") + (sel != null && sel.Spec != null && KitValues.IsArrow(sel.Spec.Kind) ? "+arrows" : "") + (HasTabs ? "+tabs" : "") + (search ? "+search" : "");
             bool options = sel?.Spec?.Kind == RowKind.Cell && sel.Spec.ListSpec?.IconOptions?.OnOptions != null;
-            if (options) key += "+options";
+            string optionsText = options ? sel.Spec.ListSpec.IconOptions.OptionsText : null;
+            if (string.IsNullOrEmpty(optionsText)) optionsText = "Options";
+            if (options) key += "+options:" + optionsText;
             if (Wheel != null) key += "+wheel";
             if (key != hintsKey)
             {
                 hintsKey = key;
                 hints.text = HintsLine(pad, key.Contains("+arrows"), out var asset)
-                    + (options && Wheel == null ? KitHints.More(pad ? "X" : "F", "Options") : "") + (search && Wheel == null ? KitHints.More("Y", "Search") : "");
+                    + (options && Wheel == null ? KitHints.More(pad ? "X" : "F", optionsText) : "") + (search && Wheel == null ? KitHints.More("Y", "Search") : "");
                 hints.spriteAsset = asset;
             }
         }
@@ -984,6 +994,8 @@ namespace ModdingToolkit
         protected virtual void ShowFocus(KitRowView v) { }
         /// <summary>The most columns an icon grid gets here.</summary>
         internal virtual int IconColumnsCap => int.MaxValue;
+        /// <summary>A split screen's view in a window that sizes its grids for it.</summary>
+        internal virtual bool SplitView => false;
         /// <summary>Cells' help is shown on a focus line, not on the help line.</summary>
         protected virtual bool CellHelpElsewhere => false;
 

@@ -43,6 +43,9 @@ namespace ModdingToolkit
         /// <summary>The mod's selection, drawn highlighted (not the cursor).</summary>
         public bool Selected { get; set; }
 
+        /// <summary>A small grey cross in a grid cell's top left corner, for something that doesn't work. Lists don't draw it. (0.7.0)</summary>
+        public bool CrossMark { get; set; }
+
         /// <summary>Null: no checkbox. Otherwise a checkbox before the label; a press flips it, then onPick runs.</summary>
         public bool? Checked { get; set; }
 
@@ -96,8 +99,41 @@ namespace ModdingToolkit
         /// <summary>X on a pad or F on the keyboard with the cursor on an item, or a right click on one.</summary>
         public Action<MenuListItem> OnOptions { get; set; }
 
+        /// <summary>What the hints line calls <see cref="OnOptions"/>. (0.7.0)</summary>
+        public string OptionsText { get; set; } = "Options";
+
         /// <summary>An item's picture, asked only when its cell is drawn and by <see cref="ModWindow.RedrawCells"/>. Null, or a null answer: the item's own <see cref="MenuListItem.Icon"/>.</summary>
         public Func<MenuListItem, ModIcon> Icon { get; set; }
+    }
+
+    /// <summary>One chip of <see cref="MenuPage.AddChips"/> or of a search line. (0.7.0)</summary>
+    public sealed class MenuChip
+    {
+        /// <summary><paramref name="id"/> null or empty: the text.</summary>
+        public MenuChip(string id, string text)
+        {
+            Text = text ?? "";
+            Id = string.IsNullOrEmpty(id) ? Text : id;
+        }
+
+        /// <summary>Stable id: the chip is reused by it, so the cursor stays on it.</summary>
+        public string Id { get; }
+        public string Text { get; set; }
+        public ModIcon Icon { get; set; }
+        /// <summary>A small number after the text; null: none.</summary>
+        public int? Count { get; set; }
+        /// <summary>Drawn filled: chosen.</summary>
+        public bool On { get; set; }
+        /// <summary>False: faint, and the cursor and presses pass it by.</summary>
+        public bool Enabled { get; set; } = true;
+        /// <summary>A small cross after the text: a press takes it away (the mod's doing).</summary>
+        public bool Cross { get; set; }
+        /// <summary>A press opens this page; Back returns to the chip.</summary>
+        public Action<MenuPage> SubPage { get; set; }
+        /// <summary>Anything the mod wants to find again in onPick.</summary>
+        public object Tag { get; set; }
+
+        public override string ToString() => $"chip '{Text}'";
     }
 
     /// <summary>How a text field behaves (<see cref="MenuPage.AddInput"/>). (0.4.7)</summary>

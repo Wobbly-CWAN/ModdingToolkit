@@ -74,6 +74,7 @@ namespace ModdingToolkit
             {
                 Callbacks.Guard(s.Owner, $"custom block '{key}' update", () => s.CustomUpdate(block));
                 StripCanvases(s);
+                SetHeight(s.CustomHeight);   // a kit block may size itself in its update
             }
             Grey(s.Enabled);
             if (Group) Group.interactable = s.Enabled;   // greyed: the mod's controls ignore input and the cursor skips the block

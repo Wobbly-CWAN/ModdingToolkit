@@ -321,6 +321,8 @@ namespace ModdingToolkit
         private Image box;
         private TextMeshProUGUI text;
         private KitText.Badge badge;
+        private KitChips chips;                    // a search line's chips, at the field's right
+        private const float ChipsGap = 10f;
 
         internal override string Drawer => "input";
         internal override float Height => KitLayout.RowHeight;
@@ -375,6 +377,17 @@ namespace ModdingToolkit
                 brt.sizeDelta = new Vector2(w, Height - 16f);
             }
             brt.anchoredPosition = new Vector2(-KitLayout.ValueRight + 8f, 0f);
+            float taken = 0f;
+            if ((wide && s.ChipList != null) || chips != null)
+            {
+                if (chips == null) chips = new KitChips { Block = Root };
+                chips.Set(Host, s.Owner, wide ? s.ChipList : null, s.OnChip, LabelText);
+                taken = chips.PlaceRight(KitLayout.ValueRight - 8f);
+                if (taken > 0f) taken += ChipsGap;
+                brt.sizeDelta -= new Vector2(taken, 0f);
+                brt.anchoredPosition -= new Vector2(taken, 0f);
+                s.CustomState = chips;   // so Back from a chip's page finds the chip again
+            }
             float right = KitLayout.ValueRight + w + KitLayout.LabelValueGap;
             float bw = badge.Set(s.Badge, s.BadgeColor, right);
             if (bw > 0f) right += bw + KitLayout.LabelValueGap;
@@ -384,6 +397,18 @@ namespace ModdingToolkit
                 LabelText.rectTransform.offsetMax = new Vector2(-right, 0f);
             }
             Relabel();
+        }
+
+        internal void ChipFrames(GameObject selected) => chips?.Frames(chips.NumberOf(selected));
+
+        internal bool HasChip(GameObject go) => chips != null && chips.NumberOf(go) >= 0;
+
+        /// <summary>Left and right go along the field and its chips; up and down leave from any of them.</summary>
+        internal override void Link(Selectable up, Selectable down)
+        {
+            base.Link(up, down);
+            if (chips == null || !Sel) return;
+            chips.LinkAfter(Sel, up, down);
         }
 
         /// <summary>The text: what's being typed (with the caret), else the getter's, else the placeholder.</summary>

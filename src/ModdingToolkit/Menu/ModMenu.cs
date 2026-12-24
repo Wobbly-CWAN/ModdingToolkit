@@ -238,6 +238,34 @@ namespace ModdingToolkit
             });
 
         /// <summary>
+        /// As <see cref="AddSearch(Func{string}, Action{string}, string)"/>, with up to four <paramref name="chips"/> at the right
+        /// of the field, on its line (more are left out). Left and right go from the field to them. (0.7.0)
+        /// </summary>
+        public MenuRow AddSearch(Func<string> get, Action<string> set, string placeholder, IList<MenuChip> chips, Action<MenuChip> onPick)
+        {
+            var row = AddSearch(get, set, placeholder);
+            var spec = Rows[Rows.Count - 1];
+            spec.ChipList = chips?.Where(c => c != null).Take(KitChips.MostOnSearch).ToList() ?? new List<MenuChip>();
+            spec.OnChip = onPick;
+            return row;
+        }
+
+        /// <summary>
+        /// A line of chips: small buttons with a text, and if set a picture, a number and a cross, after a
+        /// <paramref name="label"/> (null or empty: none). One line 48 high that slides to keep the cursor's chip in view, or
+        /// with <paramref name="wrap"/> as many lines as they take. A press opens the chip's <see cref="MenuChip.SubPage"/>,
+        /// else runs <paramref name="onPick"/>. Chips are reused by <see cref="MenuChip.Id"/>, so the cursor stays on its chip
+        /// over a refresh. <paramref name="key"/> tells the page's chip lines apart, as in <see cref="AddCustom"/>. Lines of
+        /// chips that have only pinned rows above them and a grid after them stay above the scrolling rows. (0.7.0)
+        /// </summary>
+        public MenuRow AddChips(string key, string label, IList<MenuChip> chips, Action<MenuChip> onPick, bool wrap = false)
+        {
+            var spec = new RowSpec(this, RowKind.Custom) { Label = key ?? "", CustomKey = "chips:" + key, CustomHeight = KitChipMath.Height, Chips = true };
+            KitChips.Wire(spec, label, chips?.Where(c => c != null).ToList() ?? new List<MenuChip>(), onPick, wrap);
+            return Add(spec);
+        }
+
+        /// <summary>
         /// Icon cells, 150x150 with 10 between them (the Sandbox menu's icon grid): the icon, the label under it,
         /// <see cref="MenuListItem.Value"/> as a price band at the top (or "Owned" for an owned item with no value), the
         /// badge in the top corner. <paramref name="columns"/> 0 fits as many as the width takes. Arrows and the pad move in
@@ -409,7 +437,9 @@ namespace ModdingToolkit
         internal MenuIconGridOptions IconOptions;  // an icon grid (a Grid with these)
         internal KitListState ListState;           // a list's or grid's body and its built-in search (KitList.cs)
         internal Action<string> Live;              // a search field: runs on every change while typing (the built-in search)
-        internal bool Pinned;                      // a search field that's the page's first row: drawn above the scrolling rows
+        internal bool Pinned;                      // a first-row search field, or chips before a grid: drawn above the scrolling rows
+        internal bool Chips;                       // a line of chips (a custom block)
+        internal List<MenuChip> ChipList; internal Action<MenuChip> OnChip;   // a search line's chips
         internal string CustomKey; internal float CustomHeight; internal Action<RectTransform> CustomCreate, CustomUpdate;   // a custom block
         internal Action<KitHost, RectTransform, bool> CustomTick;   // every frame: the host, the block, nothing is over the page
         internal KitBlockState CustomState;                          // carried over to the next build's spec with the block
