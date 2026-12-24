@@ -124,6 +124,19 @@ public class WiringTests
         Assert.Contains("Joint::get_connectedBody", Toolkit.Uses(edition, "WorldObjectsFeature", "HingeOf"));
     }
 
+    // A working door (a standing thing) turns as a whole: its place is the one it was made at, not how it stands now.
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void AnOpenWorkingDoorIsPickedUpShut(string edition)
+    {
+        var made = Toolkit.Uses(edition, "WorldObjectsFeature", "MakeReal");
+        foreach (var member in new[] { "WorldObjectsFeature::HingeOf", "Handle::Hung", "Handle::ShutAt", "Handle::ShutTurn" })
+            Assert.Contains(member, made);
+        var held = Toolkit.Uses(edition, "WorldObjectsFeature", "HoldStand");
+        Assert.Contains("Handle::ShutAt", held);
+        Assert.Contains("Handle::ShutTurn", held);
+    }
+
     // The arguments aren't members, so they're read from the source: no owner, in the chunk system, the transform sent.
     [Fact]
     public void AStandingThingsSpawnSendsItsPlace() =>

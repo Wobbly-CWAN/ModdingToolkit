@@ -270,7 +270,8 @@ namespace ModdingToolkit
             var prefab = s.Loaded.Prefab;
             if (prefab == null) return false;
             var t = real.transform;
-            s.Copy = CopyFor(s, prefab, t.position, t.rotation);   // throws: the real one stays as it was
+            // A working door turns as a whole: picked up open, it goes into the hand (and back) shut.
+            s.Copy = CopyFor(s, prefab, h.Hung ? h.ShutAt : t.position, h.Hung ? h.ShutTurn : t.rotation);   // throws: the real one stays as it was
             StopSettling(h);
             s.Real = null;
             s.Seats = null;
@@ -374,6 +375,10 @@ namespace ModdingToolkit
                 s.Prepare?.Invoke(made.gameObject);
                 if (made == null) return false;
                 DressReal(s, made.gameObject);
+                var body = made.gameObject.GetComponent<Rigidbody>();
+                h.Hung = body != null && HingeOf(body) != null;
+                h.ShutAt = position;
+                h.ShutTurn = rotation;
                 var copy = s.Copy;
                 s.Real = made;
                 s.Copy = null;
