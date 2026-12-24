@@ -17,6 +17,7 @@
     <Compile Include="../../src/ModdingToolkit/Notify/HintLayout.cs" Link="Engine/HintLayout.cs" />
     <Compile Include="../../src/ModdingToolkit/Player/FlyButtons.cs" Link="Engine/FlyButtons.cs" />
     <Compile Include="../../src/ModdingToolkit/World/MeshCut.cs" Link="Engine/MeshCut.cs" />
+    <Compile Include="../../src/ModdingToolkit/World/ShownBox.cs" Link="Engine/ShownBox.cs" />
     <Compile Include="../../src/ModdingToolkit/UI/Kit/KitScrollMath.cs" Link="Engine/KitScrollMath.cs" />
     <Compile Include="../../src/ModdingToolkit/UI/Kit/KitGridMath.cs" Link="Engine/KitGridMath.cs" />
     <Compile Include="../../src/ModdingToolkit/UI/Kit/KitColour.cs" Link="Engine/KitColour.cs" />

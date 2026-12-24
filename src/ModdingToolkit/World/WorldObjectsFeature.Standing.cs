@@ -26,6 +26,7 @@ namespace ModdingToolkit
             internal Action<GameObject> Prepare;
             internal int Key;   // the instance id it's under in Stands
             internal float OffSince = -1f;   // since when the real one is switched off
+            internal Renderer[] Shown;   // put down with nothing solid: pointed at by the box round these
         }
 
         /// <summary>One handle for each prefab id, with a count of the things and requests that need it.</summary>
@@ -53,6 +54,7 @@ namespace ModdingToolkit
 
         private static readonly Dictionary<int, Handle> Stands = new Dictionary<int, Handle>();   // by the object's instance id
         private static readonly HashSet<Handle> HeldStands = new HashSet<Handle>();
+        private static readonly List<Handle> Boxed = new List<Handle>();   // the placed ones with Shown, for At
         private static readonly Dictionary<string, LoadedPrefab> Prefabs = new Dictionary<string, LoadedPrefab>(StringComparer.Ordinal);
         private static readonly List<LoadedPrefab> Leaving = new List<LoadedPrefab>();   // nobody needs them, still loading
         private static readonly List<StandRequest> StandRequests = new List<StandRequest>();
@@ -293,6 +295,18 @@ namespace ModdingToolkit
             h.HeldColliders = null;
             h.Stand.FailureSaid = false;
             HeldStands.Remove(h);
+            LookForSolid(h);
+        }
+
+        // Once for each object that's put down. No collider is added: it could trip players or set off a ride's triggers.
+        private static void LookForSolid(Handle h)
+        {
+            var go = StandObject(h);
+            Boxed.Remove(h);
+            h.Stand.Shown = null;
+            if (go == null || Solid(go).Count > 0) return;
+            h.Stand.Shown = go.GetComponentsInChildren<Renderer>(true);
+            Boxed.Add(h);
         }
 
         /// <summary>
@@ -409,6 +423,7 @@ namespace ModdingToolkit
         {
             h.Gone = true;
             HeldStands.Remove(h);
+            Boxed.Remove(h);
             Unkey(h);
             Return(h.Stand.Loaded);
             h.Stand.Loaded = null;

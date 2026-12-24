@@ -1,0 +1,55 @@
+using ModdingToolkit;
+using UnityEngine;
+using Xunit;
+
+public class ShownBoxTests
+{
+    private static readonly Vector3 Ahead = new Vector3(0f, 0f, 1f);
+
+    // A ray from the origin along z against a box; NaN when it isn't hit.
+    private static float Hit(Vector3 min, Vector3 max, float limit = 100f, Vector3? origin = null, Vector3? direction = null) =>
+        ShownBox.Entry(origin ?? default, direction ?? Ahead, min, max, 0.3f, limit, out float d) ? d : float.NaN;
+
+    private static float Box(float z, float limit = 100f) => Hit(new Vector3(-1f, -1f, z), new Vector3(1f, 1f, z + 2f), limit);
+
+    [Fact]
+    public void HitWhereItGoesIn() => Assert.Equal(5f, Box(5f), 3);
+
+    [Fact]
+    public void BesideItMisses() => Assert.Equal(float.NaN, Hit(new Vector3(2f, -1f, 5f), new Vector3(3f, 1f, 7f)));
+
+    [Fact]
+    public void BehindTheRayMisses() => Assert.Equal(float.NaN, Box(-5f));
+
+    [Fact]
+    public void FromInsideMisses() => Assert.Equal(float.NaN, Box(-1f));
+
+    // What's in front hides it; something nearer than the limit wins, something beyond doesn't.
+    [Fact]
+    public void OnlyNearerThanTheLimit()
+    {
+        Assert.Equal(float.NaN, Box(5f, 4f));
+        Assert.Equal(float.NaN, Box(5f, 5f));
+        Assert.Equal(5f, Box(5f, 5.5f), 3);
+    }
+
+    [Fact]
+    public void AFlatOrEmptyBoxIsStillThick()
+    {
+        var at = new Vector3(0.14f, -0.14f, 4f);
+        Assert.Equal(3.85f, Hit(at, at), 3);
+        var off = new Vector3(0.16f, 0f, 4f);
+        Assert.Equal(float.NaN, Hit(off, off));
+    }
+
+    [Fact]
+    public void AtAnAngle()
+    {
+        var way = new Vector3(0.6f, 0f, 0.8f);
+        Assert.Equal(10f, Hit(new Vector3(5f, -1f, 8f), new Vector3(7f, 1f, 10f), direction: way), 3);
+    }
+
+    [Fact]
+    public void GoingBackwardsAlongAnAxis() =>
+        Assert.Equal(3f, Hit(new Vector3(-1f, -1f, -5f), new Vector3(1f, 1f, -3f), direction: new Vector3(0f, 0f, -1f)), 3);
+}

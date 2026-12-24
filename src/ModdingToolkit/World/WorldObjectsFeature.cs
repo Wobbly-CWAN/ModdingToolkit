@@ -25,6 +25,7 @@ namespace ModdingToolkit
         // Near: the measure of InteractFeature.Distance, and the choice among what's in reach.
         private const float BandBelow = 0.6f, BandAbove = 1.2f, EyeAbove = 0.4f;
         private const float MaxAngle = 60f, InsideAngle = 30f, PerMetre = 8f, Stickiness = 10f, FarSlack = 6f;
+        private const float ShownMinSide = 0.3f;
 
         /// <summary>One object's record; <see cref="Object"/> is what mods see.</summary>
         internal sealed class Handle
@@ -977,13 +978,43 @@ namespace ModdingToolkit
 
         internal static ModWorldObject At(Ray ray, float range, Func<ModWorldObject, bool> accept)
         {
-            if (!Cast(ray, range, out var hit)) return null;
-            var t = hit.collider.transform;
-            // A mod's own object is looked up by its root first: a town of them mustn't cost a walk through the others.
-            int root = t.root.gameObject.GetInstanceID();
-            if ((!Plains.TryGetValue(root, out var h) && !Stands.TryGetValue(root, out h)) || !h.Object.IsValid)
-                h = Holder(t);
+            bool solid = Cast(ray, range, out var hit);
+            // A standing thing with nothing solid is found by the box round what it shows, when that's nearer.
+            var h = Boxed.Count > 0 ? BoxedAt(ray, solid ? hit.distance : range) : null;
+            if (h == null)
+            {
+                if (!solid) return null;
+                var t = hit.collider.transform;
+                // A mod's own object is looked up by its root first: a town of them mustn't cost a walk through the others.
+                int root = t.root.gameObject.GetInstanceID();
+                if ((!Plains.TryGetValue(root, out h) && !Stands.TryGetValue(root, out h)) || !h.Object.IsValid)
+                    h = Holder(t);
+            }
             return h == null || accept != null && !accept(h.Object) ? null : h.Object;
+        }
+
+        /// <summary>The nearest of <see cref="Boxed"/> whose box the ray goes into before <paramref name="limit"/>, or null.</summary>
+        private static Handle BoxedAt(Ray ray, float limit)
+        {
+            Handle found = null;
+            for (int i = 0; i < Boxed.Count; i++)
+            {
+                var h = Boxed[i];
+                if (h.Held || !h.Announced || !h.Object.IsValid) continue;
+                Bounds? shown = null;
+                foreach (var r in h.Stand.Shown)
+                {
+                    if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                    var b = r.bounds;
+                    if (b.size != Vector3.zero) shown = With(shown, b);
+                }
+                // Nothing to see at the moment: a small box at its pivot.
+                var box = shown ?? new Bounds(h.GameObject().transform.position, Vector3.zero);
+                if (!ShownBox.Entry(ray.origin, ray.direction, box.min, box.max, ShownMinSide, limit, out float d)) continue;
+                found = h;
+                limit = d;
+            }
+            return found;
         }
 
         /// <summary>The object <paramref name="t"/> is part of, or null: the nearest of its parents that's one.</summary>
