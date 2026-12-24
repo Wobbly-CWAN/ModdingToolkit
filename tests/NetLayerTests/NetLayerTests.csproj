@@ -34,6 +34,12 @@
     <Compile Include="../../src/ModdingToolkit/Pipelines/ValueKeeper.cs" Link="Engine/ValueKeeper.cs" />
     <Compile Include="../../src/ModdingToolkit/Pipelines/PushMath.cs" Link="Engine/PushMath.cs" />
     <Compile Include="../../src/ModdingToolkit/Pipelines/OwnerPick.cs" Link="Engine/OwnerPick.cs" />
+    <!-- Platform IDs and player moves (PlayersTests.cs). -->
+    <Compile Include="../../src/ModdingToolkit/Net/IdentityRules.cs" Link="Engine/IdentityRules.cs" />
+    <Compile Include="../../src/ModdingToolkit/Net/ModPlatform.cs" Link="Engine/ModPlatform.cs" />
+    <Compile Include="../../src/ModdingToolkit/Net/ModMove.cs" Link="Engine/ModMove.cs" />
+    <Compile Include="../../src/ModdingToolkit/Net/MoveRules.cs" Link="Engine/MoveRules.cs" />
+    <Compile Include="../../src/ModdingToolkit/Console/ModCommandResult.cs" Link="Engine/ModCommandResult.cs" />
     <!-- Where a menu window's page goes to show a row (KitScrollMathTests.cs). -->
     <Compile Include="../../src/ModdingToolkit/UI/Kit/KitScrollMath.cs" Link="Engine/KitScrollMath.cs" />
   </ItemGroup>
