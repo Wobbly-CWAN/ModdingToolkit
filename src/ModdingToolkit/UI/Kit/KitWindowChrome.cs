@@ -355,7 +355,8 @@ namespace ModdingToolkit
         private Button keyLB, keyRB;
         private TextMeshProUGUI keyLBText, keyRBText;
         private string keysShown;
-        private const float TabKeyWidth = 74f, TabKeyGap = 6f;
+        private const float TabKeyGap = 6f;
+        private float TabKeyWidth => extra ? 50f : 74f;   // extra: an ExtraWide window (Layout)
 
         /// <summary>Two keys on the tab strip, before the first tab and after the last: the pad's LB/RB glyphs or Q/E caps, clickable.</summary>
         private void MakeTabKeys(RectTransform barRT, float height)
@@ -381,6 +382,12 @@ namespace ModdingToolkit
             text.enableWordWrapping = false;
             KitText.Stretch(text.rectTransform, 0f, 0f, 0f, 0f);
             return b;
+        }
+
+        private void SizeTabKeys(float height)
+        {
+            if (keyLB) ((RectTransform)keyLB.transform).sizeDelta = new Vector2(TabKeyWidth, height);
+            if (keyRB) ((RectTransform)keyRB.transform).sizeDelta = new Vector2(TabKeyWidth, height);
         }
 
         private void ClickTabKey(int dir)

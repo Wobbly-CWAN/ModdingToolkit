@@ -28,7 +28,7 @@ namespace ModdingToolkit
             Options = options ?? new ModWindowOptions();
             if (Options.IconTabs != null)
                 foreach (var t in Options.IconTabs)
-                    if (t != null) Tabs.Add(new ModWindowTab(t.Title, t.Build, t.Icon) { Id = t.Id });
+                    if (t != null) Tabs.Add(new ModWindowTab(t.Title, t.Build, t.Icon) { Id = t.Id, Dim = t.Dim });
             IconTabbed = Tabs.Count > 0;
             if (!IconTabbed && tabs != null) foreach (var t in tabs) if (t != null) Tabs.Add(t);
             Done = done;
@@ -121,6 +121,7 @@ namespace ModdingToolkit
         public Action<MenuPage> Build { get; }
         public ModIcon Icon { get; }
         internal string Id;   // an icon tab's
+        internal Func<bool> Dim;
     }
 
     /// <summary>One icon tab of a window (<see cref="ModWindowOptions.IconTabs"/>). (0.7.0)</summary>
@@ -140,6 +141,12 @@ namespace ModdingToolkit
         public string Title { get; }
         public ModIcon Icon { get; }
         public Action<MenuPage> Build { get; }
+
+        /// <summary>
+        /// Asked after each build of the page showing: while true the tab is drawn faint and LB/RB (Q/E) pass it by; a click
+        /// still opens it. Null (the default): never. Set before opening. (0.7.0)
+        /// </summary>
+        public Func<bool> Dim { get; set; }
     }
 
     /// <summary>How a window opens. Set before opening; later changes aren't read.</summary>
@@ -199,6 +206,14 @@ namespace ModdingToolkit
         Small,
         /// <summary>Room for five 150 wide cells; in split screen as wide as Small, with icon grids at three columns. (0.7.0)</summary>
         Wide,
+        /// <summary>
+        /// For picture catalogues, with <see cref="ModWindowOptions.IconTabs"/>. Whole screen: rows 1,292 wide, 96 % high, icon
+        /// grids at most six across. Split screen: 85 % wide with four across in a half, 90 % wide with six in a quarter. The
+        /// tabs are as large as lets all fit (at most 90, at least 32 pixels, 40 in split screen; else the row slides with a
+        /// neighbour of the chosen one in view), there is no tab name line, and the focus line is one line. A docked window
+        /// ignores it. (0.7.0)
+        /// </summary>
+        ExtraWide,
     }
 
     /// <summary>Why a window closed. Later toolkits may add reasons.</summary>
