@@ -156,6 +156,7 @@ namespace ModdingToolkit
                 var added = to.AddComponent<BoxCollider>();
                 added.center = box.center;
                 added.size = box.size;
+                added.sharedMaterial = box.sharedMaterial;
                 return;
             }
             var sphere = ModInterop.As<SphereCollider>(from);
@@ -164,6 +165,7 @@ namespace ModdingToolkit
                 var added = to.AddComponent<SphereCollider>();
                 added.center = sphere.center;
                 added.radius = sphere.radius;
+                added.sharedMaterial = sphere.sharedMaterial;
                 return;
             }
             var capsule = ModInterop.As<CapsuleCollider>(from);
@@ -174,6 +176,7 @@ namespace ModdingToolkit
                 added.radius = capsule.radius;
                 added.height = capsule.height;
                 added.direction = capsule.direction;
+                added.sharedMaterial = capsule.sharedMaterial;
                 return;
             }
             var mesh = ModInterop.As<MeshCollider>(from);
@@ -182,6 +185,7 @@ namespace ModdingToolkit
             shaped.cookingOptions = mesh.cookingOptions;
             shaped.convex = mesh.convex;
             shaped.sharedMesh = mesh.sharedMesh;
+            shaped.sharedMaterial = mesh.sharedMaterial;
         }
 
         private static int StripOrder(Component c) =>
