@@ -164,3 +164,16 @@ Game|PlayerHelicopterMovement|method|FixedUpdate_Special|
 # Pipelines/PipelineEngine and Physics/PipelinePage: the outside-patch scan only
 Game|PlayerPlaneMovement|method|SimulateVehicleInput|*
 Game|PlayerHelicopterMovement|method|SimulateHelicopter|*
+
+# Net/Mono/PlatformIdGame.Mono.cs: connection fields by name (the Crossplay exe's EOSConnection.remoteUserId isn't on the Steam
+# builds RefCheck reads, so it's not listed; HostTools' cross-play run 5 read it)
+# Steamworks.SteamClient.IsValid/SteamId (Facepunch) and EOS's EOSUserInterface.LocalUser.ProductId: by reflection, missing = Unknown
+HawkNetworking|SteamConnection|field|steamId|
+HawkNetworking|HawkNetworking.LiteConnection|field|Peer|
+# Net/PlayerMovesGame.cs: GameField<ActionEnterExitInteract, bool>
+Game|ActionEnterExitInteract|field|bKnockoutPlayerIfGoingFast|
+# Net/PlayerMovesGame.Probe: ModInterop.Method lookups
+Game|PlayerCharacter|method|SetPlayerPositionAndRotation|UnityEngine.Vector3,UnityEngine.Quaternion,System.Boolean
+Game|BaseGamemode|method|RespawnPlayerCharacter|PlayerController,System.Int32,System.Action`1<PlayerCharacter>
+Game|BaseGamemode|method|RespawnPlayerCharacter|PlayerController,PlayerCharacterSpawnPoint,System.Boolean,System.Action`1<PlayerCharacter>
+Game|PlayerControllerInteractor|method|ForceRequestExit|

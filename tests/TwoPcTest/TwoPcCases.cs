@@ -461,7 +461,7 @@ namespace TwoPcTest
                     _expectKick = arg == "kick";
                     break;
                 case string n when n.StartsWith("pl-", StringComparison.Ordinal):
-                    yield return ClientPlayers(name, parts, detail);
+                    yield return PlClient(name, parts, detail);
                     break;
                 case string n when n.StartsWith("cmd-", StringComparison.Ordinal):
                     yield return ClientCommands(name, parts, detail);

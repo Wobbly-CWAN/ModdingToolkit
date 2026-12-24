@@ -254,7 +254,7 @@ namespace TwoPcTest
             }
         }
 
-        private IEnumerator ClientPlayers(string name, string[] parts, Action<string> detail)
+        private IEnumerator PlClient(string name, string[] parts, Action<string> detail)
         {
             yield return Until(() => Me != null && Me.Position.HasValue, 30f);
             var me = Me;

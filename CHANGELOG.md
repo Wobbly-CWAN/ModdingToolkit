@@ -18,7 +18,19 @@ Additions only. No released member changed or was removed.
     they write.
   - A lasting push up on a helicopter raises where it hovers.
 - The Pipelines page lists planes and helicopters; `pipeline planes`, `pipeline hooks on|off`.
-- **ModdingToolkit.Testing:** `KitProbe` reads and drives the vehicle pipeline.
+- **Added: `ModPlayer.PlatformId`, `Platform` and `ReportedPlatform`,** with `ModPlatform` and `ModPlatformId`,
+  `Net.PlatformIdOf(connection)` for checks before a player has a character, and `ModPlatformId.From` and `TryParseKey` for
+  stored or typed IDs. The ID is what the network carries (a Steam ID in Steam lobbies, an Epic product user ID on the
+  Crossplay exe and Game Pass, an IP address over direct IP): the host knows every PC's, each PC its own. Steam and Epic IDs
+  are vouched for by their logins; an IP address isn't, so a ban by IP is a speed bump. IDs and their kinds never change in
+  a later version, so stored IDs keep matching. `ReportedPlatform` is what the player's game says (for display: a modded
+  game can say anything). `ModPlatformId.ToString()` never shows the ID.
+- **Added: `ModPlayer.Teleport` and `Respawn`** (the game's respawn point, or a position and facing), with `ModMoveResult`
+  and `ModMoveStatus`, and `ModPlayer.Yaw`. On the host for any player, whatever their PC runs; a seated player leaves the
+  seat first without being knocked out; the destination loads first; a PC with this toolkit version loads the new area at
+  once instead of bit by bit. The result says why when it can't (dead, in a cutscene, a locked seat, a job that holds the
+  respawn, didn't arrive).
+- **ModdingToolkit.Testing:** `KitProbe` reads and drives the vehicle pipeline, player moves and IDs.
 
 ## 0.5.0 (2026-12-24)
 
