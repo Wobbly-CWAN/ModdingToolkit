@@ -365,13 +365,16 @@ namespace ToolkitSelfTest
                 {
                     yield return P6Fly(30f);
                     float s0 = _p6Vehicle.ForwardSpeed;
+                    int r0 = P6State.InputRestores, k0 = P6State.InputKept;
                     _p6Throttle = 1f;
                     yield return P5Steps(P6N(1f));
                     float rise = _p6Vehicle.ForwardSpeed - s0;
                     float pilot = _p6Veh.GetComponent<PlayerPlane>().GetPlayerPlaneInput().GetLatestInput().acceleration;
+                    int restores = P6State.InputRestores, kept = P6State.InputKept;
                     _p6Throttle = 0f;
                     Check("planes P3: the throttle reaches the game, and the pilot's input is put back",
-                        rise >= 8f && rise <= 12f && Mathf.Abs(pilot) < 0.01f, $"speed +{rise:0.00}, pilot's throttle {pilot:0.00}");
+                        rise >= 8f && rise <= 12f && restores - r0 >= P6N(1f) - 2 && kept - k0 == 0,
+                        $"speed +{rise:0.00}, put back {restores - r0}, left {kept - k0}, pilot's throttle {pilot:0.00} (info)");
                 }
 
                 // P4

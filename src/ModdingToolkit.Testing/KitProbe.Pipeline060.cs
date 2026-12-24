@@ -17,6 +17,8 @@ namespace ModdingToolkit.Testing
         public Vector3 LastingQueued, OneStepQueued;
         /// <summary>The step of the last pass.</summary>
         public int PassStep;
+        /// <summary>Input put-backs after a pass: restored, or left alone because another writer changed it.</summary>
+        public int InputRestores, InputKept;
         /// <summary>Why the last pass's owner step ran or didn't (the StepWhy name).</summary>
         public string Why;
         /// <summary>The game's forward speed before and after its code in the last pass.</summary>
@@ -59,6 +61,7 @@ namespace ModdingToolkit.Testing
                 Residual = e.Residual, ForwardResidual = e.ForwardResidual,
                 LastingQueued = e.LastingQueued, OneStepQueued = e.OneStepQueued,
                 PassStep = e.LastPassStep, Why = e.Why.ToString(),
+                InputRestores = e.InputRestores, InputKept = e.InputKept,
                 SpeedIn = e.SpeedIn, SpeedOut = e.SpeedOut,
                 WrittenVelocity = e.WrittenVelocity, VelocityAfterPass = e.VelocityAfterPass,
                 Written = written, PutBack = e.Keeper.WrittenMask == 0, PendingPutBack = e.PendingPutBack,

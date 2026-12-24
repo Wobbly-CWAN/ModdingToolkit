@@ -15,6 +15,7 @@ namespace ModdingToolkit
         internal Rigidbody Body;
         internal ValueKeeper Keeper;
         internal int QueuedStep, LastKind;   // LastKind: 0 game, 1 mod, 2 unknown
+        internal int InputRestores, InputKept;   // input put-backs: restored, or left because someone else changed it
         internal bool InPass, Driven, Locked, Host, ValuesRan, PendingPutBack, InputWritten, SeenDeep;
         internal bool InputChanged;                                             // the last pass changed the input (page)
         internal readonly uint[] ModifiedBy = new uint[ValueKeeper.Count];       // ValuesBefore ranks per value (page)
@@ -516,7 +517,9 @@ namespace ModdingToolkit
                 {
                     latestInput[e.InputComp] = e.InputOriginal;
                     Writes++;
+                    e.InputRestores++;
                 }
+                else e.InputKept++;
                 e.InputWritten = false;
             }
             e.PendingPutBack = false;
