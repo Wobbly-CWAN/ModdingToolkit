@@ -31,6 +31,7 @@ Additions only. No released member changed or was removed.
   once instead of bit by bit. The result says why when it can't (dead, in a cutscene, a locked seat, a job that holds the
   respawn, didn't arrive).
 - **ModdingToolkit.Testing:** `KitProbe` reads and drives the vehicle pipeline, player moves and IDs.
+- Game Pass: plane input in the pipeline was read wrong (a garbage value in `s.Input`, and the pilot's input wasn't put back after HostControls).
 
 ## 0.5.0 (2026-12-24)
 

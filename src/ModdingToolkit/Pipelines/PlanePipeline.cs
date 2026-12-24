@@ -40,8 +40,10 @@ namespace ModdingToolkit
         internal static readonly string[] ValueNames = { "top speed", "reverse top speed", "lift speed", "lift force", "acceleration", "turn rate" };
 
         private static GameField<PlayerPlaneMovement, float> speed, top, reverse, lift, liftForce, acceleration, turnRate;
+        // Written through the field, read through GetLatestInput: on Game Pass the interop getter of a struct field typed T boxes twice and returns garbage (IL2CPP.cs PointerToValueGeneric).
         private static GameField<InputBufferMonoBehaviour<PlaneInput>, PlaneInput> latestInput;
         internal static bool InputReachable => latestInput != null;
+        internal static PlaneInput FieldInput(PlayerPlaneInput c) => latestInput != null ? latestInput[c] : default;
 
         internal static readonly Dictionary<object, PlaneEntry> ByKey = new Dictionary<object, PlaneEntry>(ReferenceComparer.Instance);
         internal static readonly Dictionary<int, PlaneEntry> ByBody = new Dictionary<int, PlaneEntry>();
@@ -197,7 +199,7 @@ namespace ModdingToolkit
             e.Ctx.dt = dt;
             e.Ctx.velocity = e.Measured;
             e.Ctx.angularVelocity = body.angularVelocity;
-            var input = latestInput != null ? latestInput[e.InputComp] : e.InputComp.GetLatestInput();
+            var input = e.InputComp.GetLatestInput();
             e.Ctx.Input = new ModVehicleInput { Throttle = input.acceleration, Pitch = input.xRotationAngle, Yaw = input.yRotationAngle };
             e.Ctx.speed = e.SpeedIn = speed[movement];
             for (int i = 0; i < ValueKeeper.Count; i++) { e.Acc[i].Clear(); e.ModifiedBy[i] = 0; }
@@ -511,7 +513,7 @@ namespace ModdingToolkit
                         PipelineEngine.LogOnce("pipeline-adopt:" + i, $"planes: {ValueNames[i]} changed inside the pass by another writer; keeping its value");
             if (e.InputWritten)
             {
-                var now = latestInput[e.InputComp];
+                var now = e.InputComp.GetLatestInput();
                 var mine = e.InputModified;
                 if (now.acceleration == mine.acceleration && now.xRotationAngle == mine.xRotationAngle && now.yRotationAngle == mine.yRotationAngle)
                 {
@@ -649,7 +651,7 @@ namespace ModdingToolkit
         internal static bool SetInput(PlayerPlaneInput component, float throttle, float pitch, float yaw)
         {
             if (latestInput == null || !component) return false;
-            var input = latestInput[component];
+            var input = component.GetLatestInput();
             input.acceleration = throttle;
             input.xRotationAngle = pitch;
             input.yRotationAngle = yaw;
