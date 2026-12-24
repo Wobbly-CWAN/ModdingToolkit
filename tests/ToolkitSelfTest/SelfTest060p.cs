@@ -732,28 +732,36 @@ namespace ToolkitSelfTest
                 {
                     P6DisposeAll();
                     P5Exec("pipeline hooks off");
-                    int at = P6N(0.5f), steps = at + P6N(1.5f) + 1;
-                    var control = new List<(float Speed, Vector3 Velocity, Vector3 Position)>();
-                    var pushed = new List<(float Speed, Vector3 Velocity, Vector3 Position)>();
-                    bool active = false;
-                    yield return P6Flight(30f, steps, null, control);
-                    yield return P6Flight(30f, steps, i =>
+                    if (!KitProbe.SetPlaneInput(_p6Body, 0f, 0f, _p6Yaw, out var noInput))
+                        Skip("planes P9c: a push with no registrations keeps the passes on until it is gone", noInput);
+                    else
                     {
-                        if (i != at) return;
-                        ModVehiclePipeline.Push(this, _p6Body, _p6Move.transform.forward * 10f, ForceMode.VelocityChange, true);
-                        active = P6State.InActive;
-                    }, pushed);
-                    var diff = pushed.Select((p, i) => p.Speed - control[i].Speed).ToArray();
-                    float right = diff.Skip(at).Take(3).Max(), later = diff[at + P6N(1.5f)];
-                    yield return P5Steps(P6N(2.5f));
-                    var state = P6State;
-                    KitProbe.PipelineTiming(true);
-                    yield return P5Steps(10);
-                    long idle = KitProbe.PlanePassIdleCount();
-                    KitProbe.PipelineTiming(false);
-                    Check("planes P9c: a push with no registrations keeps the passes on until it is gone",
-                        active && Mathf.Abs(right - 10f) <= 0.5f && later < 1f && !state.InActive && idle > 0,
-                        $"active {active}, +{right:0.00}, later +{later:0.00}, then active {state.InActive}, idle passes {idle}");
+                        int at = P6N(0.5f), steps = at + P6N(1.5f) + 1;
+                        var control = new List<(float Speed, Vector3 Velocity, Vector3 Position)>();
+                        var pushed = new List<(float Speed, Vector3 Velocity, Vector3 Position)>();
+                        bool active = false;
+                        // the pilot's input, written the same every step in both flights
+                        _p5Fixed = () => KitProbe.SetPlaneInput(_p6Body, 0f, 0f, _p6Yaw, out _);
+                        yield return P6Flight(30f, steps, null, control);
+                        yield return P6Flight(30f, steps, i =>
+                        {
+                            if (i != at) return;
+                            ModVehiclePipeline.Push(this, _p6Body, _p6Move.transform.forward * 10f, ForceMode.VelocityChange, true);
+                            active = P6State.InActive;
+                        }, pushed);
+                        _p5Fixed = null;
+                        var diff = pushed.Select((p, i) => p.Speed - control[i].Speed).ToArray();
+                        float right = diff.Skip(at).Take(3).Max(), later = diff[at + P6N(1.5f)];
+                        yield return P5Steps(P6N(2.5f));
+                        var state = P6State;
+                        KitProbe.PipelineTiming(true);
+                        yield return P5Steps(10);
+                        long idle = KitProbe.PlanePassIdleCount();
+                        KitProbe.PipelineTiming(false);
+                        Check("planes P9c: a push with no registrations keeps the passes on until it is gone",
+                            active && Mathf.Abs(right - 10f) <= 0.5f && later < 1f && !state.InActive && idle > 0,
+                            $"active {active}, +{right:0.00}, later +{later:0.00}, then active {state.InActive}, idle passes {idle}");
+                    }
                 }
 
                 // P14
