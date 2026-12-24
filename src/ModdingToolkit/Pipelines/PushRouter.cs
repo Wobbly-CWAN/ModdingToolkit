@@ -88,8 +88,14 @@ namespace ModdingToolkit
         private static bool Finite(Vector3 v) =>
             !float.IsNaN(v.x + v.y + v.z) && !float.IsInfinity(v.x) && !float.IsInfinity(v.y) && !float.IsInfinity(v.z);
 
-        private static void Drop(PluginBase mod, string reason, string what) =>
+        private static readonly HashSet<(PluginBase, string)> Dropped = new HashSet<(PluginBase, string)>();
+
+        // A mod may push every step: the line is built once.
+        private static void Drop(PluginBase mod, string reason, string what)
+        {
+            if (!Dropped.Add((mod, reason))) return;
             PipelineEngine.LogOnce("pipeline-push:" + reason + ":" + mod.Info.Metadata.GUID, $"{Callbacks.Name(mod)} pushed {what}: ignored");
+        }
 
         /// <summary>A velocity change now, outside any pass.</summary>
         internal static void Apply(Rigidbody body, Vector3 dv)

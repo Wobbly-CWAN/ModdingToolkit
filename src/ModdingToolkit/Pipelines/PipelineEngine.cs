@@ -21,7 +21,7 @@ namespace ModdingToolkit
         internal ModOrder Order;
         internal ModVehicleHandler Handler;
         internal Func<ModVehicle, bool> Wants;
-        internal bool Disposed;
+        internal bool Disposed, NoVelocityLogged;
         internal long Ticks;
         internal int Calls;
         internal string LastError;
@@ -350,19 +350,19 @@ namespace ModdingToolkit
         /// <summary>Two hooks that can't both have their way on one value: one log line, and a mark on the page.</summary>
         internal static void Mark(int value, int first, int second, bool sets)
         {
+            // Comes on every pass while the two persist: nothing is searched or built the second time.
+            if (!Marked.Add((long)first << 32 | (long)second << 4 | (long)(value << 1) | (sets ? 1L : 0L))) return;
             var a = Regs.FirstOrDefault(r => r.Id == first);
             var b = Regs.FirstOrDefault(r => r.Id == second);
             if (a == null || b == null) return;
             var name = ((ModVehicleValue)value).ToString();
-            var key = (sets ? "sets:" : "limits:") + value + ":" + first + ":" + second;
             var text = $"two {(sets ? "Sets" : "limits that cross")} on {name}: {Callbacks.Name(a.Mod)} '{a.Hook.Name}' and {Callbacks.Name(b.Mod)} '{b.Hook.Name}'";
             text += $" ({Callbacks.Name(b.Mod)} wins)";
-            if (!Marked.Add(key)) return;
             Marks.Add(text);
             Warn($"planes: two {(sets ? "Sets" : "limits that cross")} on {name}, {Callbacks.Name(a.Mod)} '{a.Hook.Name}' and {Callbacks.Name(b.Mod)} '{b.Hook.Name}': {Callbacks.Name(b.Mod)} wins (it runs later)");
         }
 
-        private static readonly HashSet<string> Marked = new HashSet<string>();
+        private static readonly HashSet<long> Marked = new HashSet<long>();
 
         // ---- mods outside the pipeline ----
 

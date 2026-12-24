@@ -45,6 +45,7 @@ namespace ModdingToolkit
         internal static readonly Dictionary<object, PlaneEntry> ByKey = new Dictionary<object, PlaneEntry>(ReferenceComparer.Instance);
         internal static readonly Dictionary<int, PlaneEntry> ByBody = new Dictionary<int, PlaneEntry>();
         private static readonly List<object> Gone = new List<object>();
+        private static readonly HashSet<object> Refused = new HashSet<object>(ReferenceComparer.Instance);   // Create failed: not tried again
 
         /// <summary>Whether the passes have anything to do.</summary>
         internal static bool Live;
@@ -97,6 +98,7 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static PlaneEntry Create(object movement)
         {
+            if (Refused.Contains(movement)) return null;
             var m = ModInterop.As<PlayerPlaneMovement>(movement);
             var plane = m != null ? m.GetComponent<PlayerPlane>() : null;
             var input = plane != null ? plane.GetPlayerPlaneInput() : null;
@@ -104,6 +106,7 @@ namespace ModdingToolkit
             var vehicle = body != null ? VehicleIndex.Of(body) : null;
             if (plane == null || input == null || vehicle == null)
             {
+                Refused.Add(movement);
                 PipelineEngine.LogOnce("pipeline-create-plane", "a plane without its parts isn't handled: " + (m != null ? m.name : "?"));
                 return null;
             }
@@ -383,8 +386,11 @@ namespace ModdingToolkit
                     if (!returned) CutOff(e, StepWhy.Failed);
                     else
                     {
-                        if (!e.Ctx.velocitySet)
+                        if (!e.Ctx.velocitySet && !owner.NoVelocityLogged)
+                        {
+                            owner.NoVelocityLogged = true;
                             PipelineEngine.LogOnce("pipeline-novelocity:" + owner.Id, $"{Callbacks.Name(owner.Mod)} '{owner.Hook.Name}' didn't set a velocity; the measured one stays");
+                        }
                         var velocity = e.Ctx.velocitySet ? e.Ctx.newVelocity : e.Measured;
                         body.velocity = velocity;
                         Writes++;
@@ -663,6 +669,7 @@ namespace ModdingToolkit
         {
             ByKey.Clear();
             ByBody.Clear();
+            Refused.Clear();
             foreach (var e in PushRouter.ActivePlanes) e.InActive = false;
             PushRouter.ActivePlanes.Clear();
             RecomputeLive();

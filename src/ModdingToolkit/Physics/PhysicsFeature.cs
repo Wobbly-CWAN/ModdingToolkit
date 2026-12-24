@@ -108,13 +108,18 @@ namespace ModdingToolkit
             return player != null && player.IsValid && IsClaimed(Hip(player), out _, out _);
         }, false);
 
-        internal static ModMotion Since(Rigidbody body) => Safe("Since", () =>
+        // Called per step from Read handlers: no closure.
+        internal static ModMotion Since(Rigidbody body)
         {
-            if (!NetFeature.OnMain) { LogOnce("physics-thread-since", "ModPhysics.Since off the main thread answers nothing"); return default; }
-            if (body == null) return default;
-            var w = PushMeter.Since(body);
-            return new ModMotion { Outside = w.Outside, Teleported = w.Teleported, Dt = w.Dt, At = w.At };
-        }, default(ModMotion));
+            try
+            {
+                if (!NetFeature.OnMain) { LogOnce("physics-thread-since", "ModPhysics.Since off the main thread answers nothing"); return default; }
+                if (body == null) return default;
+                var w = PushMeter.Since(body);
+                return new ModMotion { Outside = w.Outside, Teleported = w.Teleported, Dt = w.Dt, At = w.At };
+            }
+            catch (Exception e) { LogOnce("physics-api:Since", "Since failed: " + e); return default; }
+        }
 
         internal static void Dispose(ModClaim claim)
         {
