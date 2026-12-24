@@ -28,6 +28,18 @@ public class KitGridMathTests
         Assert.Equal(cell, KitGridMath.Enter(column, count, 3, fromBelow));
 
     [Theory]
+    [InlineData(356, 3, 106, 3)]
+    [InlineData(486, 3, 150, 3)]
+    [InlineData(420, 3, 128, 3)]
+    [InlineData(215, 3, 150, 1)]   // too short for three of 96: one line, at the cap
+    [InlineData(900, 3, 139, 6)]
+    public void FittedCellsFillTheViewWithWholeLines(float view, int least, float cell, int lines)
+    {
+        Assert.Equal(cell, KitGridMath.Fit(view, least, 150f, 10f, 8f, out int got));
+        Assert.Equal(lines, got);
+    }
+
+    [Theory]
     [InlineData(12, 5, 0, 0, 0)]
     [InlineData(12, 5, 4, 0, 0)]
     [InlineData(12, 5, 5, 0, 1)]
