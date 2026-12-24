@@ -64,4 +64,15 @@ public class ShownBoxTests
         Assert.True(ShownBox.PointedAt(new[] { 12 }, mask));
         Assert.True(ShownBox.PointedAt(new[] { 18, 15 }, mask));
     }
+
+    [Theory]
+    [InlineData(-6.86f, -1.83f, -1.83f)]   // the windmill: colliders far below its tower
+    [InlineData(-0.5f, 0f, -0.5f)]         // no more than 0.5 m: as before
+    [InlineData(-0.51f, 0f, 0f)]
+    [InlineData(0f, -3f, 0f)]              // a blade that's low for the moment: the bottom is never lowered
+    public void RestsOnWhatIsShownWhenCollidersReachFarBelow(float solid, float shown, float rests) =>
+        Assert.Equal(rests, ShownBox.RestingBottom(solid, shown));
+
+    [Fact]
+    public void NothingShownRestsOnTheColliders() => Assert.Equal(-6f, ShownBox.RestingBottom(-6f, null));
 }

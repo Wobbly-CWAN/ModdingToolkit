@@ -10,6 +10,15 @@ namespace ModdingToolkit
     /// </summary>
     internal static class ShownBox
     {
+        private const float Under = 0.5f;
+
+        /// <summary>
+        /// The bottom a standing thing rests on: that of what's shown when its solid colliders reach more than 0.5 m below it
+        /// (a windmill's tower would hang in the air), else that of the colliders. It only ever raises it, so a blade that's low
+        /// for the moment changes nothing. <paramref name="shown"/> is null when nothing is shown.
+        /// </summary>
+        internal static float RestingBottom(float solid, float? shown) => shown is float seen && seen - solid > Under ? seen : solid;
+
         /// <summary>Whether a solid collider on one of these layers is on a layer the ray hits; without one the box is needed.</summary>
         internal static bool PointedAt(IEnumerable<int> solidLayers, int mask)
         {

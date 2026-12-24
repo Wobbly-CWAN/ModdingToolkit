@@ -229,11 +229,35 @@ namespace ModdingToolkit
             h.HeldFrom = t.position;
             h.HeldFromRotation = t.rotation;
             var solid = Solid(h.Stand.Copy);
-            h.LocalBox = Measure(t, null, solid);
+            h.LocalBox = Rested(t, Measure(t, null, solid));
             h.HeldColliders = solid;
             h.Held = true;
             HeldStands.Add(h);
             SetColliders(h, false);
+        }
+
+        // The box with its bottom raised to what it rests on (ShownBox.RestingBottom). Only what's carried reads it: a thing
+        // that's already placed keeps its place.
+        private static Bounds Rested(Transform t, Bounds box)
+        {
+            var position = t.position;
+            var rotation = t.rotation;
+            Place(t, null, position, Quaternion.identity);
+            float? shown = null;
+            foreach (var r in t.GetComponentsInChildren<Renderer>())
+            {
+                if (r == null || !r.enabled || r.bounds.size == Vector3.zero
+                    || ModInterop.As<MeshRenderer>(r) == null && ModInterop.As<SkinnedMeshRenderer>(r) == null) continue;
+                float low = r.bounds.min.y - position.y;
+                if (shown == null || low < shown) shown = low;
+            }
+            Place(t, null, position, rotation);
+            var min = box.min;
+            var max = box.max;
+            min.y = ShownBox.RestingBottom(min.y, shown);
+            max.y = Mathf.Max(max.y, min.y);
+            box.SetMinMax(min, max);
+            return box;
         }
 
         private static bool HoldStand(ModWorldObject o)

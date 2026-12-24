@@ -365,7 +365,8 @@ namespace ModdingToolkit
 
         /// <summary>
         /// The box of its solid colliders with the rotation taken out, relative to its position. Measured by
-        /// <see cref="Hold"/> (a held object's colliders are off); empty before the first one.
+        /// <see cref="Hold"/> (a held object's colliders are off); empty before the first one. For a standing thing whose
+        /// colliders reach more than 0.5 m below what it shows, the box's bottom is that of what it shows.
         /// </summary>
         public Bounds LocalBox => H.LocalBox;
 
