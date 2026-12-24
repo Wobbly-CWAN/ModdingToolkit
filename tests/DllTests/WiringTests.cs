@@ -35,4 +35,9 @@ public class WiringTests
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
     public void TheSearchUpOverABuildingIsNotInSmallStepsAllTheWay(string edition) =>
         Assert.Contains("RiseSearch::Lowest", Toolkit.Uses(edition, "WorldObjectsFeature", "Above"));
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void AnOutlineIsMadeAgainWhenItsRenderersAreGone(string edition) =>
+        Assert.Contains("InteractOutline::AllThere", Toolkit.Uses(edition, "InteractOutline", "Highlight"));
 }

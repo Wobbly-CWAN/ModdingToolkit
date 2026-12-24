@@ -72,7 +72,8 @@ namespace ModdingToolkit
                 count++;
             }
             if (count == 0) { World.Remove(key); return; }
-            if (same && count == old.Objects.Count) return;
+            // The same objects, but a standing thing's copy and the game's object swap under one ModWorldObject: look again.
+            if (same && count == old.Objects.Count && AllThere(old.Look.Renderers)) return;
 
             var made = new Highlighted { Color = color };
             var renderers = new List<Renderer>();
@@ -94,6 +95,13 @@ namespace ModdingToolkit
                 Band = color, Rim = ModInteract.DefaultHighlightRimColor,
             };
             World[key] = made;
+        }
+
+        private static bool AllThere(Renderer[] renderers)
+        {
+            foreach (var r in renderers)
+                if (!r) return false;
+            return true;
         }
 
         /// <summary>The highlighted world object of this controller's player, else the target whose prompt they're shown.</summary>
