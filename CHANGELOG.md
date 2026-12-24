@@ -4,7 +4,7 @@
 
 Additions only.
 
-- **Per-world settings** in a new world the game hasn't saved yet survive a change of scene (island and Space) instead of being replaced by the defaults.
+- **Per-world settings** in a new world the game hasn't saved yet survive a change of scene (island and Space) instead of being replaced by the defaults. An abandoned world's settings file is renamed to `<name>.old-<time>` instead of being written over.
 
 - **`ModWorldStore`:** a safe text file per world, in the save slot's `Mods/` folder. Writes go through a temp file that's read back and checked, failed writes are retried, the last backups are kept, and a damaged or missing file is recovered from the newest good one. The mod judges its own text (`ModWorldStoreVerdict`); `State` says what happened. The file name starts with the mod's GUID, and `Save` works in a `ModWorld.Unloading` handler. A file left in the slot by an earlier world is set aside; in a new world the game hasn't saved yet, the first write asks the game to save it, and until then the world's own file is still read when it loads again.
 - **`ModWorldStore.SaveLines`:** saves a big text given as pieces (one string per record, say) without a hitch: the file is written and read back on another thread. The mod's check isn't called on it. `Save` is unchanged. `WriteFailing` also covers a write that has taken over 10 s, and quitting waits at most about 5 s for running writes and 5 s for the last ones.

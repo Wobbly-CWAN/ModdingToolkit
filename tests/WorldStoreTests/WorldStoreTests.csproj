@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <Compile Include="../../src/ModdingToolkit/World/ModWorldStore.cs" Link="Engine/ModWorldStore.cs" />
+    <Compile Include="../../src/ModdingToolkit/World/LeftoverSettings.cs" Link="Engine/LeftoverSettings.cs" />
   </ItemGroup>
 
   <ItemGroup>
