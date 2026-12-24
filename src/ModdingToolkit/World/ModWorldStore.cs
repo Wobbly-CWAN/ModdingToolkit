@@ -70,6 +70,9 @@ namespace ModdingToolkit
         // Length and time of each file that was Good at load: while they're unchanged it needs no check before its backup.
         private static readonly Dictionary<string, Tuple<long, DateTime>> GoodAtLoad = new Dictionary<string, Tuple<long, DateTime>>();
         private static bool ready;
+        // A new world's first save: one request at a time, and the world it was last logged for.
+        private static bool saveAsked;
+        private static object newWorld;
         // How long Flush and an unload wait for a write on the other thread.
         internal static int WorkerWaitMs = 10000;
         // The quit has one such limit for waiting on writes already running, all together, and one for its own writes:
@@ -125,6 +128,8 @@ namespace ModdingToolkit
         private Places at;              // set from the start of a load until the unload
         private Places lastAt;
         private bool loaded;
+        // The game's data of the world this store last loaded in (GameWorld.ActiveWorld); kept through unloads.
+        private object world;
         private int readFailures;
         private float nextRead;
         private string text, keptAs;
@@ -450,9 +455,17 @@ namespace ModdingToolkit
             recoveredFrom = from;
             keptAs = kept;
             loaded = true;
+            if (state != ModWorldStoreState.Blocked) world = ActiveWorld();
             if (state != ModWorldStoreState.Ok)
                 ModdingToolkitPlugin.LogSource?.LogWarning($"{Log}{at.File}: {state}{(from != null ? " from the backup of " + from.Value.ToString(StampFormat, CultureInfo.InvariantCulture) : kept != null ? ", kept as " + kept : "")}");
             RaiseChanged();
+        }
+
+        private static object ActiveWorld()
+        {
+            // Unknown counts as another world, which only ever sets files aside.
+            try { return GameWorld.ActiveWorld(); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError(Log + "the active world can't be found: " + e); return null; }
         }
 
         private void TryLoad()
@@ -480,11 +493,15 @@ namespace ModdingToolkit
             bool hasFile = File.Exists(at.File);
             var backups = Backups(at);
 
+            // A new world has no SlotInfo.sav until the game first saves it: files found again in the world they were last
+            // loaded in are its own, not an abandoned one's.
+            bool known = GameCasts.SameObject(world, ActiveWorld());
+
             // The marker stays until the move is complete, so a half-finished one is never taken for this world's files.
             var marker = at.File + ".abandoned";
             // Everything was moved but the marker couldn't be deleted: left there, it would condemn this world's next file.
             if (!hasFile && backups.Count == 0 && File.Exists(marker)) File.Delete(marker);
-            if ((hasFile || backups.Count > 0) && (File.Exists(marker) || !File.Exists(at.SlotDir + "SlotInfo.sav")))
+            if ((hasFile || backups.Count > 0) && (File.Exists(marker) || !known && !File.Exists(at.SlotDir + "SlotInfo.sav")))
             {
                 ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}slot {at.Slot} has no SlotInfo.sav, so {fileName} is from an abandoned world; setting it aside");
                 var stamp = Stamp();
@@ -671,7 +688,26 @@ namespace ModdingToolkit
                 ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}saved {file} after {failures} failed attempt(s)");
                 Notify(file);
             }
+            AskFirstSave(written);
             return failures > 0;
+        }
+
+        /// <summary>
+        /// The game hasn't saved this world yet, so after a crash its slot would count as empty and the file as abandoned:
+        /// the game is asked to save it. A request that fails is made again after the next write.
+        /// </summary>
+        private static void AskFirstSave(Pending written)
+        {
+            var store = written.Owner;
+            if (saveAsked || quitClock != null || store.at != written.At || File.Exists(written.At.SlotDir + "SlotInfo.sav")) return;
+            saveAsked = true;
+            var current = ActiveWorld();
+            if (!GameCasts.SameObject(newWorld, current))
+            {
+                newWorld = current;
+                ModdingToolkitPlugin.LogSource?.LogInfo(Log + "a new world with changes: asking the game to save it");
+            }
+            SavesFeature.SaveNow(store.owner, _ => saveAsked = false);
         }
 
         // ------------------------------------------------------------------ writing lines

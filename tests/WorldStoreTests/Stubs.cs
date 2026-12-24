@@ -69,6 +69,17 @@ namespace ModdingToolkit
         public void StartCoroutine(IEnumerator e) => Pump = e;
     }
 
+    internal static class GameCasts
+    {
+        internal static bool SameObject(object a, object b) => a != null && ReferenceEquals(a, b);
+    }
+
+    internal static class SavesFeature
+    {
+        public static readonly List<Action<bool>> Asked = new List<Action<bool>>();
+        internal static void SaveNow(PluginBase mod, Action<bool> done) { Main.Use("save"); Asked.Add(done); }
+    }
+
     internal static class Callbacks
     {
         internal static string Name(PluginBase owner) => owner.Info.Metadata.GUID;
@@ -92,6 +103,8 @@ namespace ModdingToolkit
     public static class GameWorld
     {
         public static string Root;
+        public static object World = new object();
+        public static object ActiveWorld() { Main.Use("game"); return World; }
         public static int ActiveSlot() { Main.Use("game"); return 1; }
         public static string SaveRoot() { Main.Use("game"); return Root; }
     }
