@@ -29,6 +29,9 @@ namespace ToolkitSelfTest
         [MethodImpl(MethodImplOptions.NoInlining)] internal static bool Reflections(SaveGraphicsData d) => d.bReflections;
         [MethodImpl(MethodImplOptions.NoInlining)] internal static Vector3 ShakeOffset(GameplayCamera c) => c.shakeOffset;
 
+        // ---- vehicles ----
+        [MethodImpl(MethodImplOptions.NoInlining)] internal static bool KnockoutAtSpeed(ActionEnterExitInteract a) => a.bKnockoutPlayerIfGoingFast;
+
         // ---- the interactor ----
         /// <summary>The action the interactor holds (a game interface), as the object itself.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)] internal static object Nearby(PlayerControllerInteractor it) => StGame.Real(it.nearbyAction);

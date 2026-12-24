@@ -1,0 +1,364 @@
+// 0.6.0, section "players": platform IDs and the host moving the client's players. This PC hosts over direct IP. Log lines
+// state facts about an ID's shape only, never the ID.
+using System;
+using System.Collections;
+using System.Globalization;
+using System.Linq;
+using System.Net;
+using System.Reflection;
+using HawkNetworking;
+using ModdingToolkit;
+using ModdingToolkit.Testing;
+using UnityEngine;
+using UnityEngine.AddressableAssets;
+
+namespace TwoPcTest
+{
+    public partial class TwoPc
+    {
+        private static readonly string[] PlCars = { "eccad1f5-dcf1-445f-8432-2a177628e547", "dfc882ff-731d-45e9-9095-bfcb8b343ea3" };
+
+        // The client's watch: whether its player came near the armed spot.
+        private bool _plCame, _plWatching;
+
+        private sealed class PlMove
+        {
+            internal ModMoveResult Result;
+            internal Action<ModMoveResult> Done => r => Result = r;
+            internal string Show => Result == null ? "no answer" : Result.ToString();
+            internal bool Ok => Result != null && Result.Status == ModMoveStatus.Done;
+        }
+
+        private PlMove PlTeleport(ModPlayer p, Vector3 at, Quaternion? rotation = null)
+        {
+            var m = new PlMove();
+            p.Teleport(this, at, rotation, m.Done);
+            return m;
+        }
+
+        private static IEnumerator PlAnswer(PlMove m) => Until(() => m.Result != null, 30f);
+
+        private static string PlText(params float[] v) => string.Join("|", v.Select(f => f.ToString("R", CultureInfo.InvariantCulture)).ToArray());
+        private static float PlFloat(string s) => float.Parse(s, CultureInfo.InvariantCulture);
+        private static Vector3 PlVector(string[] parts) => new Vector3(PlFloat(parts[0]), PlFloat(parts[1]), PlFloat(parts[2]));
+
+        private static bool PlNear(Vector3? p, Vector3 at, float metres)
+        {
+            if (!p.HasValue) return false;
+            var d = p.Value - at;
+            return new Vector2(d.x, d.z).magnitude <= metres && Mathf.Abs(d.y) <= 5f;
+        }
+
+        // The ground under a column, seen from 200 m up; players don't count.
+        private static Vector3? PlGround(Vector3 column)
+        {
+            float best = float.MaxValue;
+            Vector3? point = null;
+            foreach (var h in Physics.RaycastAll(column + Vector3.up * 200f, Vector3.down, 400f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (h.distance >= best || !h.collider || h.collider.GetComponentInParent<PlayerCharacter>()) continue;
+                best = h.distance;
+                point = h.point + Vector3.up * 0.3f;
+            }
+            return point;
+        }
+
+        // The address as this test reads it from the player's connection, IPv4-mapped as IPv4, no scope.
+        private static string PlAddress(object connection)
+        {
+            var peer = connection?.GetType().GetField("Peer", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(connection);
+            var end = peer?.GetType().GetProperty("EndPoint")?.GetValue(peer, null) as IPEndPoint;
+            if (end == null) return null;
+            var a = end.Address;
+            if (a.IsIPv4MappedToIPv6) a = a.MapToIPv4();
+            var s = a.ToString();
+            int scope = s.IndexOf('%');
+            return scope < 0 ? s : s.Substring(0, scope);
+        }
+
+        private static bool PlSteamSignedIn() =>
+            HarmonyLib.AccessTools.TypeByName("Steamworks.SteamClient")?.GetProperty("IsValid")?.GetValue(null, null) is bool b && b;
+
+        // ================================================================== host
+
+        private IEnumerator HostPlayers()
+        {
+            var client = RemoteFirst;
+            var me = Me;
+            if (client == null || me == null) { Check("players: both players are there", false); yield break; }
+            yield return Step("pl-wake");
+            var mine = LocalPc(0).GetPlayerCharacter();
+            if (mine) mine.GetRagdollController().Wakeup(true);
+            yield return Wait(2f);
+
+            // ---- P1 to P4: identity ----
+            var connection = KitProbe.ConnectionOf(client);
+            string address = PlAddress(connection);
+            var id = client.PlatformId;
+            var parsed = IPAddress.TryParse(id ?? "", out _);
+            Check("players P1: the client's player is DirectIp, an IP address that matches the connection",
+                client.Platform == ModPlatform.DirectIp && parsed && address != null && id == address, $"{client.Platform}, an address {parsed}, matches {id != null && id == address}");
+            var byConnection = Net.PlatformIdOf(connection);
+            Check("players P1: PlatformIdOf of the connection is the same", address != null && byConnection.Id == id && byConnection.Key == "DirectIp:" + address,
+                byConnection + ", matches " + (byConnection.Id == id));
+            if (!PlSteamSignedIn()) Skip("players P2: the host's own ID", "Steam not signed in");
+            else Check("players P2: the host's own player is Steam", me.Platform == ModPlatform.Steam && me.PlatformId != null && me.PlatformId.Length == 17,
+                me.Platform + ", 17 digits " + (me.PlatformId?.Length == 17));
+            yield return Step("pl-ids");
+            yield return Until(() => client.ReportedPlatform == "Steam", 5f);
+            Check("players P4: the host sees Steam for the client's player", client.ReportedPlatform == "Steam", "'" + client.ReportedPlatform + "'");
+            yield return Step("pl-reported");
+
+            // ---- P5: near ----
+            var home = me.Position;
+            if (!home.HasValue) { Check("players: the host has a position", false); yield break; }
+            var near = PlGround(home.Value + new Vector3(15f, 0f, 0f)) ?? PlGround(home.Value + new Vector3(0f, 0f, 15f));
+            if (!near.HasValue) Skip("players P5 to P9", "no ground near the host");
+            else
+            {
+                yield return PlPrepared("players P5", client, near.Value, 5f);
+
+                // ---- P6: far, in the air ----
+                yield return PlPrepared("players P6", client, home.Value + new Vector3(400f, 60f, 0f), 10f);
+                var back = PlTeleport(client, near.Value);
+                yield return PlAnswer(back);
+                Check("players P6: and back near the host", back.Ok, back.Show);
+                yield return Wait(3f);
+
+                yield return PlSeated(client, near.Value);
+                yield return PlRespawns(client, near.Value);
+            }
+
+            yield return PlGuest(home.Value);
+        }
+
+        // A Teleport of the client's player, with its "skip the pop-in" note counted on both sides and watched on the client.
+        private IEnumerator PlPrepared(string what, ModPlayer client, Vector3 at, float seconds)
+        {
+            var before = new StepCall();
+            yield return Step("pl-preps", before);
+            int sent = KitProbe.MovePrepsSent();
+            yield return Step("pl-arm", PlText(at.x, at.y, at.z));
+            var m = PlTeleport(client, at);
+            yield return PlAnswer(m);
+            Check(what + ": Teleport is Done", m.Ok, m.Show);
+            yield return Step("pl-armed", seconds.ToString(CultureInfo.InvariantCulture));
+            var after = new StepCall();
+            yield return Step("pl-preps", after);
+            int.TryParse(before.Data, out var was);
+            int.TryParse(after.Data, out var now);
+            Check(what + ": one note to skip the pop-in, sent and received", KitProbe.MovePrepsSent() == sent + 1 && now == was + 1,
+                $"sent {KitProbe.MovePrepsSent() - sent}, received {now - was}");
+        }
+
+        private IEnumerator PlSeated(ModPlayer client, Vector3 near)
+        {
+            var vm = UnitySingleton<VehicleManager>.GetRawInstance();
+            var prefab = !vm ? null : ModInterop.Items<AllVehiclesAssetReferences>(vm.allVehiclesAssetReferences).Where(x => x)
+                .SelectMany(x => ModInterop.Items<VehicleAssetReference>(x.vehicleAssetReferences))
+                .FirstOrDefault(x => x != null && x.prefab != null && PlCars.Contains(x.guidStr))?.prefab;
+            var spawn = ModInterop.Method(typeof(NetworkPrefab), nameof(NetworkPrefab.SpawnNetworkPrefab),
+                typeof(AssetReference), typeof(Action<HawkNetworkBehaviour>), typeof(Vector3?), typeof(Quaternion?));
+            var at = client.Position;
+            if (prefab == null || spawn == null || !at.HasValue) { Skip("players P7", "no car to spawn"); yield break; }
+            HawkNetworkBehaviour car = null;
+            bool done = false;
+            ModInterop.Call(spawn, null, prefab, (Action<HawkNetworkBehaviour>)(nb => { car = nb; done = true; }), at.Value + new Vector3(0f, 2f, 5f), Quaternion.identity, null, false);
+            yield return Until(() => done, 20f);
+            if (!car) { Check("players P7: the car spawns", false); yield break; }
+            yield return Wait(3f);
+            var action = car.GetComponentInChildren<ActionEnterExitInteract>(true);
+            var pc = (PlayerController)client.GameController;
+            for (int tries = 0; tries < 3 && client.IsSeated != true; tries++)
+            {
+                action.RequestEnter(pc);
+                yield return Until(() => client.IsSeated == true, 5f);
+            }
+            if (client.IsSeated != true) Check("players P7: the client's player sits in the car", false);
+            else
+            {
+                yield return Step("pl-seated");
+                var spot = PlGround(near + new Vector3(0f, 0f, 8f)) ?? near;
+                var m = PlTeleport(client, spot);
+                yield return PlAnswer(m);
+                Check("players P7: a seated player is teleported out", m.Ok && client.IsSeated == false, $"{m.Show}, seated {client.IsSeated}");
+                yield return Step("pl-unseated", PlText(spot.x, spot.y, spot.z));
+            }
+            var veh = car.GetComponentInChildren<PlayerVehicle>(true);
+            try { if (veh) veh.DestroyGameObject(); else UnityEngine.Object.Destroy(car.gameObject); }
+            catch (Exception) { UnityEngine.Object.Destroy(car.gameObject); }
+            yield return Wait(1f);
+        }
+
+        private IEnumerator PlRespawns(ModPlayer client, Vector3 near)
+        {
+            var old = new StepCall();
+            yield return Step("pl-char", old);
+            var m = new PlMove();
+            client.Respawn(this, m.Done);
+            yield return PlAnswer(m);
+            Check("players P8: Respawn of the client's player is Done", m.Ok, m.Show);
+            yield return Step("pl-newchar", old.Data ?? "0");
+
+            yield return Step("pl-arm", PlText(near.x, near.y, near.z));
+            var at = new PlMove();
+            client.Respawn(this, near, Quaternion.Euler(0f, 180f, 0f), at.Done);
+            yield return PlAnswer(at);
+            Check("players P9: Respawn at a spot is Done", at.Ok, at.Show);
+            yield return Step("pl-armed", "10");
+            yield return Step("pl-yaw", "180");
+        }
+
+        private IEnumerator PlGuest(Vector3 home)
+        {
+            var join = new StepCall { Arg = "", Timeout = 200f };
+            yield return Step("cmd-join", join);
+            yield return Until(() => Net.Players.Count == 3, 30f);
+            var guest = Net.Players.FirstOrDefault(p => !p.IsLocal && p.LocalPlayerId > 0);
+            if (join.Data != "1" || guest == null) { Skip("players P10: a split-screen guest", "the client couldn't join a guest"); yield break; }
+            yield return Wait(3f);
+            var first = RemoteFirst;
+            var spot = PlGround(home + new Vector3(10f, 0f, 0f)) ?? PlGround(home + new Vector3(0f, 0f, 10f));
+            if (!spot.HasValue) Skip("players P10: moving the guest", "no ground near the host");
+            else
+            {
+                var before = first.Position;
+                var theirs = new StepCall();
+                yield return Step("pl-pos", theirs);
+                var m = PlTeleport(guest, spot.Value);
+                yield return PlAnswer(m);
+                Check("players P10: Teleport of the guest is Done", m.Ok, m.Show);
+                yield return Wait(1f);
+                yield return Step("pl-still", theirs.Data ?? "");
+                var after = first.Position;
+                float moved = before.HasValue && after.HasValue ? Vector3.Distance(before.Value, after.Value) : -1f;
+                Check("players P10: the host sees the client's first player where it was", moved >= 0f && moved < 0.5f, $"{moved:0.00} m");
+            }
+            var d = guest.Disconnect(this, null, onlyThisPlayer: true);
+            Check("players P10: the guest is dropped again", d == ModDisconnectResult.Done, $"{d}");
+            yield return Until(() => Net.Players.Count == 2, 3f);
+            yield return Step("cmd-guest-gone");
+        }
+
+        // ================================================================== client
+
+        private IEnumerator PlWatch(Vector3 at)
+        {
+            _plCame = false;
+            _plWatching = true;
+            float until = Time.realtimeSinceStartup + 60f;
+            while (_plWatching && !_plCame && Time.realtimeSinceStartup < until)
+            {
+                _plCame = PlNear(Me?.Position, at, 2f);
+                yield return null;
+            }
+        }
+
+        private IEnumerator ClientPlayers(string name, string[] parts, Action<string> detail)
+        {
+            yield return Until(() => Me != null && Me.Position.HasValue, 30f);
+            var me = Me;
+            if (me == null) { Check($"client {name}: a local player", false); yield break; }
+            var inv = CultureInfo.InvariantCulture;
+            switch (name)
+            {
+                case "pl-wake":
+                {
+                    var ch = LocalPc(0).GetPlayerCharacter();
+                    if (ch) ch.GetRagdollController().Wakeup(true);
+                    break;
+                }
+                case "pl-ids":
+                {
+                    var hosts = Net.Players.Where(p => !p.IsLocal).ToList();
+                    Check("client players P3: the host's players read Unknown", hosts.Count > 0 && hosts.All(p => p.PlatformId == null && p.Platform == ModPlatform.Unknown),
+                        string.Join(", ", hosts.Select(p => p.Platform.ToString()).ToArray()));
+                    var host = HawkNetworkManager.DefaultInstance.GetHost();
+                    var seen = Net.PlatformIdOf(host);
+                    Check("client players P3: PlatformIdOf the host's connection is an IP address", seen.Platform == ModPlatform.DirectIp && seen.Id == PlAddress(host),
+                        seen + ", matches " + (seen.Id == PlAddress(host)));
+                    if (!PlSteamSignedIn()) Skip("client players P3: the own ID", "Steam not signed in");
+                    else Check("client players P3: its own player is Steam", me.Platform == ModPlatform.Steam && me.PlatformId != null && me.PlatformId.Length == 17,
+                        me.Platform + ", 17 digits " + (me.PlatformId?.Length == 17));
+                    break;
+                }
+                case "pl-reported":
+                {
+                    var host = Net.Players.FirstOrDefault(p => !p.IsLocal && p.LocalPlayerId == 0) ?? Remote;
+                    yield return Until(() => host.ReportedPlatform == "Steam", 5f);
+                    Check("client players P4: it sees Steam for the host's player", host.ReportedPlatform == "Steam", "'" + host.ReportedPlatform + "'");
+                    break;
+                }
+                case "pl-preps":
+                    StepData(KitProbe.MovePrepsReceived().ToString(inv));
+                    break;
+                case "pl-arm":
+                    _plWatching = false;
+                    yield return null;
+                    StartCoroutine(PlWatch(PlVector(parts)));
+                    break;
+                case "pl-armed":
+                {
+                    yield return Until(() => _plCame, PlFloat(parts[0]));
+                    _plWatching = false;
+                    Check("client players: it sees itself at the spot", _plCame, me.Position.HasValue ? me.Position.Value.ToString("F1") : "no position");
+                    break;
+                }
+                case "pl-seated":
+                    yield return Until(() => me.IsSeated == true, 5f);
+                    Check("client players P7: it is seated", me.IsSeated == true, $"{me.IsSeated}");
+                    break;
+                case "pl-unseated":
+                {
+                    var at = PlVector(parts);
+                    yield return Until(() => me.IsSeated == false && PlNear(me.Position, at, 2f), 5f);
+                    Check("client players P7: out of the seat and at the spot", me.IsSeated == false && PlNear(me.Position, at, 2f),
+                        $"seated {me.IsSeated}, {me.Position}");
+                    break;
+                }
+                case "pl-char":
+                    StepData(PlCharacterId().ToString(inv));
+                    break;
+                case "pl-newchar":
+                {
+                    int old = int.Parse(parts[0], inv);
+                    yield return Until(() => PlCharacterId() != 0 && PlCharacterId() != old, 10f);
+                    Check("client players P8: it has a new character", PlCharacterId() != 0 && PlCharacterId() != old, $"new {PlCharacterId() != old}");
+                    break;
+                }
+                case "pl-yaw":
+                {
+                    yield return Wait(1f);
+                    var ch = LocalPc(0).GetPlayerCharacter();
+                    float body = ch ? ch.GetPlayerTransform().eulerAngles.y : -999f;
+                    float? yaw = me.Yaw;
+                    Check("client players P9: it faces the asked way, and Yaw reads it", Mathf.Abs(Mathf.DeltaAngle(body, PlFloat(parts[0]))) <= 20f
+                        && yaw.HasValue && Mathf.Abs(Mathf.DeltaAngle(yaw.Value, body)) <= 5f, $"body {body:0}, Yaw {yaw:0}");
+                    break;
+                }
+                case "pl-pos":
+                {
+                    var p = me.Position.Value;
+                    StepData(PlText(p.x, p.y, p.z));
+                    break;
+                }
+                case "pl-still":
+                {
+                    float moved = parts.Length == 3 && me.Position.HasValue ? Vector3.Distance(PlVector(parts), me.Position.Value) : -1f;
+                    Check("client players P10: its first player didn't move", moved >= 0f && moved < 0.5f, $"{moved:0.00} m");
+                    break;
+                }
+                default:
+                    Check($"client: knows the case '{name}'", false);
+                    break;
+            }
+        }
+
+        private static int PlCharacterId()
+        {
+            var pc = LocalPc(0);
+            var ch = pc ? pc.GetPlayerCharacter() : null;
+            return ch ? ch.GetInstanceID() : 0;
+        }
+    }
+}

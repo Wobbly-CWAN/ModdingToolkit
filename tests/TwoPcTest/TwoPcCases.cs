@@ -99,6 +99,7 @@ namespace TwoPcTest
             if (Want("ownmark")) yield return Guard("ownmark", HostOwnMark(), SectionLimit);
             if (Want("commands")) yield return Guard("commands", HostCommandCases(), SectionLimit);
             if (Want("cheats")) yield return Guard("cheats", HostCheats(), SectionLimit);
+            if (Want("players")) yield return Guard("players", HostPlayers(), SectionLimit);
             if (Want("commands")) yield return Guard("leaving", HostCommandLeave(), SectionLimit);
             if (!_kicked) yield return Guard("leave", HostLeave(), SectionLimit);   // not after the leaving case sent the client out
         }
@@ -458,6 +459,9 @@ namespace TwoPcTest
                     break;
                 case "leave":
                     _expectKick = arg == "kick";
+                    break;
+                case string n when n.StartsWith("pl-", StringComparison.Ordinal):
+                    yield return ClientPlayers(name, parts, detail);
                     break;
                 case string n when n.StartsWith("cmd-", StringComparison.Ordinal):
                     yield return ClientCommands(name, parts, detail);
