@@ -16,7 +16,8 @@ namespace ModdingToolkit
             var e = ModInterop.As<EOSConnection>(connection);
             if (e == null) return default;
             var remote = GameMembers.Field(typeof(EOSConnection), "remoteUserId");
-            return IdentityRules.From(ModPlatform.Epic, remote?.GetValue(e)?.ToString());
+            // an interop object's ToString through `object` is the CLR type name; Il2CppSystem.Object's is the game's
+            return IdentityRules.From(ModPlatform.Epic, (remote?.GetValue(e) as Il2CppSystem.Object)?.ToString());
         }
 
         internal static ModPlatformId OwnSteam() => default;
@@ -39,7 +40,8 @@ namespace ModdingToolkit
             }
             var user = local.GetValue(null, null);
             var product = user?.GetType().GetProperty("ProductId", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(user, null);
-            return IdentityRules.From(ModPlatform.Epic, product?.ToString());
+            // an interop object's ToString through `object` is the CLR type name; Il2CppSystem.Object's is the game's
+            return IdentityRules.From(ModPlatform.Epic, (product as Il2CppSystem.Object)?.ToString());
         }
     }
 }

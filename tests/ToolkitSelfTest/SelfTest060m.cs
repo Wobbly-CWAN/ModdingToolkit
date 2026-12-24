@@ -116,7 +116,7 @@ namespace ToolkitSelfTest
                 }
 
                 var own = Net.PlatformIdOf(conn);
-                Check("platformid I2: PlatformIdOf of the own connection is player 1's", conn != null && own.Platform == platform && own.Id == id,
+                Check("platformid I2: PlatformIdOf of the own connection is player 1's", conn != null && own.Platform == platform && own.Id == id && (!signedIn || id != null),
                     "connection " + (conn != null) + ", " + own);
                 Check("platformid I2: PlatformIdOf null and a string are Unknown", !Net.PlatformIdOf(null).Known && !Net.PlatformIdOf("x").Known);
 
