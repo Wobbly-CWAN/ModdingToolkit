@@ -95,6 +95,8 @@ namespace ToolkitSelfTest
 
             var w = ModUI.OpenWindow(this, p1, "ST Side", ClSidePage, null);
             yield return Frames(10);
+            Check("colour: with Side too the cursor starts on the first swatch", _clFocused.Count > 0 && _clFocused.Last() == 0 && ClTile(p1) == "none",
+                $"{string.Join(" ", _clFocused)}, tile {ClTile(p1)}");
             var tiles = KitProbe.Rows(p1).Where(r => r.Kind == "tile").ToList();
             foreach (var t in tiles) Info($"colour: tile '{t.Label}': text {t.LabelWidth:0} wide, room {t.LabelRoom:0}, fits {t.LabelFits}");
             Check("colour: three tiles, each text on at most two lines", tiles.Count == 3 && tiles.All(t => t.LabelFits), string.Join(" | ", tiles.Select(t => t.Label + " " + t.LabelFits)));

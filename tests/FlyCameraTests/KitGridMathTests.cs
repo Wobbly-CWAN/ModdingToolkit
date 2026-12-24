@@ -39,6 +39,16 @@ public class KitGridMathTests
         Assert.Equal(lines, got);
     }
 
+    // The squares with buttons beside them take 164 off the row; before the first layout the row is 100 wide.
+    [Theory]
+    [InlineData(453 - 164, 8, 40, 30)]
+    [InlineData(1024 - 164, 8, 40, 40)]
+    [InlineData(100 - 164, 8, 40, 1)]
+    [InlineData(100, 8, 48, 7)]
+    [InlineData(0, 16, 48, 1)]
+    public void CellsAlwaysRunFromLeftToRight(float room, int cols, float max, float width) =>
+        Assert.Equal(width, KitGridMath.CellWidth(room, cols, max, 6f));
+
     [Theory]
     [InlineData(12, 5, 0, 0, 0)]
     [InlineData(12, 5, 4, 0, 0)]

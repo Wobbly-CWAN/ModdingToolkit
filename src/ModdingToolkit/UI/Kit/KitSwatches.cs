@@ -206,12 +206,12 @@ namespace ModdingToolkit
             float w, h, left, top;
             if (beside)
             {
-                w = Mathf.Floor(Mathf.Min(SideCellWidth, (room - SideWidth - SideGap - (columns - 1) * Gap) / columns));
+                w = KitGridMath.CellWidth(room - SideWidth - SideGap, columns, SideCellWidth, Gap);
                 h = SideCellHeight; left = SideLeft; top = SidePad;
             }
             else
             {
-                w = h = Mathf.Floor(Mathf.Min(Cell, (room - (columns - 1) * Gap) / columns));
+                w = h = KitGridMath.CellWidth(room, columns, Cell, Gap);
                 left = Mathf.Floor((room - (columns * w + (columns - 1) * Gap)) / 2f);
                 top = Pad;
             }
@@ -219,7 +219,7 @@ namespace ModdingToolkit
                 Put(cells[i].Root, left + (i % columns) * (w + Gap), top + (i / columns) * (h + Gap), w, h);
             float x = left + columns * w + (columns - 1) * Gap + SideGap;
             for (int i = 0; i < tiles.Count; i++)
-                Put(tiles[i].Root, x, SidePad + 2 * i * (SideCellHeight + Gap) + (SideCellHeight - TileHeight) / 2f, room - SideEdge - x, TileHeight);
+                Put(tiles[i].Root, x, SidePad + 2 * i * (SideCellHeight + Gap) + (SideCellHeight - TileHeight) / 2f, Mathf.Max(1f, room - SideEdge - x), TileHeight);
         }
 
         private static void Put(RectTransform r, float x, float y, float width, float height)

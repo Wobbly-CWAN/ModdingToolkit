@@ -21,6 +21,14 @@ namespace ModdingToolkit
             return System.Math.Max(60f, System.Math.Min(max, cell));
         }
 
+        /// <summary>
+        /// The width of <paramref name="cols"/> cells on a line <paramref name="room"/> wide, at most <paramref name="max"/>.
+        /// Never under 1: a page is wired before its first layout, when a row is 100 wide, and cells of a negative width would
+        /// run from right to left and put the cursor on the last one.
+        /// </summary>
+        internal static float CellWidth(float room, int cols, float max, float gap) =>
+            System.Math.Max(1f, (float)System.Math.Floor(System.Math.Min(max, (room - (cols - 1) * gap) / cols)));
+
         /// <summary>The cursor leaves the grid: what's before or after it takes it.</summary>
         internal const int Out = -1;
 
