@@ -384,7 +384,11 @@ namespace ModdingToolkit
         {
             var a = c.Args.Select(x => x.ToLowerInvariant()).ToList();
             if (a.Count == 0) foreach (var line in Lines()) c.Reply(line);
-            else if (a.Count == 1 && a[0] == "patches") foreach (var line in PatchLines()) c.Reply(line);
+            else if (a.Count == 1 && a[0] == "patches")
+            {
+                PipelineEngine.OutsideScan();
+                foreach (var line in PatchLines()) c.Reply(line);
+            }
             else if (a.Count == 1 && a[0] == "planes") foreach (var line in PlaneLines().Concat(HeliLines())) c.Reply(line);
             else if (a.Count == 2 && a[0] == "hooks" && (a[1] == "on" || a[1] == "off"))
             {
