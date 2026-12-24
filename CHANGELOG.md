@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.10 (2026-12-24)
 
 Additions, and two changes noted below.
 
