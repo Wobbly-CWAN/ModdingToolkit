@@ -66,7 +66,7 @@ namespace ModdingToolkit
             return moved;
         }
 
-        private const float UpTo = 2.5f, UpStep = 0.05f, NearPlayer = 6f, Highest = 100f;
+        private const float UpTo = 2.5f, UpStep = 0.05f, HighStep = 0.5f, NearPlayer = 6f, Highest = 100f;
 
         /// <summary>
         /// Pieces came back with their colliders on. Every local character that's in one is moved clear in this call: up onto
@@ -97,8 +97,8 @@ namespace ModdingToolkit
                     var ragdoll = character.GetRagdollController();
                     if (ragdoll != null && !ragdoll.IsActiveRagdoll()) ragdoll.Wakeup(true);
                     var stood = character.GetCenterFeetPosition();
-                    if (!Above(character, body, near, UpStep, UpTo, out var spot) && !FreeSpot(character, near, spots, out spot, UpTo)
-                        && !Above(character, body, near, UpTo + UpStep, Highest, out spot))
+                    if (!Above(character, body, near, UpStep, UpTo, UpStep, out var spot) && !FreeSpot(character, near, spots, out spot, UpTo)
+                        && !Above(character, body, near, UpTo + UpStep, Highest, HighStep, out spot))
                     {
                         ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}no free spot for a player at {stood.ToString("F2")}");
                         continue;
@@ -113,18 +113,19 @@ namespace ModdingToolkit
             }
         }
 
-        /// <summary>The lowest free spot straight above the character, in steps, between the two heights.</summary>
-        private static bool Above(PlayerCharacter character, List<Collider> body, List<Collider> piece, float from, float to, out Vector3 spot)
+        /// <summary>The lowest free spot straight above the character, between the two heights (<see cref="RiseSearch"/>).</summary>
+        private static bool Above(PlayerCharacter character, List<Collider> body, List<Collider> piece, float from, float to, float coarse, out Vector3 spot)
         {
             var stood = character.GetCenterFeetPosition();
             int mask = PlayerMask();
-            for (float up = from; up <= to; up += UpStep)
+            // The capsule first: it's one test, and Reaches is every body collider against every piece collider.
+            bool found = RiseSearch.Lowest(from, to, UpStep, coarse, up =>
             {
-                spot = stood + Vector3.up * up;
-                if (!Reaches(body, spot + Vector3.up * 0.1f - stood, piece) && Room(character, spot, mask)) return true;
-            }
-            spot = default;
-            return false;
+                var at = stood + Vector3.up * up;
+                return Room(character, at, mask) && !Reaches(body, at + Vector3.up * 0.1f - stood, piece);
+            }, out float rise);
+            spot = found ? stood + Vector3.up * rise : default;
+            return found;
         }
 
         private static int PlayerMask()

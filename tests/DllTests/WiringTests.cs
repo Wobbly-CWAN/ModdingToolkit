@@ -30,4 +30,9 @@ public class WiringTests
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
     public void TreesStayWhileAGuestJoins(string edition) =>
         Assert.Contains("Net::get_HasGuests", Toolkit.Uses(edition, "WorldObjectsFeature", "get_CanChangeScenery"));
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void TheSearchUpOverABuildingIsNotInSmallStepsAllTheWay(string edition) =>
+        Assert.Contains("RiseSearch::Lowest", Toolkit.Uses(edition, "WorldObjectsFeature", "Above"));
 }
