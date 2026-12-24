@@ -318,6 +318,7 @@ namespace ModdingToolkit
         {
             var tree = o.H.Tree;
             if (tree == null || !o.IsValid || tree.Visual != null || tree.Cant) return;
+            if (!CanReadMeshes) { NoTreeCuts(); return; }
             string scene = tree.Origin.Scene;
             int load = SceneLoad(scene);
             if (load == 0 || Jobs.Any(j => j.Scene == scene && j.Load == load)) return;
@@ -330,6 +331,19 @@ namespace ModdingToolkit
             cutting = true;
             toolkit.StartCoroutine(RunCuts());
         }
+
+        // SceneryMesh reads a mesh back from the graphics card, which needs Unity 2021.2: game 1.1 or later.
+        private static readonly bool CanReadMeshes = typeof(Mesh).GetMethod("GetVertexBuffer", new[] { typeof(int) }) != null;
+
+        private static void NoTreeCuts()
+        {
+            foreach (var t in Trees) t.Cant = true;
+            if (toldNoTreeCuts) return;
+            toldNoTreeCuts = true;
+            Warn("[tree] trees can't be cut loose on this game version (needs 1.1)");
+        }
+
+        private static bool toldNoTreeCuts;
 
         /// <summary>One stage per frame, one job at a time: several squares at once would stack the hitches.</summary>
         private const double ScanSliceMs = 6;

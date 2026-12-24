@@ -30,3 +30,8 @@ assembly Space
 SpacePlayerControllerEmployment
 # 1.0 and later. ModWorld.LoadsAtOnce looks it up by name; without it that answers false (0.7.0).
 GameInstance|method|ShouldSceneUseLoadDelay
+# 1.1 and later (Unity 2021.2): SceneryMesh's readback, reached only after WorldObjectsFeature.Prepare's version check; older builds mark trees CantPrepare (0.7.0)
+Mesh::GetVertexBuffer(
+Mesh::GetIndexBuffer()
+Mesh::GetVertexBufferStride(
+Mesh::GetVertexAttributeOffset(
