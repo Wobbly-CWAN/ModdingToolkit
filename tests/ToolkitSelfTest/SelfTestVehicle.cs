@@ -20,7 +20,7 @@ namespace ToolkitSelfTest
             var from = LocalPc().GetPlayerTransform().position;
             var at = StGround(from + new Vector3(8f, 0f, 8f));
             var other = StGround(from + new Vector3(-8f, 0f, 8f));
-            if (ModWorldObjects.AreaAt(at) == null || ModWorldObjects.AreaAt(other) == null) { Check("vehicle: loaded squares beside the player", false, at.ToString()); yield break; }
+            if (ModWorld.AreaAt(at) == null || ModWorld.AreaAt(other) == null) { Check("vehicle: loaded squares beside the player", false, at.ToString()); yield break; }
             yield return Wait(1f);
 
             ModWorldObject car = null;

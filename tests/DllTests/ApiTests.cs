@@ -37,4 +37,15 @@ public class ApiTests
         Assert.DoesNotContain(camera.Methods, m => m.IsPublic && m.Name == "Released");
         Assert.Contains(camera.Methods, m => m.IsPublic && m.Name == "ReleasedAfter" && m.ReturnType.Name == "Single");
     }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void SquareAndSceneQueriesAreTheWorlds(string edition)
+    {
+        foreach (var name in new[] { "AreaAt", "LoadedSquares", "KeptSquares", "SceneBelow" })
+        {
+            Assert.Contains(Toolkit.Type(edition, "ModWorld").Methods, m => m.IsPublic && m.Name == name);
+            Assert.DoesNotContain(Toolkit.Type(edition, "ModWorldObjects").Methods, m => m.IsPublic && m.Name == name);
+        }
+    }
 }

@@ -212,31 +212,6 @@ namespace ModdingToolkit
         /// </summary>
         public static ModWorldObject Adopt(PluginBase mod, string id, GameObject go, Bounds localBox) =>
             WorldObjectsFeature.Safe("ModWorldObjects.Adopt", () => WorldObjectsFeature.Adopt(mod, id, go, localBox), (ModWorldObject)null);
-
-        /// <summary>
-        /// The name of the loaded map square at this place, or null. Outside the map's grid (more than 1500 m out) there are no
-        /// squares: on the island it's the active scene's name there, and nothing the game unloads takes what's put there.
-        /// </summary>
-        public static string AreaAt(Vector3 position) =>
-            WorldObjectsFeature.Safe("ModWorldObjects.AreaAt", () => WorldObjectsFeature.AreaAt(position), (string)null);
-
-        /// <summary>
-        /// Adds the grid's loaded squares to <paramref name="into"/>. Square (x, y) spans x * 100 to (x + 1) * 100 metres along
-        /// X, and y the same along Z.
-        /// </summary>
-        public static void LoadedSquares(ICollection<Vector2Int> into) =>
-            WorldObjectsFeature.Safe("ModWorldObjects.LoadedSquares", () => { WorldObjectsFeature.LoadedSquares(into); return true; }, false);
-
-        /// <summary>Adds the squares the game is told to keep loaded (a teleport's target, say). Numbered as in <see cref="LoadedSquares"/>.</summary>
-        public static void KeptSquares(ICollection<Vector2Int> into) =>
-            WorldObjectsFeature.Safe("ModWorldObjects.KeptSquares", () => { WorldObjectsFeature.KeptSquares(into); return true; }, false);
-
-        /// <summary>
-        /// The scene of the first solid thing within 20 m below this place, or null. Loose objects, vehicles and players don't
-        /// count: they may belong to another scene than the floor they're on.
-        /// </summary>
-        public static string SceneBelow(Vector3 position) =>
-            WorldObjectsFeature.Safe("ModWorldObjects.SceneBelow", () => WorldObjectsFeature.SceneBelow(position), (string)null);
     }
 
     /// <summary>How <see cref="ModWorldObjects.SpawnStanding"/> makes its thing.</summary>

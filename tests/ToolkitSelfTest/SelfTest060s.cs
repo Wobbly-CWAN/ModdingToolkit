@@ -20,7 +20,7 @@ namespace ToolkitSelfTest
 
             var from = LocalPc().GetPlayerTransform().position;
             var at = from + new Vector3(2f, 3f, 2f);
-            if (ModWorldObjects.AreaAt(at) == null) { Check("spawnprepare: a loaded square beside the player", false, at.ToString()); yield break; }
+            if (ModWorld.AreaAt(at) == null) { Check("spawnprepare: a loaded square beside the player", false, at.ToString()); yield break; }
 
             // ---- prepare runs once, before Start, before done ----
             int calls = 0;
