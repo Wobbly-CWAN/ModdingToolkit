@@ -390,7 +390,9 @@ namespace ModdingToolkit
                 bound.Add(i);
                 changed = true;
             }
-            if (widthChanged) foreach (var kv in realized) if (!bound.Contains(kv.Key)) BindRow(kv.Value, kv.Key);   // columns come or go with the width
+            if (widthChanged && icons == null) foreach (var kv in realized) if (!bound.Contains(kv.Key)) BindRow(kv.Value, kv.Key);   // columns come or go with the width
+            // A picture cell shows the same at any width: it's only placed again (below).
+            if (widthChanged && icons != null && Host.OpenStats != null) foreach (var kv in realized) if (!bound.Contains(kv.Key)) Host.OpenStats.Kept++;
             if (changed || widthChanged || force || resized)
             {
                 ordered.Clear();

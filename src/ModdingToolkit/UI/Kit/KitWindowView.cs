@@ -608,7 +608,7 @@ namespace ModdingToolkit
             OpenStats = null;
             if (s.Made == 0) return;
             double ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            ModdingToolkitPlugin.LogSource?.LogDebug($"Kit window '{Window.Title}' opened: {s.Made} icon cells made, {s.Binds} binds (most on one cell {s.MostOnOne}); "
+            ModdingToolkitPlugin.LogSource?.LogDebug($"Kit window '{Window.Title}' opened: {s.Made} icon cells made, {s.Binds} binds (most on one cell {s.MostOnOne}), {s.Kept} not bound again for a new width; "
                 + $"building the page {s.BuildTicks * ms:0.0} ms, making cells {s.CellTicks * ms:0.0} ms, layout {s.LayoutTicks * ms:0.0} ms");
         }
 

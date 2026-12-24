@@ -11,7 +11,7 @@ namespace ModdingToolkit
     /// <summary>A window's opening: icon cells made and bound, and the time building the page, making cells and laying out.</summary>
     internal sealed class KitOpenStats
     {
-        internal int Made, Binds, MostOnOne;
+        internal int Made, Binds, MostOnOne, Kept;   // Kept: cells a new width did not bind again
         internal long BuildTicks, CellTicks, LayoutTicks;
     }
 
