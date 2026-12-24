@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BepInEx;
 using UnityEngine;
 
@@ -285,15 +286,17 @@ namespace ModdingToolkit
         /// A grid of colour squares to pick from, with the pad, keys or mouse. <paramref name="onPick"/> gets the index of the
         /// colour pressed. The square with the cursor (or the mouse) has a white frame, and the one
         /// <see cref="MenuSwatchOptions.Selected"/> names has a tick, read every frame, so no rebuild is needed after a pick.
-        /// <paramref name="key"/> tells the page's swatch rows apart, as in <see cref="AddCustom"/>. (0.5.0)
+        /// <paramref name="key"/> tells the page's swatch rows apart, as in <see cref="AddCustom"/>. <see cref="MenuSwatchOptions.Side"/>
+        /// puts up to three buttons beside the squares. (0.5.0)
         /// </summary>
         public MenuRow AddSwatches(string key, IList<Color32> colours, Action<int> onPick, MenuSwatchOptions options = null)
         {
             var o = options ?? new MenuSwatchOptions();
             var list = colours != null ? new List<Color32>(colours) : new List<Color32>();
             int columns = Mathf.Clamp(o.Columns, 1, 16), lines = Math.Max(1, (list.Count + columns - 1) / columns);
-            var spec = new RowSpec(this, RowKind.Custom) { Label = key ?? "", CustomKey = "swatches:" + key, CustomHeight = KitSwatches.Height(lines) };
-            KitSwatches.Wire(spec, list, onPick, o);
+            var side = o.Side?.Where(a => a != null).Take(KitSwatches.MostSide).ToList() ?? new List<MenuSwatchAction>();
+            var spec = new RowSpec(this, RowKind.Custom) { Label = key ?? "", CustomKey = "swatches:" + key, CustomHeight = KitSwatches.Height(lines, side.Count) };
+            KitSwatches.Wire(spec, list, onPick, o, side);
             return Add(spec);
         }
 
@@ -343,6 +346,28 @@ namespace ModdingToolkit
 
         /// <summary>Neither the cursor nor the mouse is on a colour any more (also when the row goes).</summary>
         public Action OnLeave { get; set; }
+
+        /// <summary>
+        /// Buttons in a column beside the squares, at most three (more are left out); null: none. The squares are narrower
+        /// then, and the cursor goes right from a line's last square to the button beside it. (0.5.0)
+        /// </summary>
+        public IList<MenuSwatchAction> Side { get; set; }
+    }
+
+    /// <summary>One button of <see cref="MenuSwatchOptions.Side"/>: a picture and a label. (0.5.0)</summary>
+    public sealed class MenuSwatchAction
+    {
+        /// <summary>The text on it, on at most two lines.</summary>
+        public string Label { get; set; }
+
+        /// <summary>The picture left of the text.</summary>
+        public ModIcon Icon { get; set; }
+
+        /// <summary>Runs on a press, when <see cref="SubPage"/> is null.</summary>
+        public Action OnPress { get; set; }
+
+        /// <summary>A press opens this page, titled <see cref="Label"/>, as a sub-menu row does.</summary>
+        public Action<MenuPage> SubPage { get; set; }
     }
 
     internal sealed class RowSpec

@@ -185,6 +185,9 @@ namespace ModdingToolkit.Testing
         /// </summary>
         public static void FeedKeys(string typed, params KeyCode[] keys) => KitWindowProbe.FeedKeys(typed, keys);
 
+        /// <summary>True when the row or tile labelled <paramref name="label"/> in the player's top window lies wholly inside the view of the rows, so it shows without scrolling.</summary>
+        public static bool InView(ModPlayer player, string label) => KitWindowProbe.InView(player, label);
+
         /// <summary>Feeds a pad button for this frame ("B", "LB", "RB", "Y": a list's search, "A" and "X": the colour wheel's and a cell's) on <paramref name="player"/>'s pad (null: the main menu's), read where the real pad is.</summary>
         public static void FeedPad(ModPlayer player, string button) => KitWindowProbe.FeedPad(player, button);
 
@@ -363,7 +366,7 @@ namespace ModdingToolkit.Testing
     public sealed class KitProbeRow
     {
         public int Index;
-        /// <summary>info, header, note, separator, textview, button, submenu, gamepage, toggle, choice, stepper, root, back; in 0.4.7 also checkbox, slider, input, item, columns, search, cell, custom (Label is its key).</summary>
+        /// <summary>info, header, note, separator, textview, button, submenu, gamepage, toggle, choice, stepper, root, back; in 0.4.7 also checkbox, slider, input, item, columns, search, cell, custom (Label is its key); tile: a button beside a swatch grid.</summary>
         public string Kind;
         public string Label, Value, Help, Badge;
         /// <summary>False for a read-only row (drawn greyed, still takes the cursor).</summary>

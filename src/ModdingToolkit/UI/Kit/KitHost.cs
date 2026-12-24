@@ -288,6 +288,8 @@ namespace ModdingToolkit
         internal virtual bool HasTabs => false;
         /// <summary>A sub-page: the Tab menu pushes a page on the game's canvas, a window on its tab's history.</summary>
         protected abstract void OpenPage(PluginBase owner, string title, Action<MenuPage> build);
+        /// <summary>A sub-page opened from inside a custom block of the kit's own.</summary>
+        internal void OpenFrom(PluginBase owner, string title, Action<MenuPage> build) => OpenPage(owner, title, build);
         protected abstract void OpenGamePage(PluginBase owner, string label, Func<ModPlayer, object> make);
         protected virtual void OpenRoot(RowSpec s) { }
         /// <summary>A row that opens something was pressed: remember it so Back puts the cursor there again.</summary>

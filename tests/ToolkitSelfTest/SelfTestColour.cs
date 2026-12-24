@@ -52,6 +52,89 @@ namespace ToolkitSelfTest
             return () => Time.unscaledTime >= until;
         }
 
+        private readonly List<string> _clTiles = new List<string>();
+
+        private void ClSidePage(MenuPage p)
+        {
+            var side = new List<MenuSwatchAction>
+            {
+                new MenuSwatchAction { Label = "Original colour", Icon = ModIcon.Game("Fish Icons_Clown Fish"), OnPress = () => _clTiles.Add("original") },
+                new MenuSwatchAction { Label = "More colours", SubPage = w => w.AddButton("ST Inside", () => { }) },
+                new MenuSwatchAction { Label = "Pick", OnPress = () => _clTiles.Add("pick") },
+            };
+            p.AddSwatches("st", ClColours(), i => _clPicked.Add(i),
+                new MenuSwatchOptions { OnFocus = _clFocused.Add, OnLeave = () => _clLeft++, Side = side });
+        }
+
+        private string ClTile(ModPlayer p) => KitProbe.Rows(p).FirstOrDefault(r => r.Kind == "tile" && r.Focused)?.Label ?? "none";
+
+        /// <summary>Where the squares of the player's swatch row are, in the row's units.</summary>
+        private static List<Rect> ClCells(ModPlayer p)
+        {
+            var row = KitProbe.Rows(p).FirstOrDefault(r => r.Label == "st");
+            var go = row?.Object as GameObject;
+            if (go == null) return new List<Rect>();
+            return ModInterop.Components(go, typeof(RectTransform), true).Where(c => c.name.StartsWith("Swatch ", StringComparison.Ordinal))
+                .Select(c => ModInterop.As<RectTransform>(c)).Select(r => new Rect(r.anchoredPosition, r.sizeDelta)).ToList();
+        }
+
+        private IEnumerator ColourSideChecks(ModPlayer p1)
+        {
+            _clTiles.Clear(); _clFocused.Clear(); _clPicked.Clear();
+            _clLeft = 0;
+
+            // Without Side the squares are where they were: square, up to 48, in the middle.
+            var plain = ModUI.OpenWindow(this, p1, "ST Plain", p => p.AddSwatches("st", ClColours(), i => { }), null);
+            yield return Frames(10);
+            var cells = ClCells(p1);
+            Check("colour: without Side the squares are square and 6 apart",
+                cells.Count == 40 && cells.All(c => Mathf.Approximately(c.width, c.height) && c.width <= 48f) && Mathf.Approximately(cells[1].x - cells[0].x, cells[0].width + 6f)
+                && Mathf.Approximately(cells[0].y, -4f), cells.Count == 0 ? "no squares" : $"{cells[0]} {cells[1]}");
+            plain.Close();
+            yield return Frames(3);
+
+            var w = ModUI.OpenWindow(this, p1, "ST Side", ClSidePage, null);
+            yield return Frames(10);
+            var tiles = KitProbe.Rows(p1).Where(r => r.Kind == "tile").ToList();
+            foreach (var t in tiles) Info($"colour: tile '{t.Label}': text {t.LabelWidth:0} wide, room {t.LabelRoom:0}, fits {t.LabelFits}");
+            Check("colour: three tiles, each text on at most two lines", tiles.Count == 3 && tiles.All(t => t.LabelFits), string.Join(" | ", tiles.Select(t => t.Label + " " + t.LabelFits)));
+            Check("colour: all three tiles are in view", new[] { "Original colour", "More colours", "Pick" }.All(l => KitProbe.InView(p1, l)));
+            yield return Shot("colour-side");
+
+            // Right from swatches 8, 24 and 40 (the ends of lines 1, 3 and 5), and back.
+            int at = 0;
+            string[] labels = { "Original colour", "More colours", "Pick" };
+            for (int tile = 0; tile < 3; tile++)
+            {
+                for (; at < 2 * tile; at++) yield return ClKey(KeyCode.DownArrow);
+                for (int i = 0; i < 7; i++) yield return ClKey(KeyCode.RightArrow);
+                int left = _clLeft;
+                yield return ClKey(KeyCode.RightArrow);
+                Check($"colour: right from swatch {16 * tile + 8} comes to tile {tile + 1}", ClTile(p1) == labels[tile], ClTile(p1));
+                Check($"colour: the preview ends on tile {tile + 1}", _clLeft == left + 1, $"left {_clLeft - left}");
+                yield return ClKey(KeyCode.LeftArrow);
+                Check($"colour: left from tile {tile + 1} goes back", _clFocused.LastOrDefault() == 16 * tile + 7 && ClTile(p1) == "none", $"{_clFocused.LastOrDefault()} {ClTile(p1)}");
+                for (int i = 0; i < 7; i++) yield return ClKey(KeyCode.LeftArrow);
+            }
+
+            KitProbe.Focus(p1, "Original colour");
+            yield return Frames(3);
+            yield return ClKey(KeyCode.DownArrow);
+            Check("colour: down from tile 1 is tile 2", ClTile(p1) == "More colours", ClTile(p1));
+            yield return ClKey(KeyCode.UpArrow);
+            Check("colour: and up is tile 1 again", ClTile(p1) == "Original colour", ClTile(p1));
+            yield return ClKey(KeyCode.Return);
+            Check("colour: a press on a tile runs once", _clTiles.Count == 1 && _clTiles[0] == "original" && _clPicked.Count == 0, string.Join(" ", _clTiles));
+            KitProbe.Press(p1, "More colours");
+            yield return Frames(5);
+            Check("colour: a tile with SubPage opens it", KitProbe.Rows(p1).Any(x => x.Label == "ST Inside"));
+            KitProbe.FeedPad(p1, "B");
+            yield return Frames(5);
+            Check("colour: and B comes back", w.Active && KitProbe.Rows(p1).Count(x => x.Kind == "tile") == 3);
+            w.Close();
+            yield return Frames(3);
+        }
+
         private IEnumerator ColourChecks()
         {
             var p1 = Net.LocalPlayers.FirstOrDefault();
@@ -143,6 +226,8 @@ namespace ToolkitSelfTest
                 $"taken {ClHex(_clTaken)} of {ClHex(chosen)}");
             w.Close();
             yield return Frames(3);
+
+            yield return ColourSideChecks(p1);
 
             // The hints' square and ring, alone and in 4-way split.
             ModHints.SetSwatch(this, p1, ClGreen);

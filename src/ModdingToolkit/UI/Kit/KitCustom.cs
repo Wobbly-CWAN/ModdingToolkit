@@ -10,6 +10,9 @@ namespace ModdingToolkit
     {
         /// <summary>The block is being thrown away.</summary>
         internal virtual void Gone() { }
+
+        /// <summary>The block's lines are wired: change where the cursor goes from some of its controls, through <paramref name="set"/>.</summary>
+        internal virtual void Wire(Action<Selectable, Navigation> set) { }
     }
 
     /// <summary>
@@ -159,6 +162,7 @@ namespace ModdingToolkit
                     wired[x] = nav;
                 }
             }
+            (Spec?.CustomState as KitBlockState)?.Wire((x, nav) => { x.navigation = nav; wired[x] = nav; });
         }
 
         private static bool SameNav(Navigation a, Navigation b) =>

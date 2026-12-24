@@ -34,7 +34,12 @@ namespace ModdingToolkit
             foreach (var v in w.AllViews())
             {
                 var info = MenuCanvases.RowInfo(v, selected, list.Count);
-                if (info != null) list.Add(info);
+                if (info == null) continue;
+                list.Add(info);
+                // The buttons beside a swatch grid, each as a row of its own.
+                if (v is CustomRowView && v.Spec.CustomState is KitSwatches s)
+                    foreach (var tile in s.Tiles)
+                        if (tile.Root) list.Add(TileInfo(tile, selected, list.Count));
             }
             // The footer's main action (the custom game's Start), after the rows, as the Tab menu's Back is.
             var fb = w.FooterButton;
@@ -48,6 +53,58 @@ namespace ModdingToolkit
         }
 
         private static KitRowView Named(KitWindowView w, string label) => w.ViewLabelled(label);
+
+        private static KitProbeInfo TileInfo(KitSwatches.Tile tile, GameObject selected, int index)
+        {
+            var text = tile.Text;
+            float room = text.rectTransform.rect.width;
+            float line = text.GetPreferredValues("A", room, 0f).y;
+            bool wordFits = true;
+            foreach (var word in tile.Label.Split(' ')) if (text.GetPreferredValues(word).x > room + 0.5f) wordFits = false;
+            return new KitProbeInfo
+            {
+                Index = index, Kind = "tile", Label = GameFont.Clean(tile.Label), Value = "", Enabled = tile.Button && tile.Button.IsInteractable(),
+                Focused = selected && selected == tile.Root.gameObject, HasIcon = tile.Icon.enabled, Object = tile.Root.gameObject,
+                LabelWidth = text.GetPreferredValues(tile.Label).x, LabelRoom = room,
+                // On two lines at most, no word wider than the room.
+                LabelFits = wordFits && text.GetPreferredValues(tile.Label, room, 0f).y <= line * 2.5f,
+            };
+        }
+
+        private static KitSwatches.Tile FindTile(KitWindowView w, string label)
+        {
+            string wanted = GameFont.Clean(label ?? "");
+            foreach (var v in w.AllViews())
+                if (v is CustomRowView && v.Spec?.CustomState is KitSwatches s)
+                    foreach (var tile in s.Tiles)
+                        if (tile.Root && GameFont.Clean(tile.Label) == wanted) return tile;
+            return null;
+        }
+
+        /// <summary>The row or tile labelled so lies wholly inside the view of the rows (1 unit of slack).</summary>
+        internal static bool InView(ModPlayer p, string label)
+        {
+            var w = Top(p);
+            var view = w?.RowsScroll ? w.RowsScroll.viewport : null;
+            if (!view) return false;
+            string wanted = GameFont.Clean(label ?? "");
+            foreach (var row in Rows(p))
+            {
+                if (row.Label != wanted || !(row.Object is GameObject go)) continue;
+                var rt = ModInterop.As<RectTransform>(go.transform);
+                if (rt == null) return false;
+                var corners = new Vector3[4];
+                GameArrays.WorldCorners(rt, corners);
+                var r = view.rect;
+                foreach (var corner in corners)
+                {
+                    var at = view.InverseTransformPoint(corner);
+                    if (at.x < r.xMin - 1f || at.x > r.xMax + 1f || at.y < r.yMin - 1f || at.y > r.yMax + 1f) return false;
+                }
+                return true;
+            }
+            return false;
+        }
 
         /// <summary>The kit UI the test seam reads for <paramref name="p"/>: their top window, else their open Tab menu (null player: the main menu's window).</summary>
         internal static KitHost Host(ModPlayer p)
@@ -114,7 +171,14 @@ namespace ModdingToolkit
                 if (action == "focus") { w.Select(w.FooterButton.gameObject); return w.Selected == w.FooterButton.gameObject; }
                 return false;
             }
-            if (view == null) return false;
+            if (view == null)
+            {
+                var tile = FindTile(w, label);
+                if (tile == null) return false;
+                if (action == "press") { tile.Button.onClick.Invoke(); return true; }
+                if (action == "focus") { w.Select(tile.Root.gameObject); return w.Selected == tile.Root.gameObject; }
+                return false;
+            }
             switch (action)
             {
                 case "press": MenuCanvases.PressView(w, view); return true;
