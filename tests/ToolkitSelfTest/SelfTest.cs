@@ -174,6 +174,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.7b list in a window", ListChecks047b(), 300f);
             yield return Guard("0.4.7b list grid", GridChecks047b(), 240f);
             yield return Guard("0.5.0 icongrid", IconGridChecks(), 240f);
+            yield return Guard("0.5.0 colour", ColourChecks(), 240f);
             yield return Guard("0.4.7b list on the Tab menu", TabListChecks047b(), 180f);
             yield return Guard("0.4.7b list split-screen", ListSplitChecks047b(), 300f);
             yield return Guard("0.4.7b list spike", ListSpike047b(), 420f);
