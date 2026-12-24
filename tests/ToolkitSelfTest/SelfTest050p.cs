@@ -195,8 +195,98 @@ namespace ToolkitSelfTest
         private ModClaim _p5Scoped, _p5Loose;
         private bool _p5Unloaded;
 
+        // ---- achievements over a load: the same reload ----
+
+        private Action<WorldKind> _p5AchUnloading, _p5AchLoaded;
+        private int _p5AchAllowed, _p5AchSuppressed;
+        private bool _p5AchMarked;
+        private bool? _p5AchPendingInMenu, _p5AchHeld, _p5AchPendingOnIsland;
+        private int _p5AchPendingBlocks;
+
+        private static Type P5AchType => typeof(Achievements).Assembly.GetType("ModdingToolkit.AchievementsFeature");
+        private static T P5AchGet<T>(string field) => (T)AccessTools.Field(P5AchType, field).GetValue(null);
+        private static void P5AchSet(string field, object value) => AccessTools.Field(P5AchType, field).SetValue(null, value);
+        private static bool P5AchAllow(string name) => (bool)AccessTools.Method(P5AchType, "Allow", new[] { typeof(string) }).Invoke(null, new object[] { name });
+        private static bool P5AchPending() => (bool)AccessTools.Property(P5AchType, "LoadPending").GetValue(null, null);
+
+        private void AchievementsBeforeLoad050p()
+        {
+            _p5AchAllowed = P5AchGet<int>("Allowed");
+            _p5AchSuppressed = P5AchGet<int>("Suppressed");
+            _p5AchMarked = Achievements.OffInThisWorld;
+            _p5AchPendingInMenu = _p5AchHeld = _p5AchPendingOnIsland = null;
+            _p5AchUnloading = kind =>
+            {
+                if (kind != WorldKind.MainMenu) return;   // leaving the menu: the menu-to-island load's pre-load
+                _p5AchPendingInMenu = P5AchPending();
+                int blocks = P5AchGet<int>("PendingBlocks");
+                _p5AchHeld = !P5AchAllow("COMPLETE_JOB_JELLY");
+                _p5AchPendingBlocks = P5AchGet<int>("PendingBlocks") - blocks;
+            };
+            _p5AchLoaded = kind => { if (kind == WorldKind.Island) _p5AchPendingOnIsland = P5AchPending(); };
+            ModWorld.Unloading += _p5AchUnloading;
+            ModWorld.Loaded += _p5AchLoaded;
+        }
+
+        private void AchievementsAfterLoad050p()
+        {
+            ModWorld.Unloading -= _p5AchUnloading;
+            ModWorld.Loaded -= _p5AchLoaded;
+            if (!_p5Unloaded)
+            {
+                Skip("achievements over a load", "no world load in this run");
+                return;
+            }
+            Check("achievements over a load: from the pre-load until the scene loads, the check holds achievements back, then lets the mark decide",
+                _p5AchPendingInMenu == true && _p5AchHeld == true && _p5AchPendingBlocks == 1 && _p5AchPendingOnIsland == false,
+                $"in the menu's Unloading: pending {_p5AchPendingInMenu}, held {_p5AchHeld}, pending blocks +{_p5AchPendingBlocks}; at Loaded(Island): pending {_p5AchPendingOnIsland}");
+
+            int errors = P5AchGet<int>("ErrorBlocks");
+            using (var log = new LogCapture(true))
+            {
+                bool first, second;
+                P5AchSet("TestThrow", true);
+                try { first = P5AchAllow("COMPLETE_JOB_JELLY"); second = P5AchAllow("COMPLETE_JOB_JELLY"); }
+                finally { P5AchSet("TestThrow", false); }
+                int added = P5AchGet<int>("ErrorBlocks") - errors, lines = P5Count(log, "[achievements] the achievement check failed");
+                Check("achievements: a check that throws blocks the achievement (fails closed) and warns once",
+                    !first && !second && added == 2 && lines == 1, $"allowed {first}, {second}; error blocks +{added}; lines {lines}");
+            }
+
+            // Before the two checks below, which add their own Suppressed counts.
+            const string nothing = "achievements over a load: nothing let through in the marked world from leaving it to 5 s after it loaded again";
+            if (!_p5AchMarked) Skip(nothing, "the world isn't marked in this run");
+            else
+            {
+                int allowed = P5AchGet<int>("Allowed") - _p5AchAllowed;
+                Check(nothing, allowed == 0, $"{allowed} let through");
+                int calls = _p5AchHeld.HasValue ? 1 : 0;   // the self-test's own, in the menu
+                Info($"achievements: the game's own grants held back over the load: {P5AchGet<int>("Suppressed") - _p5AchSuppressed - calls}");
+            }
+
+            int quits = P5AchGet<int>("QuitBlocks");
+            bool quitAllowed;
+            try
+            {
+                P5AchSet("quitting", true);
+                quitAllowed = P5AchAllow("COLLECT_ALL_FISH_ON_WOBBLY_ISLAND");
+            }
+            finally { P5AchSet("quitting", false); }
+            int quitAdded = P5AchGet<int>("QuitBlocks") - quits;
+            Check("achievements: once the game is closing, every achievement is held back", !quitAllowed && quitAdded == 1, $"allowed {quitAllowed}, quit blocks +{quitAdded}");
+
+            var ownMark = AccessTools.Method(P5AchType, "OwnMarkAllows");
+            Func<bool?, bool> mine = m => (bool)ownMark.Invoke(null, new object[] { m, "COMPLETE_JOB_JELLY" });
+            int suppressed = P5AchGet<int>("Suppressed");
+            bool marked = mine(true), unreadable = mine(null), clear = mine(false);
+            int suppressedAdded = P5AchGet<int>("Suppressed") - suppressed;
+            Check("achievements: a player's own marked world blocks, an unreadable one too",
+                !marked && !unreadable && clear && suppressedAdded == 2, $"marked {marked}, unreadable {unreadable}, clear {clear}, suppressed +{suppressedAdded}");
+        }
+
         private IEnumerator ClaimsBeforeLoad050p()
         {
+            AchievementsBeforeLoad050p();
             var scoped = P5Box("scoped box", false);
             var loose = P5Box("loose box", false, 3f);
             var scope = ModScope.Begin(this, "selftest claim over a load");
@@ -215,6 +305,7 @@ namespace ToolkitSelfTest
         {
             ModPhysics.Released -= _p5Unload;
             ModWorld.Unloading -= _p5Unloading;
+            AchievementsAfterLoad050p();
             if (!_p5Unloaded)
             {
                 Skip("claims C9: order at a world unload", "no world load in this run");
