@@ -5,7 +5,7 @@
 Additions, and one change: a key bound with `bind` no longer runs while the keyboard's player has a menu, prompt or window open, or flies a `ModFlyCamera`.
 
 - **`ModFlyCamera.Orbit`, `StopOrbit`, `Orbiting`:** the camera goes round a thing, keeping its distance. **`MoveInput`**, **`Arrow`** (D-pad on every pad, or the arrow keys) and **`ReleasedAfter`** (how long a button let go of was held).
-- **`ModWorldObjects.PutBackAll`:** ends many holds at once, with everything solid again in the same call; players in the way are moved clear and vehicles pushed out slowly.
+- **`ModWorldObjects.PutBackAll`:** ends many holds at once, with everything solid again in the same call; players in the way are moved clear and vehicles pushed out slowly. A player or thing another mod has claimed (`ModPhysics.Claim`) stays where it is.
 - **`ModWorldObjects.Highlight`** for many objects in one look and colour, and **`ModWorldObjects.Ground`**: the height of the world itself below a place.
 - **`ModHint.Move`, `ModHint.Arrows`:** hints with the pictures of the left stick or WASD, and of the D-pad or the arrow keys.
 - **ModdingToolkit.Testing:** `KitProbe.FlyArrow`.
