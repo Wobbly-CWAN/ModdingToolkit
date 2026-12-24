@@ -4,6 +4,7 @@
 
 Additions, and one change: a key bound with `bind` no longer runs while the keyboard's player has a menu, prompt or window open, or flies a `ModFlyCamera`.
 
+- **Fixed:** a kit window's Close button no longer shows a pad's button on mouse and keyboard.
 - **Fixed:** a working standing thing whose script turns a part while it starts (the Ferris wheel) keeps that part where the object is.
 - **Fixed:** guests get the place and turn of a working standing thing with its spawn, instead of seeing it at the middle of the map.
 - **Fixed:** a loose door or the moving block that was moved and then let loose stays there, instead of being pulled back to where it was first made.

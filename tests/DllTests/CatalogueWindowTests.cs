@@ -33,6 +33,8 @@ public class CatalogueWindowTests
     [InlineData("KitBuild", "Map", "KitBuild::PinChips")]
     [InlineData("InputRowView", "Bind", "KitChips::PlaceRight")]
     [InlineData("InputRowView", "Link", "KitChips::LinkAfter")]
+    [InlineData("KitWindowView", "Tick", "KitWindowView::TickCloseGlyph")]           // the pad's picture on Close, in every window
+    [InlineData("KitWindowView", "TickCloseGlyph", "KitHost::PadActive")]
     public void TheCodeUsesThem(string type, string method, string used)
     {
         foreach (var edition in new[] { "net472", "net6.0" }) Assert.Contains(used, Toolkit.Uses(edition, type, method));

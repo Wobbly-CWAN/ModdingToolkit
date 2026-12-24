@@ -250,6 +250,8 @@ namespace ModdingToolkit
                     var ct = cancelB.GetComponentInChildren<TMP_Text>(true);
                     if (ct) ct.text = Window.Options.Footer != null ? "Cancel" : "Close";
                     PinGlyph(closeRT, close0.width);
+                    // The pad's picture on it: the game's script that hid it for a mouse is gone from this copy.
+                    foreach (Transform c in closeRT) if (c && c.name.IndexOf("Glyp", StringComparison.OrdinalIgnoreCase) >= 0) closeGlyphs.Add(c.gameObject);
                     if (Window.Options.Footer != null) MakeFooter(cancelB, Window.Options.Footer);
                 }
 
@@ -621,6 +623,7 @@ namespace ModdingToolkit
             TickRows(onTop);
             LogOpening();
             TickTabKeys();
+            TickCloseGlyph();
             if (onTop) TickAsk();
             if (onTop && Time.frameCount > openedFrame + 1 && CancelPressed()) Escape();
         }
@@ -1184,6 +1187,19 @@ namespace ModdingToolkit
                 x += fw + FooterGap;
             }
             KitLayoutMath.Place(closeRT, new Rect(x, cy - h / 2f, cw, h));
+        }
+
+        private readonly List<GameObject> closeGlyphs = new List<GameObject>();
+        private bool? glyphsShown;
+
+        /// <summary>The pad's picture on Close shows only to a pad.</summary>
+        private void TickCloseGlyph()
+        {
+            if (closeGlyphs.Count == 0) return;
+            bool pad = PadActive();
+            if (glyphsShown == pad) return;
+            glyphsShown = pad;
+            foreach (var g in closeGlyphs) if (g) g.SetActive(pad);
         }
 
         internal IList<Button> TabButtons => tabButtons;
