@@ -264,6 +264,15 @@ public class FlyPadTests
     [InlineData("521b808c-0248-4526-bc10-f1d16ee76bf1", false)]   // a pad the game has no pictures of (Switch Pro)
     [InlineData("00000000-0000-0000-0000-000000000000", false)]
     public void OnlyTheGamesOwnPadTypesAreAskedForPictures(string type, bool pictured) => Assert.Equal(pictured, FlyPad.HasPictures(type));
+
+    [Theory]
+    [InlineData("PS4_Cross", "PS4_")]
+    [InlineData("PS5_Cross", "PS5_")]
+    [InlineData("360_A", "360_")]
+    [InlineData("XboxOne_A", "XboxOne_")]
+    [InlineData("SteamController_A", "XboxOne_")]
+    [InlineData(null, "XboxOne_")]
+    public void TheStickAndTheDPadComeFromThePadsOwnSet(string glyph, string set) => Assert.Equal(set, FlyPad.StickSet(glyph));
 }
 
 public class FlyOrbitTests

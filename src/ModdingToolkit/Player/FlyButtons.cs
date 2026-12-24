@@ -79,6 +79,18 @@ namespace ModdingToolkit
             { "UISubmit", "UICancel", "Ragdoll", "ActionEnterExitInteract", "UILB", "UIRB", "UIVertical:P", "EmoteWheel",
               "VehicleHeight:N", "VehicleHeight:P", "UIHorizontal:N", "UIHorizontal:P" };
 
+        /// <summary>The pad sets with a picture of the left stick and of the whole D-pad; Xbox One's stands in for the rest.</summary>
+        internal static readonly string[] StickSets = { "XboxOne_", "360_", "PS4_", "PS5_" };
+
+        /// <summary>The set a pad's picture of a button comes from, by the sprite's name ("PS5_Cross"): for the hints that
+        /// are no action of the game, so InputGlyphs can't be asked for them.</summary>
+        internal static string StickSet(string glyph)
+        {
+            foreach (var set in StickSets)
+                if (glyph != null && glyph.StartsWith(set, System.StringComparison.Ordinal)) return set;
+            return StickSets[0];
+        }
+
         // The pad types the game has pictures of its own for: Xbox One and 360, PS4, PS5, the Steam Controller.
         private static readonly string[] Pictured =
         {

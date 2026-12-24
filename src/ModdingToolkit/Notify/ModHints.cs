@@ -386,8 +386,10 @@ namespace ModdingToolkit
             {
                 var last = pad && rp != null ? GameInput.LastActive(rp) : null;
                 bool ask = last != null && FlyPad.HasPictures(last.hardwareTypeGuid.ToString());
-                // Move and Arrows aren't actions of the game: the Xbox set's stick and D-pad on every pad.
-                return (ask ? Pictures(hints, i => new[] { i < FlyPad.Glyphs.Length ? InputGlyphs.GetGlyph(rp, FlyPad.Glyphs[i]) : Named(PadSet + PadPictures[i]) }) : null)
+                // Move and Arrows aren't actions of the game: the stick and D-pad of the set the pad's A button comes from.
+                string set = null;
+                return (ask ? Pictures(hints, i => new[] { i < FlyPad.Glyphs.Length ? InputGlyphs.GetGlyph(rp, FlyPad.Glyphs[i])
+                        : Named((set ?? (set = FlyPad.StickSet(InputGlyphs.GetGlyph(rp, FlyPad.Glyphs[0]) is Sprite a && a ? a.name : null))) + PadPictures[i]) }) : null)
                     ?? Pictures(hints, i => pad ? new[] { Named(PadSet + PadPictures[i]) } : KeyPictures[i]?.Select(k => Named(KeySet + k)).ToArray());
             }
             catch (Exception e)
@@ -421,7 +423,8 @@ namespace ModdingToolkit
             if (Found.TryGetValue(name, out var known) && known) return known;
             if (Time.unscaledTime < nextSearch || !UnitySingleton<InputGlyphs>.Instance) return null;
             nextSearch = Time.unscaledTime + 5f;
-            var wanted = new HashSet<string>(PadPictures.Select(p => PadSet + p).Concat(KeyPictures.Where(k => k != null).SelectMany(k => k).Select(k => KeySet + k)));
+            var wanted = new HashSet<string>(PadPictures.Select(p => PadSet + p).Concat(KeyPictures.Where(k => k != null).SelectMany(k => k).Select(k => KeySet + k))
+                .Concat(FlyPad.StickSets.SelectMany(set => PadPictures.Skip(FlyPad.Glyphs.Length).Select(p => set + p))));
             foreach (var s in Resources.FindObjectsOfTypeAll<Sprite>())
                 if (s && wanted.Contains(s.name)) Found[s.name] = GameAssets.Keep(s);
             return Found.TryGetValue(name, out known) && known ? known : null;
