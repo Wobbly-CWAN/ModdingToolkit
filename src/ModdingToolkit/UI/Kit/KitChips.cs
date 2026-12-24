@@ -17,7 +17,8 @@ namespace ModdingToolkit
         internal const int MostOnSearch = 4;
         private const float Side = 12f, IconSize = 30f, CrossSize = 18f, Between = 6f, TextSize = 24f, Rim = 3f, FaintAlpha = 0.4f;
         private const float LabelSize = 28f, LabelGap = 12f;
-        private static readonly Color Edge = new Color(0.08f, 0.05f, 0.02f, 1f), Chosen = new Color(0.08f, 0.32f, 0.12f, 1f);
+        internal static readonly Color Edge = new Color(0.08f, 0.05f, 0.02f, 1f);
+        private static readonly Color Chosen = new Color(0.08f, 0.32f, 0.12f, 1f);
         private static Sprite crossSprite;
 
         private sealed class Chip
@@ -30,6 +31,14 @@ namespace ModdingToolkit
             internal MenuChip Data;
             internal float Width;
         }
+
+        /// <summary>How far a wrapped block of an ExtraWide window starts under the block above.</summary>
+        private const float BlockSpace = 14f;
+
+        /// <summary>1 but in an ExtraWide window (<see cref="KitExtra.K"/>).</summary>
+        private float K => host?.Extra?.K ?? 1f;
+        private float High => (float)Math.Round(KitChipMath.Height * K);
+        private float top;                        // the block's empty space above its chips
 
         /// <summary>The row or block the chips are in.</summary>
         internal RectTransform Block;
@@ -103,7 +112,6 @@ namespace ModdingToolkit
             c.Frame = c.Root.gameObject.AddComponent<Image>();
             c.Frame.color = Edge;
             c.Fill = KitText.NewUI("Fill", c.Root).gameObject.AddComponent<Image>();
-            KitText.Stretch(c.Fill.rectTransform, Rim, Rim, Rim, Rim);
             c.Fill.raycastTarget = false;
             c.Group = c.Root.gameObject.AddComponent<CanvasGroup>();
             c.Button = c.Root.gameObject.AddComponent<Button>();
@@ -116,34 +124,37 @@ namespace ModdingToolkit
         private void Draw(Chip c)
         {
             var d = c.Data;
+            float k = K, high = High, between = Between * k;
+            KitText.Stretch(c.Fill.rectTransform, Rim * k, Rim * k, Rim * k, Rim * k);
             if (c.Frame.color != Color.white) c.Frame.color = Edge;
             c.Fill.color = d.On ? Chosen : KitLayout.FieldFill;
             c.Group.alpha = d.Enabled ? 1f : FaintAlpha;
             c.Button.interactable = d.Enabled;
-            float at = Side;
+            float at = Side * k;
             var sprite = d.Icon?.Sprite;
             if (sprite && !c.Icon) c.Icon = Picture(c, "Icon");
             if (c.Icon)
             {
                 c.Icon.gameObject.SetActive(sprite);
-                if (sprite) { c.Icon.sprite = sprite; at = Put(c.Icon.rectTransform, at, IconSize, IconSize) + Between; }
+                if (sprite) { c.Icon.sprite = sprite; at = Put(c.Icon.rectTransform, at, IconSize * k, IconSize * k) + between; }
             }
             if (!c.Text) c.Text = Words(c, "Text", KitLayout.Paper);
+            c.Text.fontSize = TextSize * k;
             c.Text.text = GameFont.Clean(d.Text ?? "");
-            at = Put(c.Text.rectTransform, at, Measure(c.Text), KitChipMath.Height);
+            at = Put(c.Text.rectTransform, at, Measure(c.Text), high);
             if (d.Count.HasValue && !c.Count) c.Count = Words(c, "Count", new Color(1f, 1f, 1f, 0.7f));
             if (c.Count)
             {
                 c.Count.gameObject.SetActive(d.Count.HasValue);
-                if (d.Count.HasValue) { c.Count.text = d.Count.Value.ToString(); at = Put(c.Count.rectTransform, at + Between, Measure(c.Count), KitChipMath.Height); }
+                if (d.Count.HasValue) { c.Count.fontSize = TextSize * k; c.Count.text = d.Count.Value.ToString(); at = Put(c.Count.rectTransform, at + between, Measure(c.Count), high); }
             }
             if (d.Cross && !c.Cross) { c.Cross = Picture(c, "Cross"); c.Cross.sprite = CrossSprite(); }
             if (c.Cross)
             {
                 c.Cross.gameObject.SetActive(d.Cross);
-                if (d.Cross) at = Put(c.Cross.rectTransform, at + Between, CrossSize, CrossSize);
+                if (d.Cross) at = Put(c.Cross.rectTransform, at + between, CrossSize * k, CrossSize * k);
             }
-            c.Width = at + Side;
+            c.Width = at + Side * k;
         }
 
         private static Image Picture(Chip c, string name)
@@ -155,14 +166,14 @@ namespace ModdingToolkit
 
         private TextMeshProUGUI Words(Chip c, string name, Color ink)
         {
-            var t = KitText.NewText(name, c.Root, "", TextSize, ink, TextAlignmentOptions.Midline, styled);
+            var t = KitText.NewText(name, c.Root, "", TextSize * K, ink, TextAlignmentOptions.Midline, styled);
             t.enableWordWrapping = false; t.overflowMode = TextOverflowModes.Ellipsis;
             return t;
         }
 
         private float Measure(TextMeshProUGUI t)
         {
-            if (styled && t.font != styled.font) KitText.Style(t, styled, TextSize);
+            if (styled && t.font != styled.font) KitText.Style(t, styled, TextSize * K);
             return Mathf.Ceil(t.GetPreferredValues(t.text).x) + 2f;
         }
 
@@ -188,13 +199,14 @@ namespace ModdingToolkit
             float total = 0f;
             foreach (var c in shown) total += c.Width + (total > 0f ? KitChipMath.Gap : 0f);
             view.anchorMin = view.anchorMax = view.pivot = new Vector2(1f, 0.5f);
-            view.sizeDelta = new Vector2(total, KitChipMath.Height);
+            float high = High;
+            view.sizeDelta = new Vector2(total, high);
             view.anchoredPosition = new Vector2(-inset, 0f);
             view.SetAsLastSibling();
             float at = 0f;
             foreach (var c in shown)
             {
-                Box(c.Root, at, 0f, c.Width, KitChipMath.Height);
+                Box(c.Root, at, 0f, c.Width, high);
                 at += c.Width + KitChipMath.Gap;
             }
             return total;
@@ -208,18 +220,29 @@ namespace ModdingToolkit
             if (have > 150f) width = have;
             float room = width > 150f ? width : KitLayout.Column;
             float left = KitLayout.LeftInset;
+            float k = K, chipHigh = High;
+            // In an ExtraWide window the wrapped blocks of a page share one column for their names, and stand apart.
+            bool column = wrap && host?.Extra != null;
+            top = column ? BlockSpace : 0f;
             if (label.Length > 0)
             {
                 if (!labelText)
                 {
-                    labelText = KitText.NewText("Label", Block, "", LabelSize, KitLayout.Ink, TextAlignmentOptions.MidlineLeft, styled);
+                    labelText = KitText.NewText("Label", Block, "", LabelSize * k, KitLayout.Ink, TextAlignmentOptions.MidlineLeft, styled);
                     labelText.enableWordWrapping = false; labelText.overflowMode = TextOverflowModes.Ellipsis;
                 }
-                if (styled && labelText.font != styled.font) KitText.Style(labelText, styled, LabelSize);
+                if (styled && labelText.font != styled.font) KitText.Style(labelText, styled, LabelSize * k);
+                labelText.fontSize = LabelSize * k;
+                float wide = 0f;
+                if (column)
+                    foreach (var other in host.Specs)
+                        if (other.ChipWrap && !string.IsNullOrEmpty(other.ChipLabel))
+                            wide = Mathf.Max(wide, labelText.GetPreferredValues(GameFont.Clean(other.ChipLabel)).x);
                 labelText.text = GameFont.Clean(label);
-                float lw = Mathf.Min(Mathf.Ceil(labelText.GetPreferredValues(labelText.text).x) + 2f, room / 2f);
-                Box(labelText.rectTransform, left, 0f, lw, KitChipMath.Height);
-                left += lw + LabelGap;
+                wide = Mathf.Max(wide, labelText.GetPreferredValues(labelText.text).x);
+                float lw = Mathf.Min(Mathf.Ceil(wide) + 2f, room / 2f);
+                Box(labelText.rectTransform, left, top, lw, chipHigh);
+                left += lw + (column ? 14f * k : LabelGap * k);
             }
             else if (labelText) labelText.text = "";
             float free = Mathf.Max(1f, room - left - KitLayout.RightMargin);
@@ -228,17 +251,18 @@ namespace ModdingToolkit
             var widths = new float[n];
             for (int i = 0; i < n; i++) widths[i] = shown[i].Width;
             int lines = KitChipMath.Lay(widths, free, wrap, x, line, w);
-            float high = KitChipMath.Tall(lines);
-            Box(view, left, 0f, free, high);
+            float high = KitChipMath.Tall(lines, chipHigh);
+            Box(view, left, top, free, high);
             offset = wrap ? 0f : KitChipMath.Slide(x, w, n, -1, free, offset);
             Move();
-            spec.CustomHeight = high;
+            spec.CustomHeight = high + top;
         }
 
         private void Move()
         {
+            float high = High;
             for (int i = 0; i < shown.Count; i++)
-                if (shown[i].Root) Box(shown[i].Root, x[i] - offset, line[i] * (KitChipMath.Height + KitChipMath.Gap), w[i], KitChipMath.Height);
+                if (shown[i].Root) Box(shown[i].Root, x[i] - offset, line[i] * (high + KitChipMath.Gap), w[i], high);
         }
 
         private void Tick(KitHost h)

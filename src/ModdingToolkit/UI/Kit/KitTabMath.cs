@@ -3,16 +3,13 @@ using System;
 namespace ModdingToolkit
 {
     // No Unity types: the offline tests link this file.
-    /// <summary>The numbers of <see cref="ModWindowSize.ExtraWide"/> and of its row of picture tabs.</summary>
+    /// <summary>The maths of a row of picture tabs (the window around them: <see cref="KitExtra"/>).</summary>
     internal static class KitTabMath
     {
         /// <summary>A tab's largest size, in units.</summary>
         internal const float Most = 90f;
         /// <summary>A tab's least size on the screen in pixels: a whole screen's view, a split screen's.</summary>
         internal const float LeastPixels = 32f, LeastPixelsSplit = 40f;
-        /// <summary>The rows' width of an ExtraWide window in a whole screen: six cells of 199, gaps, margins and a few units to spare.</summary>
-        internal const float Rows = 1292f;
-
         /// <summary>
         /// The size of <paramref name="count"/> tabs <paramref name="gap"/> apart on a row <paramref name="room"/> wide: the
         /// largest that lets all fit, at most <see cref="Most"/>, and not under the least size on the screen (but never over
@@ -38,17 +35,6 @@ namespace ModdingToolkit
                 if (!dim(i)) return i;
             }
             return from;
-        }
-
-        /// <summary>
-        /// An ExtraWide window in a view: the shares of its width and height (width 0: by the rows, <see cref="Rows"/>) and the
-        /// most cells on an icon grid's line.
-        /// </summary>
-        internal static void Window(bool split, bool quarter, out float width, out float height, out int columns)
-        {
-            if (quarter) { width = 0.9f; height = 0.9f; columns = 6; }
-            else if (split) { width = 0.85f; height = 0.9f; columns = 4; }
-            else { width = 0f; height = 0.96f; columns = 6; }
         }
     }
 }

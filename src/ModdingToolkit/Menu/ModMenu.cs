@@ -260,7 +260,7 @@ namespace ModdingToolkit
         /// </summary>
         public MenuRow AddChips(string key, string label, IList<MenuChip> chips, Action<MenuChip> onPick, bool wrap = false)
         {
-            var spec = new RowSpec(this, RowKind.Custom) { Label = key ?? "", CustomKey = "chips:" + key, CustomHeight = KitChipMath.Height, Chips = true };
+            var spec = new RowSpec(this, RowKind.Custom) { Label = key ?? "", CustomKey = "chips:" + key, CustomHeight = KitChipMath.Height, Chips = true, ChipLabel = label, ChipWrap = wrap };
             KitChips.Wire(spec, label, chips?.Where(c => c != null).ToList() ?? new List<MenuChip>(), onPick, wrap);
             return Add(spec);
         }
@@ -439,6 +439,7 @@ namespace ModdingToolkit
         internal Action<string> Live;              // a search field: runs on every change while typing (the built-in search)
         internal bool Pinned;                      // a first-row search field, or chips before a grid: drawn above the scrolling rows
         internal bool Chips;                       // a line of chips (a custom block)
+        internal string ChipLabel; internal bool ChipWrap;   // its name and whether it takes as many lines as it needs
         internal List<MenuChip> ChipList; internal Action<MenuChip> OnChip;   // a search line's chips
         internal string CustomKey; internal float CustomHeight; internal Action<RectTransform> CustomCreate, CustomUpdate;   // a custom block
         internal Action<KitHost, RectTransform, bool> CustomTick;   // every frame: the host, the block, nothing is over the page

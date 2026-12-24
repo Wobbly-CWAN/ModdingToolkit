@@ -284,14 +284,14 @@ namespace ModdingToolkit
 
         // ------------------------------------------------------------------ small pictures, drawn once
 
-        internal static Sprite Drawn(int size, Func<float, float, Color> at)
+        internal static Sprite Drawn(int size, Func<float, float, Color> at, Vector4 border = default(Vector4))
         {
             var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
             for (int j = 0; j < size; j++)
                 for (int i = 0; i < size; i++) texture.SetPixel(i, j, at(i + 0.5f, j + 0.5f));
             texture.Apply();
             GameAssets.Keep(texture);
-            return GameAssets.Keep(Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f));
+            return GameAssets.Keep(Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, border));
         }
 
         /// <summary>A white ring in a dark rim, open in the middle.</summary>

@@ -325,7 +325,8 @@ namespace ModdingToolkit
         private const float ChipsGap = 10f;
 
         internal override string Drawer => "input";
-        internal override float Height => KitLayout.RowHeight;
+        // An ExtraWide window's search is in its header, as high as that.
+        internal override float Height => Spec?.Kind == RowKind.Search && Host.Extra != null ? Host.Extra.Value.Header : KitLayout.RowHeight;
 
         internal static InputRowView Make(KitHost host)
         {
@@ -377,12 +378,20 @@ namespace ModdingToolkit
                 brt.sizeDelta = new Vector2(w, Height - 16f);
             }
             brt.anchoredPosition = new Vector2(-KitLayout.ValueRight + 8f, 0f);
+            var extra = Host.Extra;
+            text.fontSize = KitLayout.InputSize * (extra?.K ?? 1f);
+            bool header = wide && extra != null;
+            if (header)   // the row is the search's place in the header, so the field and its chips fill it
+            {
+                brt.sizeDelta = new Vector2(0f, Height);
+                brt.anchoredPosition = Vector2.zero;
+            }
             float taken = 0f;
             if ((wide && s.ChipList != null) || chips != null)
             {
                 if (chips == null) chips = new KitChips { Block = Root };
                 chips.Set(Host, s.Owner, wide ? s.ChipList : null, s.OnChip, LabelText);
-                taken = chips.PlaceRight(KitLayout.ValueRight - 8f);
+                taken = chips.PlaceRight(header ? 0f : KitLayout.ValueRight - 8f);
                 if (taken > 0f) taken += ChipsGap;
                 brt.sizeDelta -= new Vector2(taken, 0f);
                 brt.anchoredPosition -= new Vector2(taken, 0f);

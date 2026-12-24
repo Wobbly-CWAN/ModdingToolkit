@@ -196,6 +196,7 @@ namespace ModdingToolkit
                 var tmpl = tabs.Count > 0 ? tabs[0] : null;
                 int n = Window.Tabs.Count;
                 Style = KitPrefabs.ButtonTitle[ButtonPrefab];
+                extra = KitExtra.Wanted(Window.Options.Placement == ModWindowPlacement.DockedRight, Window.Options.Size == ModWindowSize.ExtraWide, Window.Options.Footer != null);
                 if (tmpl && Window.IconTabbed && n > 1)
                 {
                     tmpl.gameObject.SetActive(false);
@@ -231,7 +232,7 @@ namespace ModdingToolkit
                     if (hl && Window.IconTabbed) { hl.childControlHeight = false; hl.childForceExpandHeight = false; }
                     MakeTabKeys(barRT, ((RectTransform)tabButtons[0].transform).sizeDelta.y);
                 }
-                else FoldStrip(pagesRT, srcPage, barRT, pr, pg);
+                else if (!extra) FoldStrip(pagesRT, srcPage, barRT, pr, pg);
 
                 // Close: the Cancel button, renamed, for a mouse; Apply and Defaults go (rows apply at once).
                 if (applyB) UnityEngine.Object.DestroyImmediate(applyB.gameObject);
@@ -253,6 +254,12 @@ namespace ModdingToolkit
                     // The pad's picture on it: the game's script that hid it for a mouse is gone from this copy.
                     foreach (Transform c in closeRT) if (c && c.name.IndexOf("Glyp", StringComparison.OrdinalIgnoreCase) >= 0) closeGlyphs.Add(c.gameObject);
                     if (Window.Options.Footer != null) MakeFooter(cancelB, Window.Options.Footer);
+                }
+
+                if (extra)
+                {
+                    BuildExtra(anchorRT, frameImg, pagesRT, srcPage);
+                    if (closeButton) closeButton.gameObject.SetActive(false);   // kept: the question's Yes and Cancel are copies of it
                 }
 
                 var area = scrollView.parent ? scrollView.parent : srcPage;   // the text area and the band share the rows' parent, as in the Tab menu
@@ -316,6 +323,12 @@ namespace ModdingToolkit
         internal void SetTitle()
         {
             if (!titleText) return;
+            if (extra)
+            {
+                titleText.text = GameFont.Clean(Depth > 1 && shown != null ? Window.Title + ": " + shown.Title : Window.Title);
+                PlaceTitle();
+                return;
+            }
             // A compact window has no tab name line: the title says which tab.
             var tab = compact && tabName && TabIndex < Window.Tabs.Count ? Window.Tabs[TabIndex] : null;
             titleText.text = GameFont.Clean(tab == null ? Window.Title : Window.Title + ": " + tab.Title);
@@ -353,7 +366,7 @@ namespace ModdingToolkit
             OpenStats = new KitOpenStats();
             Layout(true);
             ShowTab(Mathf.Clamp(start, 0, Math.Max(0, Window.Tabs.Count - 1)));
-            openedAtTop = Content && Selected && Selected == FirstSelectable();
+            openedAtTop = Content && CursorAtStart();
             nextAutoRefresh = Time.unscaledTime + Window.Options.RefreshSeconds;
             Dirty = true;   // once more next frame: the text was measured before the new objects' first canvas update
         }
@@ -497,6 +510,7 @@ namespace ModdingToolkit
             }
             bool samePage = shown == page;
             shown = page;
+            if (extra) SetTitle();   // before the rows: the search's place in the header follows the title's width
             PageQueries = page.Queries;
             var player = Pc ? Players.For(Pc) : null;
             BuildAndDraw(lines =>
@@ -517,7 +531,14 @@ namespace ModdingToolkit
             UpdateFooter();
             PlaceCursor(cursor, cursorIndex, false, keepCursor && samePage);
             // Opened on its first row: from the very top. The view may not have its size yet, so scrolling to the row can't be trusted.
-            if (!keepCursor && Content && Selected == FirstSelectable()) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
+            if (!keepCursor && Content && CursorAtStart()) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
+        }
+
+        /// <summary>The cursor is where a page opened: on its first row, or in an ExtraWide window on its first picture.</summary>
+        private bool CursorAtStart()
+        {
+            var sel = Selected;
+            return sel && (sel == FirstSelectable() || (startCell && sel == startCell));
         }
 
         private int rememberedFrame = -1;
@@ -617,13 +638,14 @@ namespace ModdingToolkit
                 {
                     openedAtTop = false;
                     // The view may still have a wrong height here, when ScrollIntoView can't tell that the first row fits.
-                    if (Content && Selected == FirstSelectable()) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
+                    if (Content && CursorAtStart()) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
                 }
             }
             TickRows(onTop);
             LogOpening();
             TickTabKeys();
             TickCloseGlyph();
+            TickPill();
             if (onTop) TickAsk();
             if (onTop && Time.frameCount > openedFrame + 1 && CancelPressed()) Escape();
         }
@@ -702,7 +724,8 @@ namespace ModdingToolkit
             if (!root || !anchor) return;
             var size = root.rect.size;
             Rect hud = default(Rect);
-            try { hud = HudInRoot(); } catch { }
+            // An ExtraWide window doesn't make way for the money display: it needs the height.
+            try { if (!extra) hud = HudInRoot(); } catch { }
             if (!force && (size - laidOutFor).sqrMagnitude < 0.25f && hud == hudSeen) return;
             if (size.x < 100f || size.y < 100f) return;
             if ((size - laidOutFor).sqrMagnitude >= 0.25f) ResetHudInset();   // another view size: measure again
@@ -719,14 +742,16 @@ namespace ModdingToolkit
             var share = ViewShare();
             bool split = share.x < SplitShare || share.y < SplitShare;
             bool quarter = share.x < SplitShare && share.y < SplitShare;
-            extra = Window.Options.Placement != ModWindowPlacement.DockedRight && Window.Options.Size == ModWindowSize.ExtraWide;
-            float extraW = 0f, extraH = 0f;
-            iconCap = Window.Options.Size == ModWindowSize.Wide && split ? 3 : int.MaxValue;
-            if (extra) KitTabMath.Window(split, quarter, out extraW, out extraH, out iconCap);
+            iconCap = Window.Options.Size == ModWindowSize.Wide && split ? 3 : extra ? KitExtra.Of(split, quarter).Columns : int.MaxValue;
             splitView = split && (Window.Options.Size == ModWindowSize.Wide || extra);
-            float rowsWanted = extra ? KitTabMath.Rows : WideRows;
             // A Wide window with a focus line in the whole screen: a taller frame and less above and below the rows.
             compact = Window.Options.Placement != ModWindowPlacement.DockedRight && Window.Options.Size == ModWindowSize.Wide && !split && Window.Options.FocusLine;
+            if (extra)
+            {
+                LayoutExtra(avail, split, quarter, k);
+                LayoutRows();
+                return;
+            }
             SetTitle();
             if (Window.Options.Placement == ModWindowPlacement.DockedRight)
             {
@@ -745,10 +770,9 @@ namespace ModdingToolkit
                         if (split) { fw = 0.5f; fh = 0.9f; }
                         else { fw = 0f; fh = compact ? 0.96f : 0.9f; }
                         break;
-                    case ModWindowSize.ExtraWide: fw = extraW; fh = extraH; break;
                     default: fw = 0.92f; fh = 0.9f; break;
                 }
-                float w = fw > 0f ? Mathf.Min(avail.x * fw, 1760f) : Mathf.Min(padL + padR + rowsWanted + 80f, avail.x * 0.96f);
+                float w = fw > 0f ? Mathf.Min(avail.x * fw, 1760f) : Mathf.Min(padL + padR + WideRows + 80f, avail.x * 0.96f);
                 w = Mathf.Max(w, Mathf.Min(padL + padR + 480f, avail.x * 0.96f));
                 float h = avail.y * fh;
                 f = new Rect(-w / 2f, -h / 2f, w, h);
@@ -757,7 +781,7 @@ namespace ModdingToolkit
             var p = new Rect(f.xMin + padL, f.yMin + padB, Mathf.Max(100f, f.width - padL - padR), Mathf.Max(100f, f.height - padT - padB));
             KitLayoutMath.Place(frame, f);
             KitLayoutMath.Place(pages, p);
-            if (Window.Options.Placement != ModWindowPlacement.DockedRight && (Window.Options.Size == ModWindowSize.Wide || extra) && !split && Content && scrollView)
+            if (Window.Options.Placement != ModWindowPlacement.DockedRight && Window.Options.Size == ModWindowSize.Wide && !split && Content && scrollView)
             {
                 // The page's own insets and scrollbar aren't known up front: measure the rows and widen the frame by what's missing.
                 // A page without rows yet hides its scrollbar and gives the rows its room (AutoHideAndExpandViewport): count it as shown.
@@ -766,7 +790,7 @@ namespace ModdingToolkit
                 var sb = rowsScroll.verticalScrollbar;
                 if (sb && rowsScroll.verticalScrollbarVisibility == ScrollRect.ScrollbarVisibility.AutoHideAndExpandViewport)
                     have = Mathf.Min(have, scrollView.rect.width - ((RectTransform)sb.transform).rect.width - rowsScroll.verticalScrollbarSpacing);
-                float more = Mathf.Min(rowsWanted - have, avail.x * 0.96f - f.width);
+                float more = Mathf.Min(WideRows - have, avail.x * 0.96f - f.width);
                 if (Mathf.Abs(more) > 0.5f)
                 {
                     f = new Rect(f.xMin - more / 2f, f.yMin, f.width + more, f.height);
@@ -781,12 +805,18 @@ namespace ModdingToolkit
             KitLayoutMath.Place(titleRT, new Rect(tc - tsize / 2f, tsize));
             if (closeRT) PlaceFooter(p, f);
             tabsRoom = p.width - 12f;
-            if (bar && tabName) { if (extra) SizeIconTabs(split, k); SlideTabs(); }
+            if (bar && tabName) SlideTabs();
             else if (bar && tabButtons.Count > 0)
             {
                 float each = Mathf.Min(tabWidth0 > 0f ? tabWidth0 : 157f, (p.width - 12f - TabKeysWidth) / tabButtons.Count - 6f);
                 foreach (var b in tabButtons) { var r = (RectTransform)b.transform; r.sizeDelta = new Vector2(each, r.sizeDelta.y); }
             }
+            LayoutRows();
+        }
+
+        /// <summary>The end of a layout: the page under it, and rows whose columns go by the width.</summary>
+        private void LayoutRows()
+        {
             if (shown != null) LayoutPage();
             foreach (var v in views) if (v is ItemRowView || v is ColumnsView) Dirty = true;   // columns may come or go with the width
         }
@@ -801,7 +831,7 @@ namespace ModdingToolkit
             var parent = scrollView.parent as RectTransform;
             float span = parent ? parent.rect.height * (scrollView.anchorMax.y - scrollView.anchorMin.y) : scrollView.rect.height;
             float total = span + (svMax0.y - svMin0.y);
-            float bottom = svMin0.y, top = svMax0.y - tabsGrown - LayoutTabName();
+            float bottom = svMin0.y, top = svMax0.y - LayoutTabName();
             float nameH = svMax0.y - top;
             float bandH = BandNow();
             band.gameObject.SetActive(true);
@@ -843,13 +873,12 @@ namespace ModdingToolkit
         private bool compact;                      // see Layout
 
         private bool extra, splitView;             // ExtraWide, not docked; a Wide or ExtraWide window in split screen
-        private float tabsGrown;                   // how much lower the rows start for tabs taller than the bar
         private bool[] dimmed;                     // the icon tabs their Dim greys, or null
 
         internal override int IconColumnsCap => iconCap;
         internal override bool SplitView => splitView;
 
-        /// <summary>An ExtraWide window's tabs at the size the row and the view allow (<see cref="KitTabMath.Size"/>).</summary>
+        /// <summary>An ExtraWide window's tabs at the size the row and the view allow (<see cref="KitTabMath.Size"/>), under the header.</summary>
         private void SizeIconTabs(bool split, float scale)
         {
             float pixels = bar.rect.width > 1f ? KitHost.OnScreen(bar).width / bar.rect.width : scale;
@@ -862,11 +891,8 @@ namespace ModdingToolkit
                 if (b.transform.Find("Icon") is RectTransform art) KitText.Stretch(art, margin, margin, margin, margin);
             }
             SizeTabKeys(iconTabSize);
-            // Tabs taller than the bar grow downwards only: the top stays under the title, the rows start lower.
-            float more = Mathf.Max(0f, iconTabSize - barHeight);
-            tabsGrown = more;
-            bar.sizeDelta = new Vector2(0f, barHeight + more);
-            bar.anchoredPosition = new Vector2(0f, -(barFromTop + more / 2f));
+            bar.sizeDelta = new Vector2(0f, iconTabSize);
+            bar.anchoredPosition = new Vector2(0f, -(metrics.Header + metrics.Gap + iconTabSize / 2f));
         }
 
         /// <summary>Asks every icon tab's <see cref="ModIconTab.Dim"/> and draws the answer.</summary>
@@ -975,6 +1001,7 @@ namespace ModdingToolkit
             var rrt = rule.rectTransform;
             rrt.anchorMin = new Vector2(0f, 1f); rrt.anchorMax = new Vector2(1f, 1f); rrt.pivot = new Vector2(0.5f, 1f);
             rrt.offsetMin = new Vector2(KitLayout.LeftInset, -2f); rrt.offsetMax = new Vector2(-KitLayout.RightMargin, 0f);
+            if (extra) rule.gameObject.SetActive(false);
             focusName = FocusText("Name", KitLayout.HeaderSize, KitLayout.Ink, 2f, FocusNameHeight);
             focusHelp = FocusText("Help", KitLayout.HelpSize, KitLayout.HelpInk, 2f + FocusNameHeight, KitLayout.HelpHeight);
             focusLine.gameObject.SetActive(false);
@@ -999,9 +1026,16 @@ namespace ModdingToolkit
             foreach (var b in Bodies()) if (b.IsGrid) { grid = true; break; }
             focusLine.gameObject.SetActive(grid);
             if (!grid) return 0f;
+            if (extra)
+            {
+                float line = LayoutNameLine();
+                focusLine.offsetMin = new Vector2(svMin0.x, bottom);
+                focusLine.offsetMax = new Vector2(svMax0.x, bottom + line);
+                return line;
+            }
             var share = ViewShare();
             bool quarter = share.x < SplitShare && share.y < SplitShare;
-            bool oneLine = quarter || compact || extra;   // compact: the help follows the name (ShowFocus)
+            bool oneLine = quarter || compact;   // compact: the help follows the name (ShowFocus)
             focusHelp.gameObject.SetActive(!oneLine);
             float h = 2f + FocusNameHeight + (oneLine ? 0f : KitLayout.HelpHeight);
             focusLine.offsetMin = new Vector2(svMin0.x, bottom);
@@ -1014,11 +1048,12 @@ namespace ModdingToolkit
         protected override void ShowFocus(KitRowView v)
         {
             if (!focusLine || !focusLine.gameObject.activeSelf) return;
+            if (extra) { ShowName(); return; }
             var s = v?.Spec;
             var item = s?.Kind == RowKind.Cell ? s.Item : null;
             string name = item == null ? "" : GameFont.Clean(item.Label ?? "");
             string help = item == null ? "" : GameFont.Clean(s.Help ?? s.ListSpec?.Help ?? "", false);
-            if ((compact || extra) && help.Length > 0) name += ": <size=" + (int)KitLayout.HelpSize + ">" + help.Replace('\n', ' ') + "</size>";
+            if (compact && help.Length > 0) name += ": <size=" + (int)KitLayout.HelpSize + ">" + help.Replace('\n', ' ') + "</size>";
             if (focusName.text != name) focusName.text = name;
             if (focusHelp.text != help) focusHelp.text = help;
         }
@@ -1203,7 +1238,8 @@ namespace ModdingToolkit
         }
 
         internal IList<Button> TabButtons => tabButtons;
-        internal Button CloseButton => closeButton;
+        /// <summary>What closes the window by a click: Close, or an ExtraWide window's x.</summary>
+        internal Button CloseButton => extra ? xButton : closeButton;
         internal RectTransform TitleRect => titleRT;
         /// <summary>The title's text centre on screen in pixels (its letters, not its rect), for the test seam.</summary>
         internal float TitleTextCentre()

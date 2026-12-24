@@ -174,6 +174,9 @@ namespace ModdingToolkit
         /// </summary>
         public IList<ModIconTab> IconTabs { get; set; }
 
+        /// <summary>What an <see cref="ModWindowSize.ExtraWide"/> window's hint calls Q/E and LB/RB. (0.7.0)</summary>
+        public string TabsText { get; set; } = "Tabs";
+
         /// <summary>The window's main action, in the footer beside the close button (which then reads "Cancel"). Toolkit-only for now (the custom game's Start).</summary>
         internal KitFooterAction Footer;
     }
@@ -207,10 +210,12 @@ namespace ModdingToolkit
         /// <summary>Room for five 150 wide cells; in split screen as wide as Small, with icon grids at three columns. (0.7.0)</summary>
         Wide,
         /// <summary>
-        /// For picture catalogues, with <see cref="ModWindowOptions.IconTabs"/>. Whole screen: rows 1,292 wide, 96 % high, icon
-        /// grids at most six across. Split screen: 85 % wide with four across in a half, 90 % wide with six in a quarter. The
-        /// tabs are as large as lets all fit (at most 90, at least 32 pixels, 40 in split screen; else the row slides with a
-        /// neighbour of the chosen one in view), there is no tab name line, and the focus line is one line. A docked window
+        /// For picture catalogues, with <see cref="ModWindowOptions.IconTabs"/>. A plate of the toolkit's own, nearly as high as
+        /// the view and 1,520 wide at most (94 % of a split screen's view): the title, the search field with its chips and an x
+        /// in one header line, the tabs, pinned chips, the pictures, the chosen one's name and help on a line under them, and
+        /// the keys of the device in use on a pill below the window. Cells are sized to the view, at most
+        /// <see cref="MenuIconGridOptions.CellSize"/> and the view's cap (200 and six across in a whole screen, 380 and four in a
+        /// half, 240 and six in a quarter); the last line may be cut off. The cursor starts on the first picture. A docked window
         /// ignores it. (0.7.0)
         /// </summary>
         ExtraWide,

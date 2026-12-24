@@ -13,6 +13,9 @@ public class CatalogueWindowTests
             Assert.Contains(name, Public("MenuChip"));
         Assert.Contains("Dim", Public("ModIconTab"));
         Assert.Contains("OptionsText", Public("MenuIconGridOptions"));
+        Assert.Contains("PickText", Public("MenuIconGridOptions"));
+        Assert.Contains("RestText", Public("MenuIconGridOptions"));
+        Assert.Contains("TabsText", Public("ModWindowOptions"));
         Assert.Contains("CrossMark", Public("MenuListItem"));
         Assert.Contains(Toolkit.Type(edition, "ModWindowSize").Fields, f => f.Name == "ExtraWide");
         var page = Toolkit.Type(edition, "MenuPage").Methods.Where(m => m.IsPublic).ToList();
@@ -22,7 +25,21 @@ public class CatalogueWindowTests
     }
 
     [Theory]
-    [InlineData("KitWindowView", "Layout", "KitTabMath::Window")]
+    [InlineData("KitWindowView", "Layout", "KitWindowView::LayoutExtra")]
+    [InlineData("KitWindowView", "Build", "KitExtra::Wanted")]
+    [InlineData("KitWindowView", "Build", "KitWindowView::BuildExtra")]
+    [InlineData("KitWindowView", "LayoutExtra", "KitExtra::Of")]
+    [InlineData("KitHost", "PinRows", "KitHost::PlaceInHeader")]                     // the search goes into the header
+    [InlineData("KitWindowView", "PlaceInHeader", "KitWindowView::extra")]           // in that look only
+    [InlineData("KitWindowView", "BuildExtra", "KitChips::CrossSprite")]             // the x
+    [InlineData("KitWindowView", "get_CloseButton", "KitWindowView::xButton")]
+    [InlineData("KitWindowView", "Tick", "KitWindowView::TickCloseGlyph")]           // the pad's picture on Close, in every window
+    [InlineData("KitWindowView", "TickCloseGlyph", "KitHost::PadActive")]
+    [InlineData("KitWindowView", "Tick", "KitWindowView::TickPill")]
+    [InlineData("KitWindowView", "ShowFocus", "KitWindowView::ShowName")]
+    [InlineData("KitHost", "PlaceCursor", "ListBodyView::RealizeFirst")]
+    [InlineData("ListBodyView", "FitCells", "KitGridMath::FitLoose")]
+    [InlineData("KitChips", "PlaceBlock", "KitHost::get_Specs")]
     [InlineData("KitWindowView", "SizeIconTabs", "KitTabMath::Size")]
     [InlineData("KitWindowView", "SwitchTab", "KitWindowView::dimmed")]
     [InlineData("KitWindowView", "Show", "KitWindowView::AskDim")]
@@ -33,10 +50,18 @@ public class CatalogueWindowTests
     [InlineData("KitBuild", "Map", "KitBuild::PinChips")]
     [InlineData("InputRowView", "Bind", "KitChips::PlaceRight")]
     [InlineData("InputRowView", "Link", "KitChips::LinkAfter")]
-    [InlineData("KitWindowView", "Tick", "KitWindowView::TickCloseGlyph")]           // the pad's picture on Close, in every window
-    [InlineData("KitWindowView", "TickCloseGlyph", "KitHost::PadActive")]
     public void TheCodeUsesThem(string type, string method, string used)
     {
         foreach (var edition in new[] { "net472", "net6.0" }) Assert.Contains(used, Toolkit.Uses(edition, type, method));
+    }
+
+    // Every part of the new look asks its host for Extra: only a window has one, and only the ExtraWide look sets it.
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void OtherHostsHaveNoExtraLook(string edition)
+    {
+        var overriding = Toolkit.Type(edition, "KitHost").Module.Types.Where(t => t.BaseType?.Name == "KitHost" && t.Methods.Any(m => m.Name == "get_Extra")).Select(t => t.Name);
+        Assert.Equal(new[] { "KitWindowView" }, overriding.ToArray());
+        Assert.Contains("KitWindowView::extra", Toolkit.Uses(edition, "KitWindowView", "get_Extra"));
     }
 }

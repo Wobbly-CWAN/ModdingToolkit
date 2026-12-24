@@ -305,7 +305,7 @@ namespace ModdingToolkit
                     var b = w.TabBar;
                     return b && b.gameObject.activeInHierarchy ? "shown" : "hidden";
                 }
-                case "closelabel": { var t = w.CloseButton ? w.CloseButton.GetComponentInChildren<TMPro.TMP_Text>(true) : null; return t ? t.text : null; }
+                case "closelabel": if (w.Extra != null) return "x"; { var t = w.CloseButton ? w.CloseButton.GetComponentInChildren<TMPro.TMP_Text>(true) : null; return t ? t.text : null; }
                 case "titlecentre": return w.TitleTextCentre().ToString("0", System.Globalization.CultureInfo.InvariantCulture);
                 case "pagetop":
                 {

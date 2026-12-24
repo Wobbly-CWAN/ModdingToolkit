@@ -138,6 +138,7 @@ namespace ModdingToolkit
         internal int Columns => cols;
         internal string Query => state?.Query ?? "";
         internal int Ordinal => state?.Ordinal ?? -1;
+        internal MenuIconGridOptions Icons => icons;
 
         internal static ListBodyView Make(KitHost host)
         {
@@ -158,7 +159,9 @@ namespace ModdingToolkit
             int wasFit = fitLines;
             icons = grid ? list.IconOptions : null;
             float size = icons?.CellSize ?? KitList.CellSize;
-            maxCell = float.IsNaN(size) ? KitList.CellSize : Mathf.Clamp(size, 60f, 300f);
+            var extra = Host.Extra;
+            maxCell = float.IsNaN(size) ? KitList.CellSize : Mathf.Clamp(size, 60f, extra != null ? 400f : 300f);
+            if (extra != null && icons != null) maxCell = Mathf.Min(maxCell, extra.Value.CellCap);
             fitLines = icons?.FitLines ?? 0;
             if (grid != wasGrid || (icons != null) != wasIcons || maxCell != wasMax || fitLines != wasFit)
             {
@@ -428,7 +431,10 @@ namespace ModdingToolkit
         {
             if (icons == null || fitLines <= 0 || viewH < 1f) return false;
             int least = Host.SplitView ? Math.Min(2, fitLines) : fitLines;
-            float fitted = KitGridMath.Fit(viewH, least, maxCell, KitList.CellGap, KitList.GridPad, out _);
+            var extra = Host.Extra;
+            float fitted = extra != null
+                ? KitGridMath.FitLoose(viewH, extra.Value.LeastRows, maxCell, KitList.CellGap, KitList.GridPad)
+                : KitGridMath.Fit(viewH, least, maxCell, KitList.CellGap, KitList.GridPad, out _);
             if (Mathf.Abs(fitted - cell) < 1f) return false;
             cell = fitted;
             foreach (var v in realized.Values) (v as GridCellView)?.SetSize(cell);
@@ -593,6 +599,9 @@ namespace ModdingToolkit
             foreach (int i in shown) if (GameFont.Clean(items[i].Label ?? "") == label) return RealizeIndex(i);
             return null;
         }
+
+        /// <summary>Draws the first item the search shows and returns its row, or null.</summary>
+        internal KitRowView RealizeFirst() => shown.Count > 0 ? RealizeIndex(shown[0]) : null;
 
         private KitRowView RealizeIndex(int i)
         {
@@ -803,12 +812,14 @@ namespace ModdingToolkit
             if (v.Length > 0 && !bandBack) MakeBand();
             if (bandBack) { bandBack.gameObject.SetActive(v.Length > 0); band.text = v; }
             if (!string.IsNullOrEmpty(Spec.Badge) && !badgeMade) MakeBadge();
+            float grow = Host.Extra?.K ?? 1f;
+            if (badgeMade) badge.Text.fontSize = KitLayout.BadgeSize * grow;
             float bw = badgeMade ? badge.Set(Spec.Badge, Spec.BadgeColor, 0f) : 0f;
             if (bw > 0f)
             {
                 badge.Root.anchorMin = badge.Root.anchorMax = new Vector2(1f, 1f);
                 badge.Root.pivot = new Vector2(1f, 1f);
-                badge.Root.sizeDelta = new Vector2(Mathf.Min(bw, size - 12f), 30f);
+                badge.Root.sizeDelta = new Vector2(Mathf.Min(bw, size - 12f), 30f * grow);
                 badge.Root.anchoredPosition = new Vector2(-6f, v.Length > 0 ? -38f : -6f);
             }
             if (it.Checked.HasValue && !boxTried) MakeBox();

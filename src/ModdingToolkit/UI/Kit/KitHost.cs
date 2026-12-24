@@ -48,6 +48,12 @@ namespace ModdingToolkit
         protected static readonly HashSet<string> logged = new HashSet<string>();
 
         internal IReadOnlyList<KitRowView> Views => views;
+        /// <summary>The page's rows as built.</summary>
+        internal IReadOnlyList<RowSpec> Specs => specs;
+        /// <summary>The layout of an ExtraWide window, or null: every other host looks as it always has.</summary>
+        internal virtual KitExtra? Extra => null;
+        /// <summary>The first picture cell, where an ExtraWide window's cursor started this time it was placed.</summary>
+        protected GameObject startCell;
         internal ScrollRect RowsScroll => rowsScroll;
 
         /// <summary>The page showing's list searches by list (set by the host before each build): kept across its builds and sub-pages.</summary>
@@ -204,6 +210,7 @@ namespace ModdingToolkit
                 if (v.Spec == null || !v.Spec.Pinned || !v.Root || !v.Root.gameObject.activeSelf) continue;
                 var rt = v.Root;
                 if (rt.parent != area) rt.SetParent(area, false);
+                if (PlaceInHeader(v, scrollView)) continue;   // it takes no room from the rows, and FitPinned leaves it
                 rt.anchorMin = new Vector2(scrollView.anchorMin.x, scrollView.anchorMax.y);
                 rt.anchorMax = scrollView.anchorMax;
                 rt.pivot = new Vector2(0.5f, 1f);
@@ -215,6 +222,9 @@ namespace ModdingToolkit
             }
             return top;
         }
+
+        /// <summary>Puts a pinned row in the host's header instead; false (no header): it stays above the rows.</summary>
+        protected virtual bool PlaceInHeader(KitRowView v, RectTransform scrollView) => false;
 
         private readonly List<RectTransform> pinned = new List<RectTransform>();
         private RectTransform pinnedView;
@@ -271,7 +281,7 @@ namespace ModdingToolkit
         }
         internal IReadOnlyList<string> InfoLines => infoLines;
         internal string HelpText => help && band && band.gameObject.activeSelf && help.gameObject.activeSelf ? help.text : "";
-        internal string HintsText => hints && band && band.gameObject.activeSelf ? hints.text : "";
+        internal virtual string HintsText => hints && band && band.gameObject.activeSelf ? hints.text : "";
         /// <summary>The hints line shows whole (no ellipsis) in its band.</summary>
         internal bool HintsFit => !hints || string.IsNullOrEmpty(hints.text) || hints.GetPreferredValues(hints.text).x <= hints.rectTransform.rect.width + 0.5f;
 
@@ -380,6 +390,18 @@ namespace ModdingToolkit
             if (target == null && cursor != null)
                 foreach (var b in Bodies()) { var v = b.Realize(cursor); if (v != null && v.Sel) { target = v; break; } }
             if (target == null && cursorIndex >= 0 && sels.Count > 0) target = sels[Mathf.Clamp(cursorIndex, 0, sels.Count - 1)];
+            startCell = null;
+            if (target == null && !onBack && !keep && Extra != null)
+            {
+                // A new page or tab: on the first picture, so that a name shows from the first frame.
+                foreach (var b in Bodies())
+                {
+                    var first = b.IsGrid ? b.RealizeFirst() : null;
+                    if (first == null || !first.Sel) continue;
+                    target = first; startCell = first.Go;
+                    break;
+                }
+            }
             if (target == null && !onBack && sels.Count > 0) target = sels[0];
             var was = Selected;
             var control = number >= 0 && target != null && KeyOf(target) == cursor ? (target.Spec?.CustomState as KitBlockState)?.Control(number) : null;
@@ -863,7 +885,7 @@ namespace ModdingToolkit
             }
         }
 
-        private bool HasSearch()
+        protected bool HasSearch()
         {
             for (int i = 0; i < views.Count; i++) if (views[i].Spec != null && views[i].Spec.Kind == RowKind.Search && views[i].Spec.Enabled) return true;
             return false;
@@ -981,7 +1003,7 @@ namespace ModdingToolkit
             if (string.IsNullOrEmpty(optionsText)) optionsText = "Options";
             if (options) key += "+options:" + optionsText;
             if (Wheel != null) key += "+wheel";
-            if (key != hintsKey)
+            if (key != hintsKey && Extra == null)   // an ExtraWide window says them on its pill
             {
                 hintsKey = key;
                 hints.text = HintsLine(pad, key.Contains("+arrows"), out var asset)
@@ -1061,6 +1083,7 @@ namespace ModdingToolkit
             if (OtherHasHelp) any = true;
             HelpReserved = any;
             if (help && help.gameObject.activeSelf != any) help.gameObject.SetActive(any);
+            if (Extra != null) return any ? KitLayout.HelpHeight + 3f : 0f;   // the help line alone, and only when there is one
             return any ? KitLayout.BandHeight : KitLayout.HintsBandHeight;
         }
 
@@ -1096,13 +1119,17 @@ namespace ModdingToolkit
         protected void MakeBand(Transform host)
         {
             band = KitText.NewUI("Kit help and hints (ModdingToolkit)", host);
-            var bandBack = band.gameObject.AddComponent<Image>();
-            bandBack.color = KitLayout.BandBack;
-            bandBack.raycastTarget = false;
-            var rule = KitText.Rule(band, KitLayout.LeftInset, KitLayout.RightMargin, 0f, 2f, KitLayout.BandRule);
-            var rrt = rule.rectTransform;
-            rrt.anchorMin = new Vector2(0f, 1f); rrt.anchorMax = new Vector2(1f, 1f); rrt.pivot = new Vector2(0.5f, 1f);
-            rrt.offsetMin = new Vector2(KitLayout.LeftInset, -2f); rrt.offsetMax = new Vector2(-KitLayout.RightMargin, 0f);
+            bool bare = Extra != null;   // no rule, no back and no hints line: the pill under the window says the keys
+            if (!bare)
+            {
+                var bandBack = band.gameObject.AddComponent<Image>();
+                bandBack.color = KitLayout.BandBack;
+                bandBack.raycastTarget = false;
+                var rule = KitText.Rule(band, KitLayout.LeftInset, KitLayout.RightMargin, 0f, 2f, KitLayout.BandRule);
+                var rrt = rule.rectTransform;
+                rrt.anchorMin = new Vector2(0f, 1f); rrt.anchorMax = new Vector2(1f, 1f); rrt.pivot = new Vector2(0.5f, 1f);
+                rrt.offsetMin = new Vector2(KitLayout.LeftInset, -2f); rrt.offsetMax = new Vector2(-KitLayout.RightMargin, 0f);
+            }
             help = KitText.NewText("Help", band, "", KitLayout.HelpSize, KitLayout.HelpInk, TextAlignmentOptions.MidlineLeft, Style);
             help.enableWordWrapping = false; help.overflowMode = TextOverflowModes.Ellipsis;
             help.rectTransform.anchorMin = new Vector2(0f, 1f); help.rectTransform.anchorMax = new Vector2(1f, 1f); help.rectTransform.pivot = new Vector2(0.5f, 1f);
@@ -1113,6 +1140,7 @@ namespace ModdingToolkit
             hints.rectTransform.anchorMin = new Vector2(0f, 0f); hints.rectTransform.anchorMax = new Vector2(1f, 0f); hints.rectTransform.pivot = new Vector2(0.5f, 0f);
             hints.rectTransform.offsetMin = new Vector2(12f, 3f);
             hints.rectTransform.offsetMax = new Vector2(-12f, 3f + KitLayout.HintsHeight);
+            if (bare) hints.gameObject.SetActive(false);
             band.gameObject.SetActive(false);
         }
 

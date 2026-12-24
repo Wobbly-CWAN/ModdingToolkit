@@ -367,6 +367,31 @@ namespace ModdingToolkit
             }
         }
 
+        /// <summary>
+        /// The picture of a key named as in KitHintList ("A", "LB", "Mouse_Left", "Esc"), or null: a pad's from the player's
+        /// own set (PlayStation shapes) where the game knows it, as <see cref="PicturesFor"/> does.
+        /// </summary>
+        internal static Sprite KeyPicture(string name, bool pad, Player rp)
+        {
+            try
+            {
+                if (!pad) return Named(KeySet + name);
+                int i = Array.IndexOf(PadWords, name);
+                var last = rp != null ? GameInput.LastActive(rp) : null;
+                if (i >= 0 && i < FlyPad.Glyphs.Length && last != null && FlyPad.HasPictures(last.hardwareTypeGuid.ToString()))
+                {
+                    var own = InputGlyphs.GetGlyph(rp, FlyPad.Glyphs[i]);
+                    if (own) return own;
+                }
+                return Named(PadSet + name);
+            }
+            catch (Exception e)
+            {
+                if (errors++ < 10) ModdingToolkitPlugin.LogSource?.LogWarning("[hints] no button picture: " + e.Message);
+                return null;
+            }
+        }
+
         private static List<Sprite>[] Pictures(ModHint[] hints, Func<int, Sprite[]> of)
         {
             var all = new List<Sprite>[hints.Length];
@@ -386,13 +411,14 @@ namespace ModdingToolkit
         }
 
         // The game's InputGlyphs (loaded on first use) refers to all of them, so they are in memory once it is.
-        private static Sprite Named(string name)
+        internal static Sprite Named(string name)
         {
             if (Found.TryGetValue(name, out var known) && known) return known;
             if (Time.unscaledTime < nextSearch || !UnitySingleton<InputGlyphs>.Instance) return null;
             nextSearch = Time.unscaledTime + 5f;
             var wanted = new HashSet<string>(PadPictures.Select(p => PadSet + p).Concat(KeyPictures.Where(k => k != null).SelectMany(k => k).Select(k => KeySet + k))
-                .Concat(FlyPad.StickSets.SelectMany(set => PadPictures.Skip(FlyPad.Glyphs.Length).Select(p => set + p))));
+                .Concat(FlyPad.StickSets.SelectMany(set => PadPictures.Skip(FlyPad.Glyphs.Length).Select(p => set + p)))
+                .Concat(new[] { KeySet + "Esc" }));
             foreach (var s in Resources.FindObjectsOfTypeAll<Sprite>())
                 if (s && wanted.Contains(s.name)) Found[s.name] = GameAssets.Keep(s);
             return Found.TryGetValue(name, out known) && known ? known : null;

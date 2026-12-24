@@ -5,6 +5,8 @@
 Additions, and one change: a key bound with `bind` no longer runs while the keyboard's player has a menu, prompt or window open, or flies a `ModFlyCamera`.
 
 - **Fixed:** a kit window's Close button no longer shows a pad's button on mouse and keyboard.
+- **`ModWindowSize.ExtraWide`** has its own look: a plate nearly as high as the view, one header line with the title, the search field, its chips and an x, pictures sized to the view (up to 200 and six across for one player, 380 and four across in a half, 240 and six in a quarter; `MenuIconGridOptions.CellSize` goes to 400 there), the chosen thing's name on a line under them, and the keys of the device in use on a pill below the window. New: `MenuIconGridOptions.RestText` and `PickText`, `ModWindowOptions.TabsText`.
+- **Chip lines** keep a part of the next chip in view beside the cursor's, so a mouse can get to the ones beyond.
 - **Fixed:** a working standing thing whose script turns a part while it starts (the Ferris wheel) keeps that part where the object is.
 - **Fixed:** guests get the place and turn of a working standing thing with its spawn, instead of seeing it at the middle of the map.
 - **Fixed:** a loose door or the moving block that was moved and then let loose stays there, instead of being pulled back to where it was first made.

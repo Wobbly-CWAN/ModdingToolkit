@@ -22,6 +22,16 @@ namespace ModdingToolkit
         }
 
         /// <summary>
+        /// As <see cref="Fit"/> without whole lines: the size at which <paramref name="least"/> lines fit, at most
+        /// <paramref name="max"/> and at least 60. The view may end in a part of a line, which shows that there is more.
+        /// </summary>
+        internal static float FitLoose(float viewH, int least, float max, float gap, float pad)
+        {
+            float cell = (float)System.Math.Floor((viewH - 2f * pad + gap) / System.Math.Max(1, least) - gap);
+            return System.Math.Max(60f, System.Math.Min(max, cell));
+        }
+
+        /// <summary>
         /// The width of <paramref name="cols"/> cells on a line <paramref name="room"/> wide, at most <paramref name="max"/>.
         /// Never under 1: a page is wired before its first layout, when a row is 100 wide, and cells of a negative width would
         /// run from right to left and put the cursor on the last one.

@@ -83,7 +83,7 @@ namespace ModdingToolkit
         /// <summary>Cells on a line; 0 fits as many as the width takes, and a larger number is cut to what fits.</summary>
         public int Columns { get; set; }
 
-        /// <summary>A cell's width and height, 60 to 300.</summary>
+        /// <summary>A cell's width and height, 60 to 300 (to 400 in an <see cref="ModWindowSize.ExtraWide"/> window, where each view has its own cap).</summary>
         public float CellSize { get; set; } = 150f;
 
         /// <summary>
@@ -101,6 +101,15 @@ namespace ModdingToolkit
 
         /// <summary>What the hints line calls <see cref="OnOptions"/>. (0.7.0)</summary>
         public string OptionsText { get; set; } = "Options";
+
+        /// <summary>What an <see cref="ModWindowSize.ExtraWide"/> window's hint calls a press on a picture. (0.7.0)</summary>
+        public string PickText { get; set; } = "Select";
+
+        /// <summary>
+        /// An <see cref="ModWindowSize.ExtraWide"/> window's name line while neither the mouse nor the cursor is on a cell; null
+        /// (the default): empty. (0.7.0)
+        /// </summary>
+        public string RestText { get; set; }
 
         /// <summary>An item's picture, asked only when its cell is drawn and by <see cref="ModWindow.RedrawCells"/>. Null, or a null answer: the item's own <see cref="MenuListItem.Icon"/>.</summary>
         public Func<MenuListItem, ModIcon> Icon { get; set; }
