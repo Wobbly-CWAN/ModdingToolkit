@@ -44,13 +44,13 @@ namespace ToolkitSelfTest
         }
 
         // diagnostic: says when the game asked to wreck the test plane (its indestructible check then refuses)
-        private static SelfTest _p6Self;
+        private static SelfTest _p6Self;   // Info is static on the plugin base, the plane isn't
 
         private static bool P6Wreck(PlayerVehicle __instance)
         {
             var t = _p6Self;
             if (t != null && __instance == t._p6Veh && t._p6Body)
-                t.Info($"planes: the game tried to wreck the test plane at {Time.fixedTime:0.00}, velocity {P6V(t._p6Body.velocity)}, at {P6V(t._p6Body.position)}");
+                Info($"planes: the game tried to wreck the test plane at {Time.fixedTime:0.00}, velocity {P6V(t._p6Body.velocity)}, at {P6V(t._p6Body.position)}");
             return true;
         }
 
