@@ -70,6 +70,15 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void Setup(PatchGroup g)
         {
+            Fields();
+            g.Optional("host controls", _ => latestInput = new GameField<InputBufferMonoBehaviour<PlaneInput>, PlaneInput>("latestInput"));
+        }
+
+        // Also for ModVehicle's reads before any hook is installed.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Fields()
+        {
+            if (turnRate != null) return;
             speed = new GameField<PlayerPlaneMovement, float>("currentSpeed");
             top = new GameField<PlayerPlaneMovement, float>("forwardMaxSpeed");
             reverse = new GameField<PlayerPlaneMovement, float>("reverseMaxSpeed");
@@ -77,7 +86,6 @@ namespace ModdingToolkit
             acceleration = new GameField<PlayerPlaneMovement, float>("accerationSpeed");
             liftForce = new GameField<PlayerPlaneMovement, float>("liftForce");
             turnRate = new GameField<PlayerPlaneMovement, float>("rotationSpeed");
-            g.Optional("host controls", _ => latestInput = new GameField<InputBufferMonoBehaviour<PlaneInput>, PlaneInput>("latestInput"));
         }
 
         internal static void RecomputeLive() =>
@@ -565,14 +573,15 @@ namespace ModdingToolkit
             if (v.Kind != ModVehicleKind.Plane || value < 0 || value >= ValueKeeper.Count) return float.NaN;
             var movement = EntryOf(v, out var e) ? e.Movement : ModInterop.As<PlayerPlaneMovement>(v.Movement);
             if (e != null && (e.Keeper.WrittenMask & (1 << value)) != 0) return e.Keeper.Base[value];
-            if (top == null || !movement) return float.NaN;   // before the hooks: not read
+            if (!movement) return float.NaN;
+            Fields();
             return Field(value)[movement];
         }
 
         internal static float ForwardSpeed(ModVehicle v)
         {
             if (v.Kind != ModVehicleKind.Plane || !v.Movement) return 0f;
-            if (speed == null) return v.Body.transform.InverseTransformDirection(v.Body.velocity).z;
+            Fields();
             return speed[ModInterop.As<PlayerPlaneMovement>(v.Movement)];
         }
 
