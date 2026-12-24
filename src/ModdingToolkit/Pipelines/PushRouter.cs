@@ -160,7 +160,7 @@ namespace ModdingToolkit
 
         private static void Drop(HeliEntry e)
         {
-            e.VerticalResidual = 0f;
+            e.VerticalResidual = e.VerticalQueued = 0f;
             Deactivate(e);
         }
 
@@ -186,7 +186,7 @@ namespace ModdingToolkit
                 {
                     if (HeliPipeline.Dead(e) || step - Math.Max(e.LastPassStep, e.PushStep) > 3) Drop(e);
                     else if (e.LastPassStep < step - 1 && !HeliPipeline.Stepping(e)) Drop(e);
-                    else if (e.VerticalResidual == 0f) Deactivate(e);
+                    else if (e.VerticalResidual == 0f && e.VerticalQueued == 0f) Deactivate(e);
                 }
                 catch (Exception ex)
                 {

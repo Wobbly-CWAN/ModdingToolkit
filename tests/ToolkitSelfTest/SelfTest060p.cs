@@ -960,6 +960,7 @@ namespace ToolkitSelfTest
                 yield return P5Steps(P6N(3f));
                 read.Dispose();
                 P5Exec("pipeline hooks off");
+                yield return P5Steps(10);   // passes missed: the push's first pass is a new life
                 y = body.position.y;
                 ModVehiclePipeline.Push(this, body, Vector3.up * 5f, ForceMode.VelocityChange, true);
                 yield return P5Steps(P6N(2f));

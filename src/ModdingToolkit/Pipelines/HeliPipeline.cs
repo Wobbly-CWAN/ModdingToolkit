@@ -15,6 +15,7 @@ namespace ModdingToolkit
         internal Rigidbody Body;
         internal Vector3 LastPosition;
         internal float VerticalResidual;
+        internal float VerticalQueued;   // pushed since the last pass: joins the residual after the pass's life event
         internal float Raised;   // how far lasting pushes moved the hover target in this life (page)
     }
 
@@ -100,6 +101,8 @@ namespace ModdingToolkit
                 e.DriverId = driverId;
             }
             e.LastPosition = position;
+            e.VerticalResidual += e.VerticalQueued;
+            e.VerticalQueued = 0f;
 
             PushMeter.SampleInPass(instance);
 
@@ -125,7 +128,7 @@ namespace ModdingToolkit
                 PlanePipeline.Writes++;
                 e.VerticalResidual *= keep;
                 if (Math.Abs(e.VerticalResidual) < PushMath.Cutoff) e.VerticalResidual = 0f;
-                if (e.VerticalResidual == 0f) PushRouter.Deactivate(e);
+                if (e.VerticalResidual == 0f && e.VerticalQueued == 0f) PushRouter.Deactivate(e);
             }
         }
 
@@ -139,7 +142,7 @@ namespace ModdingToolkit
             e.PushStep = PhysicsTick.Step;
             e.Sums.Add(mod, dv, lasting);
             if (!lasting || dv.y == 0f || !Stepping(e)) return;
-            e.VerticalResidual += dv.y;
+            e.VerticalQueued += dv.y;
             PushRouter.Activate(e);
         }
 
