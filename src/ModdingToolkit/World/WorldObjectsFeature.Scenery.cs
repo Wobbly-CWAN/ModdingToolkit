@@ -62,7 +62,8 @@ namespace ModdingToolkit
         internal static bool PretendGuest;
         internal static int PrepareFault;
 
-        internal static bool CanChangeScenery => Net.IsAuthority && !PretendGuest && Net.Players.All(p => p.IsLocal);
+        // HasGuests covers a guest who has connected but has no character yet, so isn't in Players.
+        internal static bool CanChangeScenery => Net.IsAuthority && !PretendGuest && !Net.HasGuests && Net.Players.All(p => p.IsLocal);
 
         private static IEnumerable<Handle> Handles() => Live.Values.Concat(Trees.Select(t => t.Handle)).Concat(HeldPlains);
 

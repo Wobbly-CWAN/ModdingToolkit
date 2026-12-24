@@ -25,4 +25,9 @@ public class WiringTests
         foreach (var check in new[] { "FlyCameraFeature::Flies", "MenuFeature::IsOpen", "KitWindows::HasWindow", "KitStack::Covered" })
             Assert.Contains(check, asked);
     }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void TreesStayWhileAGuestJoins(string edition) =>
+        Assert.Contains("Net::get_HasGuests", Toolkit.Uses(edition, "WorldObjectsFeature", "get_CanChangeScenery"));
 }
