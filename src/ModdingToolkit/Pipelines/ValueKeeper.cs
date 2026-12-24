@@ -13,11 +13,12 @@ namespace ModdingToolkit
         private readonly IValueSlots slots;
         internal readonly float[] Base = new float[Count], Written = new float[Count];
         internal int WrittenMask, BaseReadMask;
+        internal int PassWrittenMask;   // what this pass wrote, kept after the put-back (tests)
 
         internal ValueKeeper(IValueSlots slots) => this.slots = slots;
 
         /// <summary>A new pass: the bases are read again on first touch.</summary>
-        internal void StartPass() => BaseReadMask = 0;
+        internal void StartPass() => BaseReadMask = PassWrittenMask = 0;
 
         /// <summary>The game's value of this pass: read from the field the first time it is touched.</summary>
         internal float Load(int i)
@@ -34,6 +35,7 @@ namespace ModdingToolkit
         {
             Load(i);
             WrittenMask |= 1 << i;
+            PassWrittenMask |= 1 << i;
             slots.Set(i, value);
             Written[i] = value;
         }

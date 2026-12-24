@@ -147,3 +147,20 @@ Game|CameraFocusVehicle|field|previousPosition|
 Game|CameraFocusVehicle|field|timeSinceMoved|
 Game|CameraFocusVehicle|field|timeSinceMouseDeltaMoved|
 Game|CameraFocusVehicle|field|transformSync|
+#
+# Pipelines: GameField<PlayerPlaneMovement / InputBufferMonoBehaviour<PlaneInput> / PlayerHelicopterMovement, T>(name)
+Game|PlayerPlaneMovement|field|currentSpeed|
+Game|PlayerPlaneMovement|field|forwardMaxSpeed|
+Game|PlayerPlaneMovement|field|reverseMaxSpeed|
+Game|PlayerPlaneMovement|field|liftSpeed|
+Game|PlayerPlaneMovement|field|accerationSpeed|
+Game|PlayerPlaneMovement|field|liftForce|
+Game|PlayerPlaneMovement|field|rotationSpeed|
+Game|InputBufferMonoBehaviour`1|field|latestInput|
+Game|PlayerHelicopterMovement|field|targetHeight|
+# Pipelines/Mono and Il2Cpp PipelinePatches: PatchGroup.Method
+Game|PlayerPlaneMovement|method|FixedUpdate_Special|
+Game|PlayerHelicopterMovement|method|FixedUpdate_Special|
+# Pipelines/PipelineEngine and Physics/PipelinePage: the outside-patch scan only
+Game|PlayerPlaneMovement|method|SimulateVehicleInput|*
+Game|PlayerHelicopterMovement|method|SimulateHelicopter|*

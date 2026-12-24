@@ -306,6 +306,59 @@ storm.OnEnd(() =>   // once, when the storm starts
 });
 ```
 
+## Vehicle pipeline
+
+`ModVehiclePipeline` (0.6.0) lets several mods change how planes and helicopters move without patching the game over each
+other. Raise your mod's minimum toolkit to 0.6.0 to use it. (A version check with the toolkit-typed code kept behind
+`[MethodImpl(MethodImplOptions.NoInlining)]`, and no toolkit-typed fields in classes that load on older toolkits, is possible
+too.) `Available(kind)` says whether the kind's hooks work on this game version. Main thread only.
+
+```csharp
+ModVehiclePipeline.On(this, "lift", ModVehicleKind.Plane, ModVehicleStage.ValuesBefore,
+    (ref ModVehicleContext s) => s.Modify(ModVehicleValue.LiftSpeed, ModModifier.Times(0.7f)));
+```
+
+Stages, in the order they run for a driven plane (host, except Read):
+
+| Stage | What it does |
+|---|---|
+| `Read` | Reads only, for every enabled vehicle, host or guest. The only helicopter stage in 0.6.0. |
+| `HostControls` | Changes `s.Input`, which the game then uses for this step only. |
+| `ValuesBefore` | `s.Modify(value, modifier)` changes a value the game reads, for this step only. |
+| `OwnMovement` | One owner flies the plane: `s.SetVelocity`, `s.AddTorque`, `s.Speed`. |
+
+Inside a stage, handlers run by `ModOrder` (`Before`/`After` another mod's GUID, then `Order`, then registration). Modifiers on
+one value combine as `(game + adds) * times`; a `Set` replaces that (the later handler wins), and `AtLeast`/`AtMost` limit the
+result (if they cross, the later handler wins). A handler that throws is skipped for that vehicle until it's boarded or enabled
+again, and its modifiers for that step are dropped.
+
+### Who flies
+
+One mod owns plane flight: the one that loads first, unless the player picks another mod or "The normal game" under Mods >
+Modding Toolkit > "Plane flight". `wants` is asked once a step for each driven plane; false lets the game fly that step.
+Nobody flies a held plane (`ModVehicle.IsHeld`: claimed, or its controls are off). A mod outside the pipeline that patches the
+plane's flight (released Vehicle Handling 1.0.x) makes the owner unknown (`IsOwnerUnknown`), and pipeline owners wait.
+`s.Owner` is who flies this step; whether your mod holds the role is your hook's `Active && LostTo == null`.
+
+Handing back: an owner that declines a step leaves its speed, and the game carries on from it. Anything else (held, a thrown
+step, the hook disposed, the role moving) is a cut-off: the toolkit recomputes the game's speed from the measured motion.
+
+### Pushes
+
+`ModVehiclePipeline.Push(this, body, value, mode, lasting)` works on any body. On planes and helicopters:
+
+- With a mod owner, lasting pushes are handed to its step once (`s.Pushes`) and the toolkit doesn't add them again. One-step
+  pushes go on after its velocity.
+- A lasting push carries a flown plane or helicopter along and is 95 % gone after about a second.
+- On a plane the normal game flies, only the part along the nose lasts.
+- Mods that patch the plane's flight themselves keep flying it, and lasting pushes are fed again after them on the axes they
+  write.
+- A helicopter's sideways part fades by the game's own, slower rule. A lasting push up raises where it hovers.
+- Lasting pushes inside one second add up with no cap: a limit is the caller's.
+- On a vehicle whose controls are off, or that has no driver, a push is a plain velocity change that nothing eases.
+
+`ModPhysics.Since(body)` reports what nobody explained in the body's last step. Routed pushes show there as outside motion.
+
 ## Game fixes
 
 The toolkit fixes one thing in the game itself: at high frame rates the vehicle camera stops following, because the game counts a vehicle as standing when it moves less than 0.1 m in one frame. The fix decides from the speed instead (standing under 6 m/s, reversing as before). It's on by default, has its own setting on the toolkit's page and the `fixes` console command, and switches itself off, saying so in the log and on that row, when a game update changes the camera code.

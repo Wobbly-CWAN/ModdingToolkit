@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.0
+
+Additions only. No released member changed or was removed.
+
+- **Added: the vehicle pipeline for planes and helicopters** (`ModVehiclePipeline`: stages Read, HostControls, ValuesBefore;
+  `OwnMovement`, one owner per role with the "Plane flight" pick; `Push`, one-step and lasting; `OwnerOf`, `IsOwnerUnknown`,
+  `OwnerChanged`; `ModVehicle`, `ModModifier`, `ModOrder`, `ModPipelineHook`).
+- **Added: `ModPhysics.Since` and `ModMotion`, `ModPhysics.Available`.**
+- How pushes behave:
+  - A lasting push carries a flown plane or helicopter along and is 95 % gone after about a second.
+  - On a plane the normal game flies, only the part along the nose lasts.
+  - A helicopter's sideways part fades by the game's own, slower rule.
+  - Lasting pushes inside one second add up with no cap.
+  - On a vehicle whose controls are off, or that has no driver, a push is a plain velocity change that nothing eases.
+  - Mods that patch the plane's flight themselves keep flying it, and lasting pushes are fed again after them on the axes
+    they write.
+  - A lasting push up on a helicopter raises where it hovers.
+- The Pipelines page lists planes and helicopters; `pipeline planes`, `pipeline hooks on|off`.
+- **ModdingToolkit.Testing:** `KitProbe` reads and drives the vehicle pipeline.
+
 ## 0.5.0 (2026-12-24)
 
 Additions, and one change to the game itself. No released member changed or was removed. From 0.5.0, until 1.0,

@@ -616,6 +616,26 @@ namespace ModdingToolkit
             PushRouter.Activate(e);
         }
 
+        // ---- the test kit's writes ----
+
+        internal static bool SetSpeed(PlayerPlaneMovement movement, float value)
+        {
+            Fields();
+            speed[movement] = value;
+            return true;
+        }
+
+        internal static bool SetInput(PlayerPlaneInput component, float throttle, float pitch, float yaw)
+        {
+            if (latestInput == null || !component) return false;
+            var input = latestInput[component];
+            input.acceleration = throttle;
+            input.xRotationAngle = pitch;
+            input.yRotationAngle = yaw;
+            latestInput[component] = input;
+            return true;
+        }
+
         // ---- cleanup ----
 
         internal static void Sweep()

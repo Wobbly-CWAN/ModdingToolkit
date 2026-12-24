@@ -229,6 +229,9 @@ namespace ToolkitSelfTest
             yield return Guard("camerafix", CameraChecks050p(), 120f);
             yield return Guard("pipelinepage", PipelinePageChecks050p(), 60f);
             yield return RemoveCar050p();   // outside any Guard: --only must not leave the car behind
+            yield return Guard("since", SinceChecks060p(), 120f);
+            yield return Guard("helis", HeliChecks060p(), 240f);
+            yield return Guard("planes", PlaneChecks060p(), 600f);   // after since and helis: it ends with the plane hooks off
             yield return Guard("0.4.5 a death and respawn", DeathChecks045());   // last: it kills the player
         }
 
