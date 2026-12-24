@@ -14,6 +14,8 @@ namespace ModdingToolkit
     internal static partial class WorldObjectsFeature
     {
         private const int StripPasses = 10, CopyLights = 4;
+        // A few prefabs have a collider left a kilometre away, or their pivot that far from everything they show.
+        private const float StrayGap = 50f, PivotGap = 20f;
 
         // By the class's full name, not by "is a": a game class derived from one of these doesn't pass.
         private static readonly HashSet<string> KeptAlways = new HashSet<string>(StringComparer.Ordinal)
@@ -26,8 +28,11 @@ namespace ModdingToolkit
             "UnityEngine.BoxCollider", "UnityEngine.SphereCollider", "UnityEngine.CapsuleCollider", "UnityEngine.MeshCollider",
         };
 
-        /// <summary>A copy at that place, switched on, its colliders on. Throws, leaving nothing behind, when it can't be made harmless.</summary>
-        private static GameObject MakeCopy(GameObject prefab, Vector3 position, Quaternion rotation)
+        /// <summary>
+        /// A copy at that place, switched on, its colliders on. Throws, leaving nothing behind, when it can't be made harmless.
+        /// <paramref name="works"/>: the game's own object takes its place, so its pivot and colliders stay the prefab's.
+        /// </summary>
+        private static GameObject MakeCopy(GameObject prefab, Vector3 position, Quaternion rotation, bool works)
         {
             var holder = new GameObject("ModdingToolkit copy holder");
             GameObject copy = null;
@@ -44,8 +49,11 @@ namespace ModdingToolkit
                 var active = SceneManager.GetActiveScene();
                 if (active.IsValid() && active.isLoaded && copy.scene.name != active.name) SceneManager.MoveGameObjectToScene(copy, active);
                 copy.SetActive(true);
-                if (Solid(copy).Count == 0) BoxRound(copy);   // unrotated here, so the renderers' boxes are tight
-                t.rotation = rotation;
+                // Unrotated here, so the renderers' boxes are tight.
+                if (!works) DropStrays(copy);
+                if (Solid(copy).Count == 0) BoxRound(copy);
+                if (!works) copy = NearPivot(copy);
+                copy.transform.rotation = rotation;
                 made = true;
                 return copy;
             }
@@ -231,18 +239,65 @@ namespace ModdingToolkit
             return true;
         }
 
-        // Without one nobody could point at it: one box round what's seen.
-        private static void BoxRound(GameObject copy)
+        // Colliders far from all that's seen would make its box a kilometre long, and no place would take it.
+        private static void DropStrays(GameObject copy)
+        {
+            if (!(Seen(copy) is Bounds seen)) return;
+            Physics.SyncTransforms();
+            foreach (var c in Solid(copy))
+                if (Apart(seen, c.bounds) > StrayGap) UnityEngine.Object.DestroyImmediate(c);
+        }
+
+        /// <summary>
+        /// The copy itself, or, when its pivot is far from all of it, a new object in its place with the copy below it, moved so
+        /// that the pivot is under its middle. The same prefab always gives the same, so a saved place stays right.
+        /// </summary>
+        private static GameObject NearPivot(GameObject copy)
+        {
+            var t = copy.transform;
+            var pivot = t.position;
+            Physics.SyncTransforms();
+            var box = Seen(copy);
+            foreach (var c in Solid(copy)) box = With(box, c.bounds);
+            if (!(box is Bounds all) || Apart(all, new Bounds(pivot, Vector3.zero)) <= PivotGap) return copy;
+            var root = new GameObject(copy.name) { layer = copy.layer };
+            if (root.scene.name != copy.scene.name) SceneManager.MoveGameObjectToScene(root, copy.scene);
+            root.transform.position = pivot;
+            t.SetParent(root.transform, true);
+            t.position = pivot + pivot - new Vector3(all.center.x, all.min.y, all.center.z);
+            return root;
+        }
+
+        /// <summary>The gap between two boxes along the axis where it's widest; 0 or less when they touch.</summary>
+        private static float Apart(Bounds a, Bounds b)
+        {
+            Vector3 one = a.min - b.max, other = b.min - a.max;
+            return Mathf.Max(Mathf.Max(one.x, one.y, one.z), Mathf.Max(other.x, other.y, other.z));
+        }
+
+        private static Bounds With(Bounds? all, Bounds more)
+        {
+            if (all == null) return more;
+            var box = all.Value;
+            box.Encapsulate(more);
+            return box;
+        }
+
+        private static Bounds? Seen(GameObject copy)
         {
             Bounds? all = null;
             foreach (var r in copy.GetComponentsInChildren<Renderer>())
             {
                 if (r == null || !r.enabled || r.bounds.size == Vector3.zero) continue;
-                if (all == null) { all = r.bounds; continue; }
-                var box = all.Value;
-                box.Encapsulate(r.bounds);
-                all = box;
+                all = With(all, r.bounds);
             }
+            return all;
+        }
+
+        // Without one nobody could point at it: one box round what's seen.
+        private static void BoxRound(GameObject copy)
+        {
+            var all = Seen(copy);
             if (all == null) throw new InvalidOperationException("there's nothing to see or to touch on it");
             var t = copy.transform;
             var scale = t.lossyScale;

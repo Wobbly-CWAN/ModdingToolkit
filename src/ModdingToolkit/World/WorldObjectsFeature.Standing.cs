@@ -141,7 +141,7 @@ namespace ModdingToolkit
             {
                 var prefab = r.Loaded.Prefab;
                 if (prefab == null || !Net.IsAuthority || AreaAt(r.Origin.Position) == null) return null;
-                copy = MakeCopy(prefab, r.Origin.Position, r.Origin.Rotation);
+                copy = MakeCopy(prefab, r.Origin.Position, r.Origin.Rotation, r.Works);
                 var h = new Handle
                 {
                     Stand = new Standing { PrefabId = r.Origin.PrefabId, Loaded = r.Loaded, Copy = copy, Works = r.Works, Prepare = r.Prepare },
@@ -229,7 +229,7 @@ namespace ModdingToolkit
             var prefab = s.Loaded.Prefab;
             if (prefab == null) return false;
             var t = real.transform;
-            s.Copy = MakeCopy(prefab, t.position, t.rotation);   // throws: the real one stays as it was
+            s.Copy = MakeCopy(prefab, t.position, t.rotation, true);   // throws: the real one stays as it was
             s.Real = null;
             HoldCopy(h);
             Key(h, s.Copy);

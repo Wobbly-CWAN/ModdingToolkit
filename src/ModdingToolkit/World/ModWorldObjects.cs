@@ -140,7 +140,8 @@ namespace ModdingToolkit
         /// are true, <see cref="ModWorldObject.IsPlain"/> is false. What's in the hand is always a copy that only has the
         /// prefab's meshes, up to 4 lights without shadows and its solid colliders: none of the game's scripts is on it, so
         /// none of them ever runs. With <see cref="ModStandingOptions.Works"/> false (the default) that copy is also what's put
-        /// down; it isn't a network object, so only this machine has it. With Works true, putting it down makes the game's own
+        /// down; it isn't a network object, so only this machine has it. Where the prefab's pivot is over 20 m from all of it, the
+        /// copy's position is the middle of its underside instead. With Works true, putting it down makes the game's own
         /// object at that place, which works (a door opens), and picking it up removes that one again; the
         /// <see cref="ModWorldObject"/> stays the same throughout. Its <see cref="ModWorldObject.Hold"/> is false while
         /// <see cref="ModWorldObject.IsInUse"/>. <see cref="ModWorldObject.Delete"/> puts out whoever sits in it first.
