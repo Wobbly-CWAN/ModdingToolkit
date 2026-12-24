@@ -232,7 +232,7 @@ namespace ModdingToolkit
             }
         }
 
-        private static void CancelTree(ModWorldObject o, Func<ModPlayer, bool> mayStepAside)
+        private static void CancelTree(ModWorldObject o, Func<ModPlayer, bool> mayStepAside, bool force)
         {
             var h = o.H;
             if (!o.IsValid) { h.Held = h.Cancelling = false; return; }
@@ -241,7 +241,7 @@ namespace ModdingToolkit
             t.SetPositionAndRotation(h.HeldFrom, h.HeldFromRotation);
             SetColliders(h, true);
             StepAside(t.gameObject, h, mayStepAside);
-            if (!MakeRoom(t.gameObject, h, ignoreFixed: true, quiet: h.Cancelling))
+            if (!MakeRoom(t.gameObject, h, ignoreFixed: true, quiet: h.Cancelling, force: force))
             {
                 SetColliders(h, false);
                 h.Cancelling = true;
@@ -277,7 +277,7 @@ namespace ModdingToolkit
         {
             var h = o.H;
             if (!o.IsValid || !o.IsReady || !CanChangeScenery) return false;
-            if (h.Held) CancelTree(o, null);
+            if (h.Held) CancelTree(o, null, false);
             h.Held = h.Cancelling = false;
             h.HeldColliders = null;
             h.Gone = true;

@@ -14,6 +14,13 @@ namespace ModdingToolkit
     public static class ModWorldObjects
     {
         /// <summary>
+        /// Puts held objects back where <see cref="ModWorldObject.Hold"/> found them, all in this call, whatever stands there.
+        /// Characters on this machine are moved clear; vehicles are left to the physics. One that was never put down stays held.
+        /// </summary>
+        public static void PutBackAll(IReadOnlyList<ModWorldObject> held) =>
+            WorldObjectsFeature.Safe("ModWorldObjects.PutBackAll", () => { WorldObjectsFeature.PutBackAll(held); return true; }, false);
+
+        /// <summary>
         /// False when this game version lacks what the toolkit patches. Changes also need the machine that owns the world:
         /// see <see cref="Net.IsAuthority"/>.
         /// </summary>

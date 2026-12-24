@@ -43,7 +43,10 @@ namespace ModdingToolkit
             internal float DeleteBy;
             // Held (Hold to PutDown or CancelHold): where it was, and the colliders switched off for it. Cancelling: the cancel
             // waits for its old place to be clear.
-            internal bool Held, Cancelling;
+            internal bool Held { get => held; set { held = value; if (!value) Force = false; } }
+            private bool held;
+            internal bool Cancelling;
+            internal bool Force;   // PutBackAll: comes back whatever stands there, until the hold ends
             internal ModPlayer BlockedBy;   // who stood in the way at the last refusal
             internal Vector3 HeldFrom;
             internal Quaternion HeldFromRotation;
@@ -278,8 +281,12 @@ namespace ModdingToolkit
                     if (Time.realtimeSinceStartup >= nextCancel)
                     {
                         nextCancel = Time.realtimeSinceStartup + 0.25f;
-                        foreach (var h in Handles().Concat(HeldStands).Where(h => h.Cancelling).ToList()) h.Object.CancelHold();
+                        var waiting = Handles().Concat(HeldStands).Where(h => h.Cancelling).ToList();
+                        foreach (var h in waiting.Where(h => !h.Force)) h.Object.CancelHold();
+                        var forced = waiting.Where(h => h.Force).Select(h => h.Object).ToList();
+                        if (forced.Count > 0) PutBackAll(forced);
                     }
+                    Harden();
                     if (Time.realtimeSinceStartup >= nextSecond)
                     {
                         nextSecond = Time.realtimeSinceStartup + 1f;
@@ -663,13 +670,65 @@ namespace ModdingToolkit
             }
         }
 
-        internal static void CancelHold(ModWorldObject o, Func<ModPlayer, bool> mayStepAside = null)
+        /// <summary>
+        /// Every held object back to where it was, in this call, whatever stands there. Then, before any physics step, the local
+        /// characters in them are moved clear, and what else was in the way is pushed out slowly.
+        /// </summary>
+        internal static void PutBackAll(IReadOnlyList<ModWorldObject> held)
+        {
+            if (held == null) return;
+            var back = new List<Collider>();
+            foreach (var o in held)
+            {
+                try
+                {
+                    if (o == null || !o.IsValid || !o.H.Held) continue;
+                    o.H.Force = true;
+                    CancelHold(o, null, true);
+                    if (!o.H.Held && o.IsValid) back.AddRange(Solid(o.H.GameObject()));
+                }
+                catch (Exception e) { Error("putting a held object back failed: " + e); }
+            }
+            Physics.SyncTransforms();
+            ClearPlayers(back);
+            Soften();
+        }
+
+        private const float SoftSpeed = 3f, SoftFor = 3f;   // the game's default is 10 m/s: a car would be shot out
+        private static readonly HashSet<Rigidbody> Pushed = new HashSet<Rigidbody>();   // in the way of something forced back
+        private static readonly Dictionary<Rigidbody, (float was, float until)> Softened = new Dictionary<Rigidbody, (float, float)>();
+
+        private static void Soften()
+        {
+            foreach (var body in Pushed)
+            {
+                if (body == null || body.isKinematic) continue;
+                float was = Softened.TryGetValue(body, out var s) ? s.was : body.maxDepenetrationVelocity;
+                Softened[body] = (was, Time.realtimeSinceStartup + SoftFor);
+                body.maxDepenetrationVelocity = Mathf.Min(was, SoftSpeed);
+            }
+            Pushed.Clear();
+        }
+
+        private static void Harden()
+        {
+            if (Softened.Count == 0) return;
+            foreach (var kv in Softened.Where(kv => Time.realtimeSinceStartup >= kv.Value.until).ToList())
+            {
+                if (kv.Key != null) kv.Key.maxDepenetrationVelocity = kv.Value.was;
+                Softened.Remove(kv.Key);
+            }
+        }
+
+        internal static void CancelHold(ModWorldObject o, Func<ModPlayer, bool> mayStepAside = null, bool force = false)
         {
             var h = o.H;
             if (!h.Held) return;
-            if (h.Stand != null) { CancelStand(o, mayStepAside); return; }
-            if (h.IsPlain) { CancelPlain(o, mayStepAside); return; }
-            if (h.Tree != null) { CancelTree(o, mayStepAside); return; }
+            force |= h.Force;
+            if (force) mayStepAside = null;
+            if (h.Stand != null) { CancelStand(o, mayStepAside, force); return; }
+            if (h.IsPlain) { CancelPlain(o, mayStepAside, force); return; }
+            if (h.Tree != null) { CancelTree(o, mayStepAside, force); return; }
             if (h.Spawned && !h.PutOnce) return;   // it has no place to go back to: the caller deletes it
             if (!CanChange(o, out var d, out var body))
             {
@@ -680,7 +739,7 @@ namespace ModdingToolkit
             SetColliders(h, true);
             StepAside(h.Wdo.gameObject, h, mayStepAside);
             // Someone may stand there now: switching the colliders on would fling them. Wait without them (the pump retries).
-            if (!MakeRoom(h.Wdo.gameObject, h, ignoreFixed: true, quiet: h.Cancelling))
+            if (!MakeRoom(h.Wdo.gameObject, h, ignoreFixed: true, quiet: h.Cancelling, force: force))
             {
                 SetColliders(h, false);
                 h.Cancelling = true;
@@ -824,10 +883,13 @@ namespace ModdingToolkit
         /// clear of it. False when something there can't be lifted (a player, a vehicle, a fixed piece) or has no room above;
         /// then nothing has moved. <paramref name="ignoreFixed"/>: fixed pieces don't count (a chair may touch a fixed table).
         /// <paramref name="mustLift"/> false: loose things that can't be lifted out of the way don't block, physics pushes them out.
+        /// <paramref name="force"/>: nothing blocks. What can't be lifted goes to <see cref="Pushed"/>, players are the caller's
+        /// (ClearPlayers), and loose things are lifted 1 m at most.
         /// </summary>
         private static bool MakeRoom(GameObject piece, Handle handle, bool ignoreFixed = false, bool quiet = false, float maxLift = float.MaxValue,
-            bool mustLift = true)
+            bool mustLift = true, bool force = false)
         {
+            if (force) { mustLift = false; maxLift = PlainLift; }
             try
             {
                 Physics.SyncTransforms();
@@ -846,7 +908,12 @@ namespace ModdingToolkit
                     // Walls, floors, doors: they were there with the original too.
                     if (!player && (body == null || body.isKinematic && !IsFixedPiece(body))) continue;
                     if (!player && ignoreFixed && IsFixedPiece(body)) continue;
-                    if (player || !CanLift(body)) return Blocked(piece, handle, c, quiet);
+                    if (player || !CanLift(body))
+                    {
+                        if (!force) return Blocked(piece, handle, c, quiet);
+                        if (!player) Pushed.Add(body);
+                        continue;
+                    }
                     bodies.Add(body);
                     parts.AddRange(Solid(body.gameObject));
                 }

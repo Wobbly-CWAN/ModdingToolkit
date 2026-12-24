@@ -412,7 +412,7 @@ namespace ModdingToolkit
             else UnityEngine.Object.Destroy(real.gameObject);
         }
 
-        private static void CancelStand(ModWorldObject o, Func<ModPlayer, bool> mayStepAside)
+        private static void CancelStand(ModWorldObject o, Func<ModPlayer, bool> mayStepAside, bool force)
         {
             var h = o.H;
             if (!h.PutOnce) return;   // it has no place to go back to: the caller deletes it
@@ -426,7 +426,7 @@ namespace ModdingToolkit
             SetColliders(h, true);
             StepAside(copy, h, mayStepAside);
             // Someone may stand there now. Wait without colliders (the pump retries).
-            bool room = MakeRoom(copy, h, ignoreFixed: true, quiet: h.Cancelling, maxLift: PlainLift, mustLift: false);
+            bool room = MakeRoom(copy, h, ignoreFixed: true, quiet: h.Cancelling, maxLift: PlainLift, mustLift: false, force: force);
             if (room && h.Stand.Works)
             {
                 SetColliders(h, false);

@@ -66,6 +66,73 @@ namespace ModdingToolkit
             return moved;
         }
 
+        private const float UpTo = 2.5f, UpStep = 0.05f, NearPlayer = 6f, Highest = 100f;
+
+        /// <summary>
+        /// Pieces came back with their colliders on. Every local character that's in one is moved clear in this call: up onto
+        /// it, else aside, else on top of it all. Nobody is asked, it's this or a wall through them.
+        /// </summary>
+        private static void ClearPlayers(List<Collider> pieces)
+        {
+            if (pieces.Count == 0) return;
+            var spots = new List<Vector3>();
+            foreach (var player in Net.LocalPlayers)
+            {
+                try
+                {
+                    if (player.IsDead == true || player.IsSeated == true) continue;
+                    var controller = player.GameController as PlayerController ?? ModInterop.As<PlayerController>(player.GameController);
+                    var character = controller == null ? null : controller.GetPlayerCharacter();
+                    if (!character) continue;
+                    var hips = character.GetPlayerPosition();
+                    var near = pieces.Where(p => p != null && p.enabled && p.bounds.SqrDistance(hips) <= NearPlayer * NearPlayer).ToList();
+                    var body = Solid(character.gameObject);
+                    if (!near.Any(p => body.Any(b => Depth(p, b, 0f) > Touching))) continue;
+                    var ragdoll = character.GetRagdollController();
+                    if (ragdoll != null && !ragdoll.IsActiveRagdoll()) ragdoll.Wakeup(true);
+                    var stood = character.GetCenterFeetPosition();
+                    if (!Above(character, body, near, UpStep, UpTo, out var spot) && !FreeSpot(character, near, spots, out spot, UpTo)
+                        && !Above(character, body, near, UpTo + UpStep, Highest, out spot))
+                    {
+                        ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}no free spot for a player at {stood.ToString("F2")}");
+                        continue;
+                    }
+                    spots.Add(spot);
+                    var rotation = character.GetPlayerRotation();
+                    character.SetPlayerPositionAndRotation(spot + Vector3.up * 0.1f, Quaternion.Euler(0f, rotation.eulerAngles.y, 0f), true);
+                    Physics.SyncTransforms();
+                    ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}moved a player clear of what came back: {stood.ToString("F2")} to {spot.ToString("F2")}");
+                }
+                catch (Exception e) { Error("moving a player clear failed: " + e); }
+            }
+        }
+
+        /// <summary>The lowest free spot straight above the character, in steps, between the two heights.</summary>
+        private static bool Above(PlayerCharacter character, List<Collider> body, List<Collider> piece, float from, float to, out Vector3 spot)
+        {
+            var stood = character.GetCenterFeetPosition();
+            int mask = PlayerMask();
+            for (float up = from; up <= to; up += UpStep)
+            {
+                spot = stood + Vector3.up * up;
+                if (!Reaches(body, spot + Vector3.up * 0.1f - stood, piece) && Room(character, spot, mask)) return true;
+            }
+            spot = default;
+            return false;
+        }
+
+        private static int PlayerMask()
+        {
+            ReadScanMask();
+            // Other players count, so their ragdoll layers do. Layer 2 holds the world's outer walls.
+            return (scanMask | LayerMask.GetMask("Ragdoll", "OnlyRagdoll")) & ~(1 << 2);
+        }
+
+        /// <summary>A standing player's capsule at these feet touches nothing but the player.</summary>
+        private static bool Room(PlayerCharacter character, Vector3 feet, int mask) =>
+            !Physics.OverlapCapsule(feet + Vector3.up * (BodyRadius + 0.1f), feet + Vector3.up * 1.65f, BodyRadius, mask, QueryTriggerInteraction.Ignore)
+                .Any(c => c != null && c.GetComponentInParent<PlayerCharacter>() != character);
+
         private static void Stays(GameObject piece, string why) =>
             ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}nobody steps aside for {piece.name}: {why}");
 
@@ -76,12 +143,10 @@ namespace ModdingToolkit
             if (moved.Count > 0) Physics.SyncTransforms();
         }
 
-        private static bool FreeSpot(PlayerCharacter character, List<Collider> piece, List<Vector3> taken, out Vector3 spot)
+        private static bool FreeSpot(PlayerCharacter character, List<Collider> piece, List<Vector3> taken, out Vector3 spot, float rise = 0.3f)
         {
             spot = default;
-            ReadScanMask();
-            // Other players count, so their ragdoll layers do. Layer 2 holds the world's outer walls.
-            int mask = (scanMask | LayerMask.GetMask("Ragdoll", "OnlyRagdoll")) & ~(1 << 2);
+            int mask = PlayerMask();
             var hips = character.GetPlayerPosition();
             var stood = character.GetCenterFeetPosition();
             float floor = stood.y;
@@ -93,10 +158,9 @@ namespace ModdingToolkit
                     var at = new Vector3(hips.x + Mathf.Sin(a) * r, hips.y, hips.z + Mathf.Cos(a) * r);
                     if (taken.Any(t => new Vector2(t.x - at.x, t.z - at.z).magnitude < 2f * BodyRadius)) continue;
                     if (!Cast(new Ray(at, Vector3.down), 2.5f, out var down) || down.normal.y < 0.7f) continue;
-                    if (down.point.y > floor + 0.3f || down.point.y < floor - 1.2f) continue;   // off a table is fine, down the stairs isn't
+                    if (down.point.y > floor + rise || down.point.y < floor - 1.2f) continue;   // off a table is fine, down the stairs isn't
                     var feet = new Vector3(at.x, down.point.y, at.z);
-                    if (Physics.OverlapCapsule(feet + Vector3.up * (BodyRadius + 0.1f), feet + Vector3.up * 1.65f, BodyRadius, mask, QueryTriggerInteraction.Ignore)
-                        .Any(c => c != null && c.GetComponentInParent<PlayerCharacter>() != character)) continue;
+                    if (!Room(character, feet, mask)) continue;
                     if (Walled(hips, at, piece, mask)) continue;
                     // The arms reach further out than the capsule, and MakeRoom counts them.
                     if (Reaches(body, feet + Vector3.up * 0.1f - stood, piece)) continue;

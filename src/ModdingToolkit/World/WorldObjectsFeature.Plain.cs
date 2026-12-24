@@ -111,7 +111,7 @@ namespace ModdingToolkit
             }
         }
 
-        private static void CancelPlain(ModWorldObject o, Func<ModPlayer, bool> mayStepAside)
+        private static void CancelPlain(ModWorldObject o, Func<ModPlayer, bool> mayStepAside, bool force)
         {
             var h = o.H;
             if (!h.PutOnce) return;   // it has no place to go back to: the caller deletes it
@@ -124,7 +124,7 @@ namespace ModdingToolkit
             SetColliders(h, true);
             StepAside(h.Plain, h, mayStepAside);
             // Someone may stand there now. Wait without colliders (the pump retries).
-            if (!MakeRoom(h.Plain, h, ignoreFixed: true, quiet: h.Cancelling, maxLift: PlainLift, mustLift: false))
+            if (!MakeRoom(h.Plain, h, ignoreFixed: true, quiet: h.Cancelling, maxLift: PlainLift, mustLift: false, force: force))
             {
                 SetColliders(h, false);
                 h.Cancelling = true;
