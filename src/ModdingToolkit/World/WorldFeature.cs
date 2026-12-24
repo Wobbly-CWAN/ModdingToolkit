@@ -26,7 +26,7 @@ namespace ModdingToolkit
             internal readonly List<IBound> Bound = new List<IBound>();
             internal readonly Dictionary<string, IBound> BoundById = new Dictionary<string, IBound>();
             internal readonly Dictionary<string, object> Settings = new Dictionary<string, object>();
-            internal bool Active, Dirty; internal int Slot; internal string Path, TmpPath;
+            internal bool Active, Dirty, ReadFailed; internal int Slot; internal string Path, TmpPath;
             internal int Failures; internal float RetryAt;
             internal readonly HashSet<string> Warned = new HashSet<string>();
             internal WorldSetting<bool> Activation; internal string ActivationLabel; internal string ActivationConfirm; internal string ChangesConfirm;
@@ -287,6 +287,9 @@ namespace ModdingToolkit
             Tick();
         }
 
+        /// <summary>The loaded world's file couldn't be parsed, so its settings read as defaults.</summary>
+        internal static bool ReadFailed(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) && st.Active && st.ReadFailed;
+
         /// <summary>Called once a second and on session changes. Loads on the authority in a world, unloads otherwise.</summary>
         private static void Tick()
         {
@@ -323,14 +326,14 @@ namespace ModdingToolkit
         {
             st.Slot = slot; st.Path = dir + "Mods/" + Sanitize(st.Guid) + ".cfg";
             st.TmpPath = parent == null ? null : Path.Combine(parent, ".cwan-toolkit-" + TempName(st.Guid) + "-slot" + slot + ".tmp");
-            st.Raw.Clear(); st.Dirty = false; st.Failures = 0; st.RetryAt = 0f;
+            st.Raw.Clear(); st.Dirty = false; st.ReadFailed = false; st.Failures = 0; st.RetryAt = 0f;
             bool hadFile = File.Exists(st.Path);
             if (hadFile && stale)
             {
                 Log($"{st.Guid}: slot {slot} has no SlotInfo.sav, so its settings file is from an abandoned world; replacing it");
                 st.Dirty = true;   // the first flush overwrites the stale file
             }
-            else if (hadFile) { try { Parse(st); } catch (Exception e) { Warn($"{st.Guid}: cannot read {st.Path}: {e.Message}; using defaults"); st.Raw.Clear(); } }
+            else if (hadFile) { try { Parse(st); } catch (Exception e) { Warn($"{st.Guid}: cannot read {st.Path}: {e.Message}; using defaults"); st.Raw.Clear(); st.ReadFailed = true; } }
             st.Active = true;
             foreach (var b in st.Bound) b.Apply(st.Raw.TryGetValue(Id(b.Section, b.Key), out var raw) ? raw : null, true, fire);
         }
@@ -342,7 +345,7 @@ namespace ModdingToolkit
             foreach (var st in ByGuid.Values)
             {
                 var fire = new List<Action>();
-                st.Active = false; st.Raw.Clear(); st.Dirty = false; st.Slot = 0; st.Path = null; st.TmpPath = null; st.Failures = 0;
+                st.Active = false; st.Raw.Clear(); st.Dirty = false; st.ReadFailed = false; st.Slot = 0; st.Path = null; st.TmpPath = null; st.Failures = 0;
                 foreach (var b in st.Bound) b.Apply(null, false, fire);
                 Finish(st, fire);
             }

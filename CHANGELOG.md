@@ -20,6 +20,8 @@ released members may change in an organized way: each change is listed here with
   the toolkit's pipelines use (one log line each). `pipeline meter on` logs the meter once a second.
 - **Added:** the `fixes` console command (`fixes`, `fixes vehiclecamera on|off`).
 - A menu window opens at the very top, and going back to its first row scrolls there, so the headings over that row show.
+- **Fixed:** achievements stay blocked when the toolkit's check fails, while a scene loads until the world's mark is known,
+  and while the game closes (the game granted the all-fish achievement while shutting down, even in marked worlds).
 - **ModdingToolkit.Testing:** `KitProbe` reads the game fixes, the push meter and the Pipelines page.
 
 ## 0.4.10 (2026-12-24)

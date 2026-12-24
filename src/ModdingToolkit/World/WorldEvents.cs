@@ -54,6 +54,7 @@ namespace ModdingToolkit
         {
             try
             {
+                AchievementsFeature.QuitStarted();
                 BeginUnload();
                 ModScope.EndAllForUnload();   // also the scopes begun during a loading screen, when there was no world to end
                 EndClaims();
@@ -95,6 +96,7 @@ namespace ModdingToolkit
         {
             try
             {
+                AchievementsFeature.LoadStarted();
                 if (dispatchDepth > 0) pendingUnload = true; else BeginUnload();
                 awaitHawk = hooked;
             }
@@ -104,7 +106,14 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void OnHawkSceneLoaded(LoadUnloadSceneData data)
         {
-            try { if (data != null && data.loadMode == LoadSceneMode.Single) singleLoadedAt = Time.realtimeSinceStartup; }
+            try
+            {
+                if (data != null && data.loadMode == LoadSceneMode.Single)
+                {
+                    singleLoadedAt = Time.realtimeSinceStartup;
+                    AchievementsFeature.LoadFinished();
+                }
+            }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] scene-loaded handling failed: " + e); }
         }
 
@@ -191,6 +200,7 @@ namespace ModdingToolkit
                 && !(SafeFinishedLoading() && (DocksLoaded() || now - singleLoadedAt >= IslandGrace))
                 && now - singleLoadedAt < LoadGiveUp) return;
             loading = false; awaitHawk = false;
+            AchievementsFeature.LoadFinished();   // also when the game's load failed and never called back
             Current = kind;
             nextLiveCheck = now + 0.5f;
             Freemode = ReadFreemode();

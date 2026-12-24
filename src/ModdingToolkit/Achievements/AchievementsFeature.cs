@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using BepInEx;
 using HarmonyLib;
+using UnityEngine;
 
 namespace ModdingToolkit
 {
@@ -19,10 +20,26 @@ namespace ModdingToolkit
         private static bool available;
         private static bool clientWarned;
         private static readonly HashSet<string> Warned = new HashSet<string>();
+        private static bool loadPending, quitting;
+        internal static int ErrorBlocks, PendingBlocks, QuitBlocks, Allowed, Suppressed;
+        internal static bool TestThrow;   // self-test: makes the check throw
 
         internal static bool Available => available;
         internal static bool Off => offBy != null && !string.IsNullOrEmpty(offBy.Value);
         internal static string Reason => Off ? offBy.Value : "";
+
+        // From the start of a Single scene load until that scene has loaded, the scene state still names the old one.
+        internal static bool LoadPending => loadPending;
+        internal static void LoadStarted() => loadPending = true;
+        internal static void LoadFinished() => loadPending = false;
+
+        /// <summary>Never cleared: Application.quitting fires only once the quit is certain.</summary>
+        internal static void QuitStarted()
+        {
+            if (quitting) return;
+            quitting = true;
+            Log("the game is closing: achievements are held back until it exits");
+        }
 
         private static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo("[achievements] " + s);
         private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning("[achievements] " + s);
@@ -35,7 +52,7 @@ namespace ModdingToolkit
             offBy.ReadOnly = true;   // config shows it, never writes it: clearing it would give a cheated world its achievements back
             offBy.Changed += v => Achievements.RaiseChanged();
             file.WorldChanged += () => { clientWarned = false; Achievements.RaiseChanged(); };
-            DebugScreen.AddSection(plugin, "Achievements", () => new[] { "achievements: " + (!available ? "CAN'T be blocked (game code not found)" : Off ? "off in this world (" + Reason + ")" : "on") });
+            DebugScreen.AddSection(plugin, "Achievements", () => new[] { "achievements: " + (!available ? "CAN'T be blocked (game code not found)" : Off ? "off in this world (" + Reason + ")" : "on") + (ErrorBlocks > 0 ? ", " + ErrorBlocks + " blocked by a failed check" : "") });
 
             try { Patch(); }
             catch (Exception e)
@@ -44,6 +61,7 @@ namespace ModdingToolkit
                 return;
             }
             available = true;
+            Application.quitting += GameDelegate.Of<GameAction>((Action)QuitStarted);   // also when WorldEvents is off
             Log("on: achievements can be switched off per world");
         }
 
@@ -76,30 +94,63 @@ namespace ModdingToolkit
         }
 
         // Harmony prefixes: false skips the game's method. Public types only.
-        private static bool UnlockPrefix(WobblyAchievement achievement) => Allow(achievement.ToString());
-        private static bool TokenPrefix(WobblyAchievementToken token) => Allow(token.achievement.ToString());
+        private static bool UnlockPrefix(WobblyAchievement achievement) => Allow(achievement);
+        private static bool TokenPrefix(WobblyAchievementToken token) => Allow(token.achievement);
+
+        private static bool Allow(WobblyAchievement a)
+        {
+            string name;
+            try { name = a.ToString(); }
+            catch { name = "achievement " + (int)a; }
+            return Allow(name);
+        }
 
         /// <summary>The decision behind the patches: true lets the achievement through. Logs each suppressed one.</summary>
         internal static bool Allow(string name)
         {
             try
             {
+                if (TestThrow) throw new InvalidOperationException("self-test fault");
+                if (quitting)
+                {
+                    QuitBlocks++; Suppressed++;
+                    Log($"held back {name}: the game is closing");
+                    return false;
+                }
+                if (loadPending)
+                {
+                    PendingBlocks++; Suppressed++;
+                    Log($"held back {name}: a scene is loading, so this world's mark isn't known yet");
+                    return false;
+                }
                 // The game grants some achievements while a world loads (pets, missions already completed), possibly before the
                 // toolkit's once-a-second load has read the world's mark. On the authority, load now; a client waits for the host.
-                if (!NetFeature.IsOnlineClient()) WorldFeature.LoadNow();
+                if (!NetFeature.IsOnlineClient())
+                {
+                    WorldFeature.LoadNow();
+                    if (offBy != null && WorldFeature.ReadFailed(offBy.File))
+                    {
+                        if (Warned.Add("unreadable")) Warn("this world's toolkit file can't be read, so achievements are blocked in it this session");
+                        Suppressed++;
+                        return false;
+                    }
+                }
                 else if (WorldFeature.WaitingForHost())
                 {
+                    Suppressed++;
                     Log($"held back {name}: the host's world settings haven't arrived yet (the game grants these again on the next load)");
                     return false;
                 }
-                if (!Off) return true;
+                if (!Off) { Allowed++; return true; }
+                Suppressed++;
                 Log($"suppressed {name}: {Reason}");
                 return false;
             }
             catch (Exception e)
             {
-                if (Warned.Add("allow")) Warn("the achievement check failed, letting the achievement through: " + e.Message);
-                return true;
+                ErrorBlocks++;
+                if (Warned.Add("allow")) Warn($"the achievement check failed, so {name} was blocked (later failures are only counted, on the debug screen): {e.GetType().Name}: {e.Message}");
+                return false;
             }
         }
 
