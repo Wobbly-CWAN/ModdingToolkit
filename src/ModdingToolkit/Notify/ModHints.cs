@@ -20,6 +20,20 @@ namespace ModdingToolkit
             Text = text ?? "";
         }
 
+        // Hints for more than one button. Numbers past ModFlyButton's: that enum stays as it is, its arrays are as long as it.
+        internal const ModFlyButton MoveCode = (ModFlyButton)FlyButtonState.Count, ArrowsCode = (ModFlyButton)(FlyButtonState.Count + 1);
+
+        /// <summary>
+        /// A hint for moving: the left stick, or WASD. Its <see cref="Button"/> is no named <see cref="ModFlyButton"/>. (0.6.0)
+        /// </summary>
+        public static ModHint Move(string text) => new ModHint(MoveCode, text);
+
+        /// <summary>
+        /// A hint for <see cref="ModFlyCamera.Arrow"/>: the D-pad, or the arrow keys. Its <see cref="Button"/> is no named
+        /// <see cref="ModFlyButton"/>. (0.6.0)
+        /// </summary>
+        public static ModHint Arrows(string text) => new ModHint(ArrowsCode, text);
+
         /// <summary>The button.</summary>
         public ModFlyButton Button { get; }
 
@@ -56,15 +70,17 @@ namespace ModdingToolkit
     /// </summary>
     internal static class HintsFeature
     {
-        // By ModFlyButton. The pictures are the game's own; null: this button has none here and is left out.
-        private static readonly string[] PadPictures = { "A", "B", "X", "Y", "LB", "RB", "Dpad_Up", "Dpad_Down", "LT", "RT", "Dpad_Left", "Dpad_Right" };
-        private static readonly string[] PadWords = { "A", "B", "X", "Y", "LB", "RB", "Up", "Down", "LT", "RT", "Left", "Right" };
+        // By ModFlyButton, then ModHint's Move and Arrows. The pictures are the game's own; null: this button has none here and is
+        // left out.
+        private static readonly string[] PadPictures = { "A", "B", "X", "Y", "LB", "RB", "Dpad_Up", "Dpad_Down", "LT", "RT", "Dpad_Left", "Dpad_Right", "Left_Stick", "Dpad" };
+        private static readonly string[] PadWords = { "A", "B", "X", "Y", "LB", "RB", "Up", "Down", "LT", "RT", "Left", "Right", "Left stick", "D-pad" };
         private static readonly string[][] KeyPictures =
         {
             new[] { "Mouse_Left" }, new[] { "Mouse_Right" }, new[] { "F" }, new[] { "C" }, null, new[] { "Mouse_Middle" },
             null, new[] { "Shift", "Mouse_Middle" }, new[] { "Q" }, new[] { "E" }, new[] { "Ctrl", "Z" }, new[] { "Ctrl", "Y" },
+            new[] { "W", "A", "S", "D" }, new[] { "Arrow_Left", "Arrow_Up", "Arrow_Down", "Arrow_Right" },
         };
-        private static readonly string[] KeyWords = { "Click", "Right click", "F", "C", null, "Wheel", null, "Shift + wheel", "Q", "E", "Ctrl + Z", "Ctrl + Y" };
+        private static readonly string[] KeyWords = { "Click", "Right click", "F", "C", null, "Wheel", null, "Shift + wheel", "Q", "E", "Ctrl + Z", "Ctrl + Y", "WASD", "Arrows" };
         private const string PadSet = "XboxOne_", KeySet = "Keyboard_White_";
 
         private sealed class Bar
@@ -227,7 +243,7 @@ namespace ModdingToolkit
             for (int n = 0; n < bar.Hints.Length; n++)
             {
                 int i = (int)bar.Hints[n].Button;
-                if ((uint)i >= (uint)FlyButtonState.Count) continue;
+                if ((uint)i >= (uint)PadWords.Length) continue;
                 if (pictures != null) group.Pictures.AddRange(pictures[n]);
                 else if ((pad ? PadWords : KeyWords)[i] is string word) group.Text += (group.Text.Length > 0 ? " " : "") + "[" + word + "]";
                 if (bar.Hints[n].Text.Length == 0) continue;
@@ -370,7 +386,8 @@ namespace ModdingToolkit
             {
                 var last = pad && rp != null ? GameInput.LastActive(rp) : null;
                 bool ask = last != null && FlyPad.HasPictures(last.hardwareTypeGuid.ToString());
-                return (ask ? Pictures(hints, i => new[] { InputGlyphs.GetGlyph(rp, FlyPad.Glyphs[i]) }) : null)
+                // Move and Arrows aren't actions of the game: the Xbox set's stick and D-pad on every pad.
+                return (ask ? Pictures(hints, i => new[] { i < FlyPad.Glyphs.Length ? InputGlyphs.GetGlyph(rp, FlyPad.Glyphs[i]) : Named(PadSet + PadPictures[i]) }) : null)
                     ?? Pictures(hints, i => pad ? new[] { Named(PadSet + PadPictures[i]) } : KeyPictures[i]?.Select(k => Named(KeySet + k)).ToArray());
             }
             catch (Exception e)
@@ -387,7 +404,7 @@ namespace ModdingToolkit
             {
                 all[n] = new List<Sprite>();
                 int i = (int)hints[n].Button;
-                var some = (uint)i < (uint)FlyButtonState.Count ? of(i) : null;
+                var some = (uint)i < (uint)PadWords.Length ? of(i) : null;
                 if (some == null) continue;
                 foreach (var s in some)
                 {
