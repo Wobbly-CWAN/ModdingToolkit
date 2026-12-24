@@ -124,6 +124,17 @@ namespace ModdingToolkit.Testing
             return movement && PlanePipeline.SetSpeed(movement, speed);
         }
 
+        /// <summary>The pilot's input read through the field and through the game's method.</summary>
+        public static string PlaneInputReads(Rigidbody body)
+        {
+            var plane = body ? body.GetComponent<PlayerPlane>() : null;
+            var input = plane ? plane.GetPlayerPlaneInput() : null;
+            if (!input) return "no input";
+            var f = PlanePipeline.FieldInput(input);
+            var m = input.GetLatestInput();
+            return $"field ({f.acceleration:0.###}, {f.xRotationAngle:0.###}, {f.yRotationAngle:0.###}), method ({m.acceleration:0.###}, {m.xRotationAngle:0.###}, {m.yRotationAngle:0.###})";
+        }
+
         /// <summary>Turns a helicopter's engine on (which also enables it).</summary>
         public static bool HeliEngineOn(Rigidbody body)
         {
