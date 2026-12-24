@@ -83,6 +83,9 @@ namespace ModdingToolkit
         private static readonly List<Respawning> Spawns = new List<Respawning>();
         private static readonly List<Answer> Answers = new List<Answer>();   // Failed, told from the next frame on
         private static readonly RaycastHit[] Hits = new RaycastHit[32];
+        // For At: the announced objects by their GameObject's instance id, built at most once per frame.
+        private static readonly Dictionary<int, Handle> ByObject = new Dictionary<int, Handle>();
+        private static int byObjectFrame = -1;
         private static int loads, scanMask;
         private static bool noOriginLogged;
         private static MethodInfo spawn;
@@ -239,6 +242,7 @@ namespace ModdingToolkit
             UnloadTrees();
             UnloadPlains();
             Live.Clear(); ByScan.Clear(); Scenes.Clear(); Queue.Clear(); Spawns.Clear(); Answers.Clear();
+            ByObject.Clear(); byObjectFrame = -1;
             foreach (var s in waiting) { s.Over = true; Report(s.Done, ModRespawnResult.Failed, null); }
             foreach (var q in queued) Report(q.Done, ModRespawnResult.Failed, null);
             foreach (var a in answers) Report(a.Done, ModRespawnResult.Failed, null);
@@ -966,8 +970,27 @@ namespace ModdingToolkit
             var t = hit.collider.transform;
             // A mod's own object is looked up by its root first: a town of them mustn't cost a walk through the others.
             if (!Plains.TryGetValue(t.root.gameObject.GetInstanceID(), out var h) || !h.Object.IsValid)
-                h = Handles().FirstOrDefault(x => x.Announced && x.Object.IsValid && t.IsChildOf(x.GameObject().transform));
+                h = Holder(t);
             return h == null || accept != null && !accept(h.Object) ? null : h.Object;
+        }
+
+        /// <summary>The object <paramref name="t"/> is part of, or null: the nearest of its parents that's one.</summary>
+        private static Handle Holder(Transform t)
+        {
+            if (byObjectFrame != Time.frameCount)
+            {
+                byObjectFrame = Time.frameCount;
+                ByObject.Clear();
+                foreach (var x in Handles())
+                {
+                    if (!x.Announced || !x.Object.IsValid) continue;
+                    int id = x.GameObject().GetInstanceID();
+                    if (!ByObject.ContainsKey(id)) ByObject[id] = x;
+                }
+            }
+            for (; t != null; t = t.parent)
+                if (ByObject.TryGetValue(t.gameObject.GetInstanceID(), out var h) && h.Object.IsValid) return h;
+            return null;
         }
 
         internal static bool Surface(Ray ray, float range, out Vector3 point, out Vector3 normal)
