@@ -32,12 +32,12 @@ namespace ModdingToolkit
         /// Required. Asked when a player comes back: their place, or null to leave the game's. The position is checked by
         /// nobody but the mod: it must be on a floor, clear of walls and water.
         /// </summary>
-        public Func<ModPlayerRespawn, ModPlayerPlace?> Place;
+        public Func<ModPlayerRespawn, ModPlayerPlace?> Place { get; set; }
         /// <summary>
         /// May be null. Asked once when a local player dies: the place they'll probably come back at, or null. The game is
         /// asked to load it.
         /// </summary>
-        public Func<ModPlayerRespawn, Vector3?> Soon;
+        public Func<ModPlayerRespawn, Vector3?> Soon { get; set; }
     }
 
     /// <summary>A place to come back at.</summary>

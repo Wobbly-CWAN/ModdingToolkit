@@ -29,10 +29,10 @@ namespace ModdingToolkit
     public sealed class ModFlyOptions
     {
         /// <summary>How far from the character the camera can fly, in metres.</summary>
-        public float Range = 80f;
+        public float Range { get; set; } = 80f;
 
         /// <summary>Called once when a camera that started ends, for any reason, after everything is back as it was.</summary>
-        public Action<ModFlyEnd> Ended;
+        public Action<ModFlyEnd> Ended { get; set; }
     }
 
     /// <summary>
