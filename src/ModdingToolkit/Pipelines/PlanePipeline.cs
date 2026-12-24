@@ -295,7 +295,9 @@ namespace ModdingToolkit
 
             var last = e.OwnerLastStep;
             // The owner declining a step leaves the speed; anything else is a cut-off: the speed from the measured motion.
-            if (last != null && e.Owner?.Mod != last.Mod && e.Why != StepWhy.NotWanted)
+            // Another mod taking the role and declining isn't the owner declining.
+            bool declined = role != null && last != null && role.Mod == last.Mod && e.Why == StepWhy.NotWanted;
+            if (last != null && e.Owner?.Mod != last.Mod && !declined)
             {
                 SetSpeedFromMotion(e);
                 e.SpeedIn = speed[e.Movement];
