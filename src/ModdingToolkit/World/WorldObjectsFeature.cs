@@ -738,7 +738,7 @@ namespace ModdingToolkit
                 if (late || unloaded || w == null)
                 {
                     // Already answered with null, or about to be: nobody knows about this one, so it goes.
-                    if (nb != null && nb.networkObject != null) nb.networkObject.Destroy();
+                    ThrowAway(nb);
                     if (owed) { owed = false; ReportFailedLater(s.Done); }
                     return;
                 }
@@ -763,7 +763,7 @@ namespace ModdingToolkit
                     }
                     if (body == null)
                     {
-                        if (nb.networkObject != null) nb.networkObject.Destroy();
+                        ThrowAway(nb);
                         owed = false;
                         ReportFailedLater(s.Done);
                         return;
@@ -788,6 +788,14 @@ namespace ModdingToolkit
                 Error("taking over a spawned object failed: " + e);
                 if (owed) ReportFailedLater(s.Done);
             }
+        }
+
+        // Off first: destroyed objects live to the end of the frame, and nothing on this one may start or touch anything.
+        private static void ThrowAway(HawkNetworkBehaviour nb)
+        {
+            if (nb == null || nb.networkObject == null) return;
+            nb.gameObject.SetActive(false);
+            nb.networkObject.Destroy();
         }
 
         // Less than this counts as touching: the scene files' own furniture overlaps by up to 0.044 m.
