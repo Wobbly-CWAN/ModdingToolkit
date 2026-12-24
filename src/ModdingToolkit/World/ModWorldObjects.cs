@@ -71,7 +71,7 @@ namespace ModdingToolkit
         /// <summary>
         /// The tracked object the ray hits first, within <paramref name="range"/> metres, or null: something else in front of
         /// it hides it. Player characters are looked through, and a held object has no colliders, so it's never returned.
-        /// A standing thing that's put down with no solid collider is hit on the box round what it shows.
+        /// A standing thing that's put down with no solid collider the ray can hit is hit on the box round what it shows.
         /// <paramref name="accept"/> limits it to the objects it returns true for. Null on a guest.
         /// </summary>
         public static ModWorldObject At(Ray ray, float range, Func<ModWorldObject, bool> accept = null) =>

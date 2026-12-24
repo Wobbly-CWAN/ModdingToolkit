@@ -52,4 +52,16 @@ public class ShownBoxTests
     [Fact]
     public void GoingBackwardsAlongAnAxis() =>
         Assert.Equal(3f, Hit(new Vector3(-1f, -1f, -5f), new Vector3(1f, 1f, -3f), direction: new Vector3(0f, 0f, -1f)), 3);
+
+    // A present's only collider is on OnlyRagdoll (18), which pointing skips: it has to be found by its box.
+    [Fact]
+    public void SolidOnlyOnASkippedLayerNeedsTheBox()
+    {
+        int mask = ~(1 << 2 | 1 << 9 | 1 << 18 | 1 << 20 | 1 << 22);
+        Assert.False(ShownBox.PointedAt(new int[0], mask));
+        Assert.False(ShownBox.PointedAt(new[] { 18 }, mask));
+        Assert.False(ShownBox.PointedAt(new[] { 2, 9, 20, 22 }, mask));
+        Assert.True(ShownBox.PointedAt(new[] { 12 }, mask));
+        Assert.True(ShownBox.PointedAt(new[] { 18, 15 }, mask));
+    }
 }

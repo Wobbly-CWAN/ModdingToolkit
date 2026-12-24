@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace ModdingToolkit
@@ -9,6 +10,14 @@ namespace ModdingToolkit
     /// </summary>
     internal static class ShownBox
     {
+        /// <summary>Whether a solid collider on one of these layers is on a layer the ray hits; without one the box is needed.</summary>
+        internal static bool PointedAt(IEnumerable<int> solidLayers, int mask)
+        {
+            foreach (int layer in solidLayers)
+                if ((mask & (1 << layer)) != 0) return true;
+            return false;
+        }
+
         /// <summary>
         /// Where the ray goes into the box, each side of it at least <paramref name="minSide"/> long. False when it misses,
         /// goes in no nearer than <paramref name="limit"/>, or starts inside (as a ray does with a collider round it).

@@ -961,13 +961,19 @@ namespace ModdingToolkit
             if (scanMask == 0) scanMask = ~LayerMask.GetMask("Audio", "Ragdoll", "OnlyRagdoll", "Tunnel");
         }
 
+        /// <summary>The layers pointing finds: also without Ignore Raycast.</summary>
+        private static int PointMask()
+        {
+            ReadScanMask();
+            return scanMask & ~(1 << 2);
+        }
+
         /// <summary>The nearest solid thing along the ray that isn't a player's character.</summary>
         private static bool Cast(Ray ray, float range, out RaycastHit nearest)
         {
-            ReadScanMask();
             nearest = default;
             bool any = false;
-            int n = GameArrays.RaycastNonAlloc(ray, Hits, range, scanMask & ~(1 << 2), QueryTriggerInteraction.Ignore);
+            int n = GameArrays.RaycastNonAlloc(ray, Hits, range, PointMask(), QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
             {
                 var c = Hits[i].collider;
@@ -981,7 +987,7 @@ namespace ModdingToolkit
         internal static ModWorldObject At(Ray ray, float range, Func<ModWorldObject, bool> accept)
         {
             bool solid = Cast(ray, range, out var hit);
-            // A standing thing with nothing solid is found by the box round what it shows, when that's nearer.
+            // A standing thing with nothing solid that the ray can hit is found by the box round what it shows, when that's nearer.
             var h = Boxed.Count > 0 ? BoxedAt(ray, solid ? hit.distance : range) : null;
             if (h == null)
             {
