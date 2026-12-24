@@ -131,12 +131,12 @@ namespace ModdingToolkit
             PlaneEntry e = null;
             try
             {
+                long idle = PipelineEngine.TestTiming ? Stopwatch.GetTimestamp() : 0;
                 if (!Live)
                 {
-                    if (PipelineEngine.TestTiming)
+                    if (idle != 0)
                     {
-                        long t = Stopwatch.GetTimestamp();
-                        IdleTicks += Stopwatch.GetTimestamp() - t;
+                        IdleTicks += Stopwatch.GetTimestamp() - idle;
                         IdleCount++;
                     }
                     return;
@@ -325,7 +325,13 @@ namespace ModdingToolkit
             PlaneEntry e = null;
             try
             {
-                if (!ByKey.TryGetValue(__instance, out e) || !e.InPass) return;
+                long idle = PipelineEngine.TestTiming ? Stopwatch.GetTimestamp() : 0;
+                if (!ByKey.TryGetValue(__instance, out e) || !e.InPass)
+                {
+                    // The prefix counted the idle pass; this adds the postfix's share of it.
+                    if (idle != 0 && !Live) IdleTicks += Stopwatch.GetTimestamp() - idle;
+                    return;
+                }
                 long start = e.PrefixTicks != 0 ? Stopwatch.GetTimestamp() : 0;
                 e.InPass = false;
                 After(e);
