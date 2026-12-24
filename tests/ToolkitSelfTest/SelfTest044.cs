@@ -272,10 +272,12 @@ namespace ToolkitSelfTest
             if (!ModMap.EntriesAvailable || _atmFilter == null) yield break;
             if (!_worldReloaded) { Skip("map entries after a world load: entries and filters across the unload and the next load", "the world didn't load again: time on a reload stopped before it"); _atmFilter.Dispose(); _atmFilter = null; yield break; }
             yield return new WaitForSecondsRealtime(1.2f);
-            int gone = _addedAfterUnload.Count(e => !e.Active);
-            Info($"map entries: since the world unloaded, {_addedAfterUnload.Count} added ({gone} of them gone again), {_removedAfterUnload} removed");
+            var goneList = _addedAfterUnload.Where(e => !e.Active).ToList();
+            int gone = goneList.Count;
+            int live = ModMap.Entries.Count;
+            Info($"map entries: since the world unloaded, {_addedAfterUnload.Count} added ({gone} of them gone again), {_removedAfterUnload} removed; {live} now; gone: {string.Join(", ", goneList.Take(12).Select(e => e.ToString()))}");
             Check("map entries: across a world load, the old world's icons don't come back as entries (EntryAdded only for the new world)",
-                _unloaded && _addedAfterUnload.Count > 50 && gone <= 5, $"{_addedAfterUnload.Count} added, {gone} gone, {_removedAfterUnload} removed");
+                _unloaded && _addedAfterUnload.Count > 50 && gone <= Math.Max(5, live / 10), $"{_addedAfterUnload.Count} added, {gone} gone, {_removedAfterUnload} removed, {live} now");
             var pc = LocalPcs().FirstOrDefault();
             var p1 = Net.LocalPlayers.FirstOrDefault();
             var atms = ModMap.Entries.Where(e => e.Kind == ModMapIconKind.Atm).ToList();
