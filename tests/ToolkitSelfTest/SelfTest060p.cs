@@ -615,14 +615,14 @@ namespace ToolkitSelfTest
                     _p6Veh.SetVehicleEnabled(false);
                     yield return P5Steps(2);
                     var off = ModVehiclePipeline.OwnerOf(_p6Vehicle);
-                    float vy = _p6Body.velocity.y;
+                    float vy = _p6Body.velocity.y, t0 = Time.fixedTime;
                     ModVehiclePipeline.Push(this, _p6Body, Vector3.up * 5f, ForceMode.VelocityChange, true);
                     yield return P5Steps(1);
-                    float up = _p6Body.velocity.y - vy;
+                    float up = _p6Body.velocity.y - vy - Physics.gravity.y * (Time.fixedTime - t0);
                     var state = P6State;
                     Check("planes P12: with controls off nobody owns it, and a push is a plain velocity change",
-                        off == null && up > 4.5f && up < 5.1f && state.Residual == Vector3.zero && !state.InActive,
-                        $"owner {off}, up {up:0.00}, residual {P6V(state.Residual)}, active {state.InActive}");
+                        off == null && up > 4.85f && up < 5.15f && state.Residual == Vector3.zero && !state.InActive,
+                        $"owner {off}, up {up:0.00}, residual {P6V(state.Residual)}, active {state.InActive}, net of gravity {Physics.gravity.y:0.00} over {Time.fixedTime - t0:0.000} s");
                     _p6Veh.SetVehicleEnabled(true);
                     yield return P5Steps(5);
                     Check("planes P12: controls on again, the owner flies it", ReferenceEquals(ModVehiclePipeline.OwnerOf(_p6Vehicle), this));
