@@ -266,6 +266,7 @@ namespace ModdingToolkit
                 m.LoadStarted = true;
                 m.LoadAt = Time.unscaledTime;
                 m.Holder = PlayerMovesGame.HoldChunk(at);
+                Holders.RemoveAll(h => !h);
                 Holders.Add(m.Holder);
                 m.Chunks = PlayerMovesGame.FindChunks();
                 m.Terrain = PlayerMovesGame.FindTerrain();
