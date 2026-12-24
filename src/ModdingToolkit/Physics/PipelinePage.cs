@@ -1,6 +1,8 @@
-// The "Pipelines" debug page (F3+P) and the pipeline console command: claims, push meter, game fixes, other mods' patches.
+// The "Pipelines" debug page (F3+P) and the pipeline console command: claims, push meter, game fixes, planes, helicopters,
+// other mods' patches.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -14,7 +16,7 @@ namespace ModdingToolkit
         // One part per pipeline; later pipelines add theirs.
         private static readonly List<(string Title, Func<IEnumerable<string>> Lines)> Parts = new List<(string, Func<IEnumerable<string>>)>
         {
-            ("claims", ClaimLines), ("push meter", MeterLines), ("game fixes", FixLines), ("outside patches", PatchPart), ("cost", CostLines)
+            ("claims", ClaimLines), ("push meter", MeterLines), ("game fixes", FixLines), ("planes", PlaneLines), ("helicopters", HeliLines), ("outside patches", PatchPart), ("cost", CostLines)
         };
 
         private static readonly (string Type, string Method)[] Watched =
@@ -22,6 +24,8 @@ namespace ModdingToolkit
             ("CameraFocusVehicle", "UpdateCamera"), ("PlayerVehicleMovement", "FixedUpdate_Special"), ("GameplayCamera", "UpdateCamera"),
             ("PlayerPlaneMovement", "SimulateVehicleInput"), ("PlayerHelicopterMovement", "SimulateVehicleInput"),
             ("PlayerVehicleRoadMovement", "SimulateVehicleInput"), ("PlayerVehicleRoadMovement", "UpdateWheels"),
+            ("PlayerPlaneMovement", "FixedUpdate_Special"), ("PlayerHelicopterMovement", "FixedUpdate_Special"),
+            ("PlayerHelicopterMovement", "SimulateHelicopter"),
             ("PlayerPlaneInput", "HandleInput"), ("PlayerHelicopterInput", "HandleInput"), ("GameplayCamera", "GetButton")
         };
 
@@ -129,6 +133,169 @@ namespace ModdingToolkit
             return "camera";
         }
 
+        // ---- planes and helicopters ----
+
+        private static string Hooks(ModVehicleKind kind) =>
+            PipelineEngine.KindOff[(int)kind] ? "off: " + PipelineEngine.Error(kind)
+            : PipelineEngine.IsInstalled(kind) ? "hooks on" : "not installed (no mod uses them)";
+
+        private static string V(Vector3 v) => F($"({v.x:0.0}, {v.y:0.0}, {v.z:0.0})");
+
+        private static string Hook(PipelineReg r) => Callbacks.Name(r.Mod) + " '" + r.Hook.Name + "'";
+
+        private static string Micro(PipelineReg r) =>
+            F($"{(r.Calls == 0 ? 0 : r.Ticks * 1e6 / Stopwatch.Frequency / r.Calls):0.0} µs");
+
+        private static string Stage(string title, PipelineReg[] regs) =>
+            regs.Length == 0 ? null : title + ": " + string.Join(", ", regs.Select(r => Hook(r) + " " + Micro(r)));
+
+        // The local player driving it, "" if none.
+        private static string DrivenBy(Rigidbody body)
+        {
+            foreach (var p in Net.LocalPlayers)
+                if (p.IsValid && DrivenBody(p) == body) return " P" + (p.LocalIndex + 1);
+            return "";
+        }
+
+        // Driven by local players first, then the most recently pushed.
+        private static List<KeyValuePair<T, string>> Shown<T>(IEnumerable<T> entries, Func<T, Rigidbody> body, int count) where T : VehicleEntry =>
+            entries.Where(e => body(e)).Select(e => new KeyValuePair<T, string>(e, DrivenBy(body(e))))
+                .OrderBy(x => x.Value.Length == 0 ? 1 : 0).ThenBy(x => x.Value, StringComparer.Ordinal)
+                .ThenByDescending(x => x.Key.PushStep).Take(count).ToList();
+
+        private static string NameOf(Rigidbody body, ModVehicle v)
+        {
+            var root = v.GameObject;
+            return root ? root.name + "#" + root.GetInstanceID() : body.name;
+        }
+
+        private static string OwnerRole()
+        {
+            if (PipelineEngine.PlaneUnknown) return "outside patch (may not fly): " + PipelineEngine.PlaneUnknownBy;
+            var role = PipelineEngine.PlaneRole;
+            if (role != null) return Hook(role) + " (" + PipelineEngine.PlaneRoleWhy + ")";
+            return PipelineEngine.PlaneRoleWhy != null ? "the normal game (picked)" : "the normal game";
+        }
+
+        private static string Flown(PlaneEntry e)
+        {
+            if (e.Vehicle.Held())
+            {
+                foreach (var claim in PhysicsFeature.Claims.Entries)
+                    if (claim.Body == e.Body)
+                        return "held (claimed by " + Callbacks.Name((PluginBase)claim.Open[0].Mod) + " '" + claim.Open[0].Reason + "')";
+                return "held (controls off)";
+            }
+            if (e.Locked) return "locked";
+            if (e.Owner != null) return "flown by " + Callbacks.Name(e.Owner.Mod);
+            return PipelineEngine.PlaneUnknown ? "outside mod" : "the game";
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static IEnumerable<string> PlaneLines()
+        {
+            var lines = new List<string> { "planes: " + Hooks(ModVehicleKind.Plane) + "; owner role: " + OwnerRole() };
+            foreach (var shown in Shown(PlanePipeline.ByKey.Values, x => x.Body, 4))
+            {
+                var e = shown.Key;
+                if (PlanePipeline.Dead(e)) continue;
+                lines.Add("  " + NameOf(e.Body, e.Vehicle) + shown.Value + ": " + Flown(e));
+                var stages = StageText(e);
+                if (stages.Length > 0) lines.Add("    " + stages);
+                var pushes = PushText(e);
+                if (pushes != null) lines.Add("    " + pushes);
+                if (e.Failed != null)
+                    foreach (var r in e.Failed) lines.Add("    failed here: " + Hook(r) + ": " + r.LastError);
+            }
+            foreach (var r in PipelineEngine.PlaneOwners)
+                if (r.Hook.LostTo != null) lines.Add("  lost: " + Hook(r) + " to " + r.Hook.LostTo);
+            foreach (var mark in PipelineEngine.Marks) lines.Add("  marks: " + mark);
+            return lines;
+        }
+
+        private static string StageText(PlaneEntry e)
+        {
+            var parts = new List<string>();
+            var read = Stage("read", PipelineEngine.PlaneRead);
+            if (read != null) parts.Add(read);
+            var host = Stage("host controls", PipelineEngine.PlaneHostControls);
+            if (host != null)
+            {
+                if (e.InputChanged)
+                {
+                    var was = e.InputOriginal;
+                    var now = e.InputModified;
+                    var changed = new List<string>();
+                    if (was.acceleration != now.acceleration) changed.Add(F($"throttle {was.acceleration:0.0} -> {now.acceleration:0.0}"));
+                    if (was.xRotationAngle != now.xRotationAngle) changed.Add(F($"pitch {was.xRotationAngle:0.0} -> {now.xRotationAngle:0.0}"));
+                    if (was.yRotationAngle != now.yRotationAngle) changed.Add(F($"yaw {was.yRotationAngle:0.0} -> {now.yRotationAngle:0.0}"));
+                    host += " (" + string.Join(", ", changed) + ")";
+                }
+                parts.Add(host);
+            }
+            var regs = PipelineEngine.PlaneValues;
+            if (regs.Length > 0)
+            {
+                var values = new List<string>();
+                for (int i = 0; i < ValueKeeper.Count; i++)
+                {
+                    if (e.Acc[i].Touched == 0) continue;
+                    var by = regs.Where((r, rank) => rank < 32 && (e.ModifiedBy[i] & (1u << rank)) != 0 && (e.Failed == null || !e.Failed.Contains(r)));
+                    float was = e.Keeper.Base[i];
+                    values.Add(PlanePipeline.ValueNames[i] + F($" {was:0.##} -> {e.Acc[i].Result(was):0.##}") + " (" + string.Join(", ", by.Select(Hook)) + ")");
+                }
+                parts.Add(values.Count > 0 ? "values: " + string.Join(", ", values) : Stage("values", regs));
+            }
+            if (e.Owner != null) parts.Add("owner " + Micro(e.Owner));
+            return string.Join("; ", parts);
+        }
+
+        private static string PushText(VehicleEntry e)
+        {
+            var mods = new List<string>();
+            var slots = e.Sums.Slots;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (slots[i].Last <= 0f || Time.fixedTime - slots[i].Last > 1f) continue;
+                var one = new List<string>();
+                if (slots[i].Lasting != Vector3.zero) one.Add(V(slots[i].Lasting) + " m/s lasting");
+                if (slots[i].OneStep != Vector3.zero) one.Add(V(slots[i].OneStep) + (one.Count > 0 ? " one-step" : " m/s one-step"));
+                mods.Add((slots[i].Mod != null ? Callbacks.Name(slots[i].Mod) : "others") + " " + string.Join(", ", one));
+            }
+            var parts = new List<string>();
+            if (mods.Count > 0) parts.Add("pushes, last 1 s: " + string.Join("; ", mods));
+            if (e.Sums.HandedLast > 0f && Time.fixedTime - e.Sums.HandedLast <= 1f)
+                parts.Add("handed " + V(e.Sums.Handed) + ", used " + (e.Sums.Used == Vector3.zero ? "not reported" : V(e.Sums.Used)));
+            if (e is PlaneEntry p)
+            {
+                var residual = p.Residual + (p.ForwardResidual != 0f ? p.Movement.transform.forward * p.ForwardResidual : Vector3.zero);
+                if (residual != Vector3.zero) parts.Add("residual " + V(residual));
+            }
+            return parts.Count > 0 ? string.Join("; ", parts) : null;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static IEnumerable<string> HeliLines()
+        {
+            var lines = new List<string> { "helicopters: " + Hooks(ModVehicleKind.Helicopter) };
+            foreach (var shown in Shown(HeliPipeline.ByKey.Values, x => x.Body, 2))
+            {
+                var e = shown.Key;
+                if (HeliPipeline.Dead(e)) continue;
+                var parts = new List<string>();
+                var read = Stage("read", PipelineEngine.HeliRead);
+                if (read != null) parts.Add(read);
+                if (e.Raised != 0f || e.VerticalResidual != 0f)
+                    parts.Add(F($"hover target {e.Raised:+0.0;-0.0;0.0} m from lasting pushes, residual {e.VerticalResidual:0.0} m/s"));
+                lines.Add("  " + NameOf(e.Body, e.Vehicle) + shown.Value + ": " + string.Join("; ", parts));
+                var pushes = PushText(e);
+                if (pushes != null) lines.Add("    " + pushes);
+                if (e.Failed != null)
+                    foreach (var r in e.Failed) lines.Add("    failed here: " + Hook(r) + ": " + r.LastError);
+            }
+            return lines;
+        }
+
         private static IEnumerable<string> CostLines()
         {
             yield return F($"cost: meter {PushMeter.TickMeanMs:0.0000} ms/step, prefix {PushMeter.PrefixMeanMs:0.0000} ms/call; claims {PhysicsFeature.StepMeanMs:0.0000} ms/step; camera fix {VehicleCameraFix.MeanMs:0.0000} ms/frame");
@@ -211,19 +378,25 @@ namespace ModdingToolkit
         }
 
         internal static void RegisterCommand(ModdingToolkitPlugin p) =>
-            ConsoleFeature.Add(p, "pipeline", "Prints the Pipelines debug page (pipeline meter on|off, pipeline patches)", Command);
+            ConsoleFeature.Add(p, "pipeline", "Prints the Pipelines debug page (pipeline planes, pipeline hooks on|off, pipeline meter on|off, pipeline patches)", Command);
 
         private static void Command(ConsoleCall c)
         {
             var a = c.Args.Select(x => x.ToLowerInvariant()).ToList();
             if (a.Count == 0) foreach (var line in Lines()) c.Reply(line);
             else if (a.Count == 1 && a[0] == "patches") foreach (var line in PatchLines()) c.Reply(line);
+            else if (a.Count == 1 && a[0] == "planes") foreach (var line in PlaneLines().Concat(HeliLines())) c.Reply(line);
+            else if (a.Count == 2 && a[0] == "hooks" && (a[1] == "on" || a[1] == "off"))
+            {
+                PipelineEngine.Hooks(a[1] == "on");
+                c.Reply("pipeline hooks " + a[1]);
+            }
             else if (a.Count == 2 && a[0] == "meter" && (a[1] == "on" || a[1] == "off"))
             {
                 PushMeter.LogOn = a[1] == "on";
                 c.Reply("push meter log " + a[1]);
             }
-            else c.Error("Use: pipeline, pipeline meter on|off or pipeline patches");
+            else c.Error("Use: pipeline, pipeline planes, pipeline hooks on|off, pipeline meter on|off or pipeline patches");
         }
     }
 }

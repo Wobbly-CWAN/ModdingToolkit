@@ -15,6 +15,7 @@ namespace ModdingToolkit
         internal Rigidbody Body;
         internal Vector3 LastPosition;
         internal float VerticalResidual;
+        internal float Raised;   // how far lasting pushes moved the hover target in this life (page)
     }
 
     internal static class HeliPipeline
@@ -95,7 +96,7 @@ namespace ModdingToolkit
             if (gap || driverId != e.DriverId || (position - e.LastPosition).magnitude > 5f + 2f * velocity.magnitude * dt)
             {
                 e.Failed?.Clear();
-                e.VerticalResidual = 0f;
+                e.VerticalResidual = e.Raised = 0f;
                 e.DriverId = driverId;
             }
             e.LastPosition = position;
@@ -120,6 +121,7 @@ namespace ModdingToolkit
             {
                 float keep = PushMath.Keep(dt);
                 targetHeight[e.Movement] += e.VerticalResidual * dt;
+                e.Raised += e.VerticalResidual * dt;
                 PlanePipeline.Writes++;
                 e.VerticalResidual *= keep;
                 if (Math.Abs(e.VerticalResidual) < PushMath.Cutoff) e.VerticalResidual = 0f;

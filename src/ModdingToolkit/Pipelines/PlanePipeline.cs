@@ -16,6 +16,8 @@ namespace ModdingToolkit
         internal ValueKeeper Keeper;
         internal int QueuedStep, LastKind;   // LastKind: 0 game, 1 mod, 2 unknown
         internal bool InPass, Driven, Locked, Host, ValuesRan, PendingPutBack, InputWritten, SeenDeep;
+        internal bool InputChanged;                                             // the last pass changed the input (page)
+        internal readonly uint[] ModifiedBy = new uint[ValueKeeper.Count];       // ValuesBefore ranks per value (page)
         internal PlaneInput InputOriginal, InputModified;
         internal PipelineReg Owner, OwnerLastStep;
         internal StepWhy Why;
@@ -34,7 +36,7 @@ namespace ModdingToolkit
             public void Set(int i, float value) => Field(i)[Movement] = value;
         }
 
-        private static readonly string[] ValueNames = { "top speed", "reverse top speed", "lift speed", "lift force", "acceleration", "turn rate" };
+        internal static readonly string[] ValueNames = { "top speed", "reverse top speed", "lift speed", "lift force", "acceleration", "turn rate" };
 
         private static GameField<PlayerPlaneMovement, float> speed, top, reverse, lift, liftForce, acceleration, turnRate;
         private static GameField<InputBufferMonoBehaviour<PlaneInput>, PlaneInput> latestInput;
@@ -194,8 +196,9 @@ namespace ModdingToolkit
             var input = latestInput != null ? latestInput[e.InputComp] : e.InputComp.GetLatestInput();
             e.Ctx.Input = new ModVehicleInput { Throttle = input.acceleration, Pitch = input.xRotationAngle, Yaw = input.yRotationAngle };
             e.Ctx.speed = e.SpeedIn = speed[movement];
-            for (int i = 0; i < ValueKeeper.Count; i++) e.Acc[i].Clear();
+            for (int i = 0; i < ValueKeeper.Count; i++) { e.Acc[i].Clear(); e.ModifiedBy[i] = 0; }
             e.ValuesRan = false;
+            e.InputChanged = false;
             e.Keeper.StartPass();
 
             PipelineEngine.Run(PipelineEngine.PlaneRead, e, ModVehicleContext.ReadStage, true);
@@ -224,6 +227,7 @@ namespace ModdingToolkit
                     latestInput[e.InputComp] = changed;
                     Writes++;
                     e.InputWritten = true;
+                    e.InputChanged = true;
                     e.InputOriginal = input;
                     e.InputModified = changed;
                 }
@@ -386,6 +390,7 @@ namespace ModdingToolkit
                         speed[movement] = e.Ctx.speed;
                         Writes++;
                         e.OwnerSpeed = e.Ctx.speed;
+                        e.Sums.AddHanded(e.Ctx.pushes, e.Ctx.pushesUsed);
                     }
                 }
             }
@@ -547,6 +552,7 @@ namespace ModdingToolkit
             bool clashed = e.Acc[value].SetClash;
             int other = e.Acc[value].SetFrom, otherRank = e.Acc[value].SetRank;
             e.Acc[value].Apply(modifier.Kind, modifier.Value, rank, hook);
+            if (rank < 32) e.ModifiedBy[value] |= 1u << rank;
             if (!clashed && e.Acc[value].SetClash)
                 PipelineEngine.Mark(value, rank >= otherRank ? other : hook, rank >= otherRank ? hook : other, true);
         }

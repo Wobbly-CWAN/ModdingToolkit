@@ -17,6 +17,20 @@ namespace ModdingToolkit
 
         internal readonly Slot[] Slots = new Slot[5];   // four mods, then "others"
 
+        /// <summary>The lasting pushes handed to a plane's owner and what it reported as used, in the last second.</summary>
+        internal Vector3 Handed, Used;
+        internal float HandedStart, HandedLast;
+
+        internal void AddHanded(Vector3 handed, Vector3 used)
+        {
+            if (handed == Vector3.zero) return;
+            float now = Time.fixedTime;
+            if (now - HandedStart > 1f) { Handed = Used = default; HandedStart = now; }
+            Handed += handed;
+            Used += used;
+            HandedLast = now;
+        }
+
         internal void Add(PluginBase mod, Vector3 v, bool lasting)
         {
             int at = 4;
