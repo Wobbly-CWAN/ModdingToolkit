@@ -1,3 +1,4 @@
+using System.Linq;
 using System.IO;
 using System.Runtime.CompilerServices;
 using Xunit;
@@ -90,6 +91,37 @@ public class WiringTests
         foreach (var member in new[] { "Joint::set_autoConfigureConnectedAnchor", "Joint::set_axis", "Joint::set_connectedAnchor", "Transform::TransformPoint" })
             Assert.Contains(member, anchor);
         foreach (var method in new[] { "Fix", "PutDown" }) Assert.Contains("Handle::Moved", Toolkit.Uses(edition, "WorldObjectsFeature", method));
+    }
+
+    // A loose door is its own leaf: frozen it never opens, so for a hinge on the world the hinge holds it instead.
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void AFixedThingOnAHingeIsHeldByTheHinge(string edition)
+    {
+        var fix = Toolkit.Uses(edition, "WorldObjectsFeature", "Fix");
+        Assert.Contains("WorldObjectsFeature::Hang", fix);
+        var hang = Toolkit.Uses(edition, "WorldObjectsFeature", "Hang");
+        var order = new[] { "Joint::set_breakForce", "Joint::set_axis", "Joint::set_connectedAnchor", "Rigidbody::set_isKinematic" }
+            .Select(m => hang.IndexOf(m)).ToList();
+        Assert.True(order[0] >= 0, "no breakForce");
+        Assert.Equal(order.OrderBy(i => i), order);
+        foreach (var method in new[] { "Second", "HoldCore" }) Assert.Contains("Handle::Hung", Toolkit.Uses(edition, "WorldObjectsFeature", method));
+        Assert.Contains("WorldObjectsFeature::Hang", Toolkit.Uses(edition, "WorldObjectsFeature", "CancelHold"));
+        var keep = Toolkit.Uses(edition, "WorldObjectsFeature", "KeepHung");
+        Assert.Contains("WorldObjectsFeature::Hang", keep);
+        Assert.Contains("Vector3::Distance", keep);
+    }
+
+    // Without a hinge on the world nothing changes: frozen first as before, and only then the question about a hinge.
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void AThingWithoutAHingeIsStillFrozen(string edition)
+    {
+        var fix = Toolkit.Uses(edition, "WorldObjectsFeature", "Fix");
+        int frozen = fix.IndexOf("Rigidbody::set_isKinematic"), asked = fix.IndexOf("WorldObjectsFeature::HingeOf");
+        Assert.InRange(frozen, 0, asked - 1);
+        Assert.InRange(asked, 0, fix.IndexOf("WorldObjectsFeature::Hang") - 1);
+        Assert.Contains("Joint::get_connectedBody", Toolkit.Uses(edition, "WorldObjectsFeature", "HingeOf"));
     }
 
     // The arguments aren't members, so they're read from the source: no owner, in the chunk system, the transform sent.

@@ -4,6 +4,7 @@
 
 Additions, and one change: a key bound with `bind` no longer runs while the keyboard's player has a menu, prompt or window open, or flies a `ModFlyCamera`.
 
+- **Fixed:** a fixed loose door (a thing hung on the world by a hinge) swings open and shut where it was put down, instead of being frozen; a working door picked up while open goes back shut. Other fixed objects stay frozen as before.
 - **Fixed:** a kit window's Close button no longer shows a pad's button on mouse and keyboard.
 - **`ModWindowSize.ExtraWide`** has its own look: a plate nearly as high as the view, one header line with the title, the search field, its chips and an x, pictures sized to the view (up to 200 and six across for one player, 380 and four across in a half, 240 and six in a quarter; `MenuIconGridOptions.CellSize` goes to 400 there), the chosen thing's name on a line under them, and the keys of the device in use on a pill below the window. New: `MenuIconGridOptions.RestText` and `PickText`, `ModWindowOptions.TabsText`.
 - **Chip lines** keep a part of the next chip in view beside the cursor's, so a mouse can get to the ones beyond.

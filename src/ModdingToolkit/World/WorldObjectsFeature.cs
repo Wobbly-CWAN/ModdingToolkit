@@ -26,6 +26,7 @@ namespace ModdingToolkit
         private const float BandBelow = 0.6f, BandAbove = 1.2f, EyeAbove = 0.4f;
         private const float MaxAngle = 60f, InsideAngle = 30f, PerMetre = 8f, Stickiness = 10f, FarSlack = 6f;
         private const float ShownMinSide = 0.3f;
+        private const float HungSlack = 0.3f;   // further from where it was hung and it's put back (KeepHung)
 
         /// <summary>One object's record; <see cref="Object"/> is what mods see.</summary>
         internal sealed class Handle
@@ -41,6 +42,9 @@ namespace ModdingToolkit
             internal bool Spawned;   // from Spawn: no scene's file has it
             internal bool PutOnce;   // a spawned piece that has been put down, so a cancel has a place to go back to
             internal bool Moved;     // given another place since its joints on the world were anchored (Loosen)
+            internal bool Hung;      // fixed by its hinge on the world, or a standing thing with one: it swings from ShutAt
+            internal Vector3 ShutAt;
+            internal Quaternion ShutTurn;
             internal float DeleteBy;
             // Held (Hold to PutDown or CancelHold): where it was, and the colliders switched off for it. Cancelling: the cancel
             // waits for its old place to be clear.
@@ -226,6 +230,9 @@ namespace ModdingToolkit
                 var h = Add(w, old.Origin, null);
                 h.DeleteWhenSeen = old.DeleteWhenSeen;
                 h.FixWhenSeen = old.Fixed;
+                h.Hung = old.Hung;
+                h.ShutAt = old.ShutAt;
+                h.ShutTurn = old.ShutTurn;
             }
             catch (Exception e) { Error("following a replaced object failed: " + e); }
         }
@@ -374,12 +381,15 @@ namespace ModdingToolkit
                 Warn($"the game never replaced {kv.Value.Wdo.name}; deleted the old one");
             }
             // The game sets isKinematic itself while it unloads a scene, so a fixed object is only ever made kinematic again.
+            // One on a hinge is the other way round: its hinge holds it (KeepHung).
             foreach (var h in Live.Values)
             {
                 if (!h.Fixed || h.Held || !h.Wdo.gameObject.scene.isLoaded) continue;
                 var d = h.Wdo.GetComponent<DynamicObject>();
                 var body = d == null ? null : d.GetRigidbody();
-                if (body == null || body.isKinematic) continue;
+                if (body == null) continue;
+                if (h.Hung) { KeepHung(h, body); continue; }
+                if (body.isKinematic) continue;
                 body.isKinematic = true;
                 if (!h.Refixed) Warn($"something let the fixed {h.Wdo.name} loose; held again (only the first time is logged per object)");
                 h.Refixed = true;
@@ -491,8 +501,9 @@ namespace ModdingToolkit
             d.ForceUngrabAll();
             body.velocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;
-            var p = position ?? t.position;
-            var r = rotation ?? t.rotation;
+            // One on a hinge may stand open: without a place of its own it's fixed where it's shut.
+            var p = position ?? (o.H.Hung ? o.H.ShutAt : t.position);
+            var r = rotation ?? (o.H.Hung ? o.H.ShutTurn : t.rotation);
             if (p != t.position || r != t.rotation) o.H.Moved = true;
             t.SetPositionAndRotation(p, r);
             if (body.transform == t) { body.position = p; body.rotation = r; }
@@ -501,7 +512,56 @@ namespace ModdingToolkit
             if (!o.H.Fixed) o.H.MovedBefore = o.H.Wdo.IsMoveSceneOnChunkChanged();
             o.H.Wdo.SetMoveSceneOnChunkChanged(false);
             o.H.Fixed = true;
+            var hinge = HingeOf(body);
+            if (hinge != null) Hang(o.H, body, hinge, p, r);
             return true;
+        }
+
+        // The loose doors: the root is the leaf, hung on the world. A frozen body ignores its hinge, its spring and every push,
+        // so for these "stays put" means the hinge holds them.
+        private static HingeJoint HingeOf(Rigidbody body)
+        {
+            foreach (var hinge in body.GetComponents<HingeJoint>())
+                if (hinge != null && hinge.connectedBody == null) return hinge;
+            return null;
+        }
+
+        // The body is at p, r and still kinematic.
+        private static void Hang(Handle h, Rigidbody body, HingeJoint hinge, Vector3 p, Quaternion r)
+        {
+            // As the game's doors that work: nobody can tear it off.
+            hinge.breakForce = float.PositiveInfinity;
+            hinge.breakTorque = float.PositiveInfinity;
+            // Anchored where it is now, as Reanchor does, also when an earlier put-down has switched the automatic anchor off.
+            hinge.autoConfigureConnectedAnchor = false;
+            hinge.axis = hinge.axis;
+            hinge.connectedAnchor = hinge.transform.TransformPoint(hinge.anchor);
+            h.Hung = true;
+            h.ShutAt = p;
+            h.ShutTurn = r;
+            h.Moved = false;
+            body.isKinematic = false;
+            body.WakeUp();
+        }
+
+        // Once a second. Open is fine: only the place is checked, which also covers the game's Door.OnDisable putting the leaf
+        // back where it was first made.
+        private static void KeepHung(Handle h, Rigidbody body)
+        {
+            var t = h.Wdo.gameObject.transform;
+            var hinge = HingeOf(body);
+            if (hinge == null)
+            {
+                body.isKinematic = true;
+                Place(t, body, h.ShutAt, h.ShutTurn);
+                h.Hung = false;   // from here it's held as any fixed object
+                Warn($"the fixed {h.Wdo.name} lost its hinge; held shut");
+                return;
+            }
+            if (!body.isKinematic && Vector3.Distance(t.position, h.ShutAt) <= HungSlack) return;
+            body.isKinematic = true;
+            Place(t, body, h.ShutAt, h.ShutTurn);
+            Hang(h, body, hinge, h.ShutAt, h.ShutTurn);
         }
 
         internal static bool Loosen(ModWorldObject o)
@@ -511,8 +571,8 @@ namespace ModdingToolkit
             o.H.Fixed = false;
             o.H.Wdo.SetMoveSceneOnChunkChanged(o.H.MovedBefore);
             d.SetOverrideDestroyInWater(false);
-            if (o.H.Moved) Reanchor(body);
-            o.H.Moved = false;
+            if (o.H.Moved && !o.H.Hung) Reanchor(body);   // a hung one is anchored already, and may be open
+            o.H.Moved = o.H.Hung = false;
             body.isKinematic = false;
             body.WakeUp();
             return true;
@@ -575,6 +635,7 @@ namespace ModdingToolkit
         {
             d.ForceUngrabAll();
             var t = h.Wdo.gameObject.transform;
+            if (h.Hung) Place(t, body, h.ShutAt, h.ShutTurn);   // picked up open, it goes back shut
             h.HeldFrom = t.position;
             h.HeldFromRotation = t.rotation;
             if (!body.isKinematic)
@@ -675,7 +736,8 @@ namespace ModdingToolkit
                 if (done)
                 {
                     h.HeldColliders = null;
-                    h.PutOnce = h.Moved = true;
+                    h.PutOnce = true;
+                    if (!h.Hung) h.Moved = true;   // a hung one has its anchor where it now is
                 }
                 else
                 {
@@ -772,7 +834,13 @@ namespace ModdingToolkit
             }
             h.Held = h.Cancelling = false;
             h.HeldColliders = null;
-            if (h.Fixed) return;   // still kinematic, and kept in its square and out of the water as a fixed piece is
+            if (h.Fixed)
+            {
+                // Still kinematic unless it has a hinge, and kept in its square and out of the water as a fixed piece is.
+                var hinge = HingeOf(body);
+                if (hinge != null) Hang(h, body, hinge, h.HeldFrom, h.HeldFromRotation);
+                return;
+            }
             h.Wdo.SetMoveSceneOnChunkChanged(h.MovedBefore);
             d.SetOverrideDestroyInWater(false);
             body.isKinematic = false;
