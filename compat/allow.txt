@@ -28,3 +28,7 @@ GameCoreSaveGameManager
 # 1.0 and later: Space; PlayerMoney reads the real Space balance behind a guarded type getter (0.4.10)
 assembly Space
 SpacePlayerControllerEmployment
+# 1.0.0.3 and later: the platform a player's game reports. Only PlayerIdentityGame.PlatformName (NoInlining) names it; PlayerIdentity.Reported catches the TypeLoadException and ReportedPlatform reads "" (0.6.0).
+CrossPlayPlatform
+# 1.0 and later: PlayerMovesGame.NoLoadingDelayDirect (NoInlining); NoLoadingDelay catches the MissingMethodException and moves go on, the new area popping in bit by bit (0.6.0).
+GameInstance::ForceNoLoadingDelay()
