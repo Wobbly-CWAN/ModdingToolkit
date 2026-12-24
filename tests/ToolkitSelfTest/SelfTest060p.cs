@@ -43,6 +43,17 @@ namespace ToolkitSelfTest
             if (m != null) m.SetLiftSpeed(33f);
         }
 
+        // diagnostic: says when the game asked to wreck the test plane (its indestructible check then refuses)
+        private static SelfTest _p6Self;
+
+        private static bool P6Wreck(PlayerVehicle __instance)
+        {
+            var t = _p6Self;
+            if (t != null && __instance == t._p6Veh && t._p6Body)
+                t.Info($"planes: the game tried to wreck the test plane at {Time.fixedTime:0.00}, velocity {P6V(t._p6Body.velocity)}, at {P6V(t._p6Body.position)}");
+            return true;
+        }
+
         // ---- helpers
 
         private static float P6Dt => Time.fixedDeltaTime;
@@ -137,6 +148,7 @@ namespace ToolkitSelfTest
             yield return P6Enter(_p6Nb, ok => seated = ok);
             Check(section + ": the player sits in the plane", seated);
             if (!seated) yield break;
+            _p6Veh.SetIndestructable(_p6Veh, true);
             _p6Veh.SetVehicleEnabled(true);
             yield return Wait(1f);
             _p6Vehicle = ModVehiclePipeline.Find(_p6Body);
@@ -172,6 +184,7 @@ namespace ToolkitSelfTest
             if (_p6Body) P6Place(_p6Ground, 0f);
             yield return Wait(1f);
             yield return P6Exit();
+            if (_p6Veh) _p6Veh.SetIndestructable(_p6Veh, false);
             P5Remove(_p6Nb);
             _p6Nb = null;
         }
@@ -185,6 +198,7 @@ namespace ToolkitSelfTest
             {
                 act?.Invoke(i);
                 yield return wait;
+                if (!_p6Body) throw new InvalidOperationException("the test plane is gone: the game destroyed it");
                 into.Add((_p6Vehicle.ForwardSpeed, _p6Body.velocity, _p6Body.position));
             }
         }
@@ -287,6 +301,9 @@ namespace ToolkitSelfTest
             var owned = new List<object>();   // the new owners OwnerChanged told about
             Action<ModVehicle, BaseUnityPlugin> onOwner = (v, o) => { if (v == _p6Vehicle) owned.Add(o); };
             ModVehiclePipeline.OwnerChanged += onOwner;
+            _p6Self = this;
+            new Harmony(P6OutsideId).Patch(AccessTools.Method(typeof(PlayerVehicle), "DestroyGameObject"),
+                prefix: new HarmonyMethod(typeof(SelfTest), nameof(P6Wreck)));
             var game = Enumerable.Range(0, 6).Select(i => P6Game((ModVehicleValue)i)).ToArray();
             string values = string.Join(", ", game.Select(v => v.ToString("0.##")));
             var wait = new WaitForFixedUpdate();
@@ -822,7 +839,7 @@ namespace ToolkitSelfTest
                         yield return wait;
                         most = Mathf.Max(most, _p6Body.velocity.y);
                     }
-                    Check("planes P11b: on an axis the outside mod keeps, the push is added once", most <= 5.5f, $"highest {most:0.00} m/s up");
+                    Check("planes P11b: on an axis the outside mod keeps, the push is added once (4 to 5.5 m/s)", most >= 4f && most <= 5.5f, $"highest {most:0.00} m/s up");
 
                     // P11c
                     _p6Override = false;
