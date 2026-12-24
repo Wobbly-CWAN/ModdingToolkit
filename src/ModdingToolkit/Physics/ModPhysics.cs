@@ -12,7 +12,9 @@ namespace ModdingToolkit
     {
         /// <summary>
         /// Opens a claim on <paramref name="body"/>. It ends on Dispose, the body destroyed, the world unloading, or (player
-        /// claims) the player leaving or the character being replaced. Tie it to a scope with <c>scope.OnEnd(claim.Dispose)</c>.
+        /// claims) the player leaving or the character being replaced. A body that is only switched off (unloaded with its
+        /// chunk) keeps its claim. To tie claims to a scope, register one undo that lets go of everything your mod holds (see
+        /// <see cref="Released"/> for the order).
         /// Each call is its own claim: dispose each one. A mod whose own code throws keeps its claims until its catch disposes
         /// them or ends their scope. Never throws for a null or destroyed body, or off the main thread: it returns a claim that
         /// is already closed (<see cref="ModClaim.Open"/> false) and logs once.
@@ -57,7 +59,20 @@ namespace ModdingToolkit
         /// (after the mod's later-registered undos); the toolkit ends the rest after every scope, oldest first.
         /// <para>Letting go of a vehicle, in one FixedUpdate: switch the game's state back first
         /// (<c>vehicle.SetVehicleEnabled(true)</c>), then <c>claim.Dispose()</c>, so a reader starts from the state the game has
-        /// just set. Through a scope, register the re-enable after the dispose, because scope actions run newest first.</para>
+        /// just set. Through a scope, register one undo that lets go of everything your mod holds, in that order for each body:</para>
+        /// <code>
+        /// storm.OnEnd(() =>   // once, when the storm starts
+        /// {
+        ///     foreach (var h in holding)   // your own list of what you hold now
+        ///     {
+        ///         if (h.Vehicle != null) h.Vehicle.SetVehicleEnabled(true);   // first, for a vehicle you switched off
+        ///         h.Claim.Dispose();
+        ///     }
+        ///     holding.Clear();
+        /// });
+        /// </code>
+        /// <para>An undo per claim doesn't suit many short claims: the list keeps growing, and a give-back you registered
+        /// earlier would run after the disposes, because scope undos run newest first.</para>
         /// </summary>
         public static event Action<ModClaimEvent> Released
         {

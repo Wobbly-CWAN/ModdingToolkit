@@ -292,11 +292,18 @@ public class MyMod : ToolkitMod
 
 `ModPhysics.Claim(this, body, "tornado")` (or a `ModPlayer`) says "I'm holding this". `IsClaimed` answers for any mod, so a vehicle camera or a balance helper can leave a held body alone. Claims are counted: dispose each one. A claim also ends when the body is destroyed, the world unloads, or (player claims) the player leaves or respawns; `Claimed` and `Released` tell. Claims are known on this PC only: a claim made on the host isn't seen on a guest.
 
-Letting go of a vehicle, in one `FixedUpdate`: switch the game's state back first (`vehicle.SetVehicleEnabled(true)`), then `claim.Dispose()`; `Released` runs inside `Dispose`, so a reader starts from the state the game has just set. Through a scope, register the re-enable after the dispose, because scope actions run newest first:
+Letting go of a vehicle, in one `FixedUpdate`: switch the game's state back first (`vehicle.SetVehicleEnabled(true)`), then `claim.Dispose()`; `Released` runs inside `Dispose`, so a reader starts from the state the game has just set. Through a scope, register one undo that lets go of everything your mod holds, in that order for each body. An undo per claim doesn't suit many short claims: the list keeps growing, and a give-back you registered earlier would run after the disposes, because scope undos run newest first.
 
 ```csharp
-storm.OnEnd(held.Claim.Dispose);
-storm.OnEnd(() => vehicle.SetVehicleEnabled(true));   // runs first
+storm.OnEnd(() =>   // once, when the storm starts
+{
+    foreach (var h in holding)   // your own list of what you hold now
+    {
+        if (h.Vehicle != null) h.Vehicle.SetVehicleEnabled(true);   // first, for a vehicle you switched off
+        h.Claim.Dispose();
+    }
+    holding.Clear();
+});
 ```
 
 ## Game fixes
