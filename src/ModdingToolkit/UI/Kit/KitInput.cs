@@ -13,9 +13,7 @@ namespace ModdingToolkit
         private static int feedFrame = -1;
         private static string feedText = "";
         private static readonly HashSet<KeyCode> feedDown = new HashSet<KeyCode>();
-        private static int padFrame = -1;
-        private static PlayerController padPc;
-        private static string padButton;
+        private static readonly Dictionary<int, Fed<string>> fedPads = new Dictionary<int, Fed<string>>();
 
         internal static bool Down(KeyCode k) => Input.GetKeyDown(k) || (feedFrame == Time.frameCount && feedDown.Contains(k));
         internal static string Typed => feedFrame == Time.frameCount ? Input.inputString + feedText : Input.inputString;
@@ -30,16 +28,43 @@ namespace ModdingToolkit
         }
 
         /// <summary>The test seam: a pad button ("B", "LB", "RB") pressed this frame by <paramref name="pc"/>'s pad (null: any pad).</summary>
-        internal static void FeedPad(PlayerController pc, string button)
-        {
-            padFrame = Time.frameCount; padPc = pc; padButton = button;
-        }
+        internal static void FeedPad(PlayerController pc, string button) => Put(fedPads, pc, button);
 
         /// <summary>The test seam: every kit host reads "a pad is driving it" as this (null: the players' real last controller).</summary>
         internal static bool? ForcedPad;
 
-        internal static bool PadFed(PlayerController pc, string button) =>
-            padFrame == Time.frameCount && padButton == button && (pc == null || !padPc || padPc == pc);
+        internal static bool PadFed(PlayerController pc, string button) => Got(fedPads, pc, v => v == button, out _);
+
+        // What a self-test feeds, one entry for each player (by the controller's instance id, 0 for "anyone"), so that two
+        // players fed in one frame don't replace each other.
+        private struct Fed<T>
+        {
+            internal int Frame;
+            internal T Value;
+        }
+
+        private static void Put<T>(Dictionary<int, Fed<T>> fed, PlayerController pc, T value) =>
+            fed[pc ? pc.GetInstanceID() : 0] = new Fed<T> { Frame = Time.frameCount, Value = value };
+
+        /// <summary>This frame's entry for <paramref name="pc"/>, else the one for anyone; with no player, anybody's.</summary>
+        private static bool Got<T>(Dictionary<int, Fed<T>> fed, PlayerController pc, Func<T, bool> wanted, out T value)
+        {
+            int frame = Time.frameCount;
+            Fed<T> e;
+            if (pc)
+            {
+                if ((fed.TryGetValue(pc.GetInstanceID(), out e) && e.Frame == frame) || (fed.TryGetValue(0, out e) && e.Frame == frame))
+                {
+                    value = e.Value;
+                    return wanted(value);
+                }
+            }
+            else
+                foreach (var any in fed.Values)
+                    if (any.Frame == frame && wanted(any.Value)) { value = any.Value; return true; }
+            value = default(T);
+            return false;
+        }
 
         private sealed class Face
         {
@@ -140,36 +165,28 @@ namespace ModdingToolkit
             return Mathf.Clamp01(most);
         }
 
-        private static int wheelFrame = -1, hoverFrame = -1, hoverIndex;
-        private static PlayerController wheelPc, hoverPc;
-        private static Vector2 wheelStick;
-        private static float wheelLight;
-        private static string hoverKey;
+        private static readonly Dictionary<int, Fed<KeyValuePair<Vector2, float>>> fedWheels = new Dictionary<int, Fed<KeyValuePair<Vector2, float>>>();
+        private static readonly Dictionary<int, Fed<KeyValuePair<string, int>>> fedHovers = new Dictionary<int, Fed<KeyValuePair<string, int>>>();
 
         /// <summary>The test seam: <paramref name="pc"/>'s colour wheel gets this stick and light (+1 the right trigger, -1 the left) this frame.</summary>
-        internal static void FeedWheel(PlayerController pc, Vector2 stick, float light)
-        {
-            wheelFrame = Time.frameCount; wheelPc = pc; wheelStick = stick; wheelLight = light;
-        }
+        internal static void FeedWheel(PlayerController pc, Vector2 stick, float light) => Put(fedWheels, pc, new KeyValuePair<Vector2, float>(stick, light));
 
         internal static bool WheelFed(PlayerController pc, out Vector2 stick, out float light)
         {
-            bool fed = wheelFrame == Time.frameCount && (pc == null || !wheelPc || wheelPc == pc);
-            stick = fed ? wheelStick : Vector2.zero;
-            light = fed ? wheelLight : 0f;
+            bool fed = Got(fedWheels, pc, v => true, out var got);
+            stick = fed ? got.Key : Vector2.zero;
+            light = fed ? got.Value : 0f;
             return fed;
         }
 
         /// <summary>The test seam: <paramref name="pc"/>'s mouse came to swatch <paramref name="index"/> of the row <paramref name="key"/> this frame (-1: left them all).</summary>
-        internal static void FeedHover(PlayerController pc, string key, int index)
-        {
-            hoverFrame = Time.frameCount; hoverPc = pc; hoverKey = key; hoverIndex = index;
-        }
+        internal static void FeedHover(PlayerController pc, string key, int index) => Put(fedHovers, pc, new KeyValuePair<string, int>(key, index));
 
         internal static bool HoverFed(PlayerController pc, string key, out int index)
         {
-            index = hoverIndex;
-            return hoverFrame == Time.frameCount && hoverKey == key && (pc == null || !hoverPc || hoverPc == pc);
+            bool fed = Got(fedHovers, pc, v => v.Key == key, out var got);
+            index = got.Value;
+            return fed;
         }
 
         private static bool Down(Rewired.Player p, Face face)

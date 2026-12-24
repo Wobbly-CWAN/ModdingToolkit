@@ -93,7 +93,7 @@ namespace ToolkitSelfTest
             var after = KitProbe.Rows(p1).FirstOrDefault(r => r.Focused)?.Label;
             Check("colour: the cursor stays on the wheel", before == "stwheel" && after == "stwheel", $"'{before}' then '{after}'");
             yield return ClFeed(p1, Vector2.right, 0f, ClAfter(1.6f));
-            yield return ClFeed(p1, Vector2.zero, -1f, () => KitProbe.WheelColour(p1) is Color32 c && c.g <= 10);
+            yield return ClFeed(p1, Vector2.zero, -1f, () => KitProbe.WheelColour(p1) is Color32 c && c.g <= 10 && c.b <= 10);
             var red = KitProbe.WheelColour(p1);
             Check("colour: stick to the right and the left trigger walk to red", red is Color32 r0 && r0.r >= 250 && r0.g <= 10 && r0.b <= 10 && ClHex(_clChange) == ClHex(red),
                 $"{ClHex(red)}, change said {ClHex(_clChange)}");
