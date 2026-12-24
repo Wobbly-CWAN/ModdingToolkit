@@ -36,7 +36,7 @@ namespace ModdingToolkit
             {
                 holder.SetActive(false);   // before the copy is in it: nothing on the copy wakes
                 copy = UnityEngine.Object.Instantiate(prefab, holder.transform);
-                Strip(copy);
+                copy = Strip(copy);
                 DimLights(copy);
                 var t = copy.transform;
                 t.SetPositionAndRotation(position, Quaternion.identity);
@@ -60,20 +60,128 @@ namespace ModdingToolkit
             }
         }
 
-        private static void Strip(GameObject copy)
+        /// <summary>The copy with nothing but the kept kinds on it; another object than <paramref name="copy"/> when its root had to be replaced.</summary>
+        private static GameObject Strip(GameObject copy)
         {
             var doomed = Unwanted(copy);
             // In passes: Unity refuses to destroy a component another one requires, until that one is gone.
             for (int pass = 0; pass < StripPasses && doomed.Count > 0; pass++)
             {
+                int before = doomed.Count;
                 doomed.Reverse();
                 // Joints need their bodies, so they go first and the bodies last.
                 foreach (var c in doomed.OrderBy(StripOrder).ToList())
                     if (c != null) UnityEngine.Object.DestroyImmediate(c);
                 doomed = Unwanted(copy);
+                if (doomed.Count >= before) break;   // what's left won't go by another pass
+            }
+            if (doomed.Count > 0)
+            {
+                // Two scripts that require each other can't be removed, but their whole object can be destroyed.
+                foreach (var old in doomed.GroupBy(c => c.gameObject.GetInstanceID()).Select(g => g.First().gameObject).ToList())
+                {
+                    bool isRoot = old == copy;
+                    var fresh = Replace(old, copy);
+                    if (isRoot) copy = fresh;
+                }
+                doomed = Unwanted(copy);
             }
             if (doomed.Count > 0)
                 throw new InvalidOperationException("can't be removed: " + string.Join(", ", doomed.Select(c => GameCasts.ClassName(c)).Distinct().ToArray()));
+            return copy;
+        }
+
+        /// <summary>
+        /// A new object in <paramref name="old"/>'s place with its children, its LODGroup and its colliders; <paramref name="old"/>
+        /// is destroyed with its scripts. Only under the switched-off holder, so nothing wakes.
+        /// </summary>
+        private static GameObject Replace(GameObject old, GameObject root)
+        {
+            var was = old.transform;
+            var kept = new List<Component>();
+            foreach (var c in old.GetComponents<Component>())
+            {
+                if (c == null || !MayStay(c)) continue;
+                var name = GameCasts.ClassName(c);
+                if (name == "UnityEngine.Transform") continue;
+                if (name != "UnityEngine.LODGroup" && !KeptSolid.Contains(name))
+                    throw new InvalidOperationException("can't be taken over: " + name);
+                kept.Add(c);
+            }
+            if (ModInterop.As<RectTransform>(was) != null) throw new InvalidOperationException("can't be taken over: UnityEngine.RectTransform");
+
+            var fresh = new GameObject(old.name) { layer = old.layer };
+            var t = fresh.transform;
+            t.SetParent(was.parent, false);
+            t.localPosition = was.localPosition;
+            t.localRotation = was.localRotation;
+            t.localScale = was.localScale;
+            t.SetSiblingIndex(was.GetSiblingIndex());
+            fresh.SetActive(old.activeSelf);
+            if (fresh.activeInHierarchy) throw new InvalidOperationException("the new object isn't under the switched-off holder");
+
+            foreach (var c in kept) TakeOver(c, fresh);
+            while (was.childCount > 0) was.GetChild(0).SetParent(t, false);
+            foreach (var r in (old == root ? fresh : root).GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (r.rootBone == was) r.rootBone = t;
+                var bones = r.bones;
+                bool changed = false;
+                for (int i = 0; i < bones.Length; i++)
+                    if (bones[i] == was) { bones[i] = t; changed = true; }
+                if (changed) r.bones = bones;
+            }
+            UnityEngine.Object.DestroyImmediate(old);
+            return fresh;
+        }
+
+        // Only what MayStay let through: an LODGroup, or an enabled, solid collider.
+        private static void TakeOver(Component from, GameObject to)
+        {
+            var lod = ModInterop.As<LODGroup>(from);
+            if (lod != null)
+            {
+                var group = to.AddComponent<LODGroup>();
+                group.SetLODs(lod.GetLODs());   // the array as it came, for IL2CPP
+                group.size = lod.size;
+                group.localReferencePoint = lod.localReferencePoint;
+                group.fadeMode = lod.fadeMode;
+                group.animateCrossFading = lod.animateCrossFading;
+                group.enabled = lod.enabled;
+                return;
+            }
+            var box = ModInterop.As<BoxCollider>(from);
+            if (box != null)
+            {
+                var added = to.AddComponent<BoxCollider>();
+                added.center = box.center;
+                added.size = box.size;
+                return;
+            }
+            var sphere = ModInterop.As<SphereCollider>(from);
+            if (sphere != null)
+            {
+                var added = to.AddComponent<SphereCollider>();
+                added.center = sphere.center;
+                added.radius = sphere.radius;
+                return;
+            }
+            var capsule = ModInterop.As<CapsuleCollider>(from);
+            if (capsule != null)
+            {
+                var added = to.AddComponent<CapsuleCollider>();
+                added.center = capsule.center;
+                added.radius = capsule.radius;
+                added.height = capsule.height;
+                added.direction = capsule.direction;
+                return;
+            }
+            var mesh = ModInterop.As<MeshCollider>(from);
+            if (mesh == null) throw new InvalidOperationException("can't be taken over: " + GameCasts.ClassName(from));
+            var shaped = to.AddComponent<MeshCollider>();
+            shaped.cookingOptions = mesh.cookingOptions;
+            shaped.convex = mesh.convex;
+            shaped.sharedMesh = mesh.sharedMesh;
         }
 
         private static int StripOrder(Component c) =>

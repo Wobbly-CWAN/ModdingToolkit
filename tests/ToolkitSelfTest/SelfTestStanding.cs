@@ -134,10 +134,51 @@ namespace ToolkitSelfTest
                 Check("standing: and soon removed, so it can't come back beside a new one", off == null);
             }
 
+            // ---- two scripts on one object that require each other: the object is replaced ----
+            yield return StPair("Double Bed Blue", "43d3e1d834d795d489416970bcad7944", at, true, false);
+            yield return StPair("Windmill", "e86c97944c0fdb047a70e0911b5060ee", at, true, true);
+            yield return StPair("Caterpillar", "fec8d475006b2f146946204af8893ca7", at, false, false);
+
             var count = typeof(ModWorldObjects).Assembly.GetType("ModdingToolkit.WorldObjectsFeature")
                 .GetProperty("StandPrefabCount", BindingFlags.Static | BindingFlags.NonPublic);
             Check("standing: no prefab is kept loaded", count != null && (int)count.GetValue(null) == 0, count?.GetValue(null)?.ToString() ?? "no property");
         }
+
+        private IEnumerator StPair(string name, string id, Vector3 at, bool works, bool lods)
+        {
+            ModWorldObject o = null;
+            ModRespawnResult? result = null;
+            ModWorldObjects.SpawnStanding(id, at, Quaternion.identity, new ModStandingOptions { Works = works }, (r, x) => { result = r; o = x; });
+            yield return WaitFor(() => result != null, 25f);
+            Check($"standing: {name} arrives held", result == ModRespawnResult.Done && o != null && o.IsHeld && o.IsStanding, $"result {result}");
+            if (o == null) yield break;
+            var copy = o.GameObject;
+            string left = StNotKept(copy);
+            var size = o.LocalBox.size;
+            Check($"standing: {name}: only the kept kinds, something to see, over 1 m",
+                left == "" && copy.GetComponentsInChildren<Renderer>().Any(r => r.enabled) && Mathf.Max(size.x, Mathf.Max(size.y, size.z)) > 1f,
+                $"left: {left}; box {o.LocalBox}");
+            if (works)
+            {
+                var made = lods ? StLods(copy) : "";
+                ModRespawnResult? put = null;
+                o.PutDown(at, Quaternion.identity, r => put = r);
+                Check($"standing: {name} is put down", put == ModRespawnResult.Done && o.GameObject != copy, $"result {put}");
+                // The game's object is made from the prefab, so its groups are the prefab's.
+                if (lods)
+                {
+                    var own = put == ModRespawnResult.Done ? StLods(o.GameObject) : "";
+                    Check($"standing: {name}'s copy has its LODGroup with as many LODs as the prefab's", made != "" && made == own, $"copy {made}, the prefab's {own}");
+                }
+            }
+            yield return Wait(1f);
+            o.Delete();
+            yield return Wait(1f);
+        }
+
+        private static string StLods(GameObject go) =>
+            go == null ? "" : string.Join(" ", ModInterop.Components(go, typeof(LODGroup), true)
+                .Select(c => ModInterop.As<LODGroup>(c).GetLODs().Length.ToString()).ToArray());
 
         private static int StNamed(string name) => UnityEngine.Object.FindObjectsOfType<HawkNetworkBehaviour>().Count(b => b.name == name);
 
