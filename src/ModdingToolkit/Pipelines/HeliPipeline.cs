@@ -26,6 +26,7 @@ namespace ModdingToolkit
         internal static readonly Dictionary<object, HeliEntry> ByKey = new Dictionary<object, HeliEntry>(ReferenceComparer.Instance);
         internal static readonly Dictionary<int, HeliEntry> ByBody = new Dictionary<int, HeliEntry>();
         private static readonly List<object> Gone = new List<object>();
+        private static readonly HashSet<object> Refused = new HashSet<object>(ReferenceComparer.Instance);   // Create failed: not tried again
 
         internal static bool Live;
         internal static long PassTicks, PassCount;
@@ -42,6 +43,7 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static HeliEntry Create(object movement)
         {
+            if (Refused.Contains(movement)) return null;
             var m = ModInterop.As<PlayerHelicopterMovement>(movement);
             var heli = m != null ? m.GetComponent<PlayerHelicopter>() : null;
             var input = heli != null ? heli.GetPlayerHelicopterInput() : null;
@@ -49,6 +51,7 @@ namespace ModdingToolkit
             var vehicle = body != null ? VehicleIndex.Of(body) : null;
             if (heli == null || input == null || vehicle == null)
             {
+                Refused.Add(movement);
                 PipelineEngine.LogOnce("pipeline-create-heli", "a helicopter without its parts isn't handled: " + (m != null ? m.name : "?"));
                 return null;
             }
@@ -173,6 +176,7 @@ namespace ModdingToolkit
         {
             ByKey.Clear();
             ByBody.Clear();
+            Refused.Clear();
             foreach (var e in PushRouter.ActiveHelis) e.InActive = false;
             PushRouter.ActiveHelis.Clear();
             RecomputeLive();
