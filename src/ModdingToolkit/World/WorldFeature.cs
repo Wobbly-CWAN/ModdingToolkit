@@ -27,6 +27,7 @@ namespace ModdingToolkit
             internal readonly Dictionary<string, IBound> BoundById = new Dictionary<string, IBound>();
             internal readonly Dictionary<string, object> Settings = new Dictionary<string, object>();
             internal bool Active, Dirty; internal int Slot; internal string Path, TmpPath;
+            internal object World;   // GameWorld.ActiveWorld at the last load; kept through unloads
             internal int Failures; internal float RetryAt;
             internal readonly HashSet<string> Warned = new HashSet<string>();
             internal WorldSetting<bool> Activation; internal string ActivationLabel; internal string ActivationConfirm; internal string ChangesConfirm;
@@ -325,6 +326,10 @@ namespace ModdingToolkit
             st.TmpPath = parent == null ? null : Path.Combine(parent, ".cwan-toolkit-" + TempName(st.Guid) + "-slot" + slot + ".tmp");
             st.Raw.Clear(); st.Dirty = false; st.Failures = 0; st.RetryAt = 0f;
             bool hadFile = File.Exists(st.Path);
+            // No SlotInfo.sav but the same world as last time: a new world the game hasn't saved yet, and the file is its own.
+            var world = GameWorld.ActiveWorld();
+            if (stale && GameCasts.SameObject(st.World, world)) stale = false;
+            st.World = world;
             if (hadFile && stale)
             {
                 Log($"{st.Guid}: slot {slot} has no SlotInfo.sav, so its settings file is from an abandoned world; replacing it");
