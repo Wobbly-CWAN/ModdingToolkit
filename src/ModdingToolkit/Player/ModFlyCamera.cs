@@ -50,6 +50,12 @@ namespace ModdingToolkit
         internal readonly FlyButtonState Buttons = new FlyButtonState();
         internal readonly FlyMotion Motion = new FlyMotion();
         internal FlySession Session;
+        internal readonly FlyArrowState Arrows = new FlyArrowState();
+        internal Func<Vector3> OrbitCentre;   // null: flying
+        internal Vector3 OrbitAt;             // what it returned last
+        internal float OrbitDistance;
+        internal Vector3 LastMove;
+        internal Vector2Int LastArrow;
 
         private ModFlyCamera(PluginBase mod, ModPlayer player, ModFlyOptions options)
         {
@@ -98,6 +104,43 @@ namespace ModdingToolkit
 
         /// <summary>A notch of the mouse wheel for this button in the toolkit's last update.</summary>
         public bool Wheeled(ModFlyButton b) => Active && (uint)b < (uint)Presses.Length && Buttons.Notched[(int)b];
+
+        /// <summary>
+        /// How long the button had been held, in seconds, in the toolkit's update in which it was let go; 0 in every other,
+        /// and while the camera can't take input. (0.6.0)
+        /// </summary>
+        public float Released(ModFlyButton b) => Active && (uint)b < (uint)Presses.Length ? Buttons.Released[(int)b] : 0f;
+
+        /// <summary>
+        /// The movement the player asks for in the toolkit's last update: sideways, up and forward, each -1 to 1. Zero while
+        /// the camera can't take input. It's also there while <see cref="Orbiting"/>, when it moves nothing; an arrow key that
+        /// is down then isn't counted, since <see cref="Arrow"/> has it. (0.6.0)
+        /// </summary>
+        public Vector3 MoveInput => Active ? LastMove : Vector3.zero;
+
+        /// <summary>
+        /// A step of the D-pad or the arrow keys in the toolkit's last update: x right, y up, each -1, 0 or 1. Holding repeats
+        /// it after 0.4 s, 10 times a second. Zero while the camera can't take input. D-pad left and right are also
+        /// <see cref="ModFlyButton.Undo"/> and <see cref="ModFlyButton.Redo"/>: a mod reads one of the two. (0.6.0)
+        /// </summary>
+        public Vector2Int Arrow => Active ? LastArrow : Vector2Int.zero;
+
+        /// <summary>
+        /// Goes round a thing: the camera keeps looking at <paramref name="centre"/> (asked in every update) at the distance it
+        /// has now, held between 2.5 and 14 m. Looking goes round it, something in between brings the camera nearer, and
+        /// movement doesn't move it. Again while orbiting: a new centre. Does nothing when it isn't flying. (0.6.0)
+        /// </summary>
+        public void Orbit(Func<Vector3> centre)
+        {
+            if (centre == null) throw new ArgumentNullException(nameof(centre));
+            FlyCameraFeature.Orbit(this, centre);
+        }
+
+        /// <summary>Flies on from where it is. (0.6.0)</summary>
+        public void StopOrbit() => OrbitCentre = null;
+
+        /// <summary><see cref="Orbit"/> holds it. (0.6.0)</summary>
+        public bool Orbiting => Active && OrbitCentre != null;
 
         /// <summary>The camera is at <see cref="ModFlyOptions.Range"/> and held there.</summary>
         public bool AtRange => Active && Motion.AtRange;

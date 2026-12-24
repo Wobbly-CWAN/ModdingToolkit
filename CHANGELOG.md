@@ -4,6 +4,10 @@
 
 Additions only.
 
+- **`ModFlyCamera.Orbit`, `StopOrbit`, `Orbiting`:** the camera goes round a thing, keeping its distance. **`MoveInput`**, **`Arrow`** (D-pad on every pad, or the arrow keys) and **`Released`** (how long a button was held).
+- **`ModWorldObjects.Highlight`** for many objects in one look and colour, and **`ModWorldObjects.Ground`**: the height of the world itself below a place.
+- **`ModHint.Move`, `ModHint.Arrows`:** hints with the pictures of the left stick or WASD, and of the D-pad or the arrow keys.
+- **ModdingToolkit.Testing:** `KitProbe.FlyArrow`.
 - **`ModWorldObjects.SpawnStanding`** (`ModStandingOptions`, `ModWorldObject.IsStanding`, `IsInUse`): doors, lamp posts, houses and other things that stand still. In the hand each is a copy of its looks and solid colliders, on which no script of the game ever starts; with `Works`, putting it down makes the game's own working object. One without a solid collider that pointing can hit is pointed at (`ModWorldObjects.At`) on the box round what it shows. One that doesn't drive and whose solid colliders reach more than 0.5 m below what it shows rests on the bottom of what's shown (`ModWorldObject.LocalBox`).
 - **Vehicles as standing things** (`ModStandingOptions.Drives`, `ModWorldObject.IsVehicle`): in the hand they stand on their tyres, a vehicle with a player in it can't be held or deleted, hitched trailers are unhitched first, and `Loosen` lets one that's put down settle. **`ModWorldObject.OwnTint`, `SetTint`:** the game's vehicle paint, held or put down.
 - **`MenuPage.AddSwatches`** (`MenuSwatchOptions`): a grid of colour squares. **`MenuPage.AddColourWheel`:** a colour wheel with a light bar for a page of a window, held by its player's pad, keys or mouse. **`ModHints.SetSwatch`:** a colour square beside the middle of a player's view. Icon grids no longer bind their cells again when their width settles. `MenuSwatchOptions.Side` (`MenuSwatchAction`): up to three buttons with pictures in a column beside the squares.

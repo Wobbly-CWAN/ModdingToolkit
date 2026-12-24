@@ -1,3 +1,5 @@
+using UnityEngine;
+
 namespace ModdingToolkit
 {
     /// <summary>The buttons of <see cref="ModFlyCamera"/>, on a pad or the keyboard and mouse.</summary>
@@ -37,6 +39,9 @@ namespace ModdingToolkit
         /// counts.
         /// </summary>
         internal static bool Down(bool action, bool ctrl, bool q) => action && (!ctrl || q);
+
+        /// <summary>A movement axis with the arrow key that's down (-1 or 1; 0: none) taken out of it.</summary>
+        internal static float Without(float axis, int arrow) => axis * arrow > 0f ? 0f : axis;
 
         /// <summary>The US key ('Z', 'Y' or 'W') at a scan code; '\0' for any other.</summary>
         internal static char PlaceOf(uint scan)
@@ -98,6 +103,8 @@ namespace ModdingToolkit
         internal readonly bool[] Notched = new bool[Count];
         /// <summary>Seconds it has been held; 0 when up.</summary>
         internal readonly float[] HeldFor = new float[Count];
+        /// <summary>Let go in this frame after this many seconds; 0 in every other frame.</summary>
+        internal readonly float[] Released = new float[Count];
         /// <summary>The click of the left stick: fly faster until the stick is let go.</summary>
         internal bool Fast;
         /// <summary>The player's buttons are read from the pad. <see cref="Disarm"/> leaves it.</summary>
@@ -117,7 +124,7 @@ namespace ModdingToolkit
             for (int i = 0; i < Count; i++)
             {
                 armed[i] = held[i] = Tapped[i] = Notched[i] = false;
-                HeldFor[i] = 0f;
+                HeldFor[i] = Released[i] = 0f;
             }
             Fast = false;
         }
@@ -130,6 +137,7 @@ namespace ModdingToolkit
         {
             int i = (int)b;
             Tapped[i] = !down && held[i] && now - since[i] < TapWithin;
+            Released[i] = !down && held[i] ? now - since[i] : 0f;
             bool notch = Notched[i] = impulse && armed[i];
             if (!down)
             {
@@ -153,5 +161,49 @@ namespace ModdingToolkit
             if (next[i] <= now) next[i] = now + RepeatEvery;   // a long frame gives one press, not a burst
             return true;
         }
+    }
+
+    /// <summary>
+    /// One player's arrows (D-pad or arrow keys): a press gives one step, and holding repeats it after 0.4 s, ten times a
+    /// second. Like a button, a direction counts only once it has been seen up after <see cref="Disarm"/>.
+    /// </summary>
+    internal sealed class FlyArrowState
+    {
+        internal const float RepeatAfter = 0.4f, RepeatEvery = 0.1f;
+
+        private Axis x, y;
+
+        private struct Axis
+        {
+            private bool armed;
+            private int held;
+            private float next;
+
+            internal int Step(int down, float now)
+            {
+                if (down == 0)
+                {
+                    armed = true;
+                    held = 0;
+                    return 0;
+                }
+                if (!armed) return 0;
+                if (down != held)
+                {
+                    held = down;
+                    next = now + RepeatAfter;
+                    return down;
+                }
+                if (now < next) return 0;
+                next += RepeatEvery;
+                if (next <= now) next = now + RepeatEvery;   // a long frame gives one step, not a burst
+                return down;
+            }
+        }
+
+        internal void Disarm() => x = y = default(Axis);
+
+        /// <summary>One frame: what is down on each axis, -1 to 1. The result is the steps of this frame.</summary>
+        internal Vector2Int Step(int right, int up, float now) => new Vector2Int(x.Step(right, now), y.Step(up, now));
     }
 }

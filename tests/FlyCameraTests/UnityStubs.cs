@@ -1,6 +1,12 @@
 // The members of UnityEngine.Vector3 that FlyMotion uses (the NuGet Unity assemblies have no method bodies).
 namespace UnityEngine
 {
+    public struct Vector2Int
+    {
+        public int x, y;
+        public Vector2Int(int x, int y) { this.x = x; this.y = y; }
+    }
+
     public struct Vector3
     {
         public float x, y, z;

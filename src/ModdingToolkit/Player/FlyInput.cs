@@ -19,6 +19,9 @@ namespace ModdingToolkit
             internal Vector3 Move;   // sideways, up, forward
             internal bool Boost;
             internal float LookX, LookY;
+            internal bool Allowed;   // the game would let the camera take input
+            internal int ArrowX, ArrowY;   // what's down on the D-pad or the arrow keys, -1 to 1
+            internal int KeyArrowX, KeyArrowY;   // the arrow keys alone: they may move the camera too
         }
 
         private sealed class Fed
@@ -26,6 +29,7 @@ namespace ModdingToolkit
             internal readonly bool[] Buttons = new bool[FlyButtonState.Count];
             internal Vector3 Move;
             internal Vector2 Look;
+            internal Vector2Int Arrow;
         }
 
         private static readonly Dictionary<uint, Fed> Feeds = new Dictionary<uint, Fed>();
@@ -69,6 +73,9 @@ namespace ModdingToolkit
             f.Look = look;
         }
 
+        /// <summary>The test seam: the D-pad is held this way for this player in the next update.</summary>
+        internal static void FeedArrow(ModPlayer player, Vector2Int arrow) => FedFor(player).Arrow = arrow;
+
         private static Fed FedFor(ModPlayer player)
         {
             if (!Feeds.TryGetValue(player.NetworkId, out var f)) Feeds[player.NetworkId] = f = new Fed();
@@ -83,6 +90,7 @@ namespace ModdingToolkit
             var frame = new Frame();
             Array.Clear(pressed, 0, pressed.Length);
             if (!inputAllowed[camera]) { state.Disarm(); return frame; }
+            frame.Allowed = true;
 
             var rp = controller.GetPlayerControllerInputManager()?.GetRewiredPlayer();
             bool usedLast = rp != null && GameInput.LastActive(rp)?.type == ControllerType.Joystick;
@@ -119,6 +127,19 @@ namespace ModdingToolkit
                 if (!ctrl) undoKey = redoKey = KeyCode.None;
                 else if (undoKey == KeyCode.None) { undoKey = Labelled('Z', KeyCode.Z); redoKey = Labelled('Y', KeyCode.Y); }
             }
+            if (keys)
+            {
+                frame.KeyArrowX = (Input.GetKey(KeyCode.RightArrow) ? 1 : 0) - (Input.GetKey(KeyCode.LeftArrow) ? 1 : 0);
+                frame.KeyArrowY = (Input.GetKey(KeyCode.UpArrow) ? 1 : 0) - (Input.GetKey(KeyCode.DownArrow) ? 1 : 0);
+                frame.ArrowX = frame.KeyArrowX;
+                frame.ArrowY = frame.KeyArrowY;
+            }
+            if (pad) ReadDPad(rp, ref frame.ArrowX, ref frame.ArrowY);
+            if (fed != null)
+            {
+                if (fed.Arrow.x != 0) frame.ArrowX = fed.Arrow.x;
+                if (fed.Arrow.y != 0) frame.ArrowY = fed.Arrow.y;
+            }
             // Ctrl+Z and Ctrl+Y are undo and redo only: on some layouts (AZERTY) Z also moves.
             if (ctrl && !pad && (Input.GetKey(undoKey) || Input.GetKey(redoKey))) frame.Move = fed != null ? fed.Move : Vector3.zero;
             for (int i = 0; i < FlyButtonState.Count; i++)
@@ -132,6 +153,33 @@ namespace ModdingToolkit
                 pressed[i] = state.Step(b, down, notch, now);
             }
             return frame;
+        }
+
+        // The D-pad's four elements by the names the game's pad definitions give them. Not the game's actions: on a
+        // PlayStation or Nintendo pad no action has D-pad up.
+        private static readonly string[] DPadNames = { "D-Pad Left", "D-Pad Right", "D-Pad Down", "D-Pad Up" };
+        private static readonly Dictionary<int, int[]> dpads = new Dictionary<int, int[]>();   // joystick id → element ids (-1: none)
+
+        private static void ReadDPad(Player rp, ref int x, ref int y)
+        {
+            foreach (var j in GameList.Items(rp.controllers.Joysticks))
+            {
+                if (j == null) continue;
+                if (!dpads.TryGetValue(j.id, out var ids4))
+                {
+                    ids4 = new[] { -1, -1, -1, -1 };
+                    foreach (var e in GameList.Items(j.ButtonElementIdentifiers))
+                    {
+                        int n = e == null ? -1 : Array.IndexOf(DPadNames, e.name);
+                        if (n >= 0) ids4[n] = e.id;
+                    }
+                    dpads[j.id] = ids4;
+                }
+                bool Down(int n) => ids4[n] >= 0 && j.GetButtonById(ids4[n]);
+                int side = (Down(1) ? 1 : 0) - (Down(0) ? 1 : 0), up = (Down(3) ? 1 : 0) - (Down(2) ? 1 : 0);
+                if (side != 0) x = side;
+                if (up != 0) y = up;
+            }
         }
 
         private static bool HasKeys(Player rp) => rp != null && rp.controllers.hasKeyboard && !ModNotify.IsTyping;

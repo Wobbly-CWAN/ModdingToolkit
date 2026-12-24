@@ -265,3 +265,163 @@ public class FlyPadTests
     [InlineData("00000000-0000-0000-0000-000000000000", false)]
     public void OnlyTheGamesOwnPadTypesAreAskedForPictures(string type, bool pictured) => Assert.Equal(pictured, FlyPad.HasPictures(type));
 }
+
+public class FlyOrbitTests
+{
+    private static readonly Vector3 Centre = new Vector3(10f, 2f, 10f);
+
+    private static float Off(FlyMotion m) => (m.Position - Centre).magnitude;
+
+    private static void LooksAtCentre(FlyMotion m) => Assert.True(Vector3.Dot(m.Forward, (Centre - m.Position).normalized) > 0.999f);
+
+    [Theory]
+    [InlineData(10f, 5f, 4f)]
+    [InlineData(13f, 3f, 13f)]
+    [InlineData(2f, 4f, 16f)]
+    public void EnteringDoesNotMoveBetweenTheLimits(float x, float y, float z)
+    {
+        var m = new FlyMotion();
+        var at = new Vector3(x, y, z);
+        m.Start(at, 0f, 123f);
+        float distance = m.OrbitStart(Centre);
+        m.OrbitStep(Centre, distance, 0f, 0f, null);
+        Assert.InRange((m.Position - at).magnitude, 0f, 0.001f);
+        LooksAtCentre(m);
+    }
+
+    [Theory]
+    [InlineData(0.5f, FlyMotion.OrbitNearest)]
+    [InlineData(40f, FlyMotion.OrbitFurthest)]
+    public void TheDistanceIsHeldBetweenTheLimits(float away, float kept)
+    {
+        var m = new FlyMotion();
+        m.Start(Centre + new Vector3(0f, 0f, -away), 0f, 0f);
+        Assert.Equal(kept, m.OrbitStart(Centre), 3);
+    }
+
+    [Fact]
+    public void GoingRoundKeepsTheDistanceAndFollowsTheThing()
+    {
+        var m = new FlyMotion();
+        m.Start(Centre + new Vector3(0f, 1f, -6f), 0f, 0f);
+        float distance = m.OrbitStart(Centre);
+        var before = m.Position;
+        for (int i = 0; i < 100; i++)
+        {
+            m.OrbitStep(Centre, distance, 0.3f, 0.02f, null);
+            Assert.Equal(distance, Off(m), 3);
+            LooksAtCentre(m);
+        }
+        Assert.True((m.Position - before).magnitude > 1f);
+        var moved = Centre + new Vector3(3f, 0f, 0f);
+        m.OrbitStep(moved, distance, 0f, 0f, null);
+        Assert.Equal(distance, (m.Position - moved).magnitude, 3);
+    }
+
+    [Fact]
+    public void AWallBehindBringsItNearerUntilItIsGone()
+    {
+        var m = new FlyMotion();
+        m.Start(Centre + new Vector3(0f, 0f, -8f), 0f, 0f);
+        float distance = m.OrbitStart(Centre);
+        FlySweep wall = (Vector3 from, Vector3 way, float length, out float hit, out Vector3 normal) =>
+        {
+            hit = 3f;
+            normal = new Vector3(0f, 0f, 1f);
+            return length >= hit;
+        };
+        m.OrbitStep(Centre, distance, 0f, 0f, wall);
+        Assert.Equal(3f - FlyMotion.Skin, Off(m), 3);
+        m.OrbitStep(Centre, distance, 0f, 0f, null);
+        Assert.Equal(8f, Off(m), 3);
+    }
+}
+
+public class FlyReleasedTests
+{
+    [Theory]
+    [InlineData(0.1f)]
+    [InlineData(1.5f)]
+    public void ReleasedSaysHowLongItWasHeld_OnceOnly(float held)
+    {
+        var s = new FlyButtonState();
+        int i = (int)ModFlyButton.Use;
+        s.Step(ModFlyButton.Use, false, false, 0f);
+        s.Step(ModFlyButton.Use, true, false, 1f);
+        Assert.Equal(0f, s.Released[i]);
+        s.Step(ModFlyButton.Use, true, false, 1f + held / 2f);
+        Assert.Equal(0f, s.Released[i]);
+        s.Step(ModFlyButton.Use, false, false, 1f + held);
+        Assert.Equal(held, s.Released[i], 3);
+        s.Step(ModFlyButton.Use, false, false, 2f + held);
+        Assert.Equal(0f, s.Released[i]);
+    }
+
+    [Fact]
+    public void APressThatNeverCountedIsNotReleased()
+    {
+        var s = new FlyButtonState();
+        s.Step(ModFlyButton.Use, true, false, 0f);   // held since before
+        s.Step(ModFlyButton.Use, false, false, 1f);
+        Assert.Equal(0f, s.Released[(int)ModFlyButton.Use]);
+        s.Step(ModFlyButton.Use, true, false, 2f);
+        s.Disarm();
+        s.Step(ModFlyButton.Use, false, false, 3f);
+        Assert.Equal(0f, s.Released[(int)ModFlyButton.Use]);
+    }
+}
+
+public class FlyArrowTests
+{
+    [Fact]
+    public void APressIsOneStepThenItRepeatsAfterAWhile()
+    {
+        var a = new FlyArrowState();
+        a.Step(0, 0, 0f);
+        int steps = 0;
+        float first = -1f, second = -1f;
+        for (int frame = 0; frame <= 140; frame++)   // 1.4 s at 100 frames a second, starting at 1 s
+        {
+            float now = 1f + frame * 0.01f;
+            if (a.Step(1, 0, now).x != 1) continue;
+            steps++;
+            if (first < 0f) first = now;
+            else if (second < 0f) second = now;
+        }
+        Assert.Equal(1f, first, 2);
+        Assert.InRange(second, 1.39f, 1.42f);
+        Assert.InRange(steps, 11, 12);   // one, then ten a second from 0.4 s on
+    }
+
+    [Fact]
+    public void ALongFrameGivesOneStepAndTheAxesAreOnTheirOwn()
+    {
+        var a = new FlyArrowState();
+        a.Step(0, 0, 0f);
+        var s = a.Step(-1, 1, 1f);
+        Assert.Equal(-1, s.x);
+        Assert.Equal(1, s.y);
+        Assert.Equal(-1, a.Step(-1, 0, 5f).x);
+        Assert.Equal(0, a.Step(-1, 0, 5.01f).x);
+        Assert.Equal(1, a.Step(1, 0, 5.02f).x);   // the other way is a new press
+    }
+
+    [Fact]
+    public void AnArrowHeldSinceBeforeDoesNotCount()
+    {
+        var a = new FlyArrowState();
+        Assert.Equal(0, a.Step(0, 1, 0f).y);
+        Assert.Equal(0, a.Step(0, 1, 2f).y);
+        a.Step(0, 0, 2.1f);
+        Assert.Equal(1, a.Step(0, 1, 2.2f).y);
+        a.Disarm();
+        Assert.Equal(0, a.Step(0, 1, 2.3f).y);
+    }
+
+    [Theory]
+    [InlineData(1f, 1, 0f)]
+    [InlineData(-1f, -1, 0f)]
+    [InlineData(1f, -1, 1f)]     // the other way isn't the arrow's doing
+    [InlineData(0.5f, 0, 0.5f)]
+    public void AnArrowKeyIsTakenOutOfTheMovement(float axis, int arrow, float left) => Assert.Equal(left, FlyKeys.Without(axis, arrow));
+}

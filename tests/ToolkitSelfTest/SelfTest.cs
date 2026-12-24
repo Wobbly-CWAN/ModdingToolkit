@@ -222,6 +222,7 @@ namespace ToolkitSelfTest
             yield return Guard("spawnprepare", SpawnPrepareChecks(), 90f);
             yield return Guard("standing", StandingChecks(), 150f);
             yield return Guard("vehicle", VehicleChecks(), 150f);
+            yield return Guard("orbit", OrbitChecks(), 120f);
             yield return Guard("0.4.5 a death and respawn", DeathChecks045());   // last: it kills the player
         }
 

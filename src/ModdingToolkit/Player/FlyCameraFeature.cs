@@ -106,10 +106,25 @@ namespace ModdingToolkit
             return null;
         }
 
+        internal static void Orbit(ModFlyCamera c, Func<Vector3> centre)
+        {
+            if (!c.Active) return;
+            bool was = c.OrbitCentre != null;
+            c.OrbitCentre = centre;
+            c.OrbitAt = c.Aim.GetPoint(FlyMotion.OrbitNearest);   // what it keeps looking at if the first call throws
+            c.OrbitAt = Centre(c);
+            if (!was) c.OrbitDistance = c.Motion.OrbitStart(c.OrbitAt);
+        }
+
+        private static Vector3 Centre(ModFlyCamera c) => Callbacks.Guard(c.Mod, "a ModFlyCamera Orbit centre", c.OrbitCentre, c.OrbitAt);
+
         internal static void End(ModFlyCamera c, ModFlyEnd why)
         {
             if (!c.Active) return;
             c.Active = false;
+            c.OrbitCentre = null;
+            c.LastMove = Vector3.zero;
+            c.LastArrow = Vector2Int.zero;
             Flying.Remove(c);
             Array.Clear(c.Presses, 0, c.Presses.Length);
             Undo(c);
@@ -191,7 +206,18 @@ namespace ModdingToolkit
         {
             var s = c.Session;
             var f = FlyInput.Read(s.Controller, s.Camera, c.Player, c.Buttons, c.Presses, Time.unscaledTime);
-            c.Motion.Step(f.Move, f.Boost, f.LookX, f.LookY, Time.deltaTime, s.Sweep, s.Character.GetPlayerPosition(), c.Range);
+            if (!f.Allowed) c.Arrows.Disarm();
+            c.LastArrow = f.Allowed ? c.Arrows.Step(f.ArrowX, f.ArrowY, Time.unscaledTime) : Vector2Int.zero;
+            var move = f.Move;
+            if (c.OrbitCentre != null) move = new Vector3(FlyKeys.Without(move.x, f.KeyArrowX), move.y, FlyKeys.Without(move.z, f.KeyArrowY));
+            c.LastMove = new Vector3(Mathf.Clamp(move.x, -1f, 1f), Mathf.Clamp(move.y, -1f, 1f), Mathf.Clamp(move.z, -1f, 1f));
+
+            if (c.OrbitCentre != null)
+            {
+                c.OrbitAt = Centre(c);
+                c.Motion.OrbitStep(c.OrbitAt, c.OrbitDistance, f.LookX, f.LookY, s.Sweep);
+            }
+            else c.Motion.Step(f.Move, f.Boost, f.LookX, f.LookY, Time.deltaTime, s.Sweep, s.Character.GetPlayerPosition(), c.Range);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

@@ -73,8 +73,7 @@ namespace ModdingToolkit
         /// </summary>
         internal void Step(Vector3 move, bool boost, float lookX, float lookY, float dt, FlySweep sweep, Vector3 centre, float range)
         {
-            Yaw = (Yaw + lookX * LookScale) % 360f;
-            Pitch = Clamp(Pitch - lookY * LookScale, -PitchLimit, PitchLimit);
+            Turn(lookX, lookY);
             dt = Clamp(dt, 0f, MaxStep);
 
             double y = Yaw * Math.PI / 180.0;
@@ -94,6 +93,47 @@ namespace ModdingToolkit
             var out_ = Position - centre;
             if (out_.magnitude > range) Position = centre + out_.normalized * range;
             AtRange = (Position - centre).magnitude >= range - Skin;
+        }
+
+        /// <summary>The nearest and furthest the orbit keeps from what it looks at.</summary>
+        internal const float OrbitNearest = 2.5f, OrbitFurthest = 14f;
+
+        /// <summary>
+        /// Turns to look at <paramref name="centre"/> from where it is, and returns the distance to keep: between
+        /// <see cref="OrbitNearest"/> and <see cref="OrbitFurthest"/> it doesn't move.
+        /// </summary>
+        internal float OrbitStart(Vector3 centre)
+        {
+            var to = centre - Position;
+            float length = to.magnitude;
+            if (length > 0.001f)
+            {
+                Yaw = (float)(Math.Atan2(to.x, to.z) * 180.0 / Math.PI);
+                Pitch = Clamp((float)(Math.Asin(Clamp(-to.y / length, -1f, 1f)) * 180.0 / Math.PI), -PitchLimit, PitchLimit);
+            }
+            Velocity = new Vector3(0f, 0f, 0f);
+            AtRange = false;
+            return Clamp(length, OrbitNearest, OrbitFurthest);
+        }
+
+        /// <summary>
+        /// One frame around <paramref name="centre"/>: the look axes go round it, at <paramref name="distance"/>, or nearer
+        /// while something is in between.
+        /// </summary>
+        internal void OrbitStep(Vector3 centre, float distance, float lookX, float lookY, FlySweep sweep)
+        {
+            Turn(lookX, lookY);
+            var back = Forward * -1f;
+            if (sweep != null && sweep(centre, back, distance + Skin, out float hit, out _)) distance = Clamp(hit - Skin, 0f, distance);
+            Position = centre + back * distance;
+            Velocity = new Vector3(0f, 0f, 0f);
+            AtRange = false;
+        }
+
+        private void Turn(float lookX, float lookY)
+        {
+            Yaw = (Yaw + lookX * LookScale) % 360f;
+            Pitch = Clamp(Pitch - lookY * LookScale, -PitchLimit, PitchLimit);
         }
 
         // On a hit, stop just short of it and take what's left along the surface.
