@@ -1,3 +1,5 @@
+using System.IO;
+using System.Runtime.CompilerServices;
 using Xunit;
 
 /// <summary>Rules in code that needs the game to run: that the check is there, not what it does in a world.</summary>
@@ -63,6 +65,26 @@ public class WiringTests
         Assert.Contains("WorldObjectsFeature::Claimed", Toolkit.Uses(edition, "WorldObjectsFeature", "ClearCars"));
         Assert.Contains("PhysicsFeature::IsClaimed", Toolkit.Uses(edition, "WorldObjectsFeature", "Claimed"));
     }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void APartAScriptHasToldToMoveIsHeldWhereItIs(string edition)
+    {
+        var made = Toolkit.Uses(edition, "WorldObjectsFeature", "MakeReal");
+        Assert.Contains("WorldObjectsFeature::HoldStill", made);
+        Assert.InRange(made.IndexOf("WorldObjectsFeature::HoldStill"), 0, made.IndexOf("Standing::Prepare") - 1);
+        var held = Toolkit.Uses(edition, "WorldObjectsFeature", "HoldStill");
+        Assert.Contains("Rigidbody::MovePosition", held);
+        Assert.Contains("Rigidbody::MoveRotation", held);
+    }
+
+    // The arguments aren't members, so they're read from the source: no owner, in the chunk system, the transform sent.
+    [Fact]
+    public void AStandingThingsSpawnSendsItsPlace() =>
+        Assert.Contains("ModInterop.Call(spawnNow, null, prefab, position, rotation, null, true, true)",
+            File.ReadAllText(Path.Combine(Path.GetDirectoryName(Source()), "../../src/ModdingToolkit/World/WorldObjectsFeature.Standing.cs")));
+
+    private static string Source([CallerFilePath] string path = null) => path;
 
     [Theory]
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]

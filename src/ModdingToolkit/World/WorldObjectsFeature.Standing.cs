@@ -367,8 +367,10 @@ namespace ModdingToolkit
                 if (spawnNow == null)
                     spawnNow = ModInterop.Method(typeof(NetworkPrefab), "SpawnNetworkPrefab", typeof(GameObject), typeof(Vector3?), typeof(Quaternion?));
                 if (prefab == null || spawnNow == null) return false;
-                made = ModInterop.As<HawkNetworkBehaviour>(ModInterop.Call(spawnNow, null, prefab, position, rotation));
+                // No owner, in the chunk system (the default), and the transform sent: else a guest's game makes it at (0, 0, 0).
+                made = ModInterop.As<HawkNetworkBehaviour>(ModInterop.Call(spawnNow, null, prefab, position, rotation, null, true, true));
                 if (made == null) return false;
+                if (!s.Drives) HoldStill(made.gameObject);
                 s.Prepare?.Invoke(made.gameObject);
                 if (made == null) return false;
                 DressReal(s, made.gameObject);
@@ -396,6 +398,19 @@ namespace ModdingToolkit
                     s.Seats = null;
                     s.Balloon = null;
                 }
+            }
+        }
+
+        // A script may already have told a part to move, in its network start and from fields its Start hasn't filled yet (the
+        // Ferris wheel turns its spokes to the world's north). The last target before the physics step counts: where it is.
+        private static void HoldStill(GameObject real)
+        {
+            foreach (var body in real.GetComponentsInChildren<Rigidbody>())
+            {
+                if (body == null || !body.isKinematic) continue;
+                var t = body.transform;
+                body.MovePosition(t.position);
+                body.MoveRotation(t.rotation);
             }
         }
 

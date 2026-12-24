@@ -4,6 +4,8 @@
 
 Additions, and one change: a key bound with `bind` no longer runs while the keyboard's player has a menu, prompt or window open, or flies a `ModFlyCamera`.
 
+- **Fixed:** a working standing thing whose script turns a part while it starts (the Ferris wheel) keeps that part where the object is.
+- **Fixed:** guests get the place and turn of a working standing thing with its spawn, instead of seeing it at the middle of the map.
 - **`ModFlyCamera.Orbit`, `StopOrbit`, `Orbiting`:** the camera goes round a thing, keeping its distance. **`MoveInput`**, **`Arrow`** (D-pad on every pad, or the arrow keys) and **`ReleasedAfter`** (how long a button let go of was held).
 - **`ModWorldObjects.PutBackAll`:** ends many holds at once, with everything solid again in the same call; players in the way are moved clear, and a vehicle in the way goes to the nearest free ground with its driver, passengers and trailer. A player or thing another mod has claimed (`ModPhysics.Claim`) stays where it is.
 - **`ModWorldObjects.Highlight`** for many objects in one look and colour, and **`ModWorldObjects.Ground`**: the height of the world itself below a place.
