@@ -658,13 +658,17 @@ namespace ToolkitSelfTest
                     yield return P5Steps(2);
                     var off = ModVehiclePipeline.OwnerOf(_p6Vehicle);
                     float vy = _p6Body.velocity.y, t0 = Time.fixedTime;
+                    var bodies = P6Pilot().Append(_p6Body).ToArray();
+                    float p0 = bodies.Sum(b => b.mass * b.velocity.y);
                     ModVehiclePipeline.Push(this, _p6Body, Vector3.up * 5f, ForceMode.VelocityChange, true);
                     yield return P5Steps(1);
                     float up = _p6Body.velocity.y - vy - Physics.gravity.y * (Time.fixedTime - t0);
+                    float dt1 = Time.fixedTime - t0, p1 = bodies.Sum(b => b.mass * b.velocity.y), mg = bodies.Where(b => b.useGravity).Sum(b => b.mass);
+                    float share = (p1 - p0 - Physics.gravity.y * dt1 * mg) / (5f * _p6Body.mass);
                     var state = P6State;
-                    Check("planes P12: with controls off nobody owns it, and a push is a plain velocity change",
-                        off == null && up > 4.85f && up < 5.15f && state.Residual == Vector3.zero && !state.InActive,
-                        $"owner {off}, up {up:0.00}, residual {P6V(state.Residual)}, active {state.InActive}, net of gravity {Physics.gravity.y:0.00} over {Time.fixedTime - t0:0.000} s");
+                    Check("planes P12: with controls off nobody owns it, and a push is a plain velocity change (the pilot takes a share)",
+                        off == null && up > 4f && up < 5.15f && state.Residual == Vector3.zero && !state.InActive,
+                        $"owner {off}, up {up:0.00}, residual {P6V(state.Residual)}, active {state.InActive}, net of gravity {Physics.gravity.y:0.00} over {Time.fixedTime - t0:0.000} s, momentum share {share:0.000} over {bodies.Length - 1} pilot bodies ({bodies.Sum(b => b.mass) - _p6Body.mass:0.#} kg) (info)");
                     _p6Veh.SetVehicleEnabled(true);
                     yield return P5Steps(5);
                     Check("planes P12: controls on again, the owner flies it", ReferenceEquals(ModVehiclePipeline.OwnerOf(_p6Vehicle), this));
