@@ -424,4 +424,15 @@ public class FlyArrowTests
     [InlineData(1f, -1, 1f)]     // the other way isn't the arrow's doing
     [InlineData(0.5f, 0, 0.5f)]
     public void AnArrowKeyIsTakenOutOfTheMovement(float axis, int arrow, float left) => Assert.Equal(left, FlyKeys.Without(axis, arrow));
+
+    [Theory]
+    [InlineData(true, 0f, 0f)]    // orbiting: the arrow keys are Arrow's
+    [InlineData(false, 1f, -1f)]  // flying: they still move
+    public void TheArrowKeysAreTheCamerasOnlyWhileOrbiting(bool orbiting, float side, float forward)
+    {
+        var move = FlyKeys.Movement(new Vector3(1f, 0.5f, -1f), orbiting, 1, -1);
+        Assert.Equal(side, move.x);
+        Assert.Equal(0.5f, move.y);
+        Assert.Equal(forward, move.z);
+    }
 }

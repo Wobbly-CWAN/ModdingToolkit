@@ -43,6 +43,13 @@ namespace ModdingToolkit
         /// <summary>A movement axis with the arrow key that's down (-1 or 1; 0: none) taken out of it.</summary>
         internal static float Without(float axis, int arrow) => axis * arrow > 0f ? 0f : axis;
 
+        /// <summary>
+        /// The movement the camera counts. While orbiting, the arrow keys that are down belong to <c>Arrow</c> and are taken
+        /// out of it; while flying they move as the game has them bound.
+        /// </summary>
+        internal static Vector3 Movement(Vector3 move, bool orbiting, int keyArrowX, int keyArrowY) =>
+            orbiting ? new Vector3(Without(move.x, keyArrowX), move.y, Without(move.z, keyArrowY)) : move;
+
         /// <summary>The US key ('Z', 'Y' or 'W') at a scan code; '\0' for any other.</summary>
         internal static char PlaceOf(uint scan)
         {

@@ -208,8 +208,7 @@ namespace ModdingToolkit
             var f = FlyInput.Read(s.Controller, s.Camera, c.Player, c.Buttons, c.Presses, Time.unscaledTime);
             if (!f.Allowed) c.Arrows.Disarm();
             c.LastArrow = f.Allowed ? c.Arrows.Step(f.ArrowX, f.ArrowY, Time.unscaledTime) : Vector2Int.zero;
-            var move = f.Move;
-            if (c.OrbitCentre != null) move = new Vector3(FlyKeys.Without(move.x, f.KeyArrowX), move.y, FlyKeys.Without(move.z, f.KeyArrowY));
+            var move = FlyKeys.Movement(f.Move, c.OrbitCentre != null, f.KeyArrowX, f.KeyArrowY);
             c.LastMove = new Vector3(Mathf.Clamp(move.x, -1f, 1f), Mathf.Clamp(move.y, -1f, 1f), Mathf.Clamp(move.z, -1f, 1f));
 
             if (c.OrbitCentre != null)
