@@ -288,6 +288,35 @@ public class MyMod : ToolkitMod
 - **Trips between worlds:** `ModWorld.Travel(player, WorldKind.Space)` starts the game's own trip, as the NPC by the rocket does: the job prompt first if needed, the player's Yes/No, everyone's vote, the cutscene, a save. It returns a `ModTravelResult` (`Started`, `RequirementsNotMet` with the game's own reason shown, `QuitJobFirst`, `WaitForEveryone`, `PromptOpen` when the player already has one of the game's prompts open, such as another player's travel vote, `NotNow`, `NoRoute`, `NotLocal`, `NotAvailable` before game 1.0, `Failed`). Unmet requirements are checked before the job prompt, so nobody quits a job for a trip they can't take. `ModWorld.CanTravel(player, to)` says whether such a trip exists here, with no side effects. It never loads a world directly: that would skip the vote and disconnect clients without astronaut training.
 - **Per-world values the setting doesn't accept**, read from the world's file or received from the host (a hand edit, or a value written by another version of the mod), load as the default. They're never clamped, since a clamped value can mean the opposite (0 is "no limit" for some settings). The file keeps what it had. Values set by code are still clamped.
 
+## Players: identity
+
+`ModPlayer.PlatformId` and `Platform` name the machine a player is on, as its network connection carries it. The host knows every machine's; each machine knows its own players' (the account it signed in with). On an online client, other machines' players read null and `Unknown`. `Net.PlatformIdOf(connection)` answers before a player exists, for a check such as a ban at authentication.
+
+| Transport | `Platform` | Where the ID comes from | Can a modded client fake it? | Limits |
+|---|---|---|---|---|
+| Steam lobby (Steam exe) | `Steam` | Steam's lobby member list and P2P sender | Not without logging in to that account | A second account is a new ID: a ban stops an account, not a person |
+| EOS (Crossplay exe, Game Pass) | `Epic` | the product user ID EOS issued at that client's login | Not without that account's login | A Steam player has one ID on the Steam exe and another on the Crossplay exe, so a ban on one doesn't carry over |
+| Direct IP | `DirectIp` | the UDP source address | Yes, where the network lets forged source addresses through: nothing in the connection is secret | An address, not proof of anyone: a ban by IP is a speed bump. A household shares one, and it changes |
+| any | (none) | `ReportedPlatform` | Yes, any value, any time | Display only |
+
+The kinds' numbers and names and the ID text for a transport never change; anything learned later about the account comes as a new member. For ban lists, store `ModPlatformId.Key` and read it back with `ModPlatformId.TryParseKey`, or check typed text with `ModPlatformId.From`; compare keys without case. Keep IDs out of logs and screens (`ToString` hides them).
+
+## Moving players
+
+`ModPlayer.Teleport` and `Respawn` work on the host for any player, whether their PC has mods or not, and offline. An online client gets `NotAuthority`. A move asks the player out of their seat first (a vehicle exit at speed doesn't knock them out), loads the destination on the host, checks again, moves, and reports what the host then sees. A PC with this toolkit version also loads the new area at once instead of bit by bit.
+
+It refuses, with a `Status` and a one-line `Reason`, for a player who is dead, has no character, is in a cutscene, can't leave a locked seat, or (respawns) is held by a job or mission or sleeping. The cutscene flag is reported by the player's own PC, so a modded one can hold it: one that lasts much longer than a cutscene is a reason to act, not to retry. Neither call checks `ModPermissions`, switches achievements off or tells the player; that's up to your mod.
+
+```csharp
+var spot = other.Position.Value + new Vector3(2f, 0f, 0f);
+player.Teleport(this, spot, done: r =>   // name done: when you leave the rotation out
+{
+    if (r.Status != ModMoveStatus.Done) Log.LogInfo(r.Reason);
+});
+```
+
+`ModPlayer.Yaw` is the way a body faces, on every machine, for placing one player in front of another.
+
 ## Physics claims
 
 `ModPhysics.Claim(this, body, "tornado")` (or a `ModPlayer`) says "I'm holding this". `IsClaimed` answers for any mod, so a vehicle camera or a balance helper can leave a held body alone. Claims are counted: dispose each one. A claim also ends when the body is destroyed, the world unloads, or (player claims) the player leaves or respawns; `Claimed` and `Released` tell. Claims are known on this PC only: a claim made on the host isn't seen on a guest.
@@ -305,6 +334,59 @@ storm.OnEnd(() =>   // once, when the storm starts
     holding.Clear();
 });
 ```
+
+## Vehicle pipeline
+
+`ModVehiclePipeline` (0.6.0) lets several mods change how planes and helicopters move without patching the game over each
+other. Raise your mod's minimum toolkit to 0.6.0 to use it. (A version check with the toolkit-typed code kept behind
+`[MethodImpl(MethodImplOptions.NoInlining)]`, and no toolkit-typed fields in classes that load on older toolkits, is possible
+too.) `Available(kind)` says whether the kind's hooks work on this game version. Main thread only.
+
+```csharp
+ModVehiclePipeline.On(this, "lift", ModVehicleKind.Plane, ModVehicleStage.ValuesBefore,
+    (ref ModVehicleContext s) => s.Modify(ModVehicleValue.LiftSpeed, ModModifier.Times(0.7f)));
+```
+
+Stages, in the order they run for a driven plane (host, except Read):
+
+| Stage | What it does |
+|---|---|
+| `Read` | Reads only, for every enabled vehicle, host or guest. The only helicopter stage in 0.6.0. |
+| `HostControls` | Changes `s.Input`, which the game then uses for this step only. |
+| `ValuesBefore` | `s.Modify(value, modifier)` changes a value the game reads, for this step only. |
+| `OwnMovement` | One owner flies the plane: `s.SetVelocity`, `s.AddTorque`, `s.Speed`. |
+
+Inside a stage, handlers run by `ModOrder` (`Before`/`After` another mod's GUID, then `Order`, then registration). Modifiers on
+one value combine as `(game + adds) * times`; a `Set` replaces that (the later handler wins), and `AtLeast`/`AtMost` limit the
+result (if they cross, the later handler wins). A handler that throws is skipped for that vehicle until it's boarded or enabled
+again, and its modifiers for that step are dropped.
+
+### Who flies
+
+One mod owns plane flight: the one that loads first, unless the player picks another mod or "The normal game" under Mods >
+Modding Toolkit > "Plane flight". `wants` is asked once a step for each driven plane; false lets the game fly that step.
+Nobody flies a held plane (`ModVehicle.IsHeld`: claimed, or its controls are off). A mod outside the pipeline that patches the
+plane's flight (released Vehicle Handling 1.0.x) makes the owner unknown (`IsOwnerUnknown`), and pipeline owners wait.
+`s.Owner` is who flies this step; whether your mod holds the role is your hook's `Active && LostTo == null`.
+
+Handing back: an owner that declines a step leaves its speed, and the game carries on from it. Anything else (held, a thrown
+step, the hook disposed, the role moving) is a cut-off: the toolkit recomputes the game's speed from the measured motion.
+
+### Pushes
+
+`ModVehiclePipeline.Push(this, body, value, mode, lasting)` works on any body. On planes and helicopters:
+
+- With a mod owner, lasting pushes are handed to its step once (`s.Pushes`) and the toolkit doesn't add them again. One-step
+  pushes go on after its velocity.
+- A lasting push carries a flown plane or helicopter along and is 95 % gone after about a second.
+- On a plane the normal game flies, only the part along the nose lasts.
+- Mods that patch the plane's flight themselves keep flying it, and lasting pushes are fed again after them on the axes they
+  write.
+- A helicopter's sideways part fades by the game's own, slower rule. A lasting push up raises where it hovers.
+- Lasting pushes inside one second add up with no cap: a limit is the caller's.
+- On a vehicle whose controls are off, or that has no driver, a push is a plain velocity change that nothing eases.
+
+`ModPhysics.Since(body)` reports what nobody explained in the body's last step. Routed pushes show there as outside motion.
 
 ## Game fixes
 

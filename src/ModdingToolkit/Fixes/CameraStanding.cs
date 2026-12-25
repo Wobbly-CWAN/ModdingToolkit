@@ -10,6 +10,9 @@ namespace ModdingToolkit
         internal static V3 Sub(V3 a, V3 b) => new V3(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
         internal static V3 Add(V3 a, V3 b) => new V3(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
         internal V3 Scale(float s) => new V3(X * s, Y * s, Z * s);
+        public static V3 operator +(V3 a, V3 b) => Add(a, b);
+        public static V3 operator -(V3 a, V3 b) => Sub(a, b);
+        public static V3 operator *(V3 a, float s) => a.Scale(s);
         internal static float Dot(V3 a, V3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
         internal float Length => (float)Math.Sqrt(X * X + Y * Y + Z * Z);
         internal float SqrLength => X * X + Y * Y + Z * Z;

@@ -25,6 +25,7 @@ namespace ModdingToolkit
         internal static ConfigEntry<KeyboardShortcut> Toggle;
         internal static bool Visible { get; set; }
         internal static DebugPage Page { get; set; }
+        internal static bool PipelinesVisible => Visible && Page == DebugPage.Pipelines;
 
         internal static void Init(ModdingToolkitPlugin plugin)
         {

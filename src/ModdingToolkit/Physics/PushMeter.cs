@@ -4,7 +4,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using UnityEngine;
@@ -30,6 +29,7 @@ namespace ModdingToolkit
             internal PlayerVehicle Vehicle;
             internal Sample Before, Pass, Late;
             internal float Dt, At, LastAsked;
+            internal int CompletedStep;
             internal int PassCalls, PassCallsLast, EnabledSteps, Matched, RawSeen;
             internal MotionWindow Last;
             internal readonly Queue<MotionWindow> Ring = new Queue<MotionWindow>();
@@ -44,6 +44,7 @@ namespace ModdingToolkit
         private static readonly Dictionary<object, Tracked> ByMovement = new Dictionary<object, Tracked>(ReferenceComparer.Instance);
         private static bool started, passOff, notReachedLogged, notMatchedLogged;
         private static int rawCalls, linesThisSecond;
+        private static readonly List<int> Keys = new List<int>();   // reused: no list per step
         private static float lineSecond;
         private static long prefixTicks, prefixCalls, tickTicks, tickSteps;
 
@@ -92,15 +93,32 @@ namespace ModdingToolkit
         internal static void VehiclePassPrefix(object __instance)
         {
             if (ByMovement.Count == 0) return;   // the only cost while nothing is tracked
+            rawCalls++;
+            SampleInPass(__instance);
+        }
+
+        /// <summary>
+        /// Takes this step's vehicle pass sample and completes the body's window at once, so a reader inside the pass sees it.
+        /// Once per step per body; the plane and helicopter prefixes call it before the base prefix runs.
+        /// </summary>
+        internal static void SampleInPass(object movement)
+        {
+            if (passOff || ByMovement.Count == 0) return;   // the only cost while nothing is tracked
             try
             {
                 long start = Stopwatch.GetTimestamp();
-                rawCalls++;
-                if (ByMovement.TryGetValue(__instance, out var t))
+                if (ByMovement.TryGetValue(movement, out var t) && t.Pass.Step != PhysicsTick.Step)
                 {
                     var body = t.Body;
                     t.Pass = new Sample { V = body.velocity, P = body.position, Step = PhysicsTick.Step };
                     t.PassCalls++;
+                    // A body first tracked this step has no "before" sample: it completes at the next Before().
+                    if (t.Dt > 0f && t.Before.Step == PhysicsTick.Step)
+                    {
+                        t.At = Time.fixedTime;
+                        Complete(t);
+                        t.CompletedStep = PhysicsTick.Step;
+                    }
                 }
                 prefixTicks += Stopwatch.GetTimestamp() - start;
                 prefixCalls++;
@@ -142,18 +160,20 @@ namespace ModdingToolkit
             if (ByBody.Count == 0) return;
             long start = Stopwatch.GetTimestamp();
             float now = Time.unscaledTime;
-            foreach (var kv in ByBody.ToList())
+            Keys.Clear();
+            foreach (var key in ByBody.Keys) Keys.Add(key);
+            for (int i = 0; i < Keys.Count; i++)
             {
-                var t = kv.Value;
+                var t = ByBody[Keys[i]];
                 if (t.Body == null || now - t.LastAsked > 1f)
                 {
-                    ByBody.Remove(kv.Key);
+                    ByBody.Remove(Keys[i]);
                     if (!ReferenceEquals(t.Movement, null)) ByMovement.Remove(t.Movement);
                     continue;
                 }
                 t.PassCallsLast = t.PassCalls;
                 t.PassCalls = 0;
-                if (t.Dt > 0f) Complete(t);
+                if (t.Dt > 0f && t.CompletedStep != t.Before.Step) Complete(t);   // else the pass completed it
                 t.Before = new Sample { V = t.Body.velocity, P = t.Body.position, Step = PhysicsTick.Step };
                 t.Dt = Time.fixedDeltaTime;
                 t.At = Time.fixedTime;
@@ -178,7 +198,6 @@ namespace ModdingToolkit
                 w.Dt = t.Dt;
                 w.FromVehiclePass = pass;
             }
-            // later: complete in-pass when public, so a vehicle's own pass reads this step's window
             t.Last = w;
             t.Ring.Enqueue(w);
             while (t.Ring.Count > 64) t.Ring.Dequeue();

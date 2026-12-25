@@ -20,6 +20,13 @@ namespace ToolkitSelfTest
         /// <summary>This build is the Game Pass one.</summary>
         internal static bool GamePass => true;
 
+        /// <summary>Game Pass has no Steam.</summary>
+        internal static bool SteamSignedIn() => false;
+        internal static string SteamOwnId() => "";
+
+        /// <summary>A new object the game takes as a handle.</summary>
+        internal static Il2CppSystem.Object NewHandle() => new Il2CppSystem.Object();
+
         /// <summary>The game's user folder under the save root.</summary>
         internal static string UserPath() => SaveGameManager.Instance.GetUserPath();
 

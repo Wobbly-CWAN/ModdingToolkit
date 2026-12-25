@@ -226,6 +226,9 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.3 map after a world load", MapReloadChecks043());
             yield return Guard("0.4.4 map filters after a world load", MapEntryReloadChecks044());
             yield return Guard("0.6.0 worldobjects", WorldObjectsChecks060w(), 420f);
+            yield return Guard("platformid", PlatformIdChecks060m(), 60f);
+            yield return Guard("playermoves", PlayerMoveChecks060m(), 300f);
+            yield return Guard("playersplit", PlayerSplitChecks060m(), 300f);
             yield return Guard("claims", ClaimsChecks050p(), 90f);
             yield return Guard("meter", MeterChecks050p(), 120f);
             yield return Guard("camerafix", CameraChecks050p(), 120f);
@@ -235,6 +238,9 @@ namespace ToolkitSelfTest
             yield return Guard("standing", StandingChecks(), 150f);
             yield return Guard("vehicle", VehicleChecks(), 150f);
             yield return Guard("orbit", OrbitChecks(), 120f);
+            yield return Guard("since", SinceChecks060p(), 120f);
+            yield return Guard("helis", HeliChecks060p(), 240f);
+            yield return Guard("planes", PlaneChecks060p(), 600f);   // after since and helis: it ends with the plane hooks off
             yield return Guard("0.4.5 a death and respawn", DeathChecks045());   // last: it kills the player
         }
 

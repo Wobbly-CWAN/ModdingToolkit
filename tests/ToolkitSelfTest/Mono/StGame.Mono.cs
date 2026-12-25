@@ -16,6 +16,22 @@ namespace ToolkitSelfTest
         /// <summary>This build is the Game Pass one.</summary>
         internal static bool GamePass => false;
 
+        private static object SteamStatic(string name) =>
+            HarmonyLib.AccessTools.TypeByName("Steamworks.SteamClient")?.GetProperty(name)?.GetValue(null, null);
+
+        /// <summary>The Steam client is logged on (Steam exe).</summary>
+        internal static bool SteamSignedIn() => SteamStatic("IsValid") is bool b && b;
+
+        /// <summary>This machine's Steam ID in decimal, or "".</summary>
+        internal static string SteamOwnId()
+        {
+            var id = SteamSignedIn() ? SteamStatic("SteamId") : null;
+            return id == null ? "" : Convert.ToString(id.GetType().GetField("Value").GetValue(id), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>A new object the game takes as a handle.</summary>
+        internal static object NewHandle() => new object();
+
         /// <summary>The game's user folder under the save root.</summary>
         internal static string UserPath() => SaveGameManager.Instance.GetUserPath();
 

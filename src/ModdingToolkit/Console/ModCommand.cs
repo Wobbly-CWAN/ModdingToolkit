@@ -37,9 +37,6 @@ namespace ModdingToolkit
     /// <summary>May gain values.</summary>
     public enum ModCommandRuns { Here = 0, OnHost }
 
-    /// <summary>May gain values.</summary>
-    public enum ModCommandResult { Ran = 0, Refused, Unknown, TooFast, Failed }
-
     /// <summary>One finished line of a toolkit-run command. Sealed: members may be added.</summary>
     public sealed class ModCommandRan
     {

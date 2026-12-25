@@ -77,6 +77,8 @@ namespace ModdingToolkit
 
         internal static Vector3? Position(ModPlayer p) => Read(p, GamePosition);
 
+        internal static float? Yaw(ModPlayer p) => Read(p, PlayerMovesGame.GameYaw);
+
         internal static bool? Dead(ModPlayer p)
         {
             var d = Read(p, GameDead);

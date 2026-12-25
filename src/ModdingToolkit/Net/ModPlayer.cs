@@ -136,6 +136,67 @@ namespace ModdingToolkit
         /// </summary>
         public ModDisconnectResult Disconnect(PluginBase mod, string message = null, bool onlyThisPlayer = false) => SessionExit.Disconnect(this, mod, message, onlyThisPlayer);
 
+        // ---- identity: who this player's machine is, as far as this machine can tell (main thread) ----
+
+        /// <summary>
+        /// The ID of this player's machine: a Steam ID (Steam lobbies), an Epic product user ID (the Crossplay exe and Game Pass;
+        /// Steam players there too) or an IP address (direct IP). The host knows every machine's, as its connection to that machine
+        /// carries it. Any machine knows its own players': the account it signed in with (Steam on the Steam exe, Epic on the
+        /// Crossplay exe and Game Pass), also offline and in a direct-IP game. Null when unknown: another machine's player seen from
+        /// an online client, a remote player whose connection isn't there yet, Steam or Epic not signed in, off the main thread.
+        /// Split-screen players share their machine's. It's an account or an address, not a person: keep it out of logs and screens.
+        /// </summary>
+        public string PlatformId { get { try { return PlayerIdentity.Of(this).Id; } catch { return null; } } }
+
+        /// <summary>Which kind of ID <see cref="PlatformId"/> is (Unknown when it's null). How far the host can trust each kind: see the README.</summary>
+        public ModPlatform Platform { get { try { return PlayerIdentity.Of(this).Platform; } catch { return ModPlatform.Unknown; } } }
+
+        /// <summary>
+        /// The platform the player's game says it runs on ("Steam", "XboxWindows", "PlayStation", ...: the game's own names, which a
+        /// game update may change), or "" when it hasn't said, on game 0.9.6.5, or off the main thread. Known on every machine. For
+        /// display only: any modded game can send any value, and a Steam player on the Crossplay exe says "Steam" while its
+        /// <see cref="Platform"/> is Epic.
+        /// </summary>
+        public string ReportedPlatform { get { try { return PlayerIdentity.Reported(this); } catch { return ""; } } }
+
+        // ---- moving the player (the host, or offline) ----
+
+        /// <summary>
+        /// Which way this player's body faces, in degrees around the up axis (as Unity's eulerAngles.y: 0 is +z, 90 is +x). Known on
+        /// every machine (a remote player's is replicated, so slightly behind). Null when there's no character, the player has gone,
+        /// the body points straight up or down (lying flat), or off the main thread. For placing someone in front of another player:
+        /// Teleport(..., Quaternion.Euler(0, yaw + 180, 0)).
+        /// </summary>
+        public float? Yaw => PlayerReads.Yaw(this);
+
+        /// <summary>
+        /// Moves this player's character to <paramref name="position"/> (the feet), facing <paramref name="rotation"/> (null: as now). On
+        /// the host for any player, their PC needs no mod; offline for this PC's players; an online client gets NotAuthority. A seated
+        /// player is asked out of the seat first (a vehicle exit doesn't knock them out), the destination's chunks and terrain load on
+        /// this machine first (up to 12 s), and a PC with ModdingToolkit 0.6.0 or later loads the new area at once instead of bit by
+        /// bit. <paramref name="done"/> runs exactly once on the main thread: before this returns when it's refused at once, otherwise
+        /// within about 25 s. Called from another thread, it answers Failed at once, on that thread. A rotation must be a valid
+        /// quaternion (not default(Quaternion)); it's normalised. Never throws. Doesn't check <see cref="ModPermissions"/>, doesn't
+        /// switch achievements off, doesn't tell the player: all of that is the caller's to decide. A job the player is in may fail or
+        /// call them back, by the game's own rules.
+        /// </summary>
+        public void Teleport(PluginBase mod, UnityEngine.Vector3 position, UnityEngine.Quaternion? rotation = null, Action<ModMoveResult> done = null)
+            => PlayerMoves.Teleport(this, mod, position, rotation, done);
+
+        /// <summary>
+        /// The game's own respawn (as from the pause menu: the respawn point the game picks), with a fresh character. Same rules as
+        /// <see cref="Teleport"/>, plus the game's: RespawnNotAllowed while a job or mission holds the player, while they sleep, or in a
+        /// game mode without respawns. Done when the new character is there (up to 10 s).
+        /// </summary>
+        public void Respawn(PluginBase mod, Action<ModMoveResult> done = null) => PlayerMoves.Respawn(this, mod, null, null, done);
+
+        /// <summary>
+        /// A respawn at <paramref name="position"/>, facing <paramref name="rotation"/> (null: facing as before; straight along +z
+        /// when the old body lay flat). Same rules as the other Respawn.
+        /// </summary>
+        public void Respawn(PluginBase mod, UnityEngine.Vector3 position, UnityEngine.Quaternion? rotation = null, Action<ModMoveResult> done = null)
+            => PlayerMoves.Respawn(this, mod, position, rotation, done);
+
         // ---- state reads: null means this machine can't know (read them on the main thread) ----
 
         /// <summary>

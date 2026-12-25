@@ -654,6 +654,7 @@ namespace ModdingToolkit.Testing
         private bool _guest;
         private string _directIpWhy = "";
         private bool _directIpOk;
+        private bool _eosEntered;   // EOS: EosEnter passed, the host's privacy gate included
 
         private struct Go { public string Guid, Name, Arg; public int Player, Seq; public float Limit; }
 
@@ -762,7 +763,7 @@ namespace ModdingToolkit.Testing
 
         private IEnumerator EnterOnline(bool host)
         {
-            if (NetOverEos) { yield return EosEnter(host, new Outcome()); yield break; }
+            if (NetOverEos) { var r = new Outcome(); yield return EosEnter(host, r); _eosEntered = r.Ok; yield break; }
             int slot = SaveSlot.Value;
             if (host) Info($"hosting save slot {slot} online on UDP port {NetPort.Value}");
             else Info($"joining {NetHostIp.Value}:{NetPort.Value} with save slot {slot}");
@@ -813,13 +814,20 @@ namespace ModdingToolkit.Testing
         private IEnumerator NetHostRun(List<SelfTestPlugin> tests)
         {
             yield return EnterOnline(true);
-            if (!IslandLoaded) yield break;
+            if (!IslandLoaded || (NetOverEos && !_eosEntered)) yield break;
             foreach (var t in tests.Where(t => Overrides(t, nameof(HostBeforeJoin))))
                 yield return t.Section(Label(t, "before the client joins", tests), t.HostBeforeJoin(), t.NetCaseLimit, false);
+            if (NetOverEos)
+            {
+                var p = new Outcome();
+                yield return EosHostPrivacy(EosInviteCode, false, p);   // option, manager and log only: no second lookup
+                if (!p.Ok) yield break;
+            }
             int wait = NetWaitSeconds.Value;
             Info($"{ReadyLine}: {NetReadyDetail()}; waiting up to {wait} s for the client");
             // A client with a self-test says hello once it is in the world. A client without one (toolkit only, no toolkit)
-            // gets 60 s from when its player shows up; then the host drives alone.
+            // gets 60 s from when its player shows up; then the host drives alone. Not over EOS: the runner's client always
+            // runs the kit, so a player without its hello is a stranger, and the host leaves.
             float t0 = Time.realtimeSinceStartup, inSince = -1f;
             string why = "";
             bool joined = false;
@@ -830,6 +838,13 @@ namespace ModdingToolkit.Testing
                 if (r != null && peer != null && _partnerHello) { joined = true; break; }
                 if (r == null) { inSince = -1f; yield return null; continue; }
                 if (inSince < 0f) inSince = Time.realtimeSinceStartup;
+                if (NetOverEos && Time.realtimeSinceStartup - inSince > 60f)
+                {
+                    Check("host: only the test client joins the EOS lobby", false,
+                        $"no kit partner on the first remote player in 60 s (players {Net.Players.Count}, hello {_partnerHello}; count only)");
+                    yield return EosLeaveUnsafeSession();
+                    yield break;
+                }
                 if (Time.realtimeSinceStartup - inSince > 60f)
                 {
                     joined = true;

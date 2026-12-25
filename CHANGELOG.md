@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (unreleased)
 
 Additions, and one change: a key bound with `bind` no longer runs while the keyboard's player has a menu, prompt or window open, or flies a `ModFlyCamera`.
 
@@ -39,6 +39,38 @@ Additions, and one change: a key bound with `bind` no longer runs while the keyb
 - **For a picture catalogue:** `ModWindowSize.ExtraWide` (six cells across in a whole screen, four in a half, six in a quarter; icon tabs sized so that all fit where they can, with a neighbour of the chosen one in view), **`ModIconTab.Dim`**, **`MenuPage.AddChips`** and **`MenuChip`** (a line or wrapped block of small buttons), an **`AddSearch`** overload with up to four chips beside the field, **`MenuListItem.CrossMark`** (a small grey cross on a cell) and **`MenuIconGridOptions.OptionsText`**. Lines of chips above a grid stay in view with the search field.
 - **Icon grids make at most 8 cells a frame**, the cursor's first, and fill the rest of the view in the next frames.
 - **Icon tabs and a wide window:** `ModWindowOptions.IconTabs` (`ModIconTab`), `ModWindow.TabId` and `ModWindowSize.Wide`. A Wide window with a focus line, outside split screen, is a little taller, shows the focus line on one line ("name: help") and names the tab in its title.
+
+## 0.6.0 (2026-12-25)
+
+Additions only. No released member changed or was removed.
+
+- **Added: the vehicle pipeline for planes and helicopters** (`ModVehiclePipeline`: stages Read, HostControls, ValuesBefore;
+  `OwnMovement`, one owner per role with the "Plane flight" pick; `Push`, one-step and lasting; `OwnerOf`, `IsOwnerUnknown`,
+  `OwnerChanged`; `ModVehicle`, `ModModifier`, `ModOrder`, `ModPipelineHook`).
+- **Added: `ModPhysics.Since` and `ModMotion`, `ModPhysics.Available`.**
+- How pushes behave:
+  - A lasting push carries a flown plane or helicopter along and is 95 % gone after about a second.
+  - On a plane the normal game flies, only the part along the nose lasts.
+  - A helicopter's sideways part fades by the game's own, slower rule.
+  - Lasting pushes inside one second add up with no cap.
+  - On a vehicle whose controls are off, or that has no driver, a push is a plain velocity change that nothing eases.
+  - Mods that patch the plane's flight themselves keep flying it, and lasting pushes are fed again after them on the axes
+    they write.
+  - A lasting push up on a helicopter raises where it hovers.
+- The Pipelines page lists planes and helicopters; `pipeline planes`, `pipeline hooks on|off`.
+- **Added: `ModPlayer.PlatformId`, `Platform` and `ReportedPlatform`,** with `ModPlatform` and `ModPlatformId`,
+  `Net.PlatformIdOf(connection)` for checks before a player has a character, and `ModPlatformId.From` and `TryParseKey` for
+  stored or typed IDs. The ID is what the network carries (a Steam ID in Steam lobbies, an Epic product user ID on the
+  Crossplay exe and Game Pass, an IP address over direct IP): the host knows every PC's, each PC its own. Steam and Epic IDs
+  are vouched for by their logins; an IP address isn't, so a ban by IP is a speed bump. IDs and their kinds never change in
+  a later version, so stored IDs keep matching. `ReportedPlatform` is what the player's game says (for display: a modded
+  game can say anything). `ModPlatformId.ToString()` never shows the ID.
+- **Added: `ModPlayer.Teleport` and `Respawn`** (the game's respawn point, or a position and facing), with `ModMoveResult`
+  and `ModMoveStatus`, and `ModPlayer.Yaw`. On the host for any player, whatever their PC runs; a seated player leaves the
+  seat first without being knocked out; the destination loads first; a PC with this toolkit version loads the new area at
+  once instead of bit by bit. The result says why when it can't (dead, in a cutscene, a locked seat, a job that holds the
+  respawn, didn't arrive).
+- **ModdingToolkit.Testing:** `KitProbe` reads and drives the vehicle pipeline, player moves and IDs.
 
 ## 0.5.0 (2026-12-24)
 

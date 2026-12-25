@@ -9,7 +9,8 @@
 # D:\cwan-test\go\; no system, registry or service changes (the game's own prefs key is exported and put back).
 #
 # Guards (cwan-run.ps1 does the laptop side; test-laptop.sh checks the refusals without a game):
-#   lock       /tmp/wobbly-life-selftest-win.lock, waited on (flock -o: the game's processes never hold it). Callers that
+#   lock       /tmp/wobbly-life-selftest-win.lock, waited on (plain flock, no -o: the run keeps it until its cleanup ends,
+#              even if the flock wrapper is killed; ssh closes extra fds, so ControlPersist masters don't inherit it). Callers that
 #              already hold it set CWAN_WIN_LOCK_HELD=1. Graphics runs never queue behind it (their own rule).
 #   strict     refuse a toolkit or kit DLL with IgnoresAccessChecksTo
 #   state      refuse while go\tmp\state.json or go\gp\tmp\state.json exists (an earlier run of this runner, go.ps1,
@@ -50,7 +51,7 @@ mkdir -p "$out"
 # ---- the laptop lock: wait for it, hold it for the whole run ----
 if [ -z "${CWAN_WIN_LOCK_HELD:-}" ]; then
   flock -n "$lock" true || echo "waiting for the laptop lock $lock (another session's run)"
-  exec flock -o "$lock" env CWAN_WIN_LOCK_HELD=1 bash "$0"
+  exec flock "$lock" env CWAN_WIN_LOCK_HELD=1 bash "$0"
 fi
 
 . "$here/winssh.sh"

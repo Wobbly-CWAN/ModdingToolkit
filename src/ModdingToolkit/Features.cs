@@ -14,6 +14,7 @@ namespace ModdingToolkit
             Start("per-world settings", () => WorldFeature.Init(plugin));
             Start("world events", () => WorldEvents.Init(plugin));
             Start("physics claims", () => PhysicsFeature.Init(plugin));
+            Start("vehicle pipelines", () => PipelineEngine.Init(plugin));
             Start("trips between worlds", () => TravelFeature.Init(plugin));
             Start("cameras", () => CamerasFeature.Init(plugin));
             Start("game fixes", () => GameFixes.Init(plugin));
@@ -33,6 +34,7 @@ namespace ModdingToolkit
             Start("cheats switch", () => CheatsSwitch.Init(plugin));
             Start("permissions", () => PermissionsFeature.Init(plugin));
             Start("money", () => PlayerMoney.Init(plugin));
+            Start("player moves", () => PlayerMoves.Init(plugin));
             Start("saves", () => SavesFeature.Init(plugin));
             Start("console commands", () => ConsoleFeature.Init(plugin));
             Start("direct IP commands", () => DirectIpFeature.Init(plugin));
