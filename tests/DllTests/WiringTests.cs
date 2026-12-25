@@ -137,6 +137,17 @@ public class WiringTests
         Assert.Contains("Handle::ShutTurn", held);
     }
 
+    // The Fire Station Door has no hinge: its script turns the whole thing, so it too goes into the hand as it was made.
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void ADoorThatTurnsAsAWholeIsPickedUpShut(string edition)
+    {
+        Assert.Contains("Handle::Turns", Toolkit.Uses(edition, "WorldObjectsFeature", "MakeReal"));
+        Assert.Contains("Handle::Turns", Toolkit.Uses(edition, "WorldObjectsFeature", "HoldStand"));
+        Assert.Contains("GetComponent<ToggleDoor>()",
+            File.ReadAllText(Path.Combine(Path.GetDirectoryName(Source()), "../../src/ModdingToolkit/World/WorldObjectsFeature.Standing.cs")));
+    }
+
     // The arguments aren't members, so they're read from the source: no owner, in the chunk system, the transform sent.
     [Fact]
     public void AStandingThingsSpawnSendsItsPlace() =>

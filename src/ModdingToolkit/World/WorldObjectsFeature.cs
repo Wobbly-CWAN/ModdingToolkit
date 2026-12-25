@@ -45,6 +45,7 @@ namespace ModdingToolkit
             internal bool Hung;      // fixed by its hinge on the world, or a standing thing with one: it swings from ShutAt
             internal Vector3 ShutAt;
             internal Quaternion ShutTurn;
+            internal bool Turns;     // a standing thing whose script turns it as a whole: it was made shut at ShutAt
             internal float DeleteBy;
             // Held (Hold to PutDown or CancelHold): where it was, and the colliders switched off for it. Cancelling: the cancel
             // waits for its old place to be clear.
@@ -233,6 +234,7 @@ namespace ModdingToolkit
                 h.Hung = old.Hung;
                 h.ShutAt = old.ShutAt;
                 h.ShutTurn = old.ShutTurn;
+                h.Turns = old.Turns;
             }
             catch (Exception e) { Error("following a replaced object failed: " + e); }
         }
