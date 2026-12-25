@@ -30,6 +30,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using System.Runtime.ExceptionServices;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HawkNetworking;
@@ -189,13 +190,40 @@ namespace ModdingToolkit.Testing
         }
 
         /// <summary>
+        /// Host: <see cref="EosHostPrivacyGate"/>, leaving the session first if anything in it throws. The exception then
+        /// goes on to the section, which fails the run with it.
+        /// </summary>
+        private IEnumerator EosHostPrivacy(string code, bool lookup, Outcome result)
+        {
+            // Driven by hand: C# has no yield inside a try with a catch, and the gate's waits are nested enumerators.
+            var gate = new Stack<IEnumerator>();
+            gate.Push(EosHostPrivacyGate(code, lookup, result));
+            ExceptionDispatchInfo thrown = null;
+            while (gate.Count > 0)
+            {
+                var top = gate.Peek();
+                bool more;
+                try { more = top.MoveNext(); }
+                catch (Exception e) { thrown = ExceptionDispatchInfo.Capture(e); break; }
+                if (!more) { gate.Pop(); continue; }
+                if (top.Current is IEnumerator nested) { gate.Push(nested); continue; }
+                yield return top.Current;
+            }
+            if (thrown == null) yield break;
+            result.Ok = false;
+            Info("host: leaving the session now: the privacy check threw, so the invite code isn't handed out");
+            yield return EosLeaveUnsafeSession();
+            thrown.Throw();
+        }
+
+        /// <summary>
         /// Host: is the lobby friends-only, read after the game re-applied its saved option? The option, the manager and the
         /// game's last PublicType line must agree; with <paramref name="lookup"/> the host also looks its own invite code up in
         /// EOS (a False answer is asked again once after 5 s, as the attribute update is asynchronous; once EOS has said
         /// Public, only a FriendsOnly answer clears it). Logs the result; a FAIL row only when it fails, or when
         /// <paramref name="lookup"/> is set (the one PASS row of the run). On a fail the host leaves the session.
         /// </summary>
-        private IEnumerator EosHostPrivacy(string code, bool lookup, Outcome result)
+        private IEnumerator EosHostPrivacyGate(string code, bool lookup, Outcome result)
         {
             result.Ok = false;
             var state = KitPrivacy.Lookup.NotRun;
