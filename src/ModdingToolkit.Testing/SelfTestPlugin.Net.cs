@@ -826,7 +826,8 @@ namespace ModdingToolkit.Testing
             int wait = NetWaitSeconds.Value;
             Info($"{ReadyLine}: {NetReadyDetail()}; waiting up to {wait} s for the client");
             // A client with a self-test says hello once it is in the world. A client without one (toolkit only, no toolkit)
-            // gets 60 s from when its player shows up; then the host drives alone.
+            // gets 60 s from when its player shows up; then the host drives alone. Not over EOS: the runner's client always
+            // runs the kit, so a player without its hello is a stranger, and the host leaves.
             float t0 = Time.realtimeSinceStartup, inSince = -1f;
             string why = "";
             bool joined = false;
@@ -837,6 +838,12 @@ namespace ModdingToolkit.Testing
                 if (r != null && peer != null && _partnerHello) { joined = true; break; }
                 if (r == null) { inSince = -1f; yield return null; continue; }
                 if (inSince < 0f) inSince = Time.realtimeSinceStartup;
+                if (NetOverEos && Time.realtimeSinceStartup - inSince > 60f && !_partnerHello)
+                {
+                    Check("host: only the test client joins the EOS lobby", false, "a player without the kit's hello (count only)");
+                    yield return EosLeaveUnsafeSession();
+                    yield break;
+                }
                 if (Time.realtimeSinceStartup - inSince > 60f)
                 {
                     joined = true;
