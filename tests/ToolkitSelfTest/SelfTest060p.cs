@@ -609,11 +609,13 @@ namespace ToolkitSelfTest
                         cut == null ? "no pass" : $"velocity {P6V(cut.VelocityAfterPass)} of {P6V(thrownMeasured)}, speed {forward:0.000} of {thrownForward:0.000}");
                     Check("planes P8b: one log line, the hook stays active, failed for this plane",
                         P5Count(log, "'owner' failed on") == 1 && owner.Active && state.Failed.Contains("owner"), $"{P5Count(log, "'owner' failed on")} lines, {string.Join(",", state.Failed)}");
+                    wants = false;
                     P6Place(_p6Ground, 0f);
                     yield return Wait(1f);
                     yield return P6Exit();
                     bool back = false;
                     yield return P6Enter(_p6Nb, ok => back = ok);
+                    wants = true;
                     yield return P6Fly(30f);
                     yield return P5Steps(5);
                     Check("planes P8b: after re-boarding the owner flies it again", back && ReferenceEquals(ModVehiclePipeline.OwnerOf(_p6Vehicle), this));
@@ -687,8 +689,8 @@ namespace ToolkitSelfTest
                     float share = (p1 - p0 - Physics.gravity.y * dt1 * mg) / (5f * _p6Body.mass);
                     var state = P6State;
                     Check("planes P12: with controls off nobody owns it, and a push is a plain velocity change (the pilot takes a share)",
-                        off == null && up > 4f && up < 5.15f && state.Residual == Vector3.zero && !state.InActive,
-                        $"owner {off}, up {up:0.00}, residual {P6V(state.Residual)}, active {state.InActive}, net of gravity {Physics.gravity.y:0.00} over {Time.fixedTime - t0:0.000} s, momentum share {share:0.000} over {bodies.Length - 1} pilot bodies ({bodies.Sum(b => b.mass) - _p6Body.mass:0.#} kg) (info)");
+                        off == null && up > 4.5f && up < 5.15f && Mathf.Abs(share - 1f) <= 0.03f && state.Residual == Vector3.zero && !state.InActive,
+                        $"owner {off}, up {up:0.00}, residual {P6V(state.Residual)}, active {state.InActive}, net of gravity {Physics.gravity.y:0.00} over {Time.fixedTime - t0:0.000} s, momentum share {share:0.000} over {bodies.Length - 1} pilot bodies ({bodies.Sum(b => b.mass) - _p6Body.mass:0.#} kg)");
                     _p6Veh.SetVehicleEnabled(true);
                     yield return P5Steps(5);
                     Check("planes P12: controls on again, the owner flies it", ReferenceEquals(ModVehiclePipeline.OwnerOf(_p6Vehicle), this));
@@ -942,7 +944,7 @@ namespace ToolkitSelfTest
                     }, pushed);
                     float rose = pushed[two].Position.y - control[two].Position.y;
                     Check("planes P11c: on an axis the outside mod writes, the push is re-fed",
-                        Mathf.Abs(fed - expected) <= 0.05f * expected && Mathf.Abs(first - 5f) <= 0.05f && rose >= 0.5f * expected && rose <= 1.3f * expected,
+                        Mathf.Abs(fed - expected) <= 0.05f * expected && Mathf.Abs(first - 5f) <= 0.05f && rose >= 0.7f * expected && rose <= 1.3f * expected,
                         $"{rose:0.00} m up (expected {expected:0.00}), the toolkit fed {fed:0.00} m, first {first:0.00} m/s, pilot within {_p6Gap:0.0} m");
                 }
 
@@ -984,6 +986,7 @@ namespace ToolkitSelfTest
                 P6DisposeAll();
             }
             yield return P6Cleanup();
+            new Harmony(P6OutsideId).UnpatchSelf();
         }
 
         // ================================================================== helicopters
