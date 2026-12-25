@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0
+## 0.6.0 (2026-12-25)
 
 Additions only. No released member changed or was removed.
 
