@@ -654,6 +654,7 @@ namespace ModdingToolkit.Testing
         private bool _guest;
         private string _directIpWhy = "";
         private bool _directIpOk;
+        private bool _eosEntered;   // EOS: EosEnter passed, the host's privacy gate included
 
         private struct Go { public string Guid, Name, Arg; public int Player, Seq; public float Limit; }
 
@@ -762,7 +763,7 @@ namespace ModdingToolkit.Testing
 
         private IEnumerator EnterOnline(bool host)
         {
-            if (NetOverEos) { yield return EosEnter(host, new Outcome()); yield break; }
+            if (NetOverEos) { var r = new Outcome(); yield return EosEnter(host, r); _eosEntered = r.Ok; yield break; }
             int slot = SaveSlot.Value;
             if (host) Info($"hosting save slot {slot} online on UDP port {NetPort.Value}");
             else Info($"joining {NetHostIp.Value}:{NetPort.Value} with save slot {slot}");
@@ -813,9 +814,15 @@ namespace ModdingToolkit.Testing
         private IEnumerator NetHostRun(List<SelfTestPlugin> tests)
         {
             yield return EnterOnline(true);
-            if (!IslandLoaded) yield break;
+            if (!IslandLoaded || (NetOverEos && !_eosEntered)) yield break;
             foreach (var t in tests.Where(t => Overrides(t, nameof(HostBeforeJoin))))
                 yield return t.Section(Label(t, "before the client joins", tests), t.HostBeforeJoin(), t.NetCaseLimit, false);
+            if (NetOverEos)
+            {
+                var p = new Outcome();
+                yield return EosHostPrivacy(EosInviteCode, false, p);   // option, manager and log only: no second lookup
+                if (!p.Ok) yield break;
+            }
             int wait = NetWaitSeconds.Value;
             Info($"{ReadyLine}: {NetReadyDetail()}; waiting up to {wait} s for the client");
             // A client with a self-test says hello once it is in the world. A client without one (toolkit only, no toolkit)

@@ -148,7 +148,8 @@ namespace ModdingToolkit.Testing
                 Info($"hosting save slot {slot} online over EOS, friends-only (out of strangers' lobby lists; the invite code still finds it)");
                 try
                 {
-                    KitPrompts.HostFriendsOnly();
+                    bool was = KitPrompts.HostFriendsOnly();
+                    Info($"the saved friends-only option was {was}; True for this run");
                     KitGame.SetActiveSlot(s =>
                     {
                         var game = UnitySingleton<GameInstance>.Instance;
@@ -179,9 +180,95 @@ namespace ModdingToolkit.Testing
                 if (!(c.Ok && shaped)) yield break;
                 EosInviteCode = code;   // read once: a session search on this machine (the lobby list) would overwrite it
                 Info($"host: Epic user {KitEos.UserId()}, transport {KitEos.ManagerName()}");
+                var p = new Outcome();
+                yield return EosHostPrivacy(code, true, p);
+                if (!p.Ok) yield break;
             }
             else Info($"client: in the host's session; host Epic user {KitEos.HostUserId()}, own {KitEos.UserId()}");
             result.Ok = true;
+        }
+
+        /// <summary>
+        /// Host: is the lobby friends-only, read after the game re-applied its saved option? The option, the manager and the
+        /// game's last PublicType line must agree; with <paramref name="lookup"/> the host also looks its own invite code up in
+        /// EOS (a False answer is asked again once after 5 s, as the attribute update is asynchronous; once EOS has said
+        /// Public, only a FriendsOnly answer clears it). Logs the result; a FAIL row only when it fails, or when
+        /// <paramref name="lookup"/> is set (the one PASS row of the run). On a fail the host leaves the session.
+        /// </summary>
+        private IEnumerator EosHostPrivacy(string code, bool lookup, Outcome result)
+        {
+            result.Ok = false;
+            var state = KitPrivacy.Lookup.NotRun;
+            string note = "not asked";
+            if (lookup)
+            {
+                int publicAnswers = 0;
+                float t0 = Time.realtimeSinceStartup;
+                while (Time.realtimeSinceStartup - t0 < 60f)
+                {
+                    var look = new EosSessionLookup();
+                    string notStarted;
+                    try { notStarted = KitEos.FindByCode(code, KitEos.Crossplay(), look); }
+                    catch (Exception e) { notStarted = e.GetType().Name + ": " + e.Message; }
+                    if (notStarted != null) { note = "can't run here: " + notStarted; break; }
+                    yield return Until(() => look.Done, 30f);
+                    bool retry = false, last = false;
+                    string miss = null;
+                    if (!look.Done) { miss = "no answer in 30 s"; retry = true; }
+                    else if (!look.Success || look.Count == 0) { miss = "own session not found (EOS may not list a host its own session)"; retry = true; }
+                    else if (look.HasDetails && look.SessionId == null) { miss = "the search skipped its entry (full, or crossplay)"; retry = true; }
+                    else if (!look.HasDetails) { miss = "details not readable"; last = true; }
+                    else if (look.Owner != null && KitEos.UserId().Length > 0 && !string.Equals(look.Owner, KitEos.UserId(), StringComparison.OrdinalIgnoreCase))
+                    { miss = "a session of another owner has this code"; last = true; }
+                    else if (look.FriendsOnly) { state = KitPrivacy.Lookup.FriendsOnly; note = look.Describe(); last = true; }
+                    else
+                    {
+                        publicAnswers++;
+                        state = KitPrivacy.Lookup.Public;
+                        note = look.Describe();
+                        if (publicAnswers >= 2) last = true; else retry = true;
+                    }
+                    if (miss != null)
+                    {
+                        // a miss never downgrades a Public answer
+                        if (publicAnswers == 0) { state = KitPrivacy.Lookup.NotFound; note = miss; }
+                        else note += "; then " + miss;
+                    }
+                    if (last) break;
+                    if (retry) yield return Wait(5f);
+                }
+                // The search rewrote EOSSessionManager.InviteCode with the same code; EosInviteCode was read before it.
+            }
+            // read after the lookup, so the final values count
+            bool? opt = KitPrompts.FriendsOnlyOption(), man = KitPrompts.ManagerFriendsOnly();
+            string logged = EosLogEcho.LastPublicType;
+            string why = KitPrivacy.HostRefusal(opt, man, logged, state);
+            string Show(bool? v) => v == null ? "unreadable" : v.Value ? "True" : "False";
+            string detail = $"option {Show(opt)}, manager {(man == null ? "unreadable" : man.Value ? "FriendsOnly" : "not FriendsOnly")}, "
+                + $"last logged {logged ?? "none"}, EOS self-lookup {state}: {note}";
+            const string row = "host: the lobby is friends-only (the saved option, the manager, the game's log, EOS)";
+            if (why == null)
+            {
+                if (lookup) Check(row, true, detail);
+                else Info("host: still friends-only before the ready line: " + detail);
+                result.Ok = true;
+                yield break;
+            }
+            Check(row, false, why + "; " + detail);
+            Info("host: leaving the session now: it isn't friends-only, so the invite code isn't handed out");
+            yield return EosLeaveUnsafeSession();
+        }
+
+        /// <summary>Host: leaves a session that must not stay up; quits the game, Auto or not, when the menu doesn't come.</summary>
+        private IEnumerator EosLeaveUnsafeSession()
+        {
+            EosInviteCode = null;
+            try { GameReady.LeaveToMenu(); }
+            catch (Exception e) { L.LogWarning($"{Prefix}leaving the session failed: {e.Message}"); }
+            var back = new Outcome();
+            yield return Until(() => OnMainMenu, 120f, back);
+            Check("host: left the session after the privacy check failed", back.Ok, $"{back.Seconds:F0} s");
+            if (!back.Ok) Application.Quit();
         }
 
         /// <summary>
@@ -206,7 +293,7 @@ namespace ModdingToolkit.Testing
                 string notStarted;
                 try { notStarted = KitEos.FindByCode(code, cross, look); }
                 catch (Exception e) { notStarted = e.GetType().Name + ": " + e.Message; }
-                if (notStarted != null) { Info($"EOS: the kit's own lookup can't run here ({notStarted}); joining without it"); break; }
+                if (notStarted != null) { Info($"EOS: the kit's own lookup can't run here ({notStarted}); joining without it (the host checked its lobby is friends-only)"); break; }
                 yield return Until(() => look.Done, 30f);
                 if (look.Done && look.Count > 0 && (!look.HasDetails || look.SessionId != null)) { found = look; break; }
                 lastWhy = !look.Done ? "no answer in 30 s" : !look.Success ? "the search failed"
@@ -228,6 +315,12 @@ namespace ModdingToolkit.Testing
                 {
                     Check("client: the host is another Epic user than this machine's", false,
                         $"both are {me}: one Steam account signs both machines in to the same Epic user, and EOS can't connect a user to itself; use two accounts (a Steam and an Xbox one, or two Steam ones)");
+                    yield break;
+                }
+                string refuse = KitPrivacy.ClientRefusal(true, found.HasDetails, found.FriendsOnly);
+                if (refuse != null)
+                {
+                    Check("client: the host's lobby is friends-only", false, refuse + "; " + found.Describe());
                     yield break;
                 }
             }
@@ -297,10 +390,12 @@ namespace ModdingToolkit.Testing
         /// <summary>The ready line's words after <see cref="ReadyLine"/> for this transport.</summary>
         private string NetReadyDetail() => NetOverEos ? $"hosting over EOS, {InviteMarker}{EosInviteCode}" : $"hosting on UDP {NetPort.Value}";
 
-        /// <summary>The end of a network run: the EOS log echo stops.</summary>
+        /// <summary>The end of a network run: the EOS log echo stops and the friends-only option goes back.</summary>
         private static void NetRestore()
         {
             try { _eosEcho?.Dispose(); } catch (Exception) { }
+            try { string r = KitPrompts.RestoreFriendsOnly(); if (r != null) Info(r); }
+            catch (Exception e) { L.LogWarning($"{Prefix}putting the friends-only option back failed: {e.Message}"); }
         }
 
         /// <summary>
@@ -310,11 +405,14 @@ namespace ModdingToolkit.Testing
         /// </summary>
         private sealed class EosLogEcho : ILogListener
         {
-            private static readonly Regex Wanted = new Regex(@"EOS|Epic|Session|Lobby|P2P|STEAM|Steam|offline|connect|invite|Xbox|XUser|privilege|crossplay|Failed|Hosting|Joining|kicked",
+            private static readonly Regex Wanted = new Regex(@"EOS|Epic|Session|Lobby|P2P|STEAM|Steam|offline|connect|invite|Xbox|XUser|privilege|crossplay|Failed|Hosting|Joining|kicked|PublicType|Server Created|SERVER: Created",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             private readonly Queue<string> _lines = new Queue<string>();
             private bool _open = true;
             private int _count;
+
+            /// <summary>The value in the game's last "PublicType changed:" line (null: none seen).</summary>
+            internal static volatile string LastPublicType;
 
             public EosLogEcho() { BepInEx.Logging.Logger.Listeners.Add(this); }
 
@@ -325,6 +423,14 @@ namespace ModdingToolkit.Testing
                 string src = (sender as ILogSource)?.SourceName ?? "";
                 if (!src.StartsWith("Unity", StringComparison.Ordinal)) return;
                 string text = e.Data?.ToString() ?? "";
+                // before the filter and the line cap, which the gate must not depend on
+                const string pt = "PublicType changed: ";
+                int at = text.IndexOf(pt, StringComparison.Ordinal);
+                if (at >= 0)
+                {
+                    var words = text.Substring(at + pt.Length).Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                    if (words.Length > 0) LastPublicType = words[0];
+                }
                 if (text.Length == 0 || !Wanted.IsMatch(text)) return;
                 lock (_lines) { if (_count++ < 400) _lines.Enqueue(text.Length > 400 ? text.Substring(0, 400) + "..." : text); }
             }
@@ -421,12 +527,53 @@ namespace ModdingToolkit.Testing
             return true;
         }
 
+        private static GameField<HawkNetworkManager, HawkPublicType> _publicType;
+
+        private static SaveOptionsData Options() => SaveGameManager.Instance != null ? SaveGameManager.Instance.GetOptionsData() : null;
+
         /// <summary>
-        /// The next hosted session is friends-only, as the main menu's friends-only toggle makes it (the manager only; the saved
-        /// option stays as it is).
+        /// The next hosted session is friends-only, as the game's own friends-only toggles make it: the saved option
+        /// (SaveOptionsData.bOnlyFriends, which the game re-applies once the server is created) and the manager. The option's old
+        /// value is remembered once and put back by RestoreFriendsOnly at the end of the run; a run outside the runners that
+        /// dies first may leave the option True. Returns the value before this write. Throws when the options aren't loaded.
         /// </summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static void HostFriendsOnly() => HawkNetworkManager.DefaultInstance.SetPublicType(HawkPublicType.FriendsOnly);
+        internal static bool HostFriendsOnly()
+        {
+            var o = Options() ?? throw new InvalidOperationException("no options data (SaveGameManager.GetOptionsData): can't host friends-only");
+            bool was = o.bOnlyFriends;
+            KitPrivacy.Remember(was);
+            o.bOnlyFriends = true;
+            HawkNetworkManager.DefaultInstance.SetPublicType(HawkPublicType.FriendsOnly);
+            return was;
+        }
 
+        /// <summary>The saved friends-only option; null when the options aren't loaded.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool? FriendsOnlyOption() { var o = Options(); return o == null ? (bool?)null : o.bOnlyFriends; }
+
+        /// <summary>Whether the manager's publicType is FriendsOnly; null when there's no manager or the field can't be read.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool? ManagerFriendsOnly()
+        {
+            if (!HawkNetworkManager.InstanceExists) return null;
+            try
+            {
+                _publicType ??= new GameField<HawkNetworkManager, HawkPublicType>("publicType");
+                return _publicType[HawkNetworkManager.DefaultInstance] == HawkPublicType.FriendsOnly;
+            }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>Puts the option back as it was before HostFriendsOnly; null when there was nothing to put back, else what it did.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static string RestoreFriendsOnly()
+        {
+            if (!KitPrivacy.TakeRestore(out bool was)) return null;
+            var o = Options();
+            if (o == null) return "the friends-only option wasn't put back: no options data";
+            o.bOnlyFriends = was;
+            return $"the friends-only option is back to {was} (a session still running stays friends-only until it ends)";
+        }
     }
 }
