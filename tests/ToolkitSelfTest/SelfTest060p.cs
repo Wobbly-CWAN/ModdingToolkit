@@ -116,15 +116,30 @@ namespace ToolkitSelfTest
         private IEnumerator P6Enter(HawkNetworkBehaviour nb, Action<bool> got)
         {
             var pc = LocalPcs().First();
+            var target = nb ? nb.GetComponentInChildren<PlayerVehicle>(true) : null;
+            var other = P5Seat();
+            if (other != null && other != target)
+            {
+                Info($"selftest: the player still sat in {other.name}; getting out first");
+                yield return P6Exit();
+            }
             P6Wake();
             yield return Wait(1f);
             var action = nb.GetComponentInChildren<ActionEnterExitInteract>(true);
-            for (int tries = 0; tries < 3 && P5Seat() == null; tries++)
+            for (int tries = 0; tries < 3 && P5Seat() != target; tries++)
             {
                 StGame.RequestEnter(pc.GetPlayerControllerInteractor(), action);
-                yield return WaitFor(() => P5Seat() != null, 5f);
+                yield return WaitFor(() => P5Seat() == target, 5f);
             }
-            got(P5Seat() != null);
+            bool ok = target && P5Seat() == target;
+            if (!ok)
+            {
+                var ch = pc ? pc.GetPlayerCharacter() : null;
+                var seat = P5Seat();
+                var it = pc ? pc.GetPlayerControllerInteractor() : null;
+                Info($"selftest: boarding {(nb ? nb.name : "?")} failed: seat {(seat ? seat.name : "none")}, character {(ch ? "there" : "none")}, requesting {(it ? StFields.Requesting(it).ToString() : "?")}, distance {(ch && target ? (ch.GetPlayerTransform().position - target.transform.position).magnitude : -1f):0.0} m");
+            }
+            got(ok);
         }
 
         private IEnumerator P6Exit()
@@ -986,92 +1001,98 @@ namespace ToolkitSelfTest
             var prefab = P5Prefab(P6Heli);
             if (prefab == null) { Skip("helis", "no helicopter prefab on this version"); yield break; }
             HawkNetworkBehaviour nb = null;
-            var wait = new WaitForFixedUpdate();
             yield return P5Spawn(prefab, LocalPcs().First().GetPlayerTransform().position + new Vector3(-15f, 3f, 15f), x => nb = x);
             yield return Wait(2f);
             var move = nb ? nb.GetComponentInChildren<PlayerHelicopterMovement>(true) : null;
-            if (!move) { Check("helis: the helicopter spawns", false); yield break; }
-            try
-            {
-                var body = move.GetRigidbody();
-                bool seated = false;
-                yield return P6Enter(nb, ok => seated = ok);
-                Check("helis: the player sits in the helicopter", seated);
-                if (!seated) yield break;
-                int ran = 0;
-                var read = P6On("heli read", ModVehicleStage.Read, (ref ModVehicleContext s) => { if (s.Vehicle.Body == body) ran++; }, 0, ModVehicleKind.Helicopter);
-                Check("helis H1: the helicopter hooks are installed", KitProbe.HeliHooksInstalled() && read.Active, read.ToString());
-                KitProbe.HeliEngineOn(body);
-                float t0 = Time.time;
-                yield return WaitFor(() => move.GetCurrentPropellerSpeed() >= 1999f, 10f);
-                if (move.GetCurrentPropellerSpeed() < 1999f)
-                {
-                    Skip("helis", $"the propeller only reached {move.GetCurrentPropellerSpeed():0} in {Time.time - t0:0} s");
-                    yield break;
-                }
-                var input = nb.GetComponentInChildren<PlayerHelicopterInput>(true);
-                float yaw = move.transform.eulerAngles.y, height = 1f;
-                string inputError = null;
-                _p5Fixed = () =>
-                {
-                    try { P6HeliInput(input, yaw, height); }
-                    catch (Exception e) { inputError = e.GetType().Name; _p5Fixed = null; }
-                };
-                yield return P5Steps(P6N(2f));   // climb clear of the ground
-                height = 0f;
-                ran = 0;
-                yield return P5Steps(P6N(5f));
-                if (inputError != null) Info("helis: the input couldn't be written (" + inputError + "); the camera steers");
-                Check("helis H1: the Read handler ran every step", ran >= P6N(5f) - 2, $"{ran} of {P6N(5f)}");
-
-                float y = body.position.y;
-                ModVehiclePipeline.Push(this, body, Vector3.up * 5f, ForceMode.VelocityChange);
-                yield return P5Steps(P6N(2f));
-                Check("helis H2: a one-step push is pulled back", Mathf.Abs(body.position.y - y) <= 0.5f, $"{body.position.y - y:0.00} m");
-
-                y = body.position.y;
-                ModVehiclePipeline.Push(this, body, Vector3.up * 5f, ForceMode.VelocityChange, true);
-                yield return P5Steps(P6N(2f));
-                float rose = body.position.y - y;
-                yield return P5Steps(P6N(3f));
-                float held = body.position.y - y - rose;
-                var state = KitProbe.HeliState(body);
-                Check("helis H3: a lasting push up raises the hover height, and it stays",
-                    rose >= 1.05f && rose <= 2.45f && Mathf.Abs(held) <= 0.5f && state != null && state.Value.VerticalResidual == 0f,
-                    $"+{rose:0.00} m, then {held:0.00} m, residual {state?.VerticalResidual:0.00}");
-
-                ModVehiclePipeline.Push(this, body, move.transform.forward * 5f, ForceMode.VelocityChange, true);
-                yield return P5Steps(P6N(1f));
-                float speed = new Vector2(body.velocity.x, body.velocity.z).magnitude;
-                Check("helis H4: a push forward fades by the game's own damping", speed >= 1f && speed <= 3f, $"{speed:0.00} m/s after 1 s");
-
-                yield return P5Steps(P6N(3f));
-                read.Dispose();
-                P5Exec("pipeline hooks off");
-                yield return P5Steps(10);   // passes missed: the push's first pass is a new life
-                y = body.position.y;
-                ModVehiclePipeline.Push(this, body, Vector3.up * 5f, ForceMode.VelocityChange, true);
-                yield return P5Steps(P6N(2f));
-                rose = body.position.y - y;
-                Check("helis H6: with no registrations a lasting push still raises it", rose >= 1.05f && rose <= 2.45f, $"+{rose:0.00} m");
-
-                P6On("heli cost", ModVehicleStage.Read, (ref ModVehicleContext s) => { }, 0, ModVehicleKind.Helicopter);
-                yield return P5Steps(10);
-                KitProbe.PipelineTiming(true);
-                yield return P5Steps(100);
-                double ms = KitProbe.HeliPassMeanMs();
-                KitProbe.PipelineTiming(false);
-                if (StGame.GamePass) Info($"helis H5: a pass {ms:0.00000} ms");
-                else Check("helis H5: a pass costs little", ms > 0 && ms <= 0.03, $"{ms:0.00000} ms");
-            }
-            finally
-            {
-                _p5Fixed = null;
-                KitProbe.PipelineTiming(false);
-                P6DisposeAll();
-            }
+            if (!move) { Check("helis: the helicopter spawns", false); P5Remove(nb); yield break; }
+            try { yield return HeliFlights060p(nb, move); }
+            finally { _p5Fixed = null; KitProbe.PipelineTiming(false); P6DisposeAll(); }
             yield return P6Exit();
             P5Remove(nb);
+        }
+
+        private IEnumerator HeliFlights060p(HawkNetworkBehaviour nb, PlayerHelicopterMovement move)
+        {
+            var body = move.GetRigidbody();
+            bool seated = false;
+            yield return P6Enter(nb, ok => seated = ok);
+            Check("helis: the player sits in the helicopter", seated);
+            if (!seated) yield break;
+            int ran = 0;
+            var read = P6On("heli read", ModVehicleStage.Read, (ref ModVehicleContext s) => { if (s.Vehicle.Body == body) ran++; }, 0, ModVehicleKind.Helicopter);
+            Check("helis H1: the helicopter hooks are installed", KitProbe.HeliHooksInstalled() && read.Active, read.ToString());
+            KitProbe.HeliEngineOn(body);
+            var heli = body.GetComponent<PlayerHelicopter>();
+            var heliVeh = nb.GetComponentInChildren<PlayerVehicle>(true);
+            float t0 = Time.time, peak = 0f, leftAt = -1f, offAt = -1f;
+            while (Time.time - t0 < 10f && move && move.GetCurrentPropellerSpeed() < 1999f)
+            {
+                peak = Mathf.Max(peak, move.GetCurrentPropellerSpeed());
+                if (leftAt < 0f && P5Seat() != heliVeh) leftAt = Time.time - t0;
+                if (offAt < 0f && heli && !heli.IsEngineOn()) offAt = Time.time - t0;
+                yield return null;
+            }
+            if (!move || move.GetCurrentPropellerSpeed() < 1999f)
+            {
+                var seatNow = P5Seat();
+                Info($"helis: propeller {(move ? move.GetCurrentPropellerSpeed() : -1f):0}, peak {peak:0}, helicopter {(move ? "there" : "gone")}, engine on {(heli ? heli.IsEngineOn().ToString() : "?")}, enabled {(heliVeh ? heliVeh.IsVehicleEnabled().ToString() : "?")}, player left the seat at {leftAt:0.0} s, engine off at {offAt:0.0} s (-1 never), seat now {(seatNow ? seatNow.name : "none")}, at {P6V(body ? body.position : Vector3.zero)}, velocity {P6V(body ? body.velocity : Vector3.zero)}");
+                Skip("helis", $"the propeller only reached {(move ? move.GetCurrentPropellerSpeed() : -1f):0} in {Time.time - t0:0} s");
+                yield break;
+            }
+            var input = nb.GetComponentInChildren<PlayerHelicopterInput>(true);
+            float yaw = move.transform.eulerAngles.y, height = 1f;
+            string inputError = null;
+            _p5Fixed = () =>
+            {
+                try { P6HeliInput(input, yaw, height); }
+                catch (Exception e) { inputError = e.GetType().Name; _p5Fixed = null; }
+            };
+            yield return P5Steps(P6N(2f));   // climb clear of the ground
+            height = 0f;
+            ran = 0;
+            yield return P5Steps(P6N(5f));
+            if (inputError != null) Info("helis: the input couldn't be written (" + inputError + "); the camera steers");
+            Check("helis H1: the Read handler ran every step", ran >= P6N(5f) - 2, $"{ran} of {P6N(5f)}");
+
+            float y = body.position.y;
+            ModVehiclePipeline.Push(this, body, Vector3.up * 5f, ForceMode.VelocityChange);
+            yield return P5Steps(P6N(2f));
+            Check("helis H2: a one-step push is pulled back", Mathf.Abs(body.position.y - y) <= 0.5f, $"{body.position.y - y:0.00} m");
+
+            y = body.position.y;
+            ModVehiclePipeline.Push(this, body, Vector3.up * 5f, ForceMode.VelocityChange, true);
+            yield return P5Steps(P6N(2f));
+            float rose = body.position.y - y;
+            yield return P5Steps(P6N(3f));
+            float held = body.position.y - y - rose;
+            var state = KitProbe.HeliState(body);
+            Check("helis H3: a lasting push up raises the hover height, and it stays",
+                rose >= 1.05f && rose <= 2.45f && Mathf.Abs(held) <= 0.5f && state != null && state.Value.VerticalResidual == 0f,
+                $"+{rose:0.00} m, then {held:0.00} m, residual {state?.VerticalResidual:0.00}");
+
+            ModVehiclePipeline.Push(this, body, move.transform.forward * 5f, ForceMode.VelocityChange, true);
+            yield return P5Steps(P6N(1f));
+            float speed = new Vector2(body.velocity.x, body.velocity.z).magnitude;
+            Check("helis H4: a push forward fades by the game's own damping", speed >= 1f && speed <= 3f, $"{speed:0.00} m/s after 1 s");
+
+            yield return P5Steps(P6N(3f));
+            read.Dispose();
+            P5Exec("pipeline hooks off");
+            yield return P5Steps(10);   // passes missed: the push's first pass is a new life
+            y = body.position.y;
+            ModVehiclePipeline.Push(this, body, Vector3.up * 5f, ForceMode.VelocityChange, true);
+            yield return P5Steps(P6N(2f));
+            rose = body.position.y - y;
+            Check("helis H6: with no registrations a lasting push still raises it", rose >= 1.05f && rose <= 2.45f, $"+{rose:0.00} m");
+
+            P6On("heli cost", ModVehicleStage.Read, (ref ModVehicleContext s) => { }, 0, ModVehicleKind.Helicopter);
+            yield return P5Steps(10);
+            KitProbe.PipelineTiming(true);
+            yield return P5Steps(100);
+            double ms = KitProbe.HeliPassMeanMs();
+            KitProbe.PipelineTiming(false);
+            if (StGame.GamePass) Info($"helis H5: a pass {ms:0.00000} ms");
+            else Check("helis H5: a pass costs little", ms > 0 && ms <= 0.03, $"{ms:0.00000} ms");
         }
     }
 }
