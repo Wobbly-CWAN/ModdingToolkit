@@ -838,9 +838,10 @@ namespace ModdingToolkit.Testing
                 if (r != null && peer != null && _partnerHello) { joined = true; break; }
                 if (r == null) { inSince = -1f; yield return null; continue; }
                 if (inSince < 0f) inSince = Time.realtimeSinceStartup;
-                if (NetOverEos && Time.realtimeSinceStartup - inSince > 60f && !_partnerHello)
+                if (NetOverEos && Time.realtimeSinceStartup - inSince > 60f)
                 {
-                    Check("host: only the test client joins the EOS lobby", false, "a player without the kit's hello (count only)");
+                    Check("host: only the test client joins the EOS lobby", false,
+                        $"no kit partner on the first remote player in 60 s (players {Net.Players.Count}, hello {_partnerHello}; count only)");
                     yield return EosLeaveUnsafeSession();
                     yield break;
                 }
