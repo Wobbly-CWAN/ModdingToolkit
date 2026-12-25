@@ -42,6 +42,8 @@
     <Compile Include="../../src/ModdingToolkit/Console/ModCommandResult.cs" Link="Engine/ModCommandResult.cs" />
     <!-- Where a menu window's page goes to show a row (KitScrollMathTests.cs). -->
     <Compile Include="../../src/ModdingToolkit/UI/Kit/KitScrollMath.cs" Link="Engine/KitScrollMath.cs" />
+    <!-- The kit's EOS privacy rules (KitPrivacyTests.cs). -->
+    <Compile Include="../../src/ModdingToolkit.Testing/KitPrivacy.cs" Link="Engine/KitPrivacy.cs" />
   </ItemGroup>
 
   <ItemGroup>
