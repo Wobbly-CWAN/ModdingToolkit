@@ -49,7 +49,8 @@ public class WiringTests
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
     public void ABoundKeyWaitsForTheFlyCameraAndMenus(string edition)
     {
-        Assert.Contains("BindsFeature::KeysTaken", Toolkit.Uses(edition, "BindsFeature", "Tick"));
+        Assert.Contains("BindsFeature::Pressed", Toolkit.Uses(edition, "BindsFeature", "Tick"));
+        Assert.Contains("BindsFeature::KeysTaken", Toolkit.Uses(edition, "BindsFeature", "Pressed"));
         var asked = Toolkit.Uses(edition, "BindsFeature", "KeysTaken");
         foreach (var check in new[] { "FlyCameraFeature::Flies", "MenuFeature::IsOpen", "KitWindows::HasWindow", "KitStack::Covered" })
             Assert.Contains(check, asked);
