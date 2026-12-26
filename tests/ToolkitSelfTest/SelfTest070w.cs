@@ -1,4 +1,4 @@
-// 0.6.0 ModWorldStore and ModWorldObjects (--only worldobjects). Assertions go through the public API. Reflection only sets
+// 0.7.0 ModWorldStore and ModWorldObjects (--only worldobjects). Assertions go through the public API. Reflection only sets
 // things up: a store's load, unload and paths, and origins built by hand so Respawn can furnish an empty pad for Near.
 // Evidence: a grab counts only with both hands holding, and "didn't move" only next to a control that did.
 using System;
@@ -30,9 +30,9 @@ namespace ToolkitSelfTest
         private readonly Dictionary<string, List<(string id, Vector3 p, Quaternion q)>> _wo6Loaded = new Dictionary<string, List<(string, Vector3, Quaternion)>>();
         private readonly List<(ModWorldObject o, GameObject go)> _wo6Appeared = new List<(ModWorldObject, GameObject)>();
 
-        private IEnumerator WorldObjectsChecks060w()
+        private IEnumerator WorldObjectsChecks070w()
         {
-            yield return Guard("0.6.0 worldobjects: store", Wo6Store(), 120f);
+            yield return Guard("0.7.0 worldobjects: store", Wo6Store(), 120f);
             _wo6Recording = true;
             Action<ModWorldObject> seen = o => _wo6Appeared.Add((o, o.GameObject));
             ModWorldObjects.Appeared += seen;
@@ -41,15 +41,15 @@ namespace ToolkitSelfTest
                 ModWorldObjects.Track(this, new[] { Wo6CouchW, Wo6Couch1, Wo6Table, Wo6Lamp, Wo6Chair });
                 Check("worldobjects: Available on the host", ModWorldObjects.Available);
                 Wo6ComputeMask();
-                yield return Guard("0.6.0 worldobjects: couches", Wo6Couches(), 420f);
-                yield return Guard("0.6.0 worldobjects: pointing", Wo6Pointing(), 240f);
+                yield return Guard("0.7.0 worldobjects: couches", Wo6Couches(), 420f);
+                yield return Guard("0.7.0 worldobjects: pointing", Wo6Pointing(), 240f);
             }
             finally
             {
                 _wo6Recording = false;
                 ModWorldObjects.Appeared -= seen;
             }
-            yield return Guard("0.6.0 worldobjects: store over a world reload", Wo6StoreReload(), 300f);
+            yield return Guard("0.7.0 worldobjects: store over a world reload", Wo6StoreReload(), 300f);
         }
 
         /// <summary>The store's own subscriptions: a real unload and load, with a save from a mod's Unloading handler.</summary>
@@ -276,9 +276,9 @@ namespace ToolkitSelfTest
             try
             {
                 // Each part sets itself up, so one that fails doesn't hide the others.
-                yield return Guard("0.6.0 worldobjects: pointing, a lamp on a table", Wo6PointTable(pad, player, made), 100f);
-                yield return Guard("0.6.0 worldobjects: pointing, something in the place", Wo6PointBlocked(pad, made), 100f);
-                yield return Guard("0.6.0 worldobjects: pointing, two chairs", Wo6PointChairs(pad, player, made), 100f);
+                yield return Guard("0.7.0 worldobjects: pointing, a lamp on a table", Wo6PointTable(pad, player, made), 100f);
+                yield return Guard("0.7.0 worldobjects: pointing, something in the place", Wo6PointBlocked(pad, made), 100f);
+                yield return Guard("0.7.0 worldobjects: pointing, two chairs", Wo6PointChairs(pad, player, made), 100f);
             }
             finally
             {
