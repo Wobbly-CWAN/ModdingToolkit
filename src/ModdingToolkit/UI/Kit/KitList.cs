@@ -587,7 +587,7 @@ namespace ModdingToolkit
             int nl = cursorKey.IndexOf('\n');
             if (nl < 0 || cursorKey.Substring(0, nl) != (grid ? "cell" : "item")) return null;
             string reuse = cursorKey.Substring(nl + 1);
-            if (reuse.Length == 0 || reuse[0] != '\u0001') return null;
+            if (reuse.Length == 0 || reuse[0] != KitCursorKey.Item) return null;
             return keyIndex.TryGetValue(reuse.Substring(1), out int i) ? RealizeIndex(i) : null;
         }
 

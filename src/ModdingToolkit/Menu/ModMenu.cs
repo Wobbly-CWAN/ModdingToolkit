@@ -453,6 +453,6 @@ namespace ModdingToolkit
         internal string What => $"menu row '{Label}'";
 
         /// <summary>The key rows are matched by between builds and the cursor is kept on: the label, or an item's Key.</summary>
-        internal string ReuseLabel => (Kind == RowKind.Item || Kind == RowKind.Cell) && Item != null ? "\u0001" + Item.Key : Kind == RowKind.Custom ? "\u0002" + CustomKey : Label;
+        internal string ReuseLabel => (Kind == RowKind.Item || Kind == RowKind.Cell) && Item != null ? KitCursorKey.Item.ToString() + Item.Key : Kind == RowKind.Custom ? KitCursorKey.Custom.ToString() + CustomKey : Label;
     }
 }

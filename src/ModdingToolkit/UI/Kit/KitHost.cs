@@ -311,12 +311,11 @@ namespace ModdingToolkit
             if (view != null)
             {
                 int number = (view.Spec?.CustomState as KitBlockState)?.NumberOf(control) ?? -1;
-                RememberCursor(number < 0 ? KeyOf(view) : KeyOf(view) + ControlMark + number);
+                RememberCursor(KitCursorKey.With(KeyOf(view), number));
             }
             OpenPage(owner, title, build);
         }
 
-        private const char ControlMark = '\u0001';   // after a row's key: the number of the control in its block
         protected abstract void OpenGamePage(PluginBase owner, string label, Func<ModPlayer, object> make);
         protected virtual void OpenRoot(RowSpec s) { }
         /// <summary>A row that opens something was pressed: remember it so Back puts the cursor there again.</summary>
@@ -377,12 +376,7 @@ namespace ModdingToolkit
         protected void PlaceCursor(string cursor, int cursorIndex, bool onBack, bool keep = false)
         {
             KitRowView target = null;
-            int number = -1, mark = cursor == null ? -1 : cursor.LastIndexOf(ControlMark);
-            if (mark >= 0)
-            {
-                if (!int.TryParse(cursor.Substring(mark + 1), out number)) number = -1;
-                cursor = cursor.Substring(0, mark);
-            }
+            cursor = KitCursorKey.Split(cursor, out int number);
             var asked = FocusNext; FocusNext = null;
             if (asked != null && specs.Contains(asked) && asked.View is KitRowView av && av.Sel) target = av;
             var sels = Selectables();
@@ -880,7 +874,7 @@ namespace ModdingToolkit
             // The cursor on the current option (the window shows the page at once; the Tab menu too, through DisplayMenu).
             foreach (var b in Bodies())
             {
-                var v = b.Realize("item\n\u0001#" + cur);
+                var v = b.Realize("item\n" + KitCursorKey.Item + "#" + cur);
                 if (v != null && v.Sel) { Select(v.Go); break; }
             }
         }

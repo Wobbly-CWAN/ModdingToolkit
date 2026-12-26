@@ -226,6 +226,11 @@ namespace ToolkitSelfTest
             yield return Frames(2);
             Check("icongrid: RedrawCells asks the drawn cells again, a tag only its own, and the cursor stays",
                 tagged > 0 && all > tagged && IgFocused(p1) == "g1 i0", $"tag {tagged}, all {all}, on '{IgFocused(p1)}'");
+            KitProbe.Focus(p1, "g5 i33");
+            yield return Frames(3);
+            w.Refresh();
+            yield return Frames(5);
+            Check("icongrid: a Refresh keeps the cursor on its cell", IgFocused(p1) == "g5 i33", IgFocused(p1));
 
             // Down the first column through every group (13 lines each), one line a frame.
             KitProbe.Focus(p1, "g0 i0");
