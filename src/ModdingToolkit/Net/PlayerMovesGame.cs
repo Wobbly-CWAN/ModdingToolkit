@@ -223,12 +223,8 @@ namespace ModdingToolkit
 
         /// <summary>A spawn point of our own; the game applies its position and rotation to the new character.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static Component SpawnPoint(Vector3 position, Quaternion rotation)
-        {
-            var go = new GameObject("ModdingToolkit respawn point");
-            go.transform.SetPositionAndRotation(position, rotation);
-            return ModInterop.AddComponent<PlayerCharacterSpawnPoint>(go);
-        }
+        internal static Component SpawnPoint(Vector3 position, Quaternion rotation) =>
+            SpawnPoints.Make("ModdingToolkit respawn point", position, rotation);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void RespawnAt(object controller, Component spawnPoint) =>

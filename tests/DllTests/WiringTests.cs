@@ -31,6 +31,14 @@ public class WiringTests
 
     [Theory]
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void BothRespawnsMakeTheirSpawnPointInOnePlace(string edition)
+    {
+        Assert.Contains("SpawnPoints::Make", Toolkit.Uses(edition, "RespawnFeature", "Point"));
+        Assert.Contains("SpawnPoints::Make", Toolkit.Uses(edition, "PlayerMovesGame", "SpawnPoint"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
     public void ABoundKeyWaitsForTheFlyCameraAndMenus(string edition)
     {
         Assert.Contains("BindsFeature::KeysTaken", Toolkit.Uses(edition, "BindsFeature", "Tick"));

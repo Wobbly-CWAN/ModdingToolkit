@@ -119,9 +119,7 @@ namespace ModdingToolkit
                 point.gameObject.transform.SetPositionAndRotation(at.Position, turned);
                 return point;
             }
-            var go = new GameObject("ModRespawn");
-            go.transform.SetPositionAndRotation(at.Position, turned);
-            point = ModInterop.AddComponent<PlayerCharacterSpawnPoint>(go);
+            point = SpawnPoints.Make("ModRespawn", at.Position, turned);
             if (point != null) Points[localIndex] = point;
             return point;
         }
