@@ -59,6 +59,7 @@ The same check for a mod: `<repo dir> <project name>`. It builds a temporary cop
 
     tools/selftest/run <test.dll | test project> [--on desktop|laptop] [--edition steam|gp|both] [options]
     tools/selftest/test-run.sh        # offline, no game: one scenario per guard
+    tools/selftest/test-twopc.sh      # offline: twopc.sh's locks, with stand-in runners
     tools/selftest/test-laptop.sh     # the laptop's refusals, on the real slot, no game
 
 `run` replaces `run.sh`, `matrix.sh` and `twopc.sh` below, the mods' own `run.sh` scripts and the laptop runners that lived
@@ -87,7 +88,7 @@ Each safety guard of the old scripts is kept; `lib/desktop.sh` and `lib/laptop.s
 
 | Guard | Desktop (Steam) | Laptop Steam | Laptop Game Pass |
 |---|---|---|---|
-| Lock | `/tmp/wobbly-life-selftest.lock`, refuses when held (`--wait`: waits); a caller holding it passes `LOCK=<own inner lock>`; the game never inherits it | `/tmp/wobbly-life-selftest-win.lock`, waits; `CWAN_WIN_LOCK_HELD=1` for callers holding it | same |
+| Lock | `/tmp/wobbly-life-selftest.lock`, refuses when held (`--wait`: waits); a caller holding it passes `LOCK=<own inner lock>`; the game never inherits it | `/tmp/wobbly-life-selftest-win.lock`, waits (two-machine runs: see below); `CWAN_WIN_LOCK_HELD=1` for callers holding it | same |
 | A game running | refuses (the prefix is shared) | refuses | refuses |
 | Steam client | refuses when it isn't running; `--online` also needs connection_log's `[Logged On` | refuses when it isn't running | not needed |
 | Leftovers | parked plugins from an earlier run | a state file (any runner's), plugins besides ModdingToolkit | a state file, any plugins or patchers |
@@ -96,6 +97,15 @@ Each safety guard of the old scripts is kept; `lib/desktop.sh` and `lib/laptop.s
 | Plugins | every plugin but the toolkit parked and put back | the deployed ones removed, the toolkit folder put back | same |
 | Save redirect | ends the game without "saves go to" or when a plugin fails to load | same | the same (also on Game Pass); Game Pass also fails, and ends the game at once, on an Xbox save container line in Player.log (`Container ... obtained or created`, `Loading/Saving X. Container:` ...); a `--no-result` probe keeps going on a fail line its own `--expect` matches (run 6's message box) |
 | Other | NVRM lines in the kernel log end the run | the prefs key imported back when the run changed it; the newest 10 backup sets kept | the copy's loader and interop put back after `--gp-loader`; keys only after "sign-in guard on" |
+
+### Two-machine runs take both locks first
+
+`run --partner` and `twopc.sh` take the desktop's and the laptop's lock before either game starts (`lib/pairlock.sh`), so a busy PC can't waste the run halfway. A busy PC is refused at once; `run --wait <s>` or `LOCK_WAIT=<s>` (`twopc.sh`) waits up to that long for both. Neither ever waits for one lock while holding the other.
+- A caller that already holds the locks passes `CWAN_WIN_LOCK_HELD=1` (the laptop) and `LOCK=<its own inner lock>` (the desktop). Its shell keeps them, so they are only held as long as it lives. A caller with just one of them gets the other or a refusal, never a wait.
+- A laptop that doesn't answer on port 22 is refused before the locks (DHCP moves it: set `WIN_HOST` and `TWOPC_WIN_HOST`, or `WINHOST` for one run).
+- When the client is refused or fails to start after the host is up (the laptop's own refusals: a game running there, leftovers), the host still waits out its `--wait-client` (`WAIT`) with both locks held.
+- The laptop runner in `TWOPC_WIN_RUNNER` must take no lock when `CWAN_WIN_LOCK_HELD` is set; `twopc.sh` refuses one that doesn't name it.
+- Only the desktop and the Omen laptop are covered. A run that adds another PC must take every lock before starting anything.
 
 ## selftest/ (the old scripts, kept until the runner above replaces them everywhere)
 
@@ -175,7 +185,7 @@ The other machine doesn't have to run the test. `HasPartner` is true only when i
 - `[Stage] Spots = x,y,z[,yaw]; ...` (host only): moves each remote player to the first spot once it has a character, or through the spots every `HoldSeconds`. Players are 1.5 m apart.
 - `[Observe] Enabled = true`: logs `[selftest] observe: <fact> <value>` whenever the local player's money, houses, the weather, the time of day, the island border, a TouchButtonSet's state or the player's position (5 m steps) changes, and every `ButtonPressed` call. A case greps that machine's log.
 
-`twopc.sh` runs one pairing: the host on this machine through `run.sh`, the client on the laptop through the runner in `TWOPC_WIN_RUNNER`. It waits for the host's `TWOPC READY` line, then starts the client, then waits for the host. It exits 0 only when both end on `RESULT PASS`. Each side gets its own plugin set:
+`twopc.sh` runs one pairing, with both PCs' locks taken first: the host on this machine through `run.sh`, the client on the laptop through the runner in `TWOPC_WIN_RUNNER`. It waits for the host's `TWOPC READY` line, then starts the client, then waits for the host. It exits 0 only when both end on `RESULT PASS`. Each side gets its own plugin set:
 
 | Host | Client | What |
 |------|--------|------|
@@ -185,7 +195,7 @@ The other machine doesn't have to run the test. `HasPartner` is true only when i
 | `HOST_CFG` | `CLIENT_CFG` | more cfg lines after the `Net*` ones, e.g. `'[TwoPc]\nOrdered = on\n'` |
 | `HOST_EXE` | `CLIENT_EXE` | default `Wobbly Life.exe` |
 
-Also `PORT`, `WAIT` (how long the host waits for the client, 600 s) and `TIMEOUT` (each run, 2400 s). The machine settings (`TWOPC_HOST_IP`, `TWOPC_WIN_HOST`, `TWOPC_WIN_RUNNER`) live in `local.env`. Examples:
+Also `PORT`, `WAIT` (how long the host waits for the client, 600 s), `TIMEOUT` (each run, 2400 s) and `LOCK_WAIT` (for the two locks, 0 s). The machine settings (`TWOPC_HOST_IP`, `TWOPC_WIN_HOST`, `TWOPC_WIN_RUNNER`) live in `local.env`. Examples:
 
     # the mod's test on both machines
     HOST_DLL=MyModSelfTest.dll HOST_GUID=cwan.mymodselftest HOST_PLUGINS="MyMod=MyMod.dll" \

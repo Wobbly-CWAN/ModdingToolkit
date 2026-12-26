@@ -35,6 +35,7 @@
 #   --seed <tar.gz>            desktop: start from this save archive (a run's saves-after-run.tar.gz); the copy's saves go back after
 #   --online                   desktop: also needs Steam logged on (hosting, joining)
 #   --wait <s>                 desktop: wait up to <s> for the shared lock instead of refusing at once
+#                              (with --partner: for both PCs' locks)
 #   --out <dir>                output folder (default $WORK/selftest-runs/<guid>/<time>-<machine>-<edition>[-<copy>])
 #   --dry-run                  print the resolved runs and stop
 # Laptop only:
@@ -68,6 +69,8 @@
 #                              the client side's own settings (default: the host's; shots and the loader: none)
 #   --partner-plugin none      the client loads no plugin of the host's (default: the host's)
 #   --port <n> (27015), --wait-client <s> (600), --ready-wait <s> (900)
+#   Locks: both PCs' locks are taken before either game starts. A busy PC is refused at once; --wait <s> waits up to <s>
+#   for both. A caller that holds them passes CWAN_WIN_LOCK_HELD=1 (laptop) and LOCK=<own inner lock> (desktop).
 #
 # The old variables still work as defaults: TK, KIT, PLUGINS, CFG, GUEST_CFG, SLOT, EXPECT, REJECT, TIMEOUT,
 # REDIRECT_WAIT, OUT, AUTO, COPY, LOCK, LAUNCH, GAME_NAME, WINHOST.
@@ -269,6 +272,7 @@ backend() { [ "$1" = desktop ] && echo "${CWAN_RUN_DESKTOP_BACKEND:-$here/lib/de
 
 # ---- a two-machine run ----
 if [ -n "$partner" ]; then
+  . "$here/lib/pairlock.sh"
   pm=${partner%%:*}; pe=${partner#*:}; [ "$pe" = "$partner" ] && pe=steam
   case "$pm" in desktop|laptop) ;; *) bad "--partner is desktop or laptop[:steam|gp]";; esac
   case "$pe" in steam|gp) ;; *) bad "--partner edition is steam or gp";; esac
@@ -313,15 +317,26 @@ if [ -n "$partner" ]; then
   echo "two machines: host $hm/$he ($hg, $(basename "$h_test"), $hx), client $pm/$pe ($cg, $(basename "$c_test"), $cx), $how"
   echo "output: $hout"
   [ $dry = 1 ] && exit 0
+  # a laptop that doesn't answer would be found only by its runner, after the other game is up
+  if [ -z "${CWAN_RUN_LAPTOP_BACKEND:-}" ]; then
+    win_addr=${WINHOST:-${WIN_HOST:?set WIN_HOST in local.env}}
+    nc -z -w 5 "$win_addr" 22 2>/dev/null || { (exec 3<>"/dev/tcp/$win_addr/22") 2>/dev/null; } \
+      || { rmdir "$hout" 2>/dev/null; bad "the laptop doesn't answer on $win_addr; DHCP moves it, set WIN_HOST"; }
+  fi
+  pair_lock "${lock_wait:-0}" "$hout/desktop-inner.lock" || { rmdir "$hout" 2>/dev/null; exit 2; }
   start=$(date +%s)
   ( t_test=$h_test t_tk=$h_tk t_kit=$h_kit t_plugins=$h_plugins
     export_run "$hm" "$he" "$hc" "$hx" "$hout/host" "$hg" "$h_cfg"
     export R_READY_RE='TWOPC READY' R_READY_FILE=$ready_file R_ONLINE=1
     [ "$hm" = laptop ] && export R_NAME="twopc-$ts-host"
-    exec bash "$(backend "$hm")" ) > "$hout/host.out" 2>&1 &
+    pair_child "$hm" bash "$(backend "$hm")" ) > "$hout/host.out" 2>&1 &
   hp=$!
   got=0
   for _ in $(seq 1 $((ready_wait / 5))); do sleep 5; [ -f "$ready_file" ] && { got=1; break; }; kill -0 $hp 2>/dev/null || break; done
+  # a host that is over already: the client would join nothing. The ready file says the desktop's log is this run's.
+  if [ $got = 1 ] && { ! kill -0 $hp 2>/dev/null || { [ "$hm" = desktop ] && grep -a -q "\[$result_tag\] RESULT" "$hc/BepInEx/LogOutput.log" 2>/dev/null; }; }; then
+    got=0; echo "the host ended before the client could start; not starting the client"
+  fi
   crc=""; c_cfg="NetRole = client\nNetHostIp = $host_ip\nNetPort = $port"
   [ "$transport" = console ] && c_cfg="$c_cfg\nNetTransport = console"
   if [ $got = 1 ] && [ "$transport" = eos ]; then
@@ -339,7 +354,7 @@ if [ -n "$partner" ]; then
       export_run "$pm" "$pe" "$cc" "$cx" "$hout/client" "$cg" "$c_cfg"
       export R_ONLINE=1
       [ "$pm" = laptop ] && export R_NAME="twopc-$ts-client"
-      exec bash "$(backend "$pm")" ) > "$hout/client.out" 2>&1
+      pair_child "$pm" bash "$(backend "$pm")" ) > "$hout/client.out" 2>&1
     crc=$?
     echo "client exit $crc"; grep -a 'RUNNER RESULT' "$hout/client.out" | tail -1
   elif [ ! -f "$ready_file" ]; then
