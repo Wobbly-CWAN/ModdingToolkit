@@ -1,5 +1,23 @@
 # Shared by tools/selftest/run and its backends (desktop.sh, laptop.sh). Source it.
 
+# lock_wait <seconds> <fd>: flock -w on an fd this shell holds open; its status. Use it for every wait: a TERM, INT or HUP
+# to the script alone would end a shell waiting on a foreground flock (INT: be ignored until the wait ends) and leave
+# the flock behind, still in line. Here the signal ends the flock first and then acts on the shell as it would have, the
+# caller's own trap included. Only the wait is covered: a lock already held stays held as before. SIGKILL can't be
+# trapped: the flock then stays in line until it gets the lock (let go at once) or times out.
+lock_wait() {
+  local old pid="" sig="" rc s
+  old=$(trap -p INT TERM HUP)
+  for s in INT TERM HUP; do trap "sig=$s; [ -z \"\$pid\" ] || kill \"\$pid\" 2>/dev/null" $s; done
+  flock -w "$1" "$2" & pid=$!
+  [ -z "$sig" ] || kill "$pid" 2>/dev/null   # a signal before pid was set
+  wait "$pid"; rc=$?
+  [ -z "$sig" ] || wait "$pid" 2>/dev/null   # the signal cut the first wait short
+  trap - INT TERM HUP; eval "$old"
+  [ -z "$sig" ] || { kill -s "$sig" "$BASHPID"; return 1; }
+  return $rc
+}
+
 # split_list <text>: one item per line from a list given with newlines or ';' (EXPECT, REJECT, PLUGINS).
 split_list() { printf '%s\n' "$1" | tr ';' '\n' | sed '/^$/d'; }
 

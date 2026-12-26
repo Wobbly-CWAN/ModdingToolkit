@@ -87,7 +87,7 @@ for _ in $(seq 1 $((ready_wait / 5))); do
 done
 # a host that is over already: the client would join nothing
 gone=0
-if [ $got = 1 ] && { ! kill -0 $hp 2>/dev/null || grep -a -q '\] RESULT' "$log"; }; then
+if [ $got = 1 ] && { ! kill -0 $hp 2>/dev/null || grep -a -qE "^(RESULT after|ABORTED|the game (closed|quit)|ran [0-9]+s|interrupted)" "$host_out" || grep -a -q '\] RESULT' "$log"; }; then
   got=0; gone=1; echo "the host ended before the client could start; not starting the client"
 fi
 crc=""

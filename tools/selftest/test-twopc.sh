@@ -8,7 +8,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 T=$(mktemp -d /tmp/selftest-twopc-test.XXXX)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/repo/tools/selftest/lib" "$T/work" "$T/copy/BepInEx" "$T/bin"
-cp "$here/twopc.sh" "$T/repo/tools/selftest/"; cp "$here/lib/pairlock.sh" "$T/repo/tools/selftest/lib/"
+cp "$here/twopc.sh" "$T/repo/tools/selftest/"; cp "$here"/lib/{pairlock.sh,common.sh} "$T/repo/tools/selftest/lib/"
 for c in ssh scp nc; do printf '#!/bin/sh\necho "%s $*" >> "%s/net.calls"\nexit 1\n' "$c" "$T" > "$T/bin/$c"; chmod +x "$T/bin/$c"; done
 echo x > "$T/Test.dll"
 cat > "$T/repo/local.env" <<EOT
@@ -18,7 +18,8 @@ TWOPC_HOST_IP=10.9.9.9
 TWOPC_WIN_HOST=10.9.9.8
 TWOPC_WIN_RUNNER="\${TWOPC_WIN_RUNNER:-$T/runner.sh}"
 EOT
-# the host. HOST=ok | fail (ends without a ready line) | gone (ready, RESULT, over at once) | slow (cleans up for 3 s)
+# the host. HOST=ok | fail (ends without a ready line) | gone (ready, RESULT, over at once) | crashed (ready, the game gone
+# without a RESULT, the runner still cleaning up) | slow (cleans up for 3 s)
 cat > "$T/repo/tools/selftest/run.sh" <<'EOF2'
 #!/bin/bash
 exec 9> "${LOCK:-$CWAN_DESK_LOCK}"; flock -n 9 || { echo "REFUSED: desktop held"; exit 2; }
@@ -30,6 +31,7 @@ trap 'exit 130' INT TERM
 echo "[selftest] TWOPC READY host" >> "$log"
 case "${HOST:-ok}" in
   gone) echo "[selftest] RESULT PASS" >> "$log"; exit 0;;
+  crashed) echo "the game closed without a RESULT line"; sleep 8 9>&-; exit 1;;
   slow) sleep 60 9>&-;;
   *) sleep 8 9>&-; echo "[selftest] RESULT PASS" >> "$log";;
 esac
@@ -87,6 +89,9 @@ if want_only host-gone; then clean; o=$(twopc HOST=gone); check host-gone 1 $? "
   echo "$o" | grep -q 'not starting the client' || why="$why no stop line;"
   echo "$o" | grep -q "never logged" && why="$why wrong 'never logged' line;"
   [ -e "$T/client.started" ] && why="$why the client started;"; report host-gone "$why" "$o"; fi
+if want_only host-crashed; then clean; o=$(twopc HOST=crashed); check host-crashed 1 $? "$o"
+  echo "$o" | grep -q 'not starting the client' || why="$why no stop line;"
+  [ -e "$T/client.started" ] && why="$why the client started;"; report host-crashed "$why" "$o"; fi
 if want_only host-fails; then clean; o=$(twopc HOST=fail); check host-fails 1 $? "$o"
   [ -e "$T/client.started" ] && why="$why the client started;"; report host-fails "$why" "$o"; fi
 if want_only client-dies; then clean; o=$(twopc CLIENT=die); check client-dies 1 $? "$o"
@@ -125,6 +130,28 @@ for w in 0 60; do
   exp="0 2 "; [ $w = 0 ] || exp="0 0 "
   why=""; [ "$got" = "$exp" ] || why=" exits $got, wanted $exp;"; busy "$desk" || busy "$win" && why="$why a lock is still held;"
   report $name "$why" "$(cat "$T/a.out" "$T/b.out")"
+done
+# A signal to twopc.sh alone while it waits for a lock ends it and its flock (which would otherwise stay in line)
+for side in laptop desktop; do
+  want_only wait-signal-$side || continue
+  held=$win; fd=8; [ $side = desktop ] && { held=$desk; fd=7; }
+  for sig in TERM INT HUP; do
+    clean; why=""
+    ( exec 6>>"$held"; flock 6; exec sleep 60 ) & h=$!
+    until busy "$held"; do sleep 0.1; done
+    # env --default-signal: a background job starts with INT ignored, which no trap can undo
+    ex="exec env --default-signal=INT" base LOCK_WAIT=60 bash "$T/repo/tools/selftest/twopc.sh" t > "$T/sig.out" 2>&1 & p=$!
+    f=""; for _ in $(seq 1 100); do f=$(pgrep -P $p -f "^flock -w [0-9]+ $fd\$") && break; sleep 0.1; done
+    [ -n "$f" ] || why=" it never waited;"
+    kill -$sig $p
+    for _ in $(seq 1 30); do kill -0 $p 2>/dev/null || break; sleep 0.1; done
+    kill -0 $p 2>/dev/null && why="$why the script didn't end;"
+    [ -n "$f" ] && kill -0 $f 2>/dev/null && why="$why its flock is still waiting;"
+    [ -e "$T/host.started" ] && why="$why the host started;"
+    kill $p $f 2>/dev/null; wait $p 2>/dev/null; kill $h; wait $h 2>/dev/null
+    busy "$desk" || busy "$win" && why="$why a lock is still held;"
+    report wait-signal-$side-$sig "$why" "$(cat "$T/sig.out")"
+  done
 done
 if want_only runner-ignores-flag; then clean; printf '#!/bin/sh\nexit 0\n' > "$T/old-runner.sh"
   o=$(twopc TWOPC_WIN_RUNNER="$T/old-runner.sh"); check runner-ignores-flag 2 $? "$o"

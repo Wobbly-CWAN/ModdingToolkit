@@ -2,7 +2,7 @@
 # Offline test of tools/selftest/run and its desktop backend: no game, no Proton, nothing outside a temp folder. One
 # scenario per guard (and per option that changes what a run deploys). A fake copy, a fake prefix, a fake Steam client
 # and a fake launcher that starts a process whose argv[0] looks like the copy's game exe, then writes the log lines a
-# scenario needs. The fake processes are named "Wobbly Fake" (GAME_NAME), so other sessions' runners never see them and
+# scenario needs. The fake processes are named "Wobbly Fake-<pid>-" (FAKE_GAME), so other sessions' runners never see them and
 # a real game running elsewhere doesn't get in the way. After each scenario it checks the exit code and that plugins,
 # config, the copy's saves and the real saves are exactly as before. Run it after any change to run or lib/.
 # The laptop side has its own check: tools/selftest/test-laptop.sh (needs the laptop, no game).
@@ -11,8 +11,9 @@
 # Usage: tools/selftest/test-run.sh [scenario ...]   (VERBOSE=1 prints each run's output)
 set -u
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-T=$(mktemp -d /tmp/selftest-run-test.XXXX)
-cleanup() { pkill -f "Wobbly Fake(_EOS)?.exe 31[0-9]" 2>/dev/null; pkill -f "$T/fs/steamrt64/steam" 2>/dev/null; pkill -f "orphan-$T" 2>/dev/null; rm -rf "$T"; }
+T=$(mktemp -d /tmp/selftest-run-test.XXXX) || exit 1
+export FAKE_GAME="Wobbly Fake-$$-"   # this run's own: another session's suite never sees or ends our fake game
+cleanup() { pkill -f "$FAKE_GAME" 2>/dev/null; pkill -f "$T/fs/steamrt64/steam" 2>/dev/null; pkill -f "orphan-$T" 2>/dev/null; rm -rf "$T"; }
 trap cleanup EXIT
 mkdir -p "$T/repo/tools/selftest" "$T/work"
 cp -r "$here/run" "$here/lib" "$T/repo/tools/selftest/"
@@ -59,7 +60,7 @@ cat > "$T/launch" <<'EOF'
 #!/bin/bash
 copy=$1; exe=$2; shift 2; log="$copy/BepInEx/LogOutput.log"
 date +%s > "$T_DIR/launched"
-( exec -a "Z:\\fake\\fakecopy\\Wobbly Fake_EOS.exe" sleep 313 ) &
+( exec -a "Z:\\fake\\fakecopy\\${FAKE_GAME}_EOS.exe" sleep 313 ) &
 g=$!
 { [ "$MODE" = orphan ] || [ "${ORPHAN:-}" = 1 ]; } && { setsid bash -c "exec -a orphan-$T_DIR sleep 300" < /dev/null > /dev/null 2>&1 & }
 sleep 1; : > "$log"
@@ -129,7 +130,7 @@ run() {   # run <name> <want exit> [VAR=value ...] -- [run options]
   rm -f "$T/launched" "$T/laptop.ran" "$T/net.calls"
   local -a envs=() opts=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done; [ $# -gt 0 ] && shift; opts=("$@")
-  local o; o=$(cd "$T" && env GAME_NAME="Wobbly Fake" LOCK="$T/lock" LAUNCH="$T/launch" FAKE_LL="$LL" T_DIR="$T" REDIRECT_WAIT=6 TIMEOUT=12 \
+  local o; o=$(cd "$T" && env GAME_NAME="$FAKE_GAME" LOCK="$T/lock" LAUNCH="$T/launch" FAKE_LL="$LL" T_DIR="$T" REDIRECT_WAIT=6 TIMEOUT=12 \
     R_STEAM_ARGV0_RE="^$T/fs/steamrt64/steam\$" R_STEAM_CONN_LOG="$T/conn.log" R_NVRM_CMD="$T/nvrm" "${envs[@]}" \
     bash "$T/repo/tools/selftest/run" "$T/MyTest.dll" "${opts[@]}" 2>&1); local rc=$?
   local ok=1 why=""
@@ -141,7 +142,7 @@ run() {   # run <name> <want exit> [VAR=value ...] -- [run options]
       echo "$o" | grep -q 'host ready' && { ok=0; why="$why; the host came up"; }
       [ -e "$T/launched" ] || [ -e "$T/laptop.ran" ] && { ok=0; why="$why; something was started"; };;
     pair-wait) [ "$(cat "$T/launched" 2>/dev/null || echo 0)" -ge "$free_at" ] || { ok=0; why="the host didn't wait for the lock"; };;
-    pair-host-gone) echo "$o" | grep -q 'not starting the client' || { ok=0; why="no stop line"; }
+    pair-host-gone|pair-host-crashed*) echo "$o" | grep -q 'not starting the client' || { ok=0; why="no stop line"; }
       [ -e "$T/laptop.ran" ] && { ok=0; why="$why; the client ran"; };;
     pair-host-fails) [ -e "$T/laptop.ran" ] && { ok=0; why="the client ran"; };;
     pair-client-dies) echo "$o" | grep -q 'client exit 137' || { ok=0; why="no client exit 137"; };;
@@ -217,7 +218,7 @@ touch "$T/nvrm.on"; run nvrm 1 MODE=hang REDIRECT_WAIT=60 TIMEOUT=60; rm -f "$T/
 run lock-held 2 MODE=pass
 wait $lk 2>/dev/null
 run lock-not-inherited 0 MODE=orphan
-( exec -a "Z:\\other\\copy\\Wobbly Fake.exe" sleep 317 ) & other=$!; sleep 0.3
+( exec -a "Z:\\other\\copy\\$FAKE_GAME.exe" sleep 317 ) & other=$!; sleep 0.3
 run game-running 2 MODE=pass
 kill $other 2>/dev/null; wait $other 2>/dev/null
 mkdir -p "$C/BepInEx/parked-old"; before=$(state); run parked-left 2 MODE=pass; rmdir "$C/BepInEx/parked-old"; before=$(state)
@@ -270,11 +271,21 @@ run pair-client-dies 1 MODE=ready DIE=1 LOCK= CWAN_RUN_LAPTOP_BACKEND="$F" -- --
 run pair-not-inherited 0 MODE=ready ORPHAN=1 LOCK= CWAN_RUN_LAPTOP_BACKEND="$F" -- --partner laptop --ready-wait 30
 run pair-unreachable 2 MODE=ready LOCK= WINHOST=nowhere.invalid -- --partner laptop --ready-wait 30
 
+# A host that crashed after its ready line, its runner still cleaning up: the client must not start
+cat > "$T/crashhost.sh" <<'EOF'
+#!/bin/bash
+[ -n "${R_READY_FILE:-}" ] || { : > "$T_DIR/laptop.ran"; echo "RUNNER RESULT: PASS"; exit 0; }
+date +%s > "$R_READY_FILE"; echo "the game closed without a RESULT line"; sleep 9; exit 1
+EOF
+chmod +x "$T/crashhost.sh"
+run pair-host-crashed 1 LOCK= CWAN_RUN_DESKTOP_BACKEND="$T/crashhost.sh" CWAN_RUN_LAPTOP_BACKEND="$T/crashhost.sh" -- --partner laptop --ready-wait 30
+run pair-host-crashed-laptop 1 LOCK= CWAN_RUN_DESKTOP_BACKEND="$T/crashhost.sh" CWAN_RUN_LAPTOP_BACKEND="$T/crashhost.sh" -- --on laptop --partner desktop --ready-wait 30
+
 # pair_env [VAR=value ...] -- [run options]: a run started in the background by the scenarios below (ex=exec: its pid is
 # the run's own, or its process group's with setsid)
 pair_env() {
   local -a envs=(); while [ "$1" != -- ]; do envs+=("$1"); shift; done; shift
-  cd "$T" && ${ex:-} env GAME_NAME="Wobbly Fake" LOCK= LAUNCH="$T/launch" FAKE_LL="$LL" T_DIR="$T" REDIRECT_WAIT=6 TIMEOUT=12 \
+  cd "$T" && ${ex:-} env GAME_NAME="$FAKE_GAME" LOCK= LAUNCH="$T/launch" FAKE_LL="$LL" T_DIR="$T" REDIRECT_WAIT=6 TIMEOUT=12 \
     R_STEAM_ARGV0_RE="^$T/fs/steamrt64/steam\$" R_STEAM_CONN_LOG="$T/conn.log" R_NVRM_CMD="$T/nvrm" "${envs[@]}" \
     ${group:-} bash "$T/repo/tools/selftest/run" "$T/MyTest.dll" "$@"
 }
@@ -311,19 +322,18 @@ fi
 
 # TERM to the whole process group (timeout, a stopped background task): both locks stay held until each PC is put back.
 # Stand-ins with slow cleanups; the laptop's has one nested level, as run-win-tk.sh does.
-if wants pair-group-term; then
+if wants pair-group-term || wants stop-pair; then
   cat > "$T/slowdesk.sh" <<'EOF'
 #!/bin/bash
 trap 'exit 130' INT TERM
-trap 'sleep 3; : > "$T_DIR/host.done"' EXIT
-date +%s > "$R_READY_FILE"; sleep 60
+trap 'trap "" INT TERM; sleep 3; : > "$T_DIR/host.done"' EXIT
+date +%s > "$R_READY_FILE"; while :; do sleep 0.5; done   # short sleeps, as the real backends: a trap waits for the command in progress
 EOF
   cat > "$T/slowlaptop.sh" <<'EOF'
 #!/bin/bash
-[ -z "${INNER:-}" ] && { env INNER=1 bash "$0"; exit $?; }
 trap 'exit 130' INT TERM
-trap 'sleep 8; : > "$T_DIR/client.done"' EXIT
-: > "$T_DIR/client.started"; sleep 60
+trap 'trap "" INT TERM; sleep 8; : > "$T_DIR/client.done"' EXIT
+: > "$T_DIR/client.started"; while :; do sleep 0.5; done   # short sleeps, as the real backends: a trap waits for the command in progress
 EOF
   rm -f "$T"/host.done "$T"/client.done "$T"/client.started "$C/BepInEx/LogOutput.log"; why=""
   ex=exec group=setsid pair_env CWAN_RUN_DESKTOP_BACKEND="$T/slowdesk.sh" CWAN_RUN_LAPTOP_BACKEND="$T/slowlaptop.sh" \
@@ -342,9 +352,124 @@ EOF
   judge pair-group-term "$why" "$T/group.out"
 fi
 
+# A signal to the script alone while it waits for a PC lock ends it and its flock (which would otherwise stay in line)
+# waiting_signal <name> <lock another holds> <fd the script waits on> <command...> (the command execs the script)
+waiting_signal() {
+  local name=$1 held=$2 fd=$3 sig p f h why; shift 3
+  wants $name || return 0
+  for sig in TERM INT HUP; do
+    why=""; rm -f "$T/launched" "$T/laptop.ran"
+    ( exec 6>>"$held"; flock 6; exec sleep 60 ) & h=$!
+    until busy "$held"; do sleep 0.1; done
+    "$@" > "$T/sig.out" 2>&1 & p=$!
+    f=""; for _ in $(seq 1 100); do f=$(pgrep -P $p -f "^flock -w [0-9]+ $fd\$") && break; sleep 0.1; done
+    [ -n "$f" ] || why=" it never waited;"
+    kill -$sig $p
+    for _ in $(seq 1 30); do kill -0 $p 2>/dev/null || break; sleep 0.1; done
+    kill -0 $p 2>/dev/null && why="$why the script didn't end;"
+    [ -n "$f" ] && kill -0 $f 2>/dev/null && why="$why its flock is still waiting;"
+    [ -e "$T/launched" ] || [ -e "$T/laptop.ran" ] && why="$why something was started;"
+    kill $p $f 2>/dev/null; wait $p 2>/dev/null; kill $h; wait $h 2>/dev/null
+    busy "$held" && why="$why the lock is still held;"
+    [ "$(state)" = "$before" ] || why="$why the tree changed;"
+    judge $name-$sig "$why" "$T/sig.out"
+  done
+}
+# env --default-signal: a background job of a script starts with INT ignored, which no trap can undo
+desk_wait() {
+  cd "$T" && exec env --default-signal=INT R_GAME_NAME="$FAKE_GAME" R_GUID=cwan.mytest R_TEST="$T/MyTest.dll" R_COPY="$C" \
+    R_OUT="$T/work/selftest-runs/w" R_LOCK="$T/lock" R_LOCK_WAIT=60 bash "$T/repo/tools/selftest/lib/desktop.sh"
+}
+run_wait() { ex="exec env --default-signal=INT" pair_env CWAN_RUN_LAPTOP_BACKEND="$F" -- --partner laptop --ready-wait 30 --wait 60; }
+waiting_signal lock-wait-signal "$T/lock" 9 desk_wait
+waiting_signal pair-wait-signal-laptop "$T/win.lock" 8 run_wait
+waiting_signal pair-wait-signal-desktop "$T/desk.lock" 7 run_wait
+
+# A signal to run alone stops its backend too: nothing starts while it waits; a running one puts its PC back before its
+# lock is free, and run ends after that, by the same signal. A second signal (to run, and to the backend) cuts nothing short.
+stop_env() { ex="exec env --default-signal=INT" pair_env "$@"; }      # LOCK= is overridden per scenario
+ends_in() { local i; for i in $(seq 1 $(($2 * 10))); do kill -0 $1 2>/dev/null || return 0; sleep 0.1; done; return 1; }
+sig_rc() { case $1 in TERM) echo 143;; INT) echo 130;; HUP) echo 129;; esac; }
+stop_waiting() {   # stop_waiting <name> <lock> <lock's flock pattern> [run options]
+  local name=$1 held=$2 pat=$3 sig h p f rc why; shift 3; wants $name || return 0
+  for sig in TERM INT HUP; do
+    why=""; rm -f "$T/launched" "$T/lap.calls"
+    ( exec 6>>"$held"; flock 6; exec sleep 60 ) & h=$!; until busy "$held"; do sleep 0.1; done
+    stop_env LOCK="$T/lock" WINHOST=nowhere.invalid -- "$@" > "$T/sig.out" 2>&1 & p=$!
+    f=""; for _ in $(seq 1 100); do f=$(pgrep -f "$pat") && break; sleep 0.1; done
+    [ -n "$f" ] || why=" it never waited;"
+    kill -$sig $p; ends_in $p 5 || why="$why run didn't end;"
+    [ -n "$f" ] && kill -0 $f 2>/dev/null && why="$why its flock is still in line;"
+    kill $h; wait $h 2>/dev/null; wait $p 2>/dev/null; rc=$?; [ $rc = $(sig_rc $sig) ] || why="$why exit $rc;"
+    sleep 1; [ -e "$T/launched" ] || [ -e "$T/lap.calls" ] && why="$why something was started;"
+    busy "$held" && why="$why the lock is held;"; [ "$(state)" = "$before" ] || why="$why the tree changed;"
+    judge $name-$sig "$why" "$T/sig.out"
+  done
+}
+stop_waiting stop-waiting "$T/lock" "^flock -w 61 9\$" --wait 61
+# the laptop backend with stand-ins for its ssh helpers: each call is logged, post takes 6 s
+cat > "$T/repo/tools/selftest/lib/winssh.sh" <<'EOS'
+wl_push() { :; }; wl_stage() { :; }; wl_get() { :; }; wl_psc() { :; }
+wl_lim() { echo "$1" >> "$T_DIR/lap.calls"; case $1 in pre) sleep ${PRE_SECS:-1}; WL_RC=${PRE_RC:-0};; post) sleep 6; echo "real saves unchanged"; echo "post done"; WL_RC=0; echo post-done >> "$T_DIR/lap.calls";; *) WL_RC=0;; esac; }
+wl_ro() { echo "running=1 saves=1 chain=1 loaded=1 task=Running ready=0"; }
+EOS
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/nc"
+stop_waiting stop-waiting-laptop "$T/win.lock" "^flock -F $T/win.lock " --on laptop --tk "$T/tk.dll"
+for sig in TERM INT HUP; do
+  if wants stop-running; then
+    why=""; rm -f "$T/launched"
+    stop_env LOCK="$T/lock" MODE=hang REDIRECT_WAIT=40 TIMEOUT=40 -- > "$T/sig.out" 2>&1 & p=$!
+    for _ in $(seq 1 100); do [ -e "$T/launched" ] && break; sleep 0.1; done; sleep 2
+    kill -$sig $p; b=$(pgrep -P $p -f 'lib/desktop.sh$'); for i in 1 2 3 4 5 6; do sleep 0.4; kill -TERM $b $p 2>/dev/null; done
+    freed=""; for _ in $(seq 1 300); do busy "$T/lock" || { freed=1; break; }; sleep 0.1; done
+    [ -n "$freed" ] || why="$why the lock was never freed;"
+    [ "$(state)" = "$before" ] || why="$why the lock was free before the copy was back;"
+    pgrep -f "$FAKE_GAME" > /dev/null && why="$why the game still runs;"
+    ends_in $p 5 || why="$why run didn't end;"; wait $p 2>/dev/null; rc=$?; [ $rc = $(sig_rc $sig) ] || why="$why exit $rc;"
+    grep -q 'RUNNER RESULT: FAIL' "$T/sig.out" || why="$why no result line;"; rm -rf "$C"/*-shots
+    judge stop-running-$sig "$why" "$T/sig.out"
+  fi
+done
+for at in pre watch refused; do
+  if wants stop-laptop-$at; then
+    why=""; rm -f "$T/lap.calls"; ps_=1; prc=0; [ $at = watch ] || ps_=4; [ $at != refused ] || prc=2
+    stop_env WINHOST=nowhere.invalid PRE_SECS=$ps_ PRE_RC=$prc -- --on laptop --tk "$T/tk.dll" > "$T/sig.out" 2>&1 & p=$!
+    want=pre; [ $at = watch ] && want=launch
+    for _ in $(seq 1 100); do grep -qx $want "$T/lap.calls" 2>/dev/null && break; sleep 0.1; done; sleep 0.5; kill -TERM $p; sleep 6; kill -TERM $p 2>/dev/null
+    for _ in $(seq 1 300); do busy "$T/win.lock" || break; kill -0 $p 2>/dev/null || { why="$why run ended before its backend;"; break; }; sleep 0.1; done
+    if [ $at = refused ]; then grep -q post "$T/lap.calls" && why="$why another run's state was undone;"
+    else grep -q interrupted "$T/sig.out" || why="$why the backend never got the signal;"; grep -qx post-done "$T/lap.calls" || why="$why the lock was free before the laptop was back;"; fi
+    ends_in $p 5 || why="$why run didn't end;"; wait $p 2>/dev/null
+    judge stop-laptop-$at "$why" "$T/sig.out"
+  fi
+done
+# two PCs, both busy (slowdesk.sh cleans up for 3 s, slowlaptop.sh for 8 s), then a host alone: no client may start
+if wants stop-pair; then
+  rm -f "$T"/host.done "$T"/client.done "$T"/client.started; why=""
+  stop_env CWAN_RUN_DESKTOP_BACKEND="$T/slowdesk.sh" CWAN_RUN_LAPTOP_BACKEND="$T/slowlaptop.sh" -- --partner laptop --ready-wait 30 > "$T/sig.out" 2>&1 & p=$!
+  for _ in $(seq 1 100); do [ -e "$T/client.started" ] && break; sleep 0.2; done; [ -e "$T/client.started" ] || why=" the client never started;"
+  kill -TERM $p; sleep 1.5; kill -TERM $p
+  busy "$T/desk.lock" && busy "$T/win.lock" || why="$why a lock was free during the cleanups;"
+  for _ in $(seq 1 100); do busy "$T/desk.lock" || break; sleep 0.1; done; [ -e "$T/host.done" ] || why="$why desktop free before its cleanup ended;"
+  [ -e "$T/client.done" ] && why="$why the desktop waited for the laptop;"; busy "$T/win.lock" || why="$why laptop free too early;"
+  kill -0 $p 2>/dev/null || why="$why run didn't wait;"
+  ends_in $p 15 || why="$why run didn't end;"; wait $p 2>/dev/null; rc=$?; [ $rc = 143 ] || why="$why exit $rc;"
+  [ -e "$T/client.done" ] || why="$why the client's cleanup never ended;"; busy "$T/desk.lock" || busy "$T/win.lock" && why="$why a lock is held;"
+  judge stop-pair "$why" "$T/sig.out"
+fi
+if wants stop-pair-host; then
+  rm -f "$T/launched" "$T/laptop.ran"; why=""
+  stop_env MODE=hang REDIRECT_WAIT=40 TIMEOUT=40 CWAN_RUN_LAPTOP_BACKEND="$F" -- --partner laptop --ready-wait 60 > "$T/sig.out" 2>&1 & p=$!
+  for _ in $(seq 1 100); do [ -e "$T/launched" ] && break; sleep 0.1; done; sleep 2; kill -TERM $p; sleep 1
+  busy "$T/win.lock" && why="$why the laptop is held with nothing on it;"; busy "$T/desk.lock" || why="$why desktop free during its cleanup;"
+  for _ in $(seq 1 300); do busy "$T/desk.lock" || break; sleep 0.1; done; [ "$(state)" = "$before" ] || why="$why the copy wasn't back;"
+  ends_in $p 5 || why="$why run didn't end;"; wait $p 2>/dev/null; [ -e "$T/laptop.ran" ] && why="$why the client started;"
+  judge stop-pair-host "$why" "$T/sig.out"
+fi
+
 # the --tk run installs the toolkit during the run: check the output of a run that prints the hashes
 if [ "$only" = "  " ] || [[ "$only" == *" deploy-and-park "* ]]; then
-  o=$(cd "$T" && env GAME_NAME="Wobbly Fake" LOCK="$T/lock" LAUNCH="$T/launch" FAKE_LL="$LL" MODE=pass R_STEAM_ARGV0_RE="^$T/fs/steamrt64/steam\$" R_NVRM_CMD="$T/nvrm" \
+  o=$(cd "$T" && env GAME_NAME="$FAKE_GAME" LOCK="$T/lock" LAUNCH="$T/launch" FAKE_LL="$LL" MODE=pass R_STEAM_ARGV0_RE="^$T/fs/steamrt64/steam\$" R_NVRM_CMD="$T/nvrm" \
     bash "$T/repo/tools/selftest/run" "$T/MyTest.dll" --tk "$T/tk.dll" --plugin "MyMod=$T/MyMod.dll" 2>&1)
   tkh=$(sha256sum "$T/tk.dll" | cut -c1-16); modh=$(sha256sum "$T/MyMod.dll" | cut -c1-16)
   if echo "$o" | grep -q "toolkit: $tkh (--tk)" && echo "$o" | grep -q "deployed MyMod: $modh" && echo "$o" | grep -q "parked: Loose.dll SomeMod"; then pass=$((pass+1)); echo "ok   deploy-and-park"; else fail=$((fail+1)); echo "FAIL deploy-and-park"; echo "$o" | sed 's/^/     | /'; fi

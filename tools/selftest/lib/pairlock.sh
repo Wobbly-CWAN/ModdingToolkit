@@ -4,6 +4,7 @@
 # (/tmp/wobbly-life-selftest-thinkpad.lock) or the TV PC must take every lock before starting anything, and never wait
 # for one while holding another. The ThinkPad probably shares the Steam account: an online Steam run there can log the
 # desktop's host out, and no lock covers that.
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"   # lock_wait
 #
 # pair_lock <wait seconds> <inner lock file>
 #   Desktop lock on fd 7, laptop lock on fd 8. Then exports CWAN_WIN_LOCK_HELD=1 (the laptop runner takes no lock) and
@@ -21,7 +22,8 @@
 #   laptop runner keeps fd 8 (ssh closes extra fds). Don't call the runner with exec, and keep the lines after it: bash
 #   would replace the subshell and drop the lock.
 # Release: nothing unlocks by hand. A lock goes when the last process holding it ends. If the parent is killed, each
-# PC's lock stays until that PC's runner has finished (the parent's own `sleep 5` can hold both for up to 5 s more).
+# PC's lock stays until that PC's runner has finished (twopc.sh's own `sleep 5` can hold both for up to 5 s more).
+# Stopping run with TERM, INT or HUP also stops its runners (stop_run there); stopping twopc.sh alone doesn't.
 # Never `flock -u` once a child has started: it would unlock for all of them.
 # A caller that holds the locks itself keeps them only as long as its own shell lives; the group-TERM rule above is for
 # locks taken here.
@@ -40,11 +42,11 @@ pair_lock() {
     end=$((SECONDS + wait))
     while :; do
       left=$((end - SECONDS)); [ $left -gt 0 ] || left=0
-      flock -w $left 8 || { busy="laptop ($win)"; break; }
+      lock_wait $left 8 || { busy="laptop ($win)"; break; }
       flock -n 7 && break
       flock -u 8
       left=$((end - SECONDS)); [ $left -gt 0 ] || left=0
-      flock -w $left 7 || { busy="desktop ($desk)"; break; }
+      lock_wait $left 7 || { busy="desktop ($desk)"; break; }
       flock -n 8 && break
       flock -u 7
     done

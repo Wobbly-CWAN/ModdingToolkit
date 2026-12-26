@@ -44,7 +44,7 @@ version=$(head -1 "$(dirname "$manifest")/common/Wobbly Life/version.txt" | tr -
 
 # ---- lock, then the ThinkPad's own refusals ----
 exec 9> "$lock"
-if [ -n "${R_LOCK_WAIT:-}" ]; then flock -w "$R_LOCK_WAIT" 9 || die "$lock still held after ${R_LOCK_WAIT}s"
+if [ -n "${R_LOCK_WAIT:-}" ]; then lock_wait "$R_LOCK_WAIT" 9 || die "$lock still held after ${R_LOCK_WAIT}s"
 else flock -n 9 || die "another run holds $lock"; fi
 tp "bash -s -- check $build $version" < "$side/remote.sh"; rc=$?
 [ $rc = 0 ] || die "$([ $rc = 2 ] && echo "by the ThinkPad, see above" || echo "the ThinkPad doesn't answer (ssh $host, exit $rc)")"
@@ -53,7 +53,7 @@ tp "bash -s -- check $build $version" < "$side/remote.sh"; rc=$?
 mkdir -p "$out"; stage=$(mktemp -d "${WORK:?}/tp-stage.XXXXXX") || die "no stage folder"
 started=0; finished=0; refused=0; trc=1
 finish() {
-  local ok=1; set +e; trap '' INT TERM HUP; trap - EXIT
+  local ok=1; trap '' INT TERM HUP PIPE; set +e; trap - EXIT
   if [ $started = 1 ]; then
     [ $finished = 1 ] || { echo "ending the test on the ThinkPad"; rem stop; }
     rem report || ok=0

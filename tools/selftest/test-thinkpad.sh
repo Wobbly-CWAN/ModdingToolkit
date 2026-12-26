@@ -62,6 +62,21 @@ sed -i s/111/110/ "$S/steamapps/appmanifest_$A.acf"; base=$(state); case_ old-bu
 sed -i s/110/111/ "$S/steamapps/appmanifest_$A.acf"; base=$(state)
 ( exec -a 'Z:\owner\game\Wobbly TpFake.exe' sleep 40 ) & op=$!; sleep 0.3; case_ owner-playing 2 'owner is playing'; kill $op; wait $op 2>/dev/null
 ( exec 8> "$T/lock"; flock 8; exec sleep 5 ) & sleep 0.3; o=$(TP_SSH=fake R_OUT="$T/o" R_TEST="$T/MyTest.dll" R_TK="$T/tk.dll" R_TP_LOCK="$T/lock" TP_DESKTOP_MANIFEST="$T/desk/appmanifest_$A.acf" bash "$T/repo/tools/selftest/lib/thinkpad.sh" 2>&1); grep -q 'another run holds' <<<"$o" && echo "ok   lock-held" || { echo "FAIL lock-held: $o"; fails=1; }; wait
+# a signal to the backend alone while it waits for the lock ends it and its flock (which would otherwise stay in line)
+if [ ${#only[@]} = 0 ] || [[ " ${only[*]} " == *" lock-wait-signal "* ]]; then
+  for sig in TERM INT HUP; do
+    ( exec 8> "$T/lock"; flock 8; exec sleep 60 ) & h=$!; while flock -n "$T/lock" true; do sleep 0.1; done
+    # env --default-signal: a background job starts with INT ignored, which no trap can undo
+    env --default-signal=INT TP_SSH=fake R_OUT="$T/o" R_TEST="$T/MyTest.dll" R_TK="$T/tk.dll" R_TP_LOCK="$T/lock" R_LOCK_WAIT=60 TP_DESKTOP_MANIFEST="$T/desk/appmanifest_$A.acf" bash "$T/repo/tools/selftest/lib/thinkpad.sh" > "$T/sig.txt" 2>&1 & p=$!
+    f=""; for _ in $(seq 1 100); do f=$(pgrep -P $p -f '^flock -w [0-9]+ 9$') && break; sleep 0.1; done
+    why=""; [ -n "$f" ] || why=" it never waited;"
+    kill -$sig $p; for _ in $(seq 1 30); do kill -0 $p 2>/dev/null || break; sleep 0.1; done
+    kill -0 $p 2>/dev/null && why="$why the script didn't end;"
+    [ -n "$f" ] && kill -0 $f 2>/dev/null && why="$why its flock is still waiting;"
+    kill $p $f 2>/dev/null; wait $p 2>/dev/null; kill $h; wait $h 2>/dev/null
+    if [ -z "$why" ]; then echo "ok   lock-wait-signal-$sig"; else echo "FAIL lock-wait-signal-$sig:$why"; tail -20 "$T/sig.txt"; fails=1; fi
+  done
+fi
 # the owner starts the game in the middle of a test
 echo hang > "$H/mode"; ( sleep 12; exec -a 'Z:\owner\game\Wobbly TpFake.exe' sleep 12 ) & case_ owner-starts 1 'the owner started Wobbly Life'; wait
 # TERM to the whole group in the middle: the lock stays held until the ThinkPad is clean
