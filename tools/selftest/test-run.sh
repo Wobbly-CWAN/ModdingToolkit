@@ -141,7 +141,7 @@ run() {   # run <name> <want exit> [VAR=value ...] -- [run options]
       echo "$o" | grep -q 'host ready' && { ok=0; why="$why; the host came up"; }
       [ -e "$T/launched" ] || [ -e "$T/laptop.ran" ] && { ok=0; why="$why; something was started"; };;
     pair-wait) [ "$(cat "$T/launched" 2>/dev/null || echo 0)" -ge "$free_at" ] || { ok=0; why="the host didn't wait for the lock"; };;
-    pair-host-gone) echo "$o" | grep -q 'not starting the client' || { ok=0; why="no stop line"; }
+    pair-host-gone|pair-host-crashed*) echo "$o" | grep -q 'not starting the client' || { ok=0; why="no stop line"; }
       [ -e "$T/laptop.ran" ] && { ok=0; why="$why; the client ran"; };;
     pair-host-fails) [ -e "$T/laptop.ran" ] && { ok=0; why="the client ran"; };;
     pair-client-dies) echo "$o" | grep -q 'client exit 137' || { ok=0; why="no client exit 137"; };;
@@ -270,6 +270,16 @@ run pair-client-dies 1 MODE=ready DIE=1 LOCK= CWAN_RUN_LAPTOP_BACKEND="$F" -- --
 run pair-not-inherited 0 MODE=ready ORPHAN=1 LOCK= CWAN_RUN_LAPTOP_BACKEND="$F" -- --partner laptop --ready-wait 30
 run pair-unreachable 2 MODE=ready LOCK= WINHOST=nowhere.invalid -- --partner laptop --ready-wait 30
 
+# A host that crashed after its ready line, its runner still cleaning up: the client must not start
+cat > "$T/crashhost.sh" <<'EOF'
+#!/bin/bash
+[ -n "${R_READY_FILE:-}" ] || { : > "$T_DIR/laptop.ran"; echo "RUNNER RESULT: PASS"; exit 0; }
+date +%s > "$R_READY_FILE"; echo "the game closed without a RESULT line"; sleep 9; exit 1
+EOF
+chmod +x "$T/crashhost.sh"
+run pair-host-crashed 1 LOCK= CWAN_RUN_DESKTOP_BACKEND="$T/crashhost.sh" CWAN_RUN_LAPTOP_BACKEND="$T/crashhost.sh" -- --partner laptop --ready-wait 30
+run pair-host-crashed-laptop 1 LOCK= CWAN_RUN_DESKTOP_BACKEND="$T/crashhost.sh" CWAN_RUN_LAPTOP_BACKEND="$T/crashhost.sh" -- --on laptop --partner desktop --ready-wait 30
+
 # pair_env [VAR=value ...] -- [run options]: a run started in the background by the scenarios below (ex=exec: its pid is
 # the run's own, or its process group's with setsid)
 pair_env() {
@@ -341,6 +351,39 @@ EOF
   wait $p 2>/dev/null
   judge pair-group-term "$why" "$T/group.out"
 fi
+
+# A signal to the script alone while it waits for a PC lock ends it and its flock (which would otherwise stay in line)
+# waiting_signal <name> <lock another holds> <fd the script waits on> <command...> (the command execs the script)
+waiting_signal() {
+  local name=$1 held=$2 fd=$3 sig p f h why; shift 3
+  wants $name || return 0
+  for sig in TERM INT HUP; do
+    why=""; rm -f "$T/launched" "$T/laptop.ran"
+    ( exec 6>>"$held"; flock 6; exec sleep 60 ) & h=$!
+    until busy "$held"; do sleep 0.1; done
+    "$@" > "$T/sig.out" 2>&1 & p=$!
+    f=""; for _ in $(seq 1 100); do f=$(pgrep -P $p -f "^flock -w [0-9]+ $fd\$") && break; sleep 0.1; done
+    [ -n "$f" ] || why=" it never waited;"
+    kill -$sig $p
+    for _ in $(seq 1 30); do kill -0 $p 2>/dev/null || break; sleep 0.1; done
+    kill -0 $p 2>/dev/null && why="$why the script didn't end;"
+    [ -n "$f" ] && kill -0 $f 2>/dev/null && why="$why its flock is still waiting;"
+    [ -e "$T/launched" ] || [ -e "$T/laptop.ran" ] && why="$why something was started;"
+    kill $p $f 2>/dev/null; wait $p 2>/dev/null; kill $h; wait $h 2>/dev/null
+    busy "$held" && why="$why the lock is still held;"
+    [ "$(state)" = "$before" ] || why="$why the tree changed;"
+    judge $name-$sig "$why" "$T/sig.out"
+  done
+}
+# env --default-signal: a background job of a script starts with INT ignored, which no trap can undo
+desk_wait() {
+  cd "$T" && exec env --default-signal=INT GAME_NAME="Wobbly Fake" R_GUID=cwan.mytest R_TEST="$T/MyTest.dll" R_COPY="$C" \
+    R_OUT="$T/work/selftest-runs/w" R_LOCK="$T/lock" R_LOCK_WAIT=60 bash "$T/repo/tools/selftest/lib/desktop.sh"
+}
+run_wait() { ex="exec env --default-signal=INT" pair_env CWAN_RUN_LAPTOP_BACKEND="$F" -- --partner laptop --ready-wait 30 --wait 60; }
+waiting_signal lock-wait-signal "$T/lock" 9 desk_wait
+waiting_signal pair-wait-signal-laptop "$T/win.lock" 8 run_wait
+waiting_signal pair-wait-signal-desktop "$T/desk.lock" 7 run_wait
 
 # the --tk run installs the toolkit during the run: check the output of a run that prints the hashes
 if [ "$only" = "  " ] || [[ "$only" == *" deploy-and-park "* ]]; then

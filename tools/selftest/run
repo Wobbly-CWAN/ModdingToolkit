@@ -345,7 +345,7 @@ if [ -n "$partner" ]; then
   got=0
   for _ in $(seq 1 $((ready_wait / 5))); do sleep 5; [ -f "$ready_file" ] && { got=1; break; }; kill -0 $hp 2>/dev/null || break; done
   # a host that is over already: the client would join nothing. The ready file says the desktop's log is this run's.
-  if [ $got = 1 ] && { ! kill -0 $hp 2>/dev/null || { [ "$hm" = desktop ] && grep -a -q "\[$result_tag\] RESULT" "$hc/BepInEx/LogOutput.log" 2>/dev/null; }; }; then
+  if [ $got = 1 ] && { ! kill -0 $hp 2>/dev/null || grep -a -qE "^(RESULT after|ABORTED|the game closed|interrupted)" "$hout/host.out" || { [ "$hm" = desktop ] && grep -a -q "\[$result_tag\] RESULT" "$hc/BepInEx/LogOutput.log" 2>/dev/null; }; }; then
     got=0; echo "the host ended before the client could start; not starting the client"
   fi
   crc=""; c_cfg="NetRole = client\nNetHostIp = $host_ip\nNetPort = $port"

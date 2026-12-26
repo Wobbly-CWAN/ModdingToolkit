@@ -58,7 +58,7 @@ steam_running() { local p a; for p in /proc/[0-9]*; do a=$(tr '\0' '\n' 2>/dev/n
 exec 9> "$lock"
 if [ -n "${R_LOCK_WAIT:-}" ]; then
   echo "waiting up to ${R_LOCK_WAIT}s for $lock"
-  flock -w "$R_LOCK_WAIT" 9 || die "$lock still held after ${R_LOCK_WAIT}s"
+  lock_wait "$R_LOCK_WAIT" 9 || die "$lock still held after ${R_LOCK_WAIT}s"
 else flock -n 9 || die "another self-test run holds $lock"; fi
 running=$(game_pids "")
 [ -z "$running" ] || die "a $game_name exe is already running (pids $running); the prefix is shared"
