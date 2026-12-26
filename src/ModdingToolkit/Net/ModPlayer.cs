@@ -179,7 +179,8 @@ namespace ModdingToolkit
         /// quaternion (not default(Quaternion)); it's normalised. Never throws. Doesn't check <see cref="ModPermissions"/>, doesn't
         /// switch achievements off, doesn't tell the player: all of that is the caller's to decide. A job the player is in may fail or
         /// call them back, by the game's own rules. If something put back or put down at the place moves them clear in the same moment,
-        /// the answer is Done with the position they ended at.
+        /// the answer is Done with the position they ended at. Something that comes back at the place before the player gets there
+        /// isn't looked at: they arrive inside it.
         /// </summary>
         public void Teleport(PluginBase mod, UnityEngine.Vector3 position, UnityEngine.Quaternion? rotation = null, Action<ModMoveResult> done = null)
             => PlayerMoves.Teleport(this, mod, position, rotation, done);
