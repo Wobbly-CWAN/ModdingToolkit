@@ -13,6 +13,7 @@ namespace ModdingToolkit
     internal sealed partial class KitWindowView
     {
         private KitExtra metrics = KitExtra.Of(false, false);
+        private float nameLeft;   // where the name starts when it's beside the tabs
         private Button xButton;
         private KitHintPill pill;
         private static Sprite plateSprite;
@@ -99,11 +100,11 @@ namespace ModdingToolkit
         }
 
         /// <summary>The plate, the header and the tabs for this view.</summary>
-        private void LayoutExtra(Vector2 view, bool split, bool quarter, float scale)
+        private void LayoutExtra(Vector2 view, bool split, bool quarter, bool low, float scale)
         {
             float k = metrics.K;
-            var next = KitExtra.Of(split, quarter);
-            bool changed = next.K != k || next.Quarter != metrics.Quarter || next.Split != metrics.Split;
+            var next = KitExtra.Of(split, quarter, low);
+            bool changed = next.K != k || next.Quarter != metrics.Quarter || next.Split != metrics.Split || next.Low != metrics.Low;
             metrics = next;
             if (changed && shown != null) Dirty = true;   // chips, texts and badges are drawn for one view's size
 
@@ -123,7 +124,7 @@ namespace ModdingToolkit
             PlaceTitle();
             tabsRoom = metrics.TabsRoom(w);
             float tab = 0f;
-            if (bar && tabName) { SizeIconTabs(split, scale); SlideTabs(); tab = iconTabSize; }
+            if (bar && tabName) { SizeIconTabs(split, scale); SlideTabs(); tab = iconTabSize; PlaceTabs(w); }
             else if (bar && bar.gameObject.activeSelf)
             {
                 tab = barHeight;
@@ -131,6 +132,24 @@ namespace ModdingToolkit
             }
             svMax0 = new Vector2(0f, -(metrics.Header + metrics.Gap + (tab > 0f ? tab + metrics.Gap : 0f)));
             pill?.Place(-view.y / 2f + metrics.Edge, metrics.Hint, metrics.HintText, w);
+        }
+
+        /// <summary>Where the icon tabs are: in the middle, or at the left edge with the name beside them.</summary>
+        private void PlaceTabs(float plateW)
+        {
+            var hl = bar.GetComponent<HorizontalLayoutGroup>();
+            if (!hl) return;
+            int n = 0;
+            foreach (var b in tabButtons) if (b && b.gameObject.activeSelf) n++;
+            float tabsW = n * (iconTabSize + IconTabGap) - IconTabGap + TabKeysWidth;
+            metrics = metrics.Beside(plateW, tabsW);
+            hl.childAlignment = metrics.NameBeside ? TextAnchor.UpperLeft : TextAnchor.UpperCenter;
+            if (metrics.NameBeside)
+            {
+                bar.sizeDelta = new Vector2(-KitLayout.LeftInset, iconTabSize);
+                bar.anchoredPosition = new Vector2(KitLayout.LeftInset / 2f, bar.anchoredPosition.y);
+            }
+            nameLeft = KitLayout.LeftInset + tabsW + KitExtra.NameGap;
         }
 
         /// <summary>The title at the header's left, as wide as its words.</summary>
@@ -157,7 +176,8 @@ namespace ModdingToolkit
 
         // ---- the name line ----
 
-        /// <summary>The line's two texts for this view: one line, or in a half the name with the measures under it.</summary>
+        /// <summary>The line's two texts for this view: one line, or in a half the name with the measures under it; beside the tabs in
+        /// a low view, where the line takes no height.</summary>
         private float LayoutNameLine()
         {
             float line = metrics.NameLine;
@@ -166,16 +186,31 @@ namespace ModdingToolkit
             focusHelp.fontSize = metrics.MeasureText;
             focusHelp.color = KitLayout.Ink;
             focusHelp.gameObject.SetActive(two);
+            focusName.alignment = focusHelp.alignment = metrics.NameBeside ? TextAlignmentOptions.MidlineLeft : TextAlignmentOptions.Midline;
             float high = metrics.NameText * KitLayout.LineFactor, low = metrics.MeasureText * KitLayout.LineFactor;
-            PlaceFocusText(focusName.rectTransform, two ? 0f : (line - high) / 2f, high);
-            if (two) PlaceFocusText(focusHelp.rectTransform, line - low, low);
+            if (metrics.NameBeside)
+            {
+                // Level with the tabs' middle: a little higher than they are, into the gap above and below.
+                float box = high + low, middle = metrics.Header + metrics.Gap + iconTabSize / 2f;
+                focusLine.anchorMin = new Vector2(0f, 1f);
+                focusLine.anchorMax = new Vector2(1f, 1f);
+                focusLine.offsetMin = new Vector2(nameLeft, -middle - box / 2f);
+                focusLine.offsetMax = new Vector2(-KitLayout.RightMargin, -middle + box / 2f);
+                PlaceFocusText(focusName.rectTransform, 0f, high, 0f, 0f);
+                PlaceFocusText(focusHelp.rectTransform, high, low, 0f, 0f);
+                return 0f;
+            }
+            focusLine.anchorMin = band.anchorMin;
+            focusLine.anchorMax = band.anchorMax;
+            PlaceFocusText(focusName.rectTransform, two ? 0f : (line - high) / 2f, high, KitLayout.LeftInset, KitLayout.RightMargin);
+            if (two) PlaceFocusText(focusHelp.rectTransform, line - low, low, KitLayout.LeftInset, KitLayout.RightMargin);
             return line;
         }
 
-        private static void PlaceFocusText(RectTransform rt, float fromTop, float height)
+        private static void PlaceFocusText(RectTransform rt, float fromTop, float height, float left, float right)
         {
-            rt.offsetMin = new Vector2(KitLayout.LeftInset, -fromTop - height);
-            rt.offsetMax = new Vector2(-KitLayout.RightMargin, -fromTop);
+            rt.offsetMin = new Vector2(left, -fromTop - height);
+            rt.offsetMax = new Vector2(-right, -fromTop);
         }
 
         private static bool IsCell(KitRowView v) => v != null && v.Spec?.Kind == RowKind.Cell && v.Spec.Item != null && v.Root && v.Root.gameObject.activeInHierarchy;

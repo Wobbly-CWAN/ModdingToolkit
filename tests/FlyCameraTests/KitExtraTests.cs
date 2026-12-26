@@ -48,6 +48,70 @@ public class KitExtraTests
     }
 
     [Theory]
+    // px per unit of a view 3840 x 1080: two players, top and bottom
+    [InlineData(0.5)]
+    [InlineData(0.3333)]
+    public void ALowView(double scale)
+    {
+        const float viewW = 3840f, viewH = 1080f;
+        var low = KitExtra.Of(true, false, true);
+        float plate = low.PlateWidth(viewW);
+        float tab = KitTabMath.Size(low.TabsRoom(plate) - 112f, 22, 6f, (float)scale, true);
+        Assert.Equal(90f, tab);
+        float tabsW = 22 * (tab + 6f) - 6f + 112f;
+        Assert.Equal(2218f, tabsW);
+        var m = low.Beside(plate, tabsW);
+        Assert.True(m.NameBeside);
+        foreach (var (lines, grid, cellU, across) in new[] { (1, 582, 278, 12), (2, 480, 227, 14) })
+        {
+            float high = m.GridHeight(viewH, tab, lines);
+            Assert.Equal(grid, (int)Math.Round(high));
+            float cell = KitGridMath.FitLoose(high, m.LeastRows, Math.Min(400f, m.CellCap), Gap, Pad);
+            Assert.Equal(cellU, (int)Math.Round(cell));
+            float room = plate - 2f * m.Rim - 24f - 22f - 22f;
+            Assert.Equal(across, Math.Min(m.Columns, (int)((room + Gap) / (cell + Gap))));
+            Assert.True((high - Pad) / (cell + Gap) >= 1.99, $"rows {(high - Pad) / (cell + Gap)}");
+        }
+        Assert.Equal(948f, m.PlateHeight(viewH));
+        Assert.Equal(690f, m.PageHeight(viewH, tab));
+    }
+
+    [Fact]
+    public void ALowViewWithoutRoomBesideTheTabs()
+    {
+        var low = KitExtra.Of(true, false, true);
+        var m = low.Beside(low.PlateWidth(2880f), 2218f);
+        Assert.False(m.NameBeside);
+        Assert.Equal(114f, m.NameLine);
+        Assert.Equal(468, (int)Math.Round(m.GridHeight(1080f, 90f, 1)));
+    }
+
+    [Theory]
+    [InlineData(1f, 1f, false)]
+    [InlineData(1f, 0.5f, true)]
+    [InlineData(0.5f, 1f, false)]
+    [InlineData(0.5f, 0.5f, false)]
+    public void OnlyAWideLowShareIsLow(float w, float h, bool low) => Assert.Equal(low, KitExtra.IsLow(w, h, 0.75f));
+
+    [Fact]
+    public void OnlyTheLowViewShrinksWrappedChips()
+    {
+        foreach (var m in new[] { KitExtra.Of(false, false), KitExtra.Of(true, false), KitExtra.Of(true, true) }) Assert.Equal(m.K, m.WrapK);
+        var low = KitExtra.Of(true, false, true);
+        Assert.Equal((2f, 1.6f), (low.K, low.WrapK));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void TheNameStaysUnderThePicturesInTheOtherViews(bool split, bool quarter)
+    {
+        var m = KitExtra.Of(split, quarter);
+        Assert.Equal(m, m.Beside(3600f, 2218f));
+    }
+
+    [Theory]
     [InlineData(false, false, 44, 32, 34, 46)]
     [InlineData(true, false, 62, 45, 58, 80)]
     [InlineData(true, true, 48, 35, 44, 60)]

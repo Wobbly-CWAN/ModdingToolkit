@@ -742,13 +742,14 @@ namespace ModdingToolkit
             var share = ViewShare();
             bool split = share.x < SplitShare || share.y < SplitShare;
             bool quarter = share.x < SplitShare && share.y < SplitShare;
-            iconCap = Window.Options.Size == ModWindowSize.Wide && split ? 3 : extra ? KitExtra.Of(split, quarter).Columns : int.MaxValue;
+            bool low = KitExtra.IsLow(share.x, share.y, SplitShare);
+            iconCap = Window.Options.Size == ModWindowSize.Wide && split ? 3 : extra ? KitExtra.Of(split, quarter, low).Columns : int.MaxValue;
             splitView = split && (Window.Options.Size == ModWindowSize.Wide || extra);
             // A Wide window with a focus line in the whole screen: a taller frame and less above and below the rows.
             compact = Window.Options.Placement != ModWindowPlacement.DockedRight && Window.Options.Size == ModWindowSize.Wide && !split && Window.Options.FocusLine;
             if (extra)
             {
-                LayoutExtra(avail, split, quarter, k);
+                LayoutExtra(avail, split, quarter, low, k);
                 LayoutRows();
                 return;
             }
@@ -1029,6 +1030,7 @@ namespace ModdingToolkit
             if (extra)
             {
                 float line = LayoutNameLine();
+                if (metrics.NameBeside) return line;   // placed beside the tabs, not over the band
                 focusLine.offsetMin = new Vector2(svMin0.x, bottom);
                 focusLine.offsetMax = new Vector2(svMax0.x, bottom + line);
                 return line;

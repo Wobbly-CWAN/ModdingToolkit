@@ -218,7 +218,7 @@ namespace ModdingToolkit
         /// in one header line, the tabs, pinned chips, the pictures, the chosen one's name and help on a line under them, and
         /// the keys of the device in use on a pill below the window. Cells are sized to the view, at most
         /// <see cref="MenuIconGridOptions.CellSize"/> and the view's cap (200 and six across in a whole screen, 380 and four in a
-        /// half, 240 and six in a quarter); the last line may be cut off. The cursor starts on the first picture. A docked window
+        /// half, up to 280 and as many across as fit in a wide, low half, 240 and six in a quarter); the last line may be cut off. The cursor starts on the first picture. A docked window
         /// ignores it. (0.7.0)
         /// </summary>
         ExtraWide,

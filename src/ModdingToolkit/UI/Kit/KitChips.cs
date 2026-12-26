@@ -35,8 +35,8 @@ namespace ModdingToolkit
         /// <summary>How far a wrapped block of an ExtraWide window starts under the block above.</summary>
         private const float BlockSpace = 14f;
 
-        /// <summary>1 but in an ExtraWide window (<see cref="KitExtra.K"/>).</summary>
-        private float K => host?.Extra?.K ?? 1f;
+        /// <summary>1 but in an ExtraWide window (<see cref="KitExtra.K"/>; a wrapped block: <see cref="KitExtra.WrapK"/>).</summary>
+        private float K => host?.Extra == null ? 1f : wrap ? host.Extra.Value.WrapK : host.Extra.Value.K;
         private float High => (float)Math.Round(KitChipMath.Height * K);
         private float top;                        // the block's empty space above its chips
 

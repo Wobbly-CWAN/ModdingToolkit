@@ -29,6 +29,9 @@ public class CatalogueWindowTests
     [InlineData("KitWindowView", "Build", "KitExtra::Wanted")]
     [InlineData("KitWindowView", "Build", "KitWindowView::BuildExtra")]
     [InlineData("KitWindowView", "LayoutExtra", "KitExtra::Of")]
+    [InlineData("KitWindowView", "Layout", "KitExtra::IsLow")]                        // a half wider than high
+    [InlineData("KitWindowView", "PlaceTabs", "KitExtra::Beside")]                    // its name line, beside the tabs
+    [InlineData("KitChips", "get_K", "KitExtra::WrapK")]                             // its smaller page of filters
     [InlineData("KitHost", "PinRows", "KitHost::PlaceInHeader")]                     // the search goes into the header
     [InlineData("KitWindowView", "PlaceInHeader", "KitWindowView::extra")]           // in that look only
     [InlineData("KitWindowView", "BuildExtra", "KitChips::CrossSprite")]             // the x
