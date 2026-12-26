@@ -29,6 +29,7 @@ namespace ToolkitSelfTest
             {
                 piece = ModWorldObjects.Adopt(this, "selftest.movemeetspiece", cube, new Bounds(Vector3.zero, size));
                 if (piece == null) { Check("movemeetspiece: the cube is adopted", false); yield break; }
+                if (!piece.Fix()) { Check("movemeetspiece: the cube is fixed at its place", false); yield break; }   // else PutBackAll leaves it held
                 if (!piece.Hold() || !piece.MoveHeld(cube.transform.position + Vector3.up * 30f, Quaternion.identity))
                 {
                     Check("movemeetspiece: the cube is held 30 m up", false);
@@ -39,6 +40,7 @@ namespace ToolkitSelfTest
                 yield return Until(() => p.Position.HasValue && Pm7Across(p.Position.Value, spot) < 1f, 15f, there);
                 if (!there.Ok) { Check("movemeetspiece: the player reaches the spot", false, move.Show); yield break; }
                 ModWorldObjects.PutBackAll(new[] { piece });   // in the frame they got there, before the move has checked itself
+                Check("movemeetspiece: the cube is back", Vector3.Distance(cube.transform.position, spot + Vector3.up * 2.7f) < 0.05f, cube.transform.position.ToString("F2"));
                 yield return Pm6Answer(move, 15f);
                 Check("movemeetspiece: the Teleport answers Done", move.Is(ModMoveStatus.Done), move.Show);
                 bool known = p.Position.HasValue;
