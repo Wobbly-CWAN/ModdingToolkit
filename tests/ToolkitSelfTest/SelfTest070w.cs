@@ -579,11 +579,22 @@ namespace ToolkitSelfTest
                 Directory.CreateDirectory(backups);
                 File.WriteAllText(backups + name + ".20200101-000000", "GOOD 0");
                 File.Move(info, info + ".sttest");
-                try { Wo6Do(s, "LoadNow"); }
+                bool own;
+                try
+                {
+                    // The same world, not saved by the game yet: its file is its own.
+                    Wo6Do(s, "LoadNow");
+                    own = s.State == ModWorldStoreState.Ok && s.Text == "GOOD 3" && File.Exists(file);
+                    // Another world in the slot: the world it was last loaded in is unknown, which counts as another one.
+                    Wo6Do(s, "UnloadNow");
+                    typeof(ModWorldStore).GetField("world", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(s, null);
+                    Wo6Do(s, "LoadNow");
+                }
                 finally { File.Move(info + ".sttest", info); }
+                Check("worldobjects store: no SlotInfo.sav, the same world: its own file is kept", own);
                 var oldFiles = Wo6Beside(file, ".old-");
                 var oldBackups = Directory.GetDirectories(backups, "old-*").SelectMany(d => Directory.GetFiles(d, name + "*")).ToList();
-                Check("worldobjects store: no SlotInfo.sav: file and backups set aside, nothing recovered",
+                Check("worldobjects store: no SlotInfo.sav, another world: file and backups set aside, nothing recovered",
                     s.State == ModWorldStoreState.Ok && s.Text == null && !File.Exists(file) && oldFiles.Count == 1 && Wo6Backups(backups, name).Count == 0 && oldBackups.Count == 1,
                     $"{s.State}, old files {oldFiles.Count}, old backups {oldBackups.Count}");
 
