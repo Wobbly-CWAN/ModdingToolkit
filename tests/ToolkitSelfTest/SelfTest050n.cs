@@ -23,6 +23,7 @@ namespace ToolkitSelfTest
     public partial class SelfTest
     {
         private readonly List<string> _npLog = new List<string>();
+        private bool _npLobbyBad;   // a hosted Steam lobby wasn't friends-only from its creation: host no other
 
         private string NpSince(int mark) { lock (_npLog) return string.Join("\n", _npLog.Skip(mark)); }
         private int NpMark { get { lock (_npLog) return _npLog.Count; } }
@@ -208,6 +209,11 @@ namespace ToolkitSelfTest
                 Check($"net proxy {step}: Steam is logged on (a lobby host needs it)", false, "the Steam transport says it's offline: is the Steam client running and logged on?");
                 yield break;
             }
+            if (_npLobbyBad)
+            {
+                Check($"net proxy {step}: not hosting: an earlier lobby wasn't friends-only from its creation", false);
+                yield break;
+            }
             int mark = NpMark, lobbies0 = FriendsOnlyLobbies;
             string open = PrepareFriendsOnlyHost();
             Check($"net proxy {step}: the lobby will be friends-only", open == null, open ?? "");
@@ -219,26 +225,36 @@ namespace ToolkitSelfTest
             try
             {
                 Info($"net proxy {step}: hosting over Steam lobbies");
+                _npLobbyBad = true;   // until shown good, so a throw or a section timeout counts as bad
                 StNetProxy.Host(SaveSlot.Value, 0);
                 var hosting = new Outcome();
                 yield return UntilAnsweringTutorial(() => created > 0 && Get(NpState(), "server") == "True", 120f, hosting);
                 Check($"net proxy {step}: the Steam lobby is created and onServerCreated fires", hosting.Ok && StNetProxy.LobbyValid(), $"created {created}, lobby {StNetProxy.LobbyValid()}; {KitProbe.NetProxy("state")} after {hosting.Seconds:F0} s");
-                var world = new Outcome();
-                yield return UntilInWorld(180f, world);
-                Check($"net proxy {step}: the hosted world loads with the host's character", world.Ok, world.Detail ?? $"{world.Seconds:F0} s");
                 int made = FriendsOnlyLobbies - lobbies0;
                 int wentPublic = NpSince(mark).Split('\n').Count(l => l.Contains("PublicType changed: Public"));
                 Check($"net proxy {step}: the lobby was made friends-only at creation and nothing set it public", made == 1 && wentPublic == 0,
                     $"{made} lobby made friends-only at creation, {wentPublic} 'PublicType changed: Public' line(s)");
-                var s = NpState();
-                Check($"net proxy {step}: hosting online (connected, server, not offline)", Get(s, "connected") == "True" && Get(s, "server") == "True" && Get(s, "offline") == "False", KitProbe.NetProxy("state"));
-                if (on)
+                _npLobbyBad = made != 1 || wentPublic != 0;
+                if (!_npLobbyBad)
                 {
-                    Check($"net proxy {step}: native mode, and the server came through the toolkit's override", Get(s, "mode") == "Native" && NpInt("servers") == servers0 + 1, KitProbe.NetProxy("state"));
-                    Check($"net proxy {step}: no direct-IP socket", Get(s, "port") == "0", KitProbe.NetProxy("state"));
+                    var world = new Outcome();
+                    yield return UntilInWorld(180f, world);
+                    Check($"net proxy {step}: the hosted world loads with the host's character", world.Ok, world.Detail ?? $"{world.Seconds:F0} s");
+                    var s = NpState();
+                    Check($"net proxy {step}: hosting online (connected, server, not offline)", Get(s, "connected") == "True" && Get(s, "server") == "True" && Get(s, "offline") == "False", KitProbe.NetProxy("state"));
+                    if (on)
+                    {
+                        Check($"net proxy {step}: native mode, and the server came through the toolkit's override", Get(s, "mode") == "Native" && NpInt("servers") == servers0 + 1, KitProbe.NetProxy("state"));
+                        Check($"net proxy {step}: no direct-IP socket", Get(s, "port") == "0", KitProbe.NetProxy("state"));
+                    }
+                    yield return SkipDialogs();
+                    yield return Shot("net-proxy-steam-host-" + step);
+                    if (NpSince(mark).Contains("PublicType changed: Public"))
+                    {
+                        _npLobbyBad = true;
+                        Check($"net proxy {step}: nothing set the lobby public while it was hosted", false);
+                    }
                 }
-                yield return SkipDialogs();
-                yield return Shot("net-proxy-steam-host-" + step);
             }
             finally { StNetProxy.UnwatchServerCreated(watch); }
             LeaveToMainMenu();
