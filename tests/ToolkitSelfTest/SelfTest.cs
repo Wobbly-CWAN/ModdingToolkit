@@ -206,6 +206,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.10 commands", CommandChecks0410(), 300f);
             yield return Guard("0.4.10 money", MoneyChecks0410(), 300f);
             yield return Guard("0.4.10 binds", BindChecks0410(), 300f);
+            yield return Guard("0.7.0 binds", BindChecks070b(), 120f);
             yield return Guard("0.4.10 leaving and banners", LeavingChecks0410(), 300f);
             yield return Guard("0.4.5 game exceptions keep their trace", TraceChecks045());
             yield return Guard("0.4.5 on-screen text", NotifyChecks045(), 240f);

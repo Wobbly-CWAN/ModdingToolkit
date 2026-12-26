@@ -92,6 +92,8 @@ namespace ModdingToolkit.Testing
 
         public static string BindsPath() => BindsFeature.FilePath;
         public static void FireBind(string key) => BindsFeature.Fire(key);
+        /// <summary>A bound key's press, which does nothing under a menu or window (<see cref="FireBind"/> runs the line regardless). (0.7.0)</summary>
+        public static void PressBind(string key) => BindsFeature.Press(key);
 
         /// <summary>Forwarded lines still waiting for the host.</summary>
         public static int CommandPending() => CommandNet.Unanswered;
