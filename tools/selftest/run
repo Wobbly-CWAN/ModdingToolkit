@@ -281,6 +281,34 @@ export_run() {
 # CWAN_RUN_DESKTOP_BACKEND / CWAN_RUN_LAPTOP_BACKEND: stand-ins for the offline test (test-run.sh)
 backend() { [ "$1" = thinkpad ] && { echo "${CWAN_RUN_THINKPAD_BACKEND:-$here/lib/thinkpad.sh}"; return; }; [ "$1" = desktop ] && echo "${CWAN_RUN_DESKTOP_BACKEND:-$here/lib/desktop.sh}" || echo "${CWAN_RUN_LAPTOP_BACKEND:-$here/lib/laptop.sh}"; }
 
+# ---- stopping ----
+# stop_run <signal>: the trap while a backend runs. A backend waiting for its lock ends at once; a running one puts its PC
+# back first and keeps its lock until then. run waits for that, then ends by the same signal. TERM goes out again every
+# second: a backend that is just starting, or that shuts signals out for a moment, gets the next one; one that is already
+# putting its PC back ignores them. jobs -pr: only our own running children, so no reused pid can be hit.
+tee_fd="" tee_pid=""
+stop_run() {
+  local sig=$1 p said=""
+  trap '' INT TERM HUP PIPE
+  [ -z "$tee_fd" ] || exec {tee_fd}>&-      # tee ends when the backend does
+  exec 7>&- 8>&-                            # two PCs: each lock now belongs to its own side alone (pair_child)
+  while p=$(jobs -pr); [ -n "$p" ]; do
+    [ -n "$said" ] || { said=1; echo "stopping ($sig): waiting for the backend to put things back"; }
+    for p in $p; do
+      kill -TERM "$p" 2>/dev/null
+      [ -z "$partner" ] || pkill -TERM -P "$p" 2>/dev/null   # pair_child's subshell stays; its only child is the backend
+    done
+    sleep 1
+  done
+  [ -z "$tee_pid" ] || wait "$tee_pid"
+  [ -z "$partner" ] || grep -a -H 'RUNNER RESULT' "$hout/host.out" "$hout/client.out" 2>/dev/null
+  echo "stopped ($sig)"
+  trap - "$sig"; kill -s "$sig" $$
+}
+on_stop() { local s; for s in INT TERM HUP; do trap "stop_run $s" $s; done; }
+# nap <s>: a sleep a signal can cut short, and that holds no lock
+nap() { sleep "$1" > /dev/null 2>&1 7>&- 8>&- & wait $!; }
+
 # ---- a two-machine run ----
 if [ -n "$partner" ]; then
   . "$here/lib/pairlock.sh"
@@ -335,6 +363,7 @@ if [ -n "$partner" ]; then
       || { rmdir "$hout" 2>/dev/null; bad "the laptop doesn't answer on $win_addr; DHCP moves it, set WIN_HOST"; }
   fi
   pair_lock "${lock_wait:-0}" "$hout/desktop-inner.lock" || { rmdir "$hout" 2>/dev/null; exit 2; }
+  on_stop
   start=$(date +%s)
   ( t_test=$h_test t_tk=$h_tk t_kit=$h_kit t_plugins=$h_plugins
     export_run "$hm" "$he" "$hc" "$hx" "$hout/host" "$hg" "$h_cfg"
@@ -343,9 +372,9 @@ if [ -n "$partner" ]; then
     pair_child "$hm" bash "$(backend "$hm")" ) > "$hout/host.out" 2>&1 &
   hp=$!
   got=0
-  for _ in $(seq 1 $((ready_wait / 5))); do sleep 5; [ -f "$ready_file" ] && { got=1; break; }; kill -0 $hp 2>/dev/null || break; done
+  for _ in $(seq 1 $((ready_wait / 5))); do nap 5; [ -f "$ready_file" ] && { got=1; break; }; kill -0 $hp 2>/dev/null || break; done
   # a host that is over already: the client would join nothing. The ready file says the desktop's log is this run's.
-  if [ $got = 1 ] && { ! kill -0 $hp 2>/dev/null || grep -a -qE "^(RESULT after|ABORTED|the game closed|interrupted)" "$hout/host.out" || { [ "$hm" = desktop ] && grep -a -q "\[$result_tag\] RESULT" "$hc/BepInEx/LogOutput.log" 2>/dev/null; }; }; then
+  if [ $got = 1 ] && { ! kill -0 $hp 2>/dev/null || grep -a -qE "^(RESULT after|ABORTED|the game (closed|quit)|ran [0-9]+s|interrupted)" "$hout/host.out" || { [ "$hm" = desktop ] && grep -a -q "\[$result_tag\] RESULT" "$hc/BepInEx/LogOutput.log" 2>/dev/null; }; }; then
     got=0; echo "the host ended before the client could start; not starting the client"
   fi
   crc=""; c_cfg="NetRole = client\nNetHostIp = $host_ip\nNetPort = $port"
@@ -365,8 +394,8 @@ if [ -n "$partner" ]; then
       export_run "$pm" "$pe" "$cc" "$cx" "$hout/client" "$cg" "$c_cfg"
       export R_ONLINE=1
       [ "$pm" = laptop ] && export R_NAME="twopc-$ts-client"
-      pair_child "$pm" bash "$(backend "$pm")" ) > "$hout/client.out" 2>&1
-    crc=$?
+      pair_child "$pm" bash "$(backend "$pm")" ) > "$hout/client.out" 2>&1 &
+    wait $!; crc=$?
     echo "client exit $crc"; grep -a 'RUNNER RESULT' "$hout/client.out" | tail -1
   elif [ ! -f "$ready_file" ]; then
     echo "the host never logged 'TWOPC READY' (see $hout/host.out); not starting the client"
@@ -400,9 +429,15 @@ for r in "${runs[@]}"; do
   if [ -e "$pause" ]; then echo "paused before $name: remove $pause to go on"; while [ -e "$pause" ]; do sleep 10; done; echo "resumed"; fi
   echo "=== $name"
   mkdir -p "$o"
-  ( export_run "$m" "$e" "$c" "$x" "$o" "$g" ""; export R_NAME="$g-$ts-$name"; exec bash "$(backend "$m")" ) 2>&1 | ( trap '' INT TERM; exec tee "$o/runner.out" )
-  # (tee ignores Ctrl+C: it must keep reading while the backend's exit trap puts the copy back)
-  rc=${PIPESTATUS[0]}; n=$((n + 1))
+  # The backend in the background, so that a signal reaches stop_run at once; its pid is the backend's own (exec).
+  # tee ignores signals and a closed terminal: it must keep reading while the backend puts the copy back.
+  on_stop
+  exec {tee_fd}> >(trap '' INT TERM HUP; exec tee -p "$o/runner.out"); tee_pid=$!
+  ( exec >&"$tee_fd" 2>&1 {tee_fd}>&-; export_run "$m" "$e" "$c" "$x" "$o" "$g" ""; export R_NAME="$g-$ts-$name"; exec bash "$(backend "$m")" ) &
+  bp=$!
+  exec {tee_fd}>&-; tee_fd=""
+  wait "$bp"; rc=$?; wait "$tee_pid"; tee_pid=""
+  trap - INT TERM HUP; n=$((n + 1))
   res=$(grep -a -h "\[$result_tag\] RESULT" "$o/LogOutput.log" 2>/dev/null | sed 's/.*RESULT //' | head -1)
   rows+=("$(printf '%-44s exit %s  %s' "$name" "$rc" "${res:-no RESULT}")")
   [ "$rc" = 0 ] || all=1

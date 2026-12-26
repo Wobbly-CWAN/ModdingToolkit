@@ -120,7 +120,7 @@ echo "out: $out"
 launcher=""; parked=0; deployed=(); finished=0; start=""
 undo() {
   local rc=$?
-  set +e; trap '' PIPE; trap - EXIT
+  trap '' INT TERM HUP PIPE; set +e; trap - EXIT   # a second signal must not cut the restore short
   local pids; pids=$(game_pids "$copy_name")
   if [ -n "$pids" ]; then
     echo "ending this copy's game ($pids)"; for p in $pids; do kill "$p" 2>/dev/null; done
@@ -153,7 +153,7 @@ undo() {
   exit $rc
 }
 trap undo EXIT
-trap 'echo "interrupted"; exit 130' INT TERM
+trap 'trap "" INT TERM HUP; echo "interrupted"; exit 130' INT TERM HUP
 
 # ---- 2. plugins: park everything but the toolkit, deploy this run's ----
 mkdir -p "$park" || exit 1

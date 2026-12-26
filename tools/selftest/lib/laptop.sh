@@ -51,7 +51,7 @@ mkdir -p "$out"
 # ---- the laptop lock: wait for it, hold it for the whole run ----
 if [ -z "${CWAN_WIN_LOCK_HELD:-}" ]; then
   flock -n "$lock" true || echo "waiting for the laptop lock $lock (another session's run)"
-  exec flock "$lock" env CWAN_WIN_LOCK_HELD=1 bash "$0"
+  exec flock -F "$lock" env CWAN_WIN_LOCK_HELD=1 bash "$0"
 fi
 
 . "$here/winssh.sh"
@@ -108,7 +108,7 @@ pre_done=0; finished=0; start=0; result=""; post_rc=0; loader_prep=0
 # put the Game Pass loader back.
 undo() {
   local rc=$?
-  set +e; trap '' PIPE; trap - EXIT INT TERM
+  trap '' INT TERM HUP PIPE; set +e; trap - EXIT   # a second signal must not cut the restore short
   rm -rf "$stage"
   local real_ok=1
   if [ $pre_done = 1 ]; then
@@ -141,7 +141,8 @@ undo() {
 }
 refused() { finished=1; trap - EXIT; rm -rf "$stage"; echo "RUNNER RESULT: REFUSED"; exit 2; }
 trap undo EXIT
-trap 'echo "interrupted"; exit 130' INT TERM
+on_signal() { trap '' INT TERM HUP; echo "interrupted"; exit 130; }
+trap on_signal INT TERM HUP
 
 # ---- laptop: reachable? ----
 nc -z -w 5 "$WINHOST" 22 2>/dev/null || { (exec 3<>/dev/tcp/$WINHOST/22) 2>/dev/null; } || { echo "REFUSED: the laptop doesn't answer on $WINHOST:22"; refused; }
@@ -149,6 +150,9 @@ wl_push || { echo "REFUSED: couldn't push the scripts"; refused; }
 wl_stage "$S" || { echo "REFUSED: couldn't push the staged DLLs"; refused; }
 echo "staged $tname"
 
+# No signal from here until pre's answer is in: only then is it known whether the laptop has to be put back (a refused pre
+# found another run's state, which is not ours to undo). run sends its TERM again every second, so none is lost.
+trap '' INT TERM HUP
 # ---- Game Pass: the loader for this run ----
 if [ "$edition" = gp ] && [ -n "${R_GP_LOADER:-}" ]; then
   echo "--- loader"
@@ -171,6 +175,7 @@ LIMWAIT=900 wl_lim pre "$N"
 [ "$WL_RC" = 2 ] && { echo "pre refused"; [ $loader_prep = 1 ] && exit 2; refused; }
 pre_done=1
 [ "$WL_RC" = 0 ] || { echo "pre failed ($WL_RC)"; exit 1; }
+trap on_signal INT TERM HUP
 
 # ---- launch and watch ----
 echo "--- launch"

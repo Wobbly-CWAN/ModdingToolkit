@@ -53,7 +53,7 @@ tp "bash -s -- check $build $version" < "$side/remote.sh"; rc=$?
 mkdir -p "$out"; stage=$(mktemp -d "${WORK:?}/tp-stage.XXXXXX") || die "no stage folder"
 started=0; finished=0; refused=0; trc=1
 finish() {
-  local ok=1; set +e; trap '' INT TERM HUP; trap - EXIT
+  local ok=1; trap '' INT TERM HUP PIPE; set +e; trap - EXIT
   if [ $started = 1 ]; then
     [ $finished = 1 ] || { echo "ending the test on the ThinkPad"; rem stop; }
     rem report || ok=0

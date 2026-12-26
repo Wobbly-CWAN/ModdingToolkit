@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Offline test of tools/selftest/run.sh: no game, no Proton, nothing outside a temp folder. A fake copy, a fake prefix
 # and a fake launcher that starts a process whose argv[0] looks like the copy's game exe, then writes the log lines a
-# scenario needs. The fake processes are named "Wobbly Fake" (GAME_NAME), so other sessions' runners never see them and a
+# scenario needs. The fake processes are named "Wobbly Fake-<pid>-" (FAKE_GAME), so other sessions' runners never see them and a
 # real game running elsewhere doesn't get in the way. After each scenario it checks the exit code and that plugins, config, the copy's saves and the real
 # saves are exactly as before. Run it after any change to run.sh.
 # Usage: tools/selftest/test-runner.sh
 set -u
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-T=$(mktemp -d /tmp/selftest-runner-test.XXXX)
-trap 'pkill -f "Wobbly Fake(_EOS)?.exe 31[0-9]" 2>/dev/null; rm -rf "$T"' EXIT
+T=$(mktemp -d /tmp/selftest-runner-test.XXXX) || exit 1
+export FAKE_GAME="Wobbly Fake-$$-"
+trap 'pkill -f "$FAKE_GAME" 2>/dev/null; rm -rf "$T"' EXIT
 mkdir -p "$T/repo/tools/selftest" "$T/work"
 cp "$here/run.sh" "$T/repo/tools/selftest/run.sh"
 LL="$T/steam/steamapps/compatdata/1211020/pfx/drive_c/users/steamuser/AppData/LocalLow/RubberBandGames/Wobbly Life"
@@ -33,7 +34,7 @@ EOF
 cat > "$T/launch" <<'EOF'
 #!/bin/bash
 copy=$1; log="$copy/BepInEx/LogOutput.log"
-( exec -a "Z:\\fake\\fakecopy\\Wobbly Fake_EOS.exe" sleep 313 ) &
+( exec -a "Z:\\fake\\fakecopy\\${FAKE_GAME}_EOS.exe" sleep 313 ) &
 g=$!
 sleep 1; : > "$log"
 echo "[Info: BepInEx] Loading [Some Plugin 1.0]" >> "$log"
@@ -60,7 +61,7 @@ before=$(state)
 pass=0; fail=0
 run() {   # run <name> <want exit> <env...>
   local name=$1 want=$2; shift 2
-  local o; o=$(cd "$T" && env GAME_NAME="Wobbly Fake" LOCK="$T/lock" LAUNCH="$T/launch" FAKE_LL="$LL" REDIRECT_WAIT=6 TIMEOUT=12 "$@" bash "$T/repo/tools/selftest/run.sh" cwan.mytest "$T/MyTest.dll" 2>&1); local rc=$?
+  local o; o=$(cd "$T" && env GAME_NAME="$FAKE_GAME" LOCK="$T/lock" LAUNCH="$T/launch" FAKE_LL="$LL" REDIRECT_WAIT=6 TIMEOUT=12 "$@" bash "$T/repo/tools/selftest/run.sh" cwan.mytest "$T/MyTest.dll" 2>&1); local rc=$?
   local ok=1 why=""
   if [ "$name" = dirty ]; then   # the runner reports a changed real save but leaves it (the backup is the remedy)
     grep -q hacked "$LL/Save/SaveSlot_1/a.sav" || { ok=0; why="the fake game didn't write the real save"; }
@@ -92,12 +93,12 @@ run bad-guest-cfg 2 MODE=pass GUEST_CFG='no separator here'
 run dirty 1 MODE=dirty
 run bad-tk 2 MODE=pass TK="$T/bad-tk.dll"
 run bad-plugin-item 2 MODE=pass PLUGINS="NoEquals"
-( exec -a "Z:\\other\\copy\\Wobbly Fake.exe" sleep 317 ) & other=$!; sleep 0.3
+( exec -a "Z:\\other\\copy\\$FAKE_GAME.exe" sleep 317 ) & other=$!; sleep 0.3
 run game-running 2 MODE=pass
 kill $other 2>/dev/null; wait $other 2>/dev/null
 mkdir -p "$C/BepInEx/parked-old"; before=$(state); run parked-left 2 MODE=pass; rmdir "$C/BepInEx/parked-old"; before=$(state)
 # the TK run must have installed TK during the run: check the log of a run that prints the hash
-o=$(cd "$T" && env GAME_NAME="Wobbly Fake" LOCK="$T/lock" LAUNCH="$T/launch" FAKE_LL="$LL" MODE=pass TK="$T/tk.dll" PLUGINS="MyMod=$T/MyMod.dll" bash "$T/repo/tools/selftest/run.sh" cwan.mytest "$T/MyTest.dll" 2>&1)
+o=$(cd "$T" && env GAME_NAME="$FAKE_GAME" LOCK="$T/lock" LAUNCH="$T/launch" FAKE_LL="$LL" MODE=pass TK="$T/tk.dll" PLUGINS="MyMod=$T/MyMod.dll" bash "$T/repo/tools/selftest/run.sh" cwan.mytest "$T/MyTest.dll" 2>&1)
 tkh=$(sha256sum "$T/tk.dll" | cut -c1-16); modh=$(sha256sum "$T/MyMod.dll" | cut -c1-16)
 if echo "$o" | grep -q "toolkit: $tkh (TK)" && echo "$o" | grep -q "deployed MyMod: $modh" && echo "$o" | grep -q "parked: Loose.dll SomeMod"; then pass=$((pass+1)); echo "ok   deploy-and-park"; else fail=$((fail+1)); echo "FAIL deploy-and-park"; echo "$o" | sed 's/^/     | /'; fi
 echo "-- $pass passed, $fail failed"

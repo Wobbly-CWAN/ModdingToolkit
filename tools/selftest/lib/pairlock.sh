@@ -22,7 +22,8 @@
 #   laptop runner keeps fd 8 (ssh closes extra fds). Don't call the runner with exec, and keep the lines after it: bash
 #   would replace the subshell and drop the lock.
 # Release: nothing unlocks by hand. A lock goes when the last process holding it ends. If the parent is killed, each
-# PC's lock stays until that PC's runner has finished (the parent's own `sleep 5` can hold both for up to 5 s more).
+# PC's lock stays until that PC's runner has finished (twopc.sh's own `sleep 5` can hold both for up to 5 s more).
+# Stopping run with TERM, INT or HUP also stops its runners (stop_run there); stopping twopc.sh alone doesn't.
 # Never `flock -u` once a child has started: it would unlock for all of them.
 # A caller that holds the locks itself keeps them only as long as its own shell lives; the group-TERM rule above is for
 # locks taken here.
