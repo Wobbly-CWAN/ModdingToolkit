@@ -29,6 +29,8 @@ public class CatalogueWindowTests
     [InlineData("KitWindowView", "Build", "KitExtra::Wanted")]
     [InlineData("KitWindowView", "Build", "KitWindowView::BuildExtra")]
     [InlineData("KitWindowView", "LayoutExtra", "KitExtra::Of")]
+    [InlineData("KitWindowView", "LayoutExtra", "KitExtra::DrawnUnlike")]            // the split changed: the page is made again
+    [InlineData("KitWindowView", "PlaceTabs", "KitWindowView::focusLine")]            // no name line, no name beside the tabs
     [InlineData("KitWindowView", "Layout", "KitExtra::IsLow")]                        // a half wider than high
     [InlineData("KitWindowView", "PlaceTabs", "KitExtra::Beside")]                    // its name line, beside the tabs
     [InlineData("KitChips", "get_K", "KitExtra::WrapK")]                             // its smaller page of filters

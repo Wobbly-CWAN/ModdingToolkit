@@ -29,6 +29,10 @@ namespace ModdingToolkit
             : split ? new KitExtra { Edge = 20f, Gap = 12f, Rim = 22f, Header = 100f, NameLine = 114f, Hint = 80f, HintText = 58f, NameText = 62f, MeasureText = 45f, K = 2f, WrapK = 2f, CellCap = 380f, Columns = 4, LeastRows = 2, Split = true }
             : new KitExtra { Edge = 10f, Gap = 8f, Rim = 22f, Header = 56f, NameLine = 50f, Hint = 46f, HintText = 34f, NameText = 44f, MeasureText = 32f, K = 1.15f, WrapK = 1.15f, CellCap = 200f, Columns = 6, LeastRows = 3 };
 
+        /// <summary>What a page has drawn for <paramref name="was"/>'s view doesn't fit this one: it is made again. A half that is
+        /// wide and low and one that is tall differ in <see cref="Low"/> only.</summary>
+        internal bool DrawnUnlike(KitExtra was) => K != was.K || Quarter != was.Quarter || Split != was.Split || Low != was.Low;
+
         /// <summary>The view is wide and low: a screen split top and bottom. The shares are the view's of the screen's width and height.</summary>
         internal static bool IsLow(float shareW, float shareH, float limit) => shareW >= limit && shareH < limit;
 

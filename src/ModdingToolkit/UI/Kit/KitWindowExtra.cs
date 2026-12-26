@@ -104,7 +104,7 @@ namespace ModdingToolkit
         {
             float k = metrics.K;
             var next = KitExtra.Of(split, quarter, low);
-            bool changed = next.K != k || next.Quarter != metrics.Quarter || next.Split != metrics.Split || next.Low != metrics.Low;
+            bool changed = next.DrawnUnlike(metrics);
             metrics = next;
             if (changed && shown != null) Dirty = true;   // chips, texts and badges are drawn for one view's size
 
@@ -142,7 +142,7 @@ namespace ModdingToolkit
             int n = 0;
             foreach (var b in tabButtons) if (b && b.gameObject.activeSelf) n++;
             float tabsW = n * (iconTabSize + IconTabGap) - IconTabGap + TabKeysWidth;
-            metrics = metrics.Beside(plateW, tabsW);
+            if (focusLine) metrics = metrics.Beside(plateW, tabsW);   // no name line: the tabs stay in the middle
             hl.childAlignment = metrics.NameBeside ? TextAnchor.UpperLeft : TextAnchor.UpperCenter;
             if (metrics.NameBeside)
             {

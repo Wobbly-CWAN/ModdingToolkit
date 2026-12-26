@@ -101,6 +101,20 @@ public class KitExtraTests
         Assert.Equal((2f, 1.6f), (low.K, low.WrapK));
     }
 
+    [Fact]
+    public void ASplitThatChangesUnderAnOpenWindowMakesItsPageAgain()
+    {
+        // The two halves differ in nothing else the page is drawn with: the cells' size and the columns come with Low.
+        var low = KitExtra.Of(true, false, true);
+        var tall = KitExtra.Of(true, false);
+        Assert.Equal((low.K, low.Quarter, low.Split), (tall.K, tall.Quarter, tall.Split));
+        Assert.True(tall.DrawnUnlike(low));
+        Assert.True(low.DrawnUnlike(tall));
+        Assert.False(low.DrawnUnlike(low.Beside(3600f, 2218f)));   // the name's move beside the tabs alone draws nothing again
+        Assert.True(KitExtra.Of(false, false).DrawnUnlike(low));
+        Assert.True(KitExtra.Of(true, true).DrawnUnlike(tall));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
