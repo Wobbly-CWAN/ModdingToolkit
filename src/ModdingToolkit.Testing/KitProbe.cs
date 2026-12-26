@@ -52,6 +52,13 @@ namespace ModdingToolkit.Testing
         /// <summary>Puts the cursor on the first row labelled <paramref name="label"/>. False when there's none or it can't take the cursor.</summary>
         public static bool Focus(ModPlayer player, string label) => InWindow(player) ? KitWindowProbe.Act(player, "focus", label, 0) : MenuFeature.Probe(player, "focus", label, 0);
 
+        /// <summary>
+        /// The mouse pointer of the player's top window, made up: over the row or cell labelled <paramref name="label"/> (null:
+        /// over nothing), at the place <paramref name="at"/>. It rests there, whatever the real mouse does, until fed again;
+        /// another <paramref name="at"/> is a move. A negative one gives the real mouse back. False without a window or that row.
+        /// </summary>
+        public static bool FeedPointer(ModPlayer player, string label, int at) => InWindow(player) && KitWindowProbe.Act(player, "pointer", label, at);
+
         /// <summary>LB (<paramref name="dir"/> &lt; 0) or RB on the player's top window (0.4.7). The Tab menu has no tabs: false there.</summary>
         public static bool SwitchTab(ModPlayer player, int dir) => InWindow(player) && KitWindowProbe.Act(player, "tab", null, dir);
 

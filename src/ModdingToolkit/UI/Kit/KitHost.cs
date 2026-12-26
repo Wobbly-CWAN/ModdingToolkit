@@ -31,6 +31,9 @@ namespace ModdingToolkit
         internal KitRowView Hovered;
         /// <summary>Whether <see cref="Hovered"/> or the cursor's row is shown.</summary>
         private readonly KitPointer pointer = new KitPointer();
+        /// <summary>The test seam: a made-up pointer over <see cref="FedHover"/>, in the mouse's place while set; another number is a move.</summary>
+        internal int? FedPointerAt;
+        internal KitRowView FedHover;
         /// <summary>The player moved with the arrow keys since the mouse last moved: the cursor row is drawn highlighted for them.</summary>
         internal bool KeyboardNav;
         internal bool Dirty;
@@ -988,6 +991,7 @@ namespace ModdingToolkit
                     catch (Exception e) { Once("slider", "A kit slider failed: " + e); }
                 }
             var at = Input.mousePosition;
+            if (FedPointerAt.HasValue) { at = new Vector3(FedPointerAt.Value, -1f); Hovered = FedHover; }   // -1: no real mouse is there
             var on = Selected;
             pointer.Tick(!Pc || Pc == KitWindows.KeyboardPc(), at.x, at.y, on ? on.GetInstanceID() : 0, KeyOf(sel));
             if (!help) return;

@@ -133,6 +133,11 @@ namespace ModdingToolkit
             {
                 case "back": w.Escape(); return true;
                 case "tab": w.SwitchTab(dir); return true;
+                case "pointer":
+                    w.FedPointerAt = dir < 0 ? (int?)null : dir;
+                    w.FedHover = dir < 0 || label == null ? null : Named(w, label);
+                    w.Hovered = w.FedHover;
+                    return dir < 0 || label == null || w.FedHover != null;
                 case "clicktab":
                     if (dir < 0 || dir >= w.TabButtons.Count || !w.TabButtons[dir]) return false;
                     w.TabButtons[dir].onClick.Invoke();

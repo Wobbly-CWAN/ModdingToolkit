@@ -198,12 +198,29 @@ namespace ToolkitSelfTest
             Check("icongrid: only cells in or near the view are drawn, and only those are asked for icons", drawn > 0 && drawn < 150 && _igAsked < 300, $"{drawn} drawn, {_igAsked} asked");
             yield return Shot("icongrid-open");
 
-            // Between the groups: the same column, on the next grid's first line or the one before's last.
+            // The pointer is made up, so that where the real mouse rests says nothing. The last input wins: the line names the
+            // cell the pointer moved to, then the cursor's once that moves and the pointer rests.
+            KitProbe.Focus(p1, "g0 i1");
+            yield return Frames(3);
+            bool fed = KitProbe.FeedPointer(p1, "g0 i2", 1);
+            yield return Frames(3);
+            var line = IgFocusLine(p1);
+            Check("icongrid: the focus line names the cell the pointer moved to", fed && line == "g0 i2: ST help 0 2", line);
             KitProbe.Focus(p1, "g0 i0");
             yield return Frames(3);
             Check("icongrid: OnFocus names the cursor's item", _igFocus == "g0 i0", _igFocus);
-            var line = IgFocusLine(p1);
+            line = IgFocusLine(p1);
             Check("icongrid: the focus line shows its name and help", line == "g0 i0: ST help 0 0", line);
+            yield return IgKey(KeyCode.RightArrow);
+            line = IgFocusLine(p1);
+            Check("icongrid: with the pointer resting on a cell, a key names the cursor's cell", IgFocused(p1) == "g0 i1" && line == "g0 i1: ST help 0 1", $"on '{IgFocused(p1)}', line {line}");
+            KitProbe.FeedPointer(p1, "g0 i2", 2);
+            yield return Frames(3);
+            line = IgFocusLine(p1);
+            Check("icongrid: and the pointer moving names the pointed cell again", IgFocused(p1) == "g0 i1" && line == "g0 i2: ST help 0 2", $"on '{IgFocused(p1)}', line {line}");
+            KitProbe.FeedPointer(p1, null, -1);
+
+            // Between the groups: the same column, on the next grid's first line or the one before's last.
             yield return IgStep(p1, "g0 i57", KeyCode.DownArrow, "g0 i61");
             yield return IgStep(p1, "g0 i61", KeyCode.DownArrow, "g1 i1");
             yield return IgStep(p1, "g1 i1", KeyCode.UpArrow, "g0 i61");
