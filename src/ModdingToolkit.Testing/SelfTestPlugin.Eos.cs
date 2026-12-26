@@ -399,6 +399,7 @@ namespace ModdingToolkit.Testing
         {
             float t0 = Time.realtimeSinceStartup;
             bool answeredTutorial = false;
+            var watch = new TutorialWatch();
             bool pressedIntro = false;
             float lastPress = -10f;
             while (Time.realtimeSinceStartup - t0 < timeout)
@@ -421,18 +422,18 @@ namespace ModdingToolkit.Testing
                 string text = null; int buttons = 0;
                 try { if (OnMainMenu && KitPrompts.GenericShowing()) { text = KitPrompts.GenericText(); buttons = KitPrompts.GenericButtons(); } }
                 catch (Exception e) { L.LogWarning($"{Prefix}reading the game's prompt failed: {e.Message}"); }
+                watch.Look(OnMainMenu);
                 if (text != null)
                 {
-                    yield return Wait(0.5f);   // the game's prompt buttons ignore clicks for a moment after they appear
                     if (host && !answeredTutorial && buttons == 2 && (_eosTutorialAsked || text.IndexOf("tutorial", StringComparison.OrdinalIgnoreCase) >= 0))
                     {
                         answeredTutorial = true;
-                        bool clicked = false;
-                        try { clicked = KitPrompts.ClickGeneric(1); } catch (Exception e) { Info("answering the tutorial question failed: " + e.Message); }
-                        Info($"the slot asks for the tutorial ('{text}'): answered No{(clicked ? "" : " (the click failed)")}, as a player who skips it");
+                        watch.Asked = true;
+                        yield return AnswerTutorialNo(text, ", as a player who skips it");
                         yield return Wait(1f);
                         continue;
                     }
+                    yield return Wait(0.5f);
                     result.Detail = $"the game showed '{text}' after {Time.realtimeSinceStartup - t0:F0} s";
                     break;
                 }
@@ -554,6 +555,9 @@ namespace ModdingToolkit.Testing
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static bool GenericShowing() { var c = Canvas(); return c && c.IsShowingGeneric(); }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool LoadingScreen() { var c = UnitySingleton<UILoadingCanvas>.GetRawInstance(); return c && c.IsShowingLoading(); }
+
         private static UIGenericPrompt Generic() { var c = Canvas(); return c ? c.GetComponentInChildren<UIGenericPrompt>(true) : null; }
 
         /// <summary>The generic prompt's visible texts (title, description, buttons), joined with " | ".</summary>
@@ -574,6 +578,16 @@ namespace ModdingToolkit.Testing
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static int GenericButtons() { var g = Generic(); return g ? g.GetComponentsInChildren<Button>(false).Length : 0; }
+
+        /// <summary>True when the generic prompt's button <paramref name="i"/> is there and takes a player's click.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool GenericReady(int i)
+        {
+            var g = Generic();
+            if (!g) return false;
+            var bs = g.GetComponentsInChildren<Button>(false);
+            return i >= 0 && i < bs.Length && bs[i].IsInteractable();
+        }
 
         /// <summary>Clicks the generic prompt's button <paramref name="i"/> (0 is the first); false when there's no such button.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
