@@ -29,6 +29,8 @@ namespace ModdingToolkit
         internal RectTransform Content;
         internal PluginBase Plugin;
         internal KitRowView Hovered;
+        /// <summary>Whether <see cref="Hovered"/> or the cursor's row is shown.</summary>
+        private readonly KitPointer pointer = new KitPointer();
         /// <summary>The player moved with the arrow keys since the mouse last moved: the cursor row is drawn highlighted for them.</summary>
         internal bool KeyboardNav;
         internal bool Dirty;
@@ -349,6 +351,7 @@ namespace ModdingToolkit
         {
             Expire();
             Hovered = null;
+            if (!samePage) pointer.Reset();
             infoLines.Clear();
             var outer = BuildingHost;
             BuildingHost = this;
@@ -984,8 +987,11 @@ namespace ModdingToolkit
                     try { sv.Tick(onTop, sel == sv); }
                     catch (Exception e) { Once("slider", "A kit slider failed: " + e); }
                 }
+            var at = Input.mousePosition;
+            var on = Selected;
+            pointer.Tick(!Pc || Pc == KitWindows.KeyboardPc(), at.x, at.y, on ? on.GetInstanceID() : 0, KeyOf(sel));
             if (!help) return;
-            var hv = Hovered != null && Hovered.Root && Hovered.Root.gameObject.activeInHierarchy ? Hovered : sel;
+            var hv = pointer.Counts && Hovered != null && Hovered.Root && Hovered.Root.gameObject.activeInHierarchy ? Hovered : sel;
             ShowFocus(hv);
             string h = GameFont.Clean(hv == null ? OtherHelp() ?? "" : HelpOf(hv), false);
             if (help.text != h) help.text = h;
@@ -1006,7 +1012,7 @@ namespace ModdingToolkit
             }
         }
 
-        /// <summary>The row under the mouse, else under the cursor, for a host with a focus line.</summary>
+        /// <summary>The row under the pointer while it counts (<see cref="KitPointer"/>), else the cursor's, for a host with a focus line.</summary>
         protected virtual void ShowFocus(KitRowView v) { }
         /// <summary>The most columns an icon grid gets here.</summary>
         internal virtual int IconColumnsCap => int.MaxValue;

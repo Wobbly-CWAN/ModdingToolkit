@@ -215,10 +215,10 @@ namespace ModdingToolkit
 
         private static bool IsCell(KitRowView v) => v != null && v.Spec?.Kind == RowKind.Cell && v.Spec.Item != null && v.Root && v.Root.gameObject.activeInHierarchy;
 
-        /// <summary>The cell under the mouse, else the cursor's, else the grid's rest text.</summary>
-        private void ShowName()
+        /// <summary><paramref name="shownRow"/>'s cell (the pointer's or the cursor's), else the cursor's, else the grid's rest text.</summary>
+        private void ShowName(KitRowView shownRow)
         {
-            var cell = IsCell(Hovered) ? Hovered : SelectedView;
+            var cell = IsCell(shownRow) ? shownRow : SelectedView;
             string name, help = "";
             if (IsCell(cell))
             {

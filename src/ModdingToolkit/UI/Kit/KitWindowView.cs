@@ -1050,7 +1050,7 @@ namespace ModdingToolkit
         protected override void ShowFocus(KitRowView v)
         {
             if (!focusLine || !focusLine.gameObject.activeSelf) return;
-            if (extra) { ShowName(); return; }
+            if (extra) { ShowName(v); return; }
             var s = v?.Spec;
             var item = s?.Kind == RowKind.Cell ? s.Item : null;
             string name = item == null ? "" : GameFont.Clean(item.Label ?? "");
