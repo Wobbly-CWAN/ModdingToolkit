@@ -23,6 +23,8 @@
 #   OUT      output folder (default $WORK/selftest-runs/<guid>/<time>)
 #   LAUNCH   the launcher (default tools/launch-proton.sh <copy> <exe>);  LOCK: the lock file (/tmp/wobbly-life-selftest.lock)
 #   GAME_NAME what counts as a game process ("Wobbly Life"); only the offline test changes it
+#   AUTO     "false" for a hands-on run: the test waits for its keys (F10 runs the world checks) and the run ends when
+#            the player quits the game; use a long TIMEOUT. Default "true"
 #
 # Before changing anything it refuses when a game is running (the Proton prefix is shared), when an input is missing,
 # when a toolkit DLL carries IgnoresAccessChecksTo (a WobblyLifeDir build, which hides private-access crashes), or
@@ -175,7 +177,8 @@ deploy() { deployed+=("$1"); mkdir -p "$plugins/$1" && cp "$2" "$plugins/$1/${3:
 [ -f "$kit" ] && { deploy ModdingToolkit.Testing "$kit" ModdingToolkit.Testing.dll || exit 1; }
 deploy "$test_name" "$test_dll" || exit 1
 for i in "${!plug_dirs[@]}"; do deploy "${plug_dirs[$i]}" "${plug_dlls[$i]}" || exit 1; done
-printf '[SelfTest]\nAuto = true\nQuitWhenDone = true\nSaveSlot = %s\n%b\n' "$slot" "${CFG:-}" > "$config/$guid.cfg" || exit 1
+auto=${AUTO:-true}; case "$auto" in true|false) ;; *) echo "AUTO must be true or false"; exit 1;; esac
+printf '[SelfTest]\nAuto = %s\nQuitWhenDone = %s\nSaveSlot = %s\n%b\n' "$auto" "$auto" "$slot" "${CFG:-}" > "$config/$guid.cfg" || exit 1
 while IFS= read -r entry; do
   [ -n "$entry" ] || continue
   g=${entry%%|*}; lines=${entry#*|}
