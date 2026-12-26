@@ -134,7 +134,33 @@ namespace ModdingToolkit.Testing
             Check("EOS: crossplay is on (the Steam and Game Pass editions only meet with it)", optionOn && managerOn,
                 $"options {optionOn}, transport {managerOn}" + (optionOn && managerOn ? "" : ": turn Cross-play on in the game's options (on Game Pass the Xbox privacy setting may hold it off)"));
             if (!(optionOn && managerOn)) yield break;
+
+            // both roles: a host makes a Steam lobby on the Crossplay exe, and so does a client joining a Game Pass host
+            string closed = KitLobby.Close();
+            Check("EOS: the Steam lobby is made friends-only from the start", closed == null, closed ?? "");
+            if (closed != null) yield break;
             result.Ok = true;
+        }
+
+        // ================================================================== a test that hosts over Steam by itself
+
+        /// <summary>How many Steam lobbies the kit has made friends-only at creation in this process.</summary>
+        protected static int FriendsOnlyLobbies => KitLobby.Closed;
+
+        /// <summary>
+        /// Call before hosting over Steam lobbies outside the kit's network mode: the next lobby is friends-only from its
+        /// creation, and the saved option and the manager say so too (<see cref="Finish"/> puts the option back). Null when
+        /// ready, else why not, and then nothing may be hosted.
+        /// </summary>
+        protected static string PrepareFriendsOnlyHost()
+        {
+            string closed = KitLobby.Close();
+            if (closed != null) return closed;
+            try { KitPrompts.HostFriendsOnly(); }
+            catch (Exception e) { return e.GetBaseException().Message; }
+            bool? option = KitPrompts.FriendsOnlyOption(), manager = KitPrompts.ManagerFriendsOnly();
+            return option == true && manager == true ? null
+                : $"friends-only isn't set: option {option?.ToString() ?? "unreadable"}, manager {(manager == null ? "unreadable" : manager.Value ? "FriendsOnly" : "not FriendsOnly")}";
         }
 
         // ================================================================== entering the session
@@ -171,6 +197,7 @@ namespace ModdingToolkit.Testing
             Check(host ? "host: the island and a local character load, online over EOS" : "client: joins the host by invite code and the island and a local character load",
                 o.Ok, o.Detail ?? $"{o.Seconds:F0} s");
             if (!o.Ok) yield break;
+            Info($"Steam lobbies made friends-only at creation: {KitLobby.Closed}");
             if (host)
             {
                 string code = null;

@@ -45,6 +45,7 @@ Additions, and two changes to `bind`: a bound key no longer runs while the keybo
 - **For a picture catalogue:** `ModWindowSize.ExtraWide` (six cells across in a whole screen, four in a tall half, about twelve in a low one, six in a quarter; icon tabs sized so that all fit where they can, with a neighbour of the chosen one in view), **`ModIconTab.Dim`**, **`MenuPage.AddChips`** and **`MenuChip`** (a line or wrapped block of small buttons), an **`AddSearch`** overload with up to four chips beside the field, **`MenuListItem.CrossMark`** (a small grey cross on a cell) and **`MenuIconGridOptions.OptionsText`**. Lines of chips above a grid stay in view with the search field.
 - **Icon grids make at most 8 cells a frame**, the cursor's first, and fill the rest of the view in the next frames.
 - **Icon tabs and a wide window:** `ModWindowOptions.IconTabs` (`ModIconTab`), `ModWindow.TabId` and `ModWindowSize.Wide`. A Wide window with a focus line, outside split screen, is a little taller, shows the focus line on one line ("name: help") and names the tab in its title.
+- **ModdingToolkit.Testing:** every Steam lobby a self-test makes is friends-only from its creation (the game makes it public first), for a host and for a client that makes a lobby to join; an EOS run that can't do that neither hosts nor joins. A test that hosts by itself calls `PrepareFriendsOnlyHost()` first; ToolkitSelfTest's "net proxy" Steam hosts do.
 
 ## 0.6.0 (2026-12-25)
 
