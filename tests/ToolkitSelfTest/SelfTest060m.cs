@@ -119,6 +119,11 @@ namespace ToolkitSelfTest
                 Check("platformid I2: PlatformIdOf of the own connection is player 1's", conn != null && own.Platform == platform && own.Id == id && (!signedIn || id != null),
                     "connection " + (conn != null) + ", " + own);
                 Check("platformid I2: PlatformIdOf null and a string are Unknown", !Net.PlatformIdOf(null).Known && !Net.PlatformIdOf("x").Known);
+                bool read = Net.TryPlatformIdOf(conn, out var tried);
+                Check("platformid I2c: TryPlatformIdOf of the own connection is true when signed in, with PlatformIdOf's ID",
+                    read == signedIn && tried.Platform == own.Platform && tried.Id == own.Id, "read " + read + ", " + tried);
+                bool readNull = Net.TryPlatformIdOf(null, out var ofNull), readText = Net.TryPlatformIdOf("x", out var ofText);
+                Check("platformid I2c: TryPlatformIdOf of null and a string is false and Unknown", !readNull && !readText && !ofNull.Known && !ofText.Known);
 
                 if (id == null) Skip("platformid I2b: From and TryParseKey", "no own ID");
                 else
@@ -136,6 +141,8 @@ namespace ToolkitSelfTest
                 string offId = "unread", offReported = "unread";
                 var offPlatform = ModPlatform.Steam;
                 var offConnection = new ModPlatformId();
+                var offTried = new ModPlatformId();
+                bool offRead = true;
                 float? offYaw = 1f;
                 Exception thrown = null;
                 StGame.OnWorkerThread(() =>
@@ -144,11 +151,12 @@ namespace ToolkitSelfTest
                     {
                         offId = p.PlatformId; offPlatform = p.Platform; offReported = p.ReportedPlatform;
                         offConnection = Net.PlatformIdOf(conn); offYaw = p.Yaw;
+                        offRead = Net.TryPlatformIdOf(conn, out offTried);
                     }
                     catch (Exception e) { thrown = e; }
                 });
                 Check("platformid I5: off the main thread everything reads unknown",
-                    thrown == null && offId == null && offPlatform == ModPlatform.Unknown && offReported == "" && !offConnection.Known && !offYaw.HasValue,
+                    thrown == null && offId == null && offPlatform == ModPlatform.Unknown && offReported == "" && !offConnection.Known && !offRead && !offTried.Known && !offYaw.HasValue,
                     thrown == null ? $"ID null {offId == null}, {offPlatform}, '{offReported}', yaw {offYaw}" : thrown.GetType().Name);
 
                 var watch = Stopwatch.StartNew();

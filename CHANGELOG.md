@@ -2,7 +2,11 @@
 
 ## 0.7.0 (unreleased)
 
-Additions, and one change: a key bound with `bind` no longer runs while the keyboard's player has a menu, prompt or window open, or flies a `ModFlyCamera`.
+Additions, and two changes to `bind`: a bound key no longer runs while the keyboard's player has the mods menu or a toolkit window open, a prompt, the on-screen keyboard, the pause menu, Options or the Mods window up, or flies a `ModFlyCamera` (the game's own shop, wardrobe and map screens aren't covered); and Ctrl, Shift or Alt alone, which never worked, are refused.
+
+- `bind` says when the game or a mod's key setting already uses the key (both happen).
+- **`Net.TryPlatformIdOf`:** like `PlatformIdOf`, and says whether the ID could be read.
+- **ModdingToolkit.Testing:** `KitProbe.PressBind`.
 
 - **`ModFlyCamera`: more buttons.** `ModFlyButton.Delete` (the right stick's click, X, Delete) and `Menu` (Y, Tab); `TurnFine`, a hint's picture of Shift and the wheel; `WheelFine`, a wheel's notch with Shift. A touchpad's small scroll amounts add up to notches; the log says what the first five swipes were made of. `Raise` and `Lower` are Ctrl and the wheel now (before: Shift). While a player flies, Tab and the right stick's click don't open the mods menu, and afterwards only once the button has been up. New: `ModWindowOptions.TabCloses`. ModdingToolkit.Testing: `KitProbe.FlyWheel`, `FeedMenuButton`, `MenuHotkeyAllowed`.
 - **Fixed:** a fixed loose door (a thing hung on the world by a hinge) swings open and shut where it was put down, instead of being frozen; a working door picked up while open goes back shut, also one that turns as a whole (the Fire Station Door). Other fixed objects stay frozen as before.

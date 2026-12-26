@@ -11,10 +11,17 @@ namespace ModdingToolkit
     {
         private static bool epicMissing;
 
-        internal static ModPlatformId Read(object connection)
+        /// <summary><paramref name="none"/>: this kind of connection carries no platform ID.</summary>
+        internal static ModPlatformId Read(object connection, out bool none)
         {
+            none = false;
             var e = ModInterop.As<EOSConnection>(connection);
-            if (e == null) return default;
+            if (e == null)
+            {
+                // The host's own stand-in. The wrapper's CLR type doesn't tell; the game's type does.
+                none = (connection as Il2CppSystem.Object)?.GetIl2CppType().FullName == "HawkNetworking.HawkConnection";
+                return default;
+            }
             var remote = GameMembers.Field(typeof(EOSConnection), "remoteUserId");
             // an interop object's ToString through `object` is the CLR type name; Il2CppSystem.Object's is the game's
             return IdentityRules.From(ModPlatform.Epic, (remote?.GetValue(e) as Il2CppSystem.Object)?.ToString());

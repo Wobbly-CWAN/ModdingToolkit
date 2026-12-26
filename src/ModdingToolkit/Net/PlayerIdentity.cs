@@ -57,25 +57,34 @@ namespace ModdingToolkit
 
         internal static ModPlatformId OfConnection(object connection)
         {
-            if (!NetFeature.OnMain) return default;
+            TryOfConnection(connection, out var id);
+            return id;
+        }
+
+        /// <summary>False, with Unknown, when the ID couldn't be found out; true with Unknown when this kind of connection has none.</summary>
+        internal static bool TryOfConnection(object connection, out ModPlatformId id)
+        {
+            id = default;
+            if (!NetFeature.OnMain) return false;
             try
             {
                 var c = ModInterop.As<HawkConnection>(connection);
-                if (c == null) return default;
+                if (c == null) return false;
                 Hook();
-                if (c.Me) return Own();
-                if (Net.IsOnlineClient && !c.IsHost) return default;
+                if (c.Me) { id = Own(); return id.Known; }
+                if (Net.IsOnlineClient && !c.IsHost) return false;
                 int key = unchecked((int)c.Id);
-                if (Cache.TryGetValue(key, out var hit) && ReferenceEquals(hit.Connection, connection)) return hit.Id;
-                var id = PlatformIdGame.Read(c);
+                if (Cache.TryGetValue(key, out var hit) && ReferenceEquals(hit.Connection, connection)) { id = hit.Id; return true; }
+                id = PlatformIdGame.Read(c, out bool none);
                 if (id.Known) Cache[key] = new Entry { Connection = connection, Id = id };
-                return id;
+                return id.Known || none;
             }
             catch (Exception e)
             {
                 // Type and message only: an EOS connection's text holds both IDs.
                 Warn("connection", "a connection's platform ID couldn't be read (" + connection?.GetType().Name + "): " + e.GetType().Name + ": " + e.Message);
-                return default;
+                id = default;
+                return false;
             }
         }
 
