@@ -132,6 +132,7 @@ namespace ModdingToolkit
             c.OrbitCentre = null;
             c.LastMove = Vector3.zero;
             c.LastArrow = Vector2Int.zero;
+            c.LastFine = false;
             Flying.Remove(c);
             Array.Clear(c.Presses, 0, c.Presses.Length);
             Undo(c);
@@ -213,6 +214,7 @@ namespace ModdingToolkit
         {
             var s = c.Session;
             var f = FlyInput.Read(s.Controller, s.Camera, c.Player, c.Buttons, c.Presses, Time.unscaledTime);
+            c.LastFine = f.WheelFine;
             if (!f.Allowed) c.Arrows.Disarm();
             c.LastArrow = f.Allowed ? c.Arrows.Step(f.ArrowX, f.ArrowY, Time.unscaledTime) : Vector2Int.zero;
             var move = FlyKeys.Movement(f.Move, c.OrbitCentre != null, f.KeyArrowX, f.KeyArrowY);

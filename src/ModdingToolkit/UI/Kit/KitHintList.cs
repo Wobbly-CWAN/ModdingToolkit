@@ -33,8 +33,10 @@ namespace ModdingToolkit
         /// The groups for a page. <paramref name="pictures"/>: it has a picture grid (else its press is just "Choose").
         /// <paramref name="options"/>: what the second button on a picture does, or null. <paramref name="tabs"/>: what
         /// Q/E and LB/RB do, or null where the page has none. <paramref name="deeper"/>: B goes back instead of closing.
+        /// <paramref name="tabCloses"/>: on the keyboard, Tab closes too (not said on a deeper page, where Esc goes back).
         /// </summary>
-        internal static List<Group> Page(bool pad, bool pictures, string pick, string options, string tabs, bool search, bool deeper)
+        internal static List<Group> Page(bool pad, bool pictures, string pick, string options, string tabs, bool search, bool deeper,
+            bool tabCloses = false)
         {
             var list = new List<Group>();
             string press = pictures ? pick : Choose;
@@ -42,7 +44,9 @@ namespace ModdingToolkit
             if (pictures && options != null) list.Add(pad ? Of(options, Pad("X")) : Of(options, new Key("Mouse_Right", "Right click")));
             if (tabs != null) list.Add(pad ? Of(tabs, Pad("LB"), Pad("RB")) : Of(tabs, new Key("Q", "Q"), new Key("E", "E")));
             if (pad && search) list.Add(Of(Search, Pad("Y")));
-            var back = pad ? Of(deeper ? Back : Close, Pad("B")) : Of(deeper ? Back : Close, new Key("Esc", "Esc"));
+            var back = pad ? Of(deeper ? Back : Close, Pad("B"))
+                : tabCloses && !deeper ? Of(Close, new Key("Tab", "Tab"), new Key("Esc", "Esc"))
+                : Of(deeper ? Back : Close, new Key("Esc", "Esc"));
             back.Keep = true;
             list.Add(back);
             return list;

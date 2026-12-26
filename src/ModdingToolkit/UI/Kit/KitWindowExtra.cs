@@ -223,7 +223,7 @@ namespace ModdingToolkit
                 break;
             }
             pill.Show(Pc, pad, Wheel != null, pictures, pick, options,
-                HasTabs && Depth <= 1 ? Window.Options.TabsText : null, pad && HasSearch(), Depth > 1);
+                HasTabs && Depth <= 1 ? Window.Options.TabsText : null, pad && HasSearch(), Depth > 1, Window.Options.TabCloses);
         }
 
         internal override string HintsText => extra ? pill?.Words ?? "" : base.HintsText;

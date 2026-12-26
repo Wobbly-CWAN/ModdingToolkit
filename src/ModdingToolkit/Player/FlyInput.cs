@@ -20,6 +20,7 @@ namespace ModdingToolkit
             internal bool Boost;
             internal float LookX, LookY;
             internal bool Allowed;   // the game would let the camera take input
+            internal bool WheelFine;   // the wheel's notch came with Shift: turn a little
             internal int ArrowX, ArrowY;   // what's down on the D-pad or the arrow keys, -1 to 1
             internal int KeyArrowX, KeyArrowY;   // the arrow keys alone: they may move the camera too
         }
@@ -30,6 +31,8 @@ namespace ModdingToolkit
             internal Vector3 Move;
             internal Vector2 Look;
             internal Vector2Int Arrow;
+            internal bool HasWheel, Shift, Ctrl;
+            internal float Wheel;
         }
 
         private static readonly Dictionary<uint, Fed> Feeds = new Dictionary<uint, Fed>();
@@ -78,6 +81,19 @@ namespace ModdingToolkit
 
         /// <summary>The test seam: the D-pad is held this way for this player in the next update.</summary>
         internal static void FeedArrow(ModPlayer player, Vector2Int arrow) => FedFor(player).Arrow = arrow;
+
+        /// <summary>
+        /// The test seam: the wheel turned by this much for this player in the next update, with Shift or Ctrl down. It
+        /// stands for the real wheel and keys in the notch and in <c>WheelFine</c> only.
+        /// </summary>
+        internal static void FeedWheel(ModPlayer player, float notch, bool shift, bool ctrl)
+        {
+            var f = FedFor(player);
+            f.HasWheel = true;
+            f.Wheel = notch;
+            f.Shift = shift;
+            f.Ctrl = ctrl;
+        }
 
         private static Fed FedFor(ModPlayer player)
         {
@@ -145,15 +161,18 @@ namespace ModdingToolkit
             }
             // Ctrl+Z and Ctrl+Y are undo and redo only: on some layouts (AZERTY) Z also moves.
             if (ctrl && !pad && (Input.GetKey(undoKey) || Input.GetKey(redoKey))) frame.Move = fed != null ? fed.Move : Vector3.zero;
+            float turned = wheel;
+            bool fineKey = shift, raiseKey = ctrl;
+            if (fed != null && fed.HasWheel) { turned = fed.Wheel; fineKey = fed.Shift; raiseKey = fed.Ctrl; }
+            var notched = FlyKeys.Notch(turned, raiseKey);
+            frame.WheelFine = fineKey && !raiseKey && turned != 0f;
             for (int i = 0; i < FlyButtonState.Count; i++)
             {
                 var b = (ModFlyButton)i;
                 bool down = fed != null && fed.Buttons[i];
                 if (pad) down |= ActionDown(rp, i);
                 if (keys) down |= KeyDown(b, ctrl, undoKey, redoKey);
-                bool notch = b == ModFlyButton.TurnLeft && wheel < 0f && !shift || b == ModFlyButton.TurnRight && wheel > 0f && !shift
-                             || b == ModFlyButton.Raise && wheel > 0f && shift || b == ModFlyButton.Lower && wheel < 0f && shift;
-                pressed[i] = state.Step(b, down, notch, now);
+                pressed[i] = state.Step(b, down, notched == b, now);
             }
             return frame;
         }
@@ -192,7 +211,9 @@ namespace ModdingToolkit
         private static bool ActionDown(Player rp, int button)
         {
             if (!ReadIds()) return false;
-            if (button == (int)ModFlyButton.Raise) return PadButton(rp, ids[button]);
+            // Delete and Menu by the pad's own button: their actions are on a key too (Tab), and Tab would delete.
+            if (button == (int)ModFlyButton.Raise || button == (int)ModFlyButton.Delete || button == (int)ModFlyButton.Menu)
+                return PadButton(rp, ids[button]);
             if (button == (int)ModFlyButton.Undo) return PadSide(rp, ids[button], Pole.Negative);
             if (button == (int)ModFlyButton.Redo) return PadSide(rp, ids[button], Pole.Positive);
             return ids[button] >= 0 && rp.GetButton(ids[button]);
@@ -266,6 +287,9 @@ namespace ModdingToolkit
                 case ModFlyButton.TurnRight: return Input.GetKey(KeyCode.R);
                 case ModFlyButton.Undo: return ctrl && Input.GetKey(undo);
                 case ModFlyButton.Redo: return ctrl && Input.GetKey(redo);
+                // Ctrl+X is no delete, and Alt+Tab leaves the game. X by its place: there on QWERTY, QWERTZ and AZERTY.
+                case ModFlyButton.Delete: return !ctrl && (Input.GetKey(KeyCode.X) || Input.GetKey(KeyCode.Delete));
+                case ModFlyButton.Menu: return Input.GetKey(KeyCode.Tab) && !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt);
                 default: return false;
             }
         }

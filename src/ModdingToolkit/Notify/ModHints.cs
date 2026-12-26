@@ -41,15 +41,16 @@ namespace ModdingToolkit
     {
         // By ModFlyButton. The pictures are the game's own; null: this button has none here and is
         // left out.
-        private static readonly string[] PadPictures = { "A", "B", "X", "Y", "LB", "RB", "Dpad_Up", "Dpad_Down", "LT", "RT", "Dpad_Left", "Dpad_Right", "Left_Stick", "Dpad" };
-        private static readonly string[] PadWords = { "A", "B", "X", "Y", "LB", "RB", "Up", "Down", "LT", "RT", "Left", "Right", "Left stick", "D-pad" };
+        private static readonly string[] PadPictures = { "A", "B", "X", "Y", "LB", "RB", "Dpad_Up", "Dpad_Down", "LT", "RT", "Dpad_Left", "Dpad_Right", "Right_Stick_Click", "Y", "Left_Stick", "Dpad", "Dpad" };
+        private static readonly string[] PadWords = { "A", "B", "X", "Y", "LB", "RB", "Up", "Down", "LT", "RT", "Left", "Right", "Right stick click", "Y", "Left stick", "D-pad", null };
         private static readonly string[][] KeyPictures =
         {
             new[] { "Mouse_Left" }, new[] { "Mouse_Right" }, new[] { "F" }, new[] { "C" }, null, new[] { "Mouse_Middle" },
-            null, new[] { "Shift", "Mouse_Middle" }, new[] { "Q" }, new[] { "E" }, new[] { "Ctrl", "Z" }, new[] { "Ctrl", "Y" },
-            new[] { "W", "A", "S", "D" }, new[] { "Arrow_Left", "Arrow_Up", "Arrow_Down", "Arrow_Right" },
+            null, new[] { "Ctrl", "Mouse_Middle" }, new[] { "Q" }, new[] { "E" }, new[] { "Ctrl", "Z" }, new[] { "Ctrl", "Y" },
+            new[] { "X" }, new[] { "Tab" },
+            new[] { "W", "A", "S", "D" }, new[] { "Arrow_Left", "Arrow_Up", "Arrow_Down", "Arrow_Right" }, new[] { "Shift", "Mouse_Middle" },
         };
-        private static readonly string[] KeyWords = { "Click", "Right click", "F", "C", null, "Wheel", null, "Shift + wheel", "Q", "E", "Ctrl + Z", "Ctrl + Y", "WASD", "Arrows" };
+        private static readonly string[] KeyWords = { "Click", "Right click", "F", "C", null, "Wheel", null, "Ctrl + wheel", "Q", "E", "Ctrl + Z", "Ctrl + Y", "X", "Tab", "WASD", "Arrows", "Shift + wheel" };
         private const string PadSet = "XboxOne_", KeySet = "Keyboard_White_";
 
         private sealed class Bar
@@ -204,18 +205,20 @@ namespace ModdingToolkit
             }
 
             // A pair (a hint without text) belongs to the hint after it.
-            var pictures = PicturesFor(bar.Hints, pad, rp);
+            // A pad has no finer turn: its hint is left out, before the pictures are matched to the hints.
+            var hints = pad ? bar.Hints.Where(h => h.Button != ModFlyButton.TurnFine).ToArray() : bar.Hints;
+            var pictures = PicturesFor(hints, pad, rp);
             bar.Words = pictures == null;
             var groups = new List<Group>();
             var group = new Group();
-            for (int n = 0; n < bar.Hints.Length; n++)
+            for (int n = 0; n < hints.Length; n++)
             {
-                int i = (int)bar.Hints[n].Button;
+                int i = (int)hints[n].Button;
                 if ((uint)i >= (uint)PadWords.Length) continue;
                 if (pictures != null) group.Pictures.AddRange(pictures[n]);
                 else if ((pad ? PadWords : KeyWords)[i] is string word) group.Text += (group.Text.Length > 0 ? " " : "") + "[" + word + "]";
-                if (bar.Hints[n].Text.Length == 0) continue;
-                group.Text += (group.Text.Length > 0 ? " " : "") + bar.Hints[n].Text;
+                if (hints[n].Text.Length == 0) continue;
+                group.Text += (group.Text.Length > 0 ? " " : "") + hints[n].Text;
                 groups.Add(group);
                 group = new Group();
             }

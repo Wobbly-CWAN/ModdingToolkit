@@ -222,6 +222,15 @@ public class FlyButtonTests
 public class FlyKeysTests
 {
     [Theory]
+    [InlineData(0f, false, null)]
+    [InlineData(0f, true, null)]
+    [InlineData(1f, false, ModFlyButton.TurnRight)]
+    [InlineData(-1f, false, ModFlyButton.TurnLeft)]
+    [InlineData(1f, true, ModFlyButton.Raise)]
+    [InlineData(-1f, true, ModFlyButton.Lower)]
+    public void TheWheelTurnsAndWithCtrlRaises(float wheel, bool ctrl, object button) => Assert.Equal((ModFlyButton?)button, FlyKeys.Notch(wheel, ctrl));
+
+    [Theory]
     [InlineData(false, false, false, false)]
     [InlineData(true, false, false, true)]    // the action alone (Q, or a rebound key)
     [InlineData(true, true, false, false)]    // Ctrl doesn't fly down
@@ -238,8 +247,46 @@ public class FlyKeysTests
     public void AScanCodeNamesAUsKey(uint scan, char key) => Assert.Equal(key, FlyKeys.PlaceOf(scan));
 }
 
+public class MenuButtonWaitTests
+{
+    [Fact]
+    public void TheMenuButtonIsTheCamerasUntilItHasBeenUpAfterTheFlight()
+    {
+        var w = new MenuButtonWait();
+        Assert.False(w.Blocks(false, false));
+        Assert.False(w.Blocks(false, true));
+        Assert.True(w.Blocks(true, false));
+        Assert.True(w.Blocks(true, true));
+        Assert.True(w.Blocks(false, true));    // the flight ended with it down
+        Assert.True(w.Blocks(false, true));
+        Assert.False(w.Blocks(false, false));  // seen up
+        Assert.False(w.Blocks(false, true));   // the next press counts
+    }
+
+    [Theory]
+    [InlineData(ModFlyButton.Delete)]
+    [InlineData(ModFlyButton.Menu)]
+    public void DeleteAndMenuCountOnceAndOnlyAfterBeingSeenUp(ModFlyButton b)
+    {
+        var s = new FlyButtonState();
+        Assert.False(s.Step(b, true, false, 0f));    // down since before
+        s.Step(b, false, false, 0.1f);
+        Assert.True(s.Step(b, true, false, 0.2f));
+        for (int i = 1; i <= 100; i++) Assert.False(s.Step(b, true, false, 0.2f + i * 0.02f));
+    }
+}
+
 public class FlyPadTests
 {
+    [Fact]
+    public void DeleteIsTheRightSticksClickAndMenuIsY()
+    {
+        Assert.Equal("SandboxMenu", FlyPad.Actions[(int)ModFlyButton.Delete]);
+        Assert.Equal("ActionEnterExitInteract", FlyPad.Actions[(int)ModFlyButton.Menu]);
+        Assert.Equal("SandboxMenu", FlyPad.Glyphs[(int)ModFlyButton.Delete]);
+        Assert.Equal("ActionEnterExitInteract", FlyPad.Glyphs[(int)ModFlyButton.Menu]);
+    }
+
     [Fact]
     public void ANintendoPadHasUseOnAAndAPlayStationPadRaisesOnTheDPad()
     {

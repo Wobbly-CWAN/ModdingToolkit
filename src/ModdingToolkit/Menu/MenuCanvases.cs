@@ -29,6 +29,7 @@ namespace ModdingToolkit
             internal bool OpenWhenReady;
             internal float ClosedSince = -1f;
             internal KitPageView Kit;     // made the first time a kit page shows
+            internal readonly MenuButtonWait Wait = new MenuButtonWait();
         }
 
         private sealed class Retry { internal int Attempts; internal float At; }
@@ -610,8 +611,8 @@ namespace ModdingToolkit
             }
             var closing = keysInst;
             var windowKeys = KitWindows.KeysHost;   // a window on top for the keyboard owner (or the main menu's) takes the keys
-            if (windowKeys != null) KitKeys.Tick(windowKeys, true, null);
-            else KitKeys.Tick(keysKit, keysKit != null, () => CloseNow(closing));
+            if (windowKeys != null) KitKeys.Tick(windowKeys, true, KitWindows.KeysCloser, KeyCode.Tab);
+            else KitKeys.Tick(keysKit, keysKit != null, () => CloseNow(closing), SandboxKey());
 
             // No hotkeys while a console window is open: the keys are being typed.
             if (!havePages || ConsoleCaptured()) return;
@@ -621,9 +622,14 @@ namespace ModdingToolkit
                 for (int i = 0; i < instances.Count; i++)
                 {
                     var inst = instances[i];
-                    if (!inst.Ready || !inst.Canvas || inst.Canvas.gameObject.activeSelf) continue;
+                    // First, every frame: the press that ends a flight must be seen while it's still down.
                     var rp = RewiredOf(inst.Pc);
-                    if (rp != null && rp.GetButtonDown(sandboxActionId) && CanHotkeyOpen(inst.Pc)) OpenNow(inst);
+                    var player = Players.For(inst.Pc);
+                    bool fedPress = ReadFed(player, out bool fedDown);
+                    bool blocked = inst.Wait.Blocks(player != null && FlyCameraFeature.Flies(player),
+                        fedDown || rp != null && (rp.GetButton(sandboxActionId) || rp.GetButtonDown(sandboxActionId)));
+                    if (!inst.Ready || !inst.Canvas || inst.Canvas.gameObject.activeSelf) continue;
+                    if (!blocked && (fedPress || rp != null && rp.GetButtonDown(sandboxActionId)) && CanHotkeyOpen(inst.Pc)) OpenNow(inst);
                 }
             var key = MenuFeature.OpenKey;
             if (key != null && key.Value.IsDown())
@@ -636,6 +642,29 @@ namespace ModdingToolkit
                 }
             }
         }
+
+        // The test seam: per player, whether the fed button is down, and whether it was at the last read.
+        private static readonly Dictionary<uint, (bool down, bool was)> fedButtons = new Dictionary<uint, (bool, bool)>();
+
+        internal static void FeedButton(ModPlayer player, bool down)
+        {
+            fedButtons.TryGetValue(player.NetworkId, out var f);
+            fedButtons[player.NetworkId] = (down, f.was);
+        }
+
+        /// <summary>True in the frame in which the fed button went down.</summary>
+        private static bool ReadFed(ModPlayer player, out bool down)
+        {
+            down = false;
+            if (player == null || fedButtons.Count == 0 || !fedButtons.TryGetValue(player.NetworkId, out var f)) return false;
+            down = f.down;
+            if (f.down) fedButtons[player.NetworkId] = (true, true);
+            else fedButtons.Remove(player.NetworkId);
+            return f.down && !f.was;
+        }
+
+        internal static bool HotkeyAllowed(ModPlayer player) =>
+            player?.GameController is PlayerController pc && pc && CanHotkeyOpen(pc);
 
         /// <summary>The keyboard key bound to the Sandbox action (Tab by default): it closes the menu while the kit holds the keyboard.</summary>
         internal static KeyCode SandboxKey()

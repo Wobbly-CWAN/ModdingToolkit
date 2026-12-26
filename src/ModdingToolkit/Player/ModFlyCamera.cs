@@ -56,6 +56,7 @@ namespace ModdingToolkit
         internal float OrbitDistance;
         internal Vector3 LastMove;
         internal Vector2Int LastArrow;
+        internal bool LastFine;
 
         private ModFlyCamera(PluginBase mod, ModPlayer player, ModFlyOptions options)
         {
@@ -104,6 +105,9 @@ namespace ModdingToolkit
 
         /// <summary>A notch of the mouse wheel for this button in the toolkit's last update.</summary>
         public bool Wheeled(ModFlyButton b) => Active && (uint)b < (uint)Presses.Length && Buttons.Notched[(int)b];
+
+        /// <summary>The wheel's notch in this frame came with Shift: turn a little. (0.7.0)</summary>
+        public bool WheelFine => Active && LastFine;
 
         /// <summary>
         /// How long the button had been held, in seconds, in the toolkit's update in which it was let go; 0 in every other,

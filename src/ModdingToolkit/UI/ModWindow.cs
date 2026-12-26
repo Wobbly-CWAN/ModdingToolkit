@@ -177,6 +177,9 @@ namespace ModdingToolkit
         /// <summary>What an <see cref="ModWindowSize.ExtraWide"/> window's hint calls Q/E and LB/RB. (0.7.0)</summary>
         public string TabsText { get; set; } = "Tabs";
 
+        /// <summary>Tab closes it, except while the player types. (0.7.0)</summary>
+        public bool TabCloses { get; set; }
+
         /// <summary>The window's main action, in the footer beside the close button (which then reads "Cancel"). Toolkit-only for now (the custom game's Start).</summary>
         internal KitFooterAction Footer;
     }

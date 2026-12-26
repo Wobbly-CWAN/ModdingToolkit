@@ -93,6 +93,17 @@ public class KitExtraTests
         Assert.Equal("Stick Colour, LT RT Light, A Use, B Back", KitHintList.Words(KitHintList.Wheel(true)));
     }
 
+    [Fact]
+    public void TabIsSaidOnlyWhereItCloses()
+    {
+        static KitHintList.Group Last(bool pad, bool deeper) => KitHintList.Page(pad, true, "Take it", null, null, false, deeper, true).Last();
+        Assert.Equal("Tab Esc Close", KitHintList.Words(new[] { Last(false, false) }));
+        Assert.Equal(new[] { "Tab", "Esc" }, Last(false, false).Keys.Select(k => k.Picture));
+        Assert.True(Last(false, false).Keep);
+        Assert.Equal("Esc Back", KitHintList.Words(new[] { Last(false, true) }));
+        Assert.Equal("B Close", KitHintList.Words(new[] { Last(true, false) }));
+    }
+
     [Theory]
     [InlineData(1000, "A Take it, X Its colours, LB RB Kind, Y Search, B Close")]
     [InlineData(400, "A Take it, X Its colours, B Close")]

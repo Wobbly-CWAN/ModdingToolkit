@@ -17,13 +17,13 @@ namespace ModdingToolkit
         Extra1,
         /// <summary>Y, or C.</summary>
         Extra2,
-        /// <summary>LB, or the mouse wheel down.</summary>
+        /// <summary>LB, or the mouse wheel down; with Shift, <see cref="ModFlyCamera.WheelFine"/> is true.</summary>
         TurnLeft,
-        /// <summary>RB, R, or the mouse wheel up.</summary>
+        /// <summary>RB, R, or the mouse wheel up; with Shift, <see cref="ModFlyCamera.WheelFine"/> is true.</summary>
         TurnRight,
-        /// <summary>D-pad up, or Shift and the mouse wheel up.</summary>
+        /// <summary>D-pad up, or Ctrl and the mouse wheel up.</summary>
         Raise,
-        /// <summary>D-pad down, or Shift and the mouse wheel down.</summary>
+        /// <summary>D-pad down, or Ctrl and the mouse wheel down.</summary>
         Lower,
         /// <summary>LT, or Q.</summary>
         FlyDown,
@@ -33,11 +33,17 @@ namespace ModdingToolkit
         Undo,
         /// <summary>D-pad right, or Ctrl+Y.</summary>
         Redo,
+        /// <summary>The right stick's click, or X and Delete. (0.7.0)</summary>
+        Delete,
+        /// <summary>Y, or Tab. While a player flies, Tab and the right stick's click don't open the mods menu. (0.7.0)</summary>
+        Menu,
         /// <summary>Not a button, never pressed: a hint's picture of the left stick, or WASD. (0.7.0)</summary>
         Move,
         /// <summary>Not a button, never pressed: a hint's picture of the D-pad, or the arrow keys, which
         /// <see cref="ModFlyCamera.Arrow"/> reads. (0.7.0)</summary>
         Arrows,
+        /// <summary>Not a button, never pressed: a hint's picture of Shift and the wheel; left out on a pad. (0.7.0)</summary>
+        TurnFine,
     }
 
     /// <summary>The fly camera's keyboard rules. No game types: the offline tests compile it.</summary>
@@ -58,6 +64,11 @@ namespace ModdingToolkit
         /// </summary>
         internal static Vector3 Movement(Vector3 move, bool orbiting, int keyArrowX, int keyArrowY) =>
             orbiting ? new Vector3(Without(move.x, keyArrowX), move.y, Without(move.z, keyArrowY)) : move;
+
+        /// <summary>Which button a notch of the wheel is; null: none. Ctrl wins over Shift.</summary>
+        internal static ModFlyButton? Notch(float wheel, bool ctrl) =>
+            wheel == 0f ? (ModFlyButton?)null : ctrl ? wheel > 0f ? ModFlyButton.Raise : ModFlyButton.Lower
+            : wheel > 0f ? ModFlyButton.TurnRight : ModFlyButton.TurnLeft;
 
         /// <summary>The US key ('Z', 'Y' or 'W') at a scan code; '\0' for any other.</summary>
         internal static char PlaceOf(uint scan)
@@ -81,12 +92,12 @@ namespace ModdingToolkit
         /// </summary>
         internal static readonly string[] Actions =
             { "UISubmit", "UICancel", "Ragdoll", "ActionEnterExitInteract", "UILB", "UIRB", "UIVertical", "EmoteWheel",
-              "FreeCameraBoost", "FreeCameraScreenshot", "UIHorizontal", "UIHorizontal" };
+              "FreeCameraBoost", "FreeCameraScreenshot", "UIHorizontal", "UIHorizontal", "SandboxMenu", "ActionEnterExitInteract" };
 
         /// <summary>What the game's InputGlyphs is asked for their pictures.</summary>
         internal static readonly string[] Glyphs =
             { "UISubmit", "UICancel", "Ragdoll", "ActionEnterExitInteract", "UILB", "UIRB", "UIVertical:P", "EmoteWheel",
-              "VehicleHeight:N", "VehicleHeight:P", "UIHorizontal:N", "UIHorizontal:P" };
+              "VehicleHeight:N", "VehicleHeight:P", "UIHorizontal:N", "UIHorizontal:P", "SandboxMenu", "ActionEnterExitInteract" };
 
         /// <summary>The pad sets with a picture of the left stick and of the whole D-pad; Xbox One's stands in for the rest.</summary>
         internal static readonly string[] StickSets = { "XboxOne_", "360_", "PS4_", "PS5_" };
@@ -119,7 +130,7 @@ namespace ModdingToolkit
     /// </summary>
     internal sealed class FlyButtonState
     {
-        internal const int Count = (int)ModFlyButton.Redo + 1;
+        internal const int Count = (int)ModFlyButton.Menu + 1;
         internal const float RepeatAfter = 0.4f, RepeatEvery = 0.08f, TapWithin = 0.25f;
 
         private readonly bool[] armed = new bool[Count], held = new bool[Count];
@@ -188,6 +199,18 @@ namespace ModdingToolkit
             next[i] += RepeatEvery;
             if (next[i] <= now) next[i] = now + RepeatEvery;   // a long frame gives one press, not a burst
             return true;
+        }
+    }
+
+    /// <summary>One player's button for the mods menu: not theirs while they fly, and after that only once it has been seen up.</summary>
+    internal sealed class MenuButtonWait
+    {
+        private bool waits;
+        internal bool Blocks(bool flies, bool down)
+        {
+            if (flies) waits = true;
+            else if (waits && !down) waits = false;
+            return waits;
         }
     }
 
