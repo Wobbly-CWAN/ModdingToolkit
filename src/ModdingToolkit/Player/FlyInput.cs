@@ -101,6 +101,8 @@ namespace ModdingToolkit
             return f;
         }
 
+        private static readonly WheelSwipes swipes = new WheelSwipes();
+
         internal static void Forget(ModPlayer player) => Feeds.Remove(player.NetworkId);
 
         internal static Frame Read(PlayerController controller, GameplayCamera camera, ModPlayer player, FlyButtonState state, bool[] pressed, float now)
@@ -164,8 +166,12 @@ namespace ModdingToolkit
             float turned = wheel;
             bool fineKey = shift, raiseKey = ctrl;
             if (fed != null && fed.HasWheel) { turned = fed.Wheel; fineKey = fed.Shift; raiseKey = fed.Ctrl; }
-            var notched = FlyKeys.Notch(turned, raiseKey);
-            frame.WheelFine = fineKey && !raiseKey && turned != 0f;
+            int modifier = raiseKey ? 2 : fineKey ? 1 : 0;
+            int notch = state.Wheel.Step(turned, modifier, now);
+            var notched = FlyKeys.Notch(notch, raiseKey);
+            frame.WheelFine = notch != 0 && modifier == 1;
+            // The real wheel only: a fed one would use up the five lines.
+            if (keys && (fed == null || !fed.HasWheel) && swipes.Step(wheel, notch, now) is string swipe) ModdingToolkitPlugin.LogSource?.LogInfo(swipe);
             for (int i = 0; i < FlyButtonState.Count; i++)
             {
                 var b = (ModFlyButton)i;

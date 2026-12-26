@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace ModdingToolkit
@@ -83,6 +84,66 @@ namespace ModdingToolkit
         }
     }
 
+    /// <summary>
+    /// The wheel's amounts as notches. A mouse gives whole numbers, one notch each; a touchpad small ones, which are added up.
+    /// Leftovers go after a pause, with another direction and with another modifier.
+    /// </summary>
+    internal sealed class WheelNotches
+    {
+        internal const float Pause = 0.25f, Full = 0.999f, Between = 0.06f;
+        private float sum, last, notched = float.MinValue;
+        private int modifier;
+
+        internal void Reset() => sum = 0f;
+
+        /// <summary>One frame. modifier: 0 none, 1 Shift, 2 Ctrl (also with Shift). -1, 0 or 1.</summary>
+        internal int Step(float wheel, int modifier, float now)
+        {
+            if (wheel == 0f) return 0;
+            if (now - last > Pause || modifier != this.modifier || sum * wheel < 0f) sum = 0f;
+            last = now;
+            this.modifier = modifier;
+            int way = wheel > 0f ? 1 : -1;
+            float size = Math.Abs(wheel);
+            if (size >= Full && Math.Abs(size - (float)Math.Round(size)) < 0.001f) { sum = 0f; return way; }   // a mouse
+            sum += wheel;
+            if (Math.Abs(sum) < Full) return 0;
+            if (now - notched < Between) { sum = way * Full; return 0; }   // a fast swipe: not one in every frame
+            notched = now;
+            sum -= way;
+            if (Math.Abs(sum) >= Full || sum * way < 0f) sum = 0f;
+            return way;
+        }
+    }
+
+    /// <summary>What the first swipes of a session were made of, for the log: a swipe ends after a pause without scrolling.</summary>
+    internal sealed class WheelSwipes
+    {
+        internal const int Told = 5;
+        private int told, frames, notches;
+        private float smallest, largest, last;
+
+        /// <summary>Call in every frame. The line of a swipe that has ended, or null.</summary>
+        internal string Step(float wheel, int notch, float now)
+        {
+            if (told >= Told) return null;
+            string line = null;
+            if (frames > 0 && now - last > WheelNotches.Pause)
+            {
+                line = FormattableString.Invariant($"Wheel swipe {++told}: {frames} frames, amounts {smallest:0.###} to {largest:0.###}, {notches} notches");
+                frames = notches = 0;
+            }
+            if (wheel == 0f || told >= Told) return line;
+            float size = Math.Abs(wheel);
+            smallest = frames == 0 ? size : Math.Min(smallest, size);
+            largest = frames == 0 ? size : Math.Max(largest, size);
+            frames++;
+            notches += Math.Abs(notch);
+            last = now;
+            return line;
+        }
+    }
+
     /// <summary>What the buttons are on a pad, in <see cref="ModFlyButton"/>'s order. No game types: the offline tests compile it.</summary>
     internal static class FlyPad
     {
@@ -157,6 +218,8 @@ namespace ModdingToolkit
 
         internal static bool Repeats(ModFlyButton b) => b == ModFlyButton.Raise || b == ModFlyButton.Lower;
 
+        internal readonly WheelNotches Wheel = new WheelNotches();
+
         /// <summary>A frame without input: every button has to be seen up again.</summary>
         internal void Disarm()
         {
@@ -166,6 +229,7 @@ namespace ModdingToolkit
                 HeldFor[i] = Released[i] = 0f;
             }
             Fast = false;
+            Wheel.Reset();
         }
 
         /// <summary>
