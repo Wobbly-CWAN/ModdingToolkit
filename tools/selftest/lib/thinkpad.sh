@@ -2,14 +2,14 @@
 # The ThinkPad backend of tools/selftest/run: one single-player Steam self-test on the owner's laptop (openSUSE, Intel
 # graphics), latest game version only. Started by run with its settings in R_* variables. It stages the DLLs, then runs
 # lib/desktop.sh ON the ThinkPad, so every guard at the top of that file holds there too, on a game copy and a Proton
-# prefix of our own in ~/wobbly-testing. ../thinkpad/remote.sh does the ThinkPad's side.
+# prefix of our own in ~/wobbly-testing/.cwan. ../thinkpad/remote.sh does the ThinkPad's side.
 #
 # Guards:
 #   lock      /tmp/wobbly-life-selftest-thinkpad.lock on this desktop, plain flock like the other PCs, held by this script
 #             until the ThinkPad is cleaned up (ssh and rsync don't get the fd)
 #   refuse    remote.sh check, before anything is written there: another build than the desktop's, the owner playing, Steam
 #             not running or not in offline mode, screen locked, lid closed, on battery, under 15 GB free, ~/wobbly-testing/PAUSE
-#   sandbox   the whole run sees a read-only disk except ~/wobbly-testing, and tries that before starting
+#   sandbox   the whole run sees a read-only disk except ~/wobbly-testing/.cwan, and tries that before starting
 #   owner     the test ends when the owner starts Wobbly Life there
 #   report    the owner's Steam saves there hashed before and after; files other programs changed listed; disk before and after
 set -u
@@ -23,7 +23,7 @@ ssh_cmd=${TP_SSH_CMD:-ssh ${TP_KEY:+-i $TP_KEY} -o BatchMode=yes -o ConnectTimeo
 manifest=${TP_DESKTOP_MANIFEST:-$STEAM_LIBRARY/steamapps/appmanifest_1211020.acf}
 loader=${TP_LOADER:-$COPY}; side="$here/../thinkpad"
 tp() { $ssh_cmd "$host" "$@" 9>&-; }
-rem() { tp "bash wobbly-testing/stage/tp/remote.sh $*" < /dev/null; }
+rem() { tp "bash wobbly-testing/.cwan/stage/tp/remote.sh $*" < /dev/null; }
 
 # ---- inputs ----
 [ -n "$tk" ] || die "the ThinkPad needs --tk (a ModdingToolkit.dll)"
@@ -57,11 +57,11 @@ finish() {
   if [ $started = 1 ]; then
     [ $finished = 1 ] || { echo "ending the test on the ThinkPad"; rem stop; }
     rem report || ok=0
-    if rsync -a -e "$ssh_cmd" "$host:wobbly-testing/out/" "$out/" 9>&- && rsync -a -e "$ssh_cmd" "$host:wobbly-testing/work/run.out" "$out/thinkpad.out" 9>&-; then cat "$out/thinkpad.out"
+    if rsync -a -e "$ssh_cmd" "$host:wobbly-testing/.cwan/out/" "$out/" 9>&- && rsync -a -e "$ssh_cmd" "$host:wobbly-testing/.cwan/work/run.out" "$out/thinkpad.out" 9>&-; then cat "$out/thinkpad.out"
     else echo "!!! couldn't fetch the results"; ok=0; fi
     [ $finished = 1 ] && [ "$trc" = 0 ] || ok=0
   else ok=0; fi
-  rem clean || { echo "!!! the ThinkPad isn't cleaned up; the next run removes what's left in ~/wobbly-testing"; ok=0; }
+  rem clean || { echo "!!! the ThinkPad isn't cleaned up; the next run removes what's left in ~/wobbly-testing/.cwan"; ok=0; }
   rm -rf "${stage:?}"
   if [ $refused = 1 ]; then echo "RUNNER RESULT: REFUSED"; exit 2; fi
   echo "THINKPAD RESULT: $([ $ok = 1 ] && echo PASS || echo FAIL) (not a timing run: Intel graphics, 30 fps cap)"
@@ -73,7 +73,7 @@ cp "$side/remote.sh" "$stage/tp/"; cp "${TP_LAUNCH:-$side/launch.sh}" "$stage/tp
 printf 'WORK="$TP_ROOT/work"\nSTEAM_LIBRARY="$TP_ROOT/library"\nSTEAM_ROOT="$HOME/.local/share/Steam"\n' > "$stage/repo/local.env"
 cp -r "$loader/BepInEx/core" "$stage/loader/BepInEx/"; cp "$loader/BepInEx/config/BepInEx.cfg" "$stage/loader/BepInEx/config/"
 cp "$loader"/{winhttp.dll,doorstop_config.ini} "$stage/loader/"; cp "$loader/.doorstop_version" "$stage/loader/" 2>/dev/null
-in='$HOME/wobbly-testing/stage/in'; plugs=""
+in='$HOME/wobbly-testing/.cwan/stage/in'; plugs=""
 cp "$dll" "$stage/in/test/"; cp "$tk" "$stage/in/tk/ModdingToolkit.dll"; [ -z "$kit" ] || cp "$kit" "$stage/in/kit/ModdingToolkit.Testing.dll"
 for i in "${!pd[@]}"; do mkdir "$stage/in/p$i"; cp "${pf[$i]}" "$stage/in/p$i/"; plugs="$plugs${pd[$i]}=$in/p$i/$(basename "${pf[$i]}");"; done
 { for v in R_GUID R_EXE R_SECTION R_ONLY R_SLOT R_AUTO R_RESULT_TAG R_NO_RESULT R_SECS R_REDIRECT_WAIT R_EXPECT R_REJECT R_CFG R_GUEST_CFG R_TIMEOUT R_ARGS R_GAME_NAME; do
@@ -84,13 +84,13 @@ for i in "${!pd[@]}"; do mkdir "$stage/in/p$i"; cp "${pf[$i]}" "$stage/in/p$i/";
 trap finish EXIT
 trap 'echo interrupted; exit 130' INT TERM HUP
 tp "bash -s -- init" < "$side/remote.sh" || exit 1
-rsync -a --delete -e "$ssh_cmd" "$stage/" "$host:wobbly-testing/stage/" 9>&- || exit 1
+rsync -a --delete -e "$ssh_cmd" "$stage/" "$host:wobbly-testing/.cwan/stage/" 9>&- || exit 1
 rem prepare; rc=$?; [ $rc = 2 ] && refused=1; [ $rc = 0 ] || exit 1
 
 # ---- run ----
 started=1
 rem start $((TO + 600)) || exit 1
-echo "running on the ThinkPad since $(date +%T) (its log there: ~/wobbly-testing/work/run.out)"
+echo "running on the ThinkPad since $(date +%T) (its log there: ~/wobbly-testing/.cwan/work/run.out)"
 end=$(( $(date +%s) + TO + 900 ))
 while [ "$(date +%s)" -lt $end ]; do
   sleep "${TP_POLL:-10}" 9>&-

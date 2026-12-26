@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # The ThinkPad's side of "selftest/run --on thinkpad": remote.sh check|init|prepare|start|job|status|stop|report|clean
 # lib/thinkpad.sh runs check and init through "bash -s" (nothing is on the ThinkPad before check passes), the rest from
-# ~/wobbly-testing/stage. The owner's rules: latest game only, no file outside ~/wobbly-testing, little disk, no timing.
+# ~/wobbly-testing/.cwan/stage. The owner's rules: latest game only, no file outside ~/wobbly-testing, little disk, no timing.
+# Everything the runner makes is in the hidden .cwan folder: the owner's file indexer skips it, and other sessions keep
+# their own files beside it.
 # The Steam install, its saves and the owner's ~/wobbly-p* and ~/storm-* folders are only ever read.
 set -u
 : "${HOME:?}"
-ROOT="$HOME/wobbly-testing"; MARK="$ROOT/.wobbly-testing"
+ROOT="$HOME/wobbly-testing/.cwan"; MARK="$ROOT/.wobbly-testing"
+PAUSE="$HOME/wobbly-testing/PAUSE"   # the owner's switch, outside the hidden folder
 STEAM="$HOME/.local/share/Steam"; APPID=1211020
 SRC="$STEAM/steamapps/common/Wobbly Life"; SRC_SLR="$STEAM/steamapps/common/SteamLinuxRuntime_4"; PROTON="$STEAM/steamapps/common/Proton - Experimental"
 STAGE="$ROOT/stage"; WORK="$ROOT/work"; OUT="$ROOT/out"
@@ -41,7 +44,7 @@ check)   # check <desktop buildid> <desktop version.txt line>: changes nothing
   [ "$(head -1 "$SRC/version.txt" | tr -d '\r')" = "$3" ] || refuse "version.txt differs from the desktop's"
   [ -f "$PROTON/proton" ] && [ -x "$SRC_SLR/_v2-entry-point" ] || refuse "Proton Experimental or SteamLinuxRuntime_4 is missing"
   [ ! -e "$ROOT" ] || [ -f "$MARK" ] || [ -z "$(ls -A "$ROOT")" ] || refuse "$ROOT exists and isn't the runner's (no $MARK)"
-  [ ! -e "$ROOT/PAUSE" ] || refuse "the owner paused tests there ($ROOT/PAUSE)"
+  [ ! -e "$PAUSE" ] || refuse "the owner paused tests there ($PAUSE)"
   ! active || refuse "a test is still running there (unit $UNIT)"
   [ -z "$(games other)" ] || refuse "the owner is playing Wobbly Life there; try again later"
   steam_running || refuse "Steam isn't running there; the PM asks the owner to start it (never start it ourselves)"
