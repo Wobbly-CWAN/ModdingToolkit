@@ -237,6 +237,8 @@ namespace ModdingToolkit.Testing
 
         /// <summary>Logs an information line with the prefix.</summary>
         protected static new void Info(string msg) => L.LogInfo(Prefix + msg);
+        /// <summary><see cref="Info"/> for the kit's classes outside the plugin.</summary>
+        internal static void KitInfo(string msg) => Info(msg);
 
         /// <summary>Counts so far in this run.</summary>
         protected static int Passed => _pass;
@@ -460,6 +462,7 @@ namespace ModdingToolkit.Testing
             result.Ok = false; result.Detail = null;
             float t0 = Time.realtimeSinceStartup;
             bool answeredTutorial = false;
+            var watch = new TutorialWatch();
             bool pressedIntro = false;
             float lastPress = -10f;
             while (Time.realtimeSinceStartup - t0 < timeout)
@@ -482,18 +485,18 @@ namespace ModdingToolkit.Testing
                 string text = null; int buttons = 0;
                 try { if (OnMainMenu && KitPrompts.GenericShowing()) { text = KitPrompts.GenericText(); buttons = KitPrompts.GenericButtons(); } }
                 catch (Exception e) { L.LogWarning($"{Prefix}reading the game's prompt failed: {e.Message}"); }
+                watch.Look(OnMainMenu);
                 if (text != null)
                 {
-                    yield return Wait(0.5f);   // the game's prompt buttons ignore clicks for a moment after they appear
                     if (!answeredTutorial && buttons == 2 && text.IndexOf("tutorial", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         answeredTutorial = true;
-                        bool clicked = false;
-                        try { clicked = KitPrompts.ClickGeneric(1); } catch (Exception e) { Info("answering the tutorial question failed: " + e.Message); }
-                        Info($"the slot asks for the tutorial ('{text}'): answered No{(clicked ? "" : " (the click failed)")}, as a player who skips it");
+                        watch.Asked = true;
+                        yield return AnswerTutorialNo(text, ", as a player who skips it");
                         yield return Wait(1f);
                         continue;
                     }
+                    yield return Wait(0.5f);
                     result.Detail = $"the game showed '{text}' after {Time.realtimeSinceStartup - t0:F0} s";
                     break;
                 }
@@ -525,21 +528,77 @@ namespace ModdingToolkit.Testing
         {
             float t0 = Time.realtimeSinceStartup;
             bool ok = false, answered = false;
+            var watch = new TutorialWatch();
             while (Time.realtimeSinceStartup - t0 < timeout)
             {
                 try { ok = cond(); } catch { ok = false; }
                 if (ok) break;
+                watch.Look(_current != null && _current.OnMainMenu);
                 string text = answered ? null : MenuPromptText();
                 if (text != null && text.IndexOf("tutorial", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    yield return Wait(0.5f);   // the game's prompt buttons ignore clicks for a moment after they appear
-                    answered = ClickMenuPrompt(1);
-                    Info($"the slot asks for the tutorial ('{text}'): answered No{(answered ? "" : " (the click failed)")}");
+                    watch.Asked = true;
+                    var clicked = new Outcome();
+                    yield return AnswerTutorialNo(text, "", clicked);
+                    // A prompt still up without a click is given up on; one that closed by itself may be asked again.
+                    answered = clicked.Ok || MenuPromptText() != null;
                     continue;
                 }
                 yield return null;
             }
             if (result != null) { result.Ok = ok; result.Seconds = Time.realtimeSinceStartup - t0; }
+        }
+
+        /// <summary>
+        /// Answers the tutorial question on screen with No, once that button takes clicks (at most 10 s of real time). The game
+        /// keeps a new prompt's buttons off for 0.3 s of game time, which is longer in real time when frames are slow, and a
+        /// click through onClick in that time closes the prompt without an answer. <paramref name="result"/> is ok when it clicked.
+        /// </summary>
+        private static IEnumerator AnswerTutorialNo(string text, string tail, Outcome result = null)
+        {
+            float t0 = Time.realtimeSinceStartup;
+            bool ready = false, gone = false, clicked = false;
+            string error = null;
+            while (true)
+            {
+                try { gone = !KitPrompts.GenericShowing(); ready = !gone && KitPrompts.GenericReady(1); }
+                catch (Exception e) { error = e.Message; }
+                if (ready || gone || error != null || Time.realtimeSinceStartup - t0 >= 10f) break;
+                yield return null;
+            }
+            if (ready)
+            {
+                try { clicked = KitPrompts.ClickGeneric(1); }
+                catch (Exception e) { error = e.Message; }
+            }
+            string how = clicked ? "answered No" + tail
+                : error != null ? "answering it failed: " + error
+                : gone ? "the prompt closed before the kit could answer"
+                : ready ? "not answered (the click failed)"
+                : "not answered: the No button didn't become pressable in 10 s, so it wasn't clicked";
+            Info($"the slot asks for the tutorial ('{text}'): {how}");
+            if (result != null) result.Ok = clicked;
+        }
+
+        /// <summary>Says once when the tutorial prompt is closed but the game stays on the main menu with nothing loading for 10 s.</summary>
+        private sealed class TutorialWatch
+        {
+            internal bool Asked;
+            private float _idleSince = -1f;
+            private bool _said;
+
+            internal void Look(bool onMainMenu)
+            {
+                if (!Asked || _said) return;
+                bool idle = false;
+                try { idle = onMainMenu && !KitPrompts.GenericShowing() && !KitPrompts.LoadingSaveData() && !KitPrompts.LoadingScreen(); }
+                catch (Exception e) { _said = true; Info("watching the world load failed: " + e.Message); }
+                if (!idle) { _idleSince = -1f; return; }
+                if (_idleSince < 0f) { _idleSince = Time.realtimeSinceStartup; return; }
+                if (Time.realtimeSinceStartup - _idleSince < 10f) return;
+                _said = true;
+                Info("the tutorial prompt has closed but the world isn't loading: on the main menu for 10 s with no prompt and no loading screen");
+            }
         }
 
         /// <summary>Leaves the world (or a game being joined) for the main menu, as the pause menu's Quit does.</summary>

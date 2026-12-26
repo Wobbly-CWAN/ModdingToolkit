@@ -484,7 +484,7 @@ namespace ModdingToolkit.Testing
 
         /// <summary>
         /// Answers every basic prompt that opens for this machine's players while it runs: <paramref name="settle"/> seconds
-        /// after a prompt shows (the game ignores clicks for 0.3 s), it clicks button <paramref name="button"/> (0 is the first:
+        /// after a prompt shows, and once the button takes clicks, it clicks button <paramref name="button"/> (0 is the first:
         /// Yes in the game's travel vote). Runs for <paramref name="seconds"/> (0: until stopped), in the background.
         /// <paramref name="who"/> limits it to some players. Logs each click.
         /// </summary>
@@ -501,6 +501,7 @@ namespace ModdingToolkit.Testing
             float t0 = Time.realtimeSinceStartup;
             var since = new Dictionary<int, float>();
             var clicked = new Dictionary<int, Button>();
+            var saidUnready = new Dictionary<int, Button>();
             while (!a.Stopping && (seconds <= 0f || Time.realtimeSinceStartup - t0 < seconds))
             {
                 List<PlayerController> pcs;
@@ -518,6 +519,15 @@ namespace ModdingToolkit.Testing
                         if (clicked.TryGetValue(k, out var last) && last == bs[button]) continue;   // answered; wait for the next prompt
                         if (!since.TryGetValue(k, out var t)) { since[k] = Time.realtimeSinceStartup; continue; }
                         if (Time.realtimeSinceStartup - t < settle) continue;
+                        if (!KitPrompts.Pressable(bs[button]))
+                        {
+                            if (Time.realtimeSinceStartup - t >= settle + 10f && (!saidUnready.TryGetValue(k, out var said) || said != bs[button]))
+                            {
+                                saidUnready[k] = bs[button];
+                                Info($"prompt answerer: button {button} on player {k + 1}'s prompt didn't become pressable in 10 s, not clicked");
+                            }
+                            continue;
+                        }
                         bs[button].onClick.Invoke();
                         clicked[k] = bs[button];
                         since.Remove(k);
@@ -593,7 +603,7 @@ namespace ModdingToolkit.Testing
 
         /// <summary>
         /// Waits for a player's basic prompt to show (<paramref name="timeout"/>), waits <paramref name="settle"/> seconds
-        /// (the game's prompt buttons ignore clicks for 0.3 s after they appear), clicks button <paramref name="button"/>
+        /// and then until the button takes clicks (at most 10 s more), clicks button <paramref name="button"/>
         /// (0 is the first) and waits for the prompt to close. <paramref name="result"/> is ok when it closed.
         /// </summary>
         protected static IEnumerator ClickPrompt(PlayerController pc, int button, Outcome result = null, float timeout = 10f, float settle = 0.4f)
@@ -605,9 +615,20 @@ namespace ModdingToolkit.Testing
             if (p && p.IsShowing())
             {
                 yield return Wait(settle);
-                var buttons = p.GetComponentsInChildren<Button>(false);
-                if (button >= 0 && button < buttons.Length) { buttons[button].onClick.Invoke(); clicked = true; }
-                else Info($"prompt: no button {button} (it has {buttons.Length})");
+                float r0 = Time.realtimeSinceStartup;
+                Button b = null;
+                int count = 0;
+                while (p)
+                {
+                    var buttons = p.GetComponentsInChildren<Button>(false);
+                    count = buttons.Length;
+                    b = button >= 0 && button < count ? buttons[button] : null;
+                    if (!b || KitPrompts.Pressable(b) || Time.realtimeSinceStartup - r0 >= 10f) break;
+                    yield return null;
+                }
+                if (KitPrompts.Pressable(b)) { b.onClick.Invoke(); clicked = true; }
+                else if (!b) Info($"prompt: no button {button} (it has {count})");
+                else Info($"prompt: button {button} didn't become pressable in 10 s, not clicked");
             }
             var closed = new Outcome();
             if (clicked) yield return Until(() => !p || !p.IsShowing(), 5f, closed);
