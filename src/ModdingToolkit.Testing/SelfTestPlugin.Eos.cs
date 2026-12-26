@@ -303,11 +303,16 @@ namespace ModdingToolkit.Testing
         /// Client: looks the code up (retrying while the host's session isn't found yet), refuses a session of this machine's
         /// own Epic user, then sets the slot active and joins by code as the lobby list's join button does.
         /// </summary>
-        private IEnumerator EosStartJoin(int slot, Outcome result)
+        private IEnumerator EosStartJoin(int slot, Outcome result, bool quiet = false)
         {
             result.Ok = false;
+            void Say(string what, bool ok, string detail)
+            {
+                if (!quiet) Check(what, ok, detail);
+                else if (!ok) result.Detail = what + ": " + detail;
+            }
             string raw = RoleSource.NetInviteCode?.Value ?? "", code = raw.Trim().ToUpperInvariant();
-            if (!CodeShape.IsMatch(code)) { Check("client: an invite code to join with ([SelfTest] NetInviteCode)", false, $"'{raw}'"); yield break; }
+            if (!CodeShape.IsMatch(code)) { Say("client: an invite code to join with ([SelfTest] NetInviteCode)", false, $"'{raw}'"); yield break; }
             EosInviteCode = code;
             bool cross = KitEos.Crossplay();
             float t0 = Time.realtimeSinceStartup;
@@ -332,29 +337,29 @@ namespace ModdingToolkit.Testing
             }
             if (found == null && lastWhy != null)
             {
-                Check("client: the host's session is found by its invite code", false, $"{code}: {lastWhy} after {Time.realtimeSinceStartup - t0:F0} s ({tries} searches)");
+                Say("client: the host's session is found by its invite code", false, $"{code}: {lastWhy} after {Time.realtimeSinceStartup - t0:F0} s ({tries} searches)");
                 yield break;
             }
             if (found != null)
             {
-                Check("client: the host's session is found by its invite code", true, $"{code} after {Time.realtimeSinceStartup - t0:F0} s; {found.Describe()}");
+                Say("client: the host's session is found by its invite code", true, $"{code} after {Time.realtimeSinceStartup - t0:F0} s; {found.Describe()}");
                 string me = KitEos.UserId();
                 if (found.Owner != null && me.Length > 0 && string.Equals(found.Owner, me, StringComparison.OrdinalIgnoreCase))
                 {
-                    Check("client: the host is another Epic user than this machine's", false,
+                    Say("client: the host is another Epic user than this machine's", false,
                         $"both are {me}: one Steam account signs both machines in to the same Epic user, and EOS can't connect a user to itself; use two accounts (a Steam and an Xbox one, or two Steam ones)");
                     yield break;
                 }
                 string refuse = KitPrivacy.ClientRefusal(true, found.HasDetails, found.FriendsOnly);
                 if (refuse != null)
                 {
-                    Check("client: the host's lobby is friends-only", false, refuse + "; " + found.Describe());
+                    Say("client: the host's lobby is friends-only", false, refuse + "; " + found.Describe());
                     yield break;
                 }
             }
             Info($"joining with invite code {code}, save slot {slot}");
             try { KitGame.SetActiveSlot(s => KitEos.JoinByCode(code), slot); }
-            catch (Exception e) { Check("client: joining by invite code starts", false, e.ToString()); yield break; }
+            catch (Exception e) { Say("client: joining by invite code starts", false, e.ToString()); yield break; }
             result.Ok = true;
         }
 
