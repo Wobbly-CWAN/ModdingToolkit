@@ -12,6 +12,7 @@ Additions, and one change: a key bound with `bind` no longer runs while the keyb
 - **Fixed:** a working standing thing whose script turns a part while it starts (the Ferris wheel) keeps that part where the object is.
 - **Fixed:** guests get the place and turn of a working standing thing with its spawn, instead of seeing it at the middle of the map.
 - **Fixed:** a loose door or the moving block that was moved and then let loose stays there, instead of being pulled back to where it was first made.
+- **Fixed:** a `Teleport` or `Respawn` whose player is moved clear of something put back at that place answers Done, instead of NotArrived.
 - **`ModFlyCamera.Orbit`, `StopOrbit`, `Orbiting`:** the camera goes round a thing, keeping its distance. **`MoveInput`**, **`Arrow`** (D-pad on every pad, or the arrow keys) and **`ReleasedAfter`** (how long a button let go of was held).
 - **`ModWorldObjects.PutBackAll`:** ends many holds at once, with everything solid again in the same call; players in the way are moved clear, and a vehicle in the way goes to the nearest free ground with its driver, passengers and trailer. A player or thing another mod has claimed (`ModPhysics.Claim`) stays where it is.
 - **`ModWorldObjects.Highlight`** for many objects in one look and colour, and **`ModWorldObjects.Ground`**: the height of the world itself below a place.
