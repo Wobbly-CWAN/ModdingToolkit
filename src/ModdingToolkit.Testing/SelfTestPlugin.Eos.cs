@@ -586,8 +586,14 @@ namespace ModdingToolkit.Testing
             var g = Generic();
             if (!g) return false;
             var bs = g.GetComponentsInChildren<Button>(false);
-            return i >= 0 && i < bs.Length && bs[i].IsInteractable();
+            return i >= 0 && i < bs.Length && Pressable(bs[i]);
         }
+
+        /// <summary>
+        /// True when a player could press the button. A new prompt's buttons stay off for 0.3 s of game time, which is longer
+        /// in real time when frames are slow; onClick on one of those closes the prompt without an answer.
+        /// </summary>
+        internal static bool Pressable(Button b) => b && b.isActiveAndEnabled && b.IsInteractable();
 
         /// <summary>Clicks the generic prompt's button <paramref name="i"/> (0 is the first); false when there's no such button.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]

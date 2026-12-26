@@ -237,6 +237,8 @@ namespace ModdingToolkit.Testing
 
         /// <summary>Logs an information line with the prefix.</summary>
         protected static new void Info(string msg) => L.LogInfo(Prefix + msg);
+        /// <summary><see cref="Info"/> for the kit's classes outside the plugin.</summary>
+        internal static void KitInfo(string msg) => Info(msg);
 
         /// <summary>Counts so far in this run.</summary>
         protected static int Passed => _pass;
