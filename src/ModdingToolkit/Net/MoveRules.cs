@@ -19,6 +19,13 @@ namespace ModdingToolkit
             return Math.Sqrt(d.X * d.X + d.Z * d.Z) <= 2.0 && Math.Abs(d.Y) <= 5f;
         }
 
+        /// <summary>
+        /// Where a move expects its player once the toolkit has moved them clear of a piece: the new spot when they had arrived,
+        /// otherwise as before (still on the way, or a body that a respawn is about to replace).
+        /// </summary>
+        internal static V3? Shifted(bool acted, V3? expected, V3 from, V3 to) =>
+            acted && expected.HasValue && Near(from, expected.Value) ? to : expected;
+
         /// <summary>Whether the mover's PC is told to skip the pop-in: remote, with a toolkit that has the channel.</summary>
         internal static bool ShouldSendPrep(bool isLocal, bool hasPeer, bool hasChannel) => !isLocal && hasPeer && hasChannel;
 

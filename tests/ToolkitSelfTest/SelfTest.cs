@@ -225,10 +225,11 @@ namespace ToolkitSelfTest
             yield return Guard("claims: after a world load", ClaimsAfterLoad050p());
             yield return Guard("0.4.3 map after a world load", MapReloadChecks043());
             yield return Guard("0.4.4 map filters after a world load", MapEntryReloadChecks044());
-            yield return Guard("0.6.0 worldobjects", WorldObjectsChecks060w(), 420f);
+            yield return Guard("0.7.0 worldobjects", WorldObjectsChecks070w(), 420f);
             yield return Guard("platformid", PlatformIdChecks060m(), 60f);
             yield return Guard("playermoves", PlayerMoveChecks060m(), 300f);
             yield return Guard("playersplit", PlayerSplitChecks060m(), 300f);
+            yield return Guard("movemeetspiece", MoveMeetsPieceChecks070m(), 60f);
             yield return Guard("claims", ClaimsChecks050p(), 90f);
             yield return Guard("meter", MeterChecks050p(), 120f);
             yield return Guard("camerafix", CameraChecks050p(), 120f);
