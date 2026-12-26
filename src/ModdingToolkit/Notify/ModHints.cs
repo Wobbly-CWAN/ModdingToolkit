@@ -168,7 +168,7 @@ namespace ModdingToolkit
             var pc = (PlayerController)bar.Controller;
             var rp = pc.GetPlayerControllerInputManager()?.GetRewiredPlayer();
             var last = rp == null ? null : GameInput.LastActive(rp);
-            bool pad = last != null ? last.type == ControllerType.Joystick : rp != null && !rp.controllers.hasKeyboard;
+            bool pad = KitInput.ForcedPad ?? (last != null ? last.type == ControllerType.Joystick : rp != null && !rp.controllers.hasKeyboard);   // forced: the self-test
             int controller = last != null ? last.id : -1;
             var root = (RectTransform)bar.Root.transform;
             float width = root.rect.width, scale = root.GetComponentInParent<Canvas>().rootCanvas.scaleFactor;

@@ -37,7 +37,7 @@ namespace ModdingToolkit.Testing
         /// <summary>Whether the toolkit's hotkeys would open the mods menu for this player now (0.7.0).</summary>
         public static bool MenuHotkeyAllowed(ModPlayer player) => MenuCanvases.HotkeyAllowed(player);
 
-        /// <summary>What ModHints draws for this player, in screen pixels, or null.</summary>
+        /// <summary>What ModHints draws for this player, in screen pixels, or null. <see cref="ForcePad"/> decides its pictures too.</summary>
         public static string FlyHints(ModPlayer player) => HintsFeature.Probe(player);
     }
 }
