@@ -7,6 +7,8 @@
 #
 # Where:
 #   --on desktop|laptop        the machine (default desktop). The laptop is the Windows test slot (WIN_SSH and WIN_HOST in local.env).
+#   --on thinkpad              the owner's Linux laptop (lib/thinkpad.sh): one single-player Steam self-test on the latest
+#                              game version, exe steam by default, --tk required. No timing runs, no online or two-PC runs.
 #   --edition steam|gp|both    the game edition (default steam). Game Pass exists only on the laptop.
 #   --copy <dir>[|<exe>]       desktop: the CWAN copy (default COPY from local.env); repeat it for a matrix, one run each
 #   --matrix                   desktop: every "<copy>|<exe>" line of MATRIX in local.env, one run each, with a summary
@@ -164,16 +166,16 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$test_arg" ] || usage
-case "$on" in desktop|laptop) ;; *) bad "--on is desktop or laptop";; esac
+case "$on" in desktop|laptop|thinkpad) ;; *) bad "--on is desktop, laptop or thinkpad";; esac
 case "$edition" in steam|gp|both) ;; *) bad "--edition is steam, gp or both";; esac
 case "$auto" in true|false) ;; *) bad "AUTO must be true or false";; esac
-[ "$on" = desktop ] && [ "$edition" != steam ] && bad "Game Pass runs only on the laptop (--on laptop)"
+[ "$on" != laptop ] && [ "$edition" != steam ] && bad "Game Pass runs only on the laptop (--on laptop)"
 for n in "$slot" ${redirect_wait:+"$redirect_wait"} "$secs" "$port" "$wait_client" "$ready_wait" ${timeout:+"$timeout"} ${lock_wait:+"$lock_wait"} ${p_slot:+"$p_slot"}; do
   [[ "$n" =~ ^[0-9]+$ ]] || bad "'$n' isn't a number"; done
 [ $no_result = 1 ] && [ "$secs" = 0 ] && bad "--no-result needs --secs (how long the probe runs)"
 [ "$secs" != 0 ] && [ $no_result = 0 ] && bad "--secs is for probes: add --no-result"
 [ -n "$keys$gp_loader$gp_dlls" ] && [ "$edition" = steam ] && bad "--keys, --gp-loader and --gp-interop-dlls are Game Pass options"
-[ -n "$shots$gp_loader$gp_dlls$keys" ] && [ "$on" = desktop ] && bad "--shots and the Game Pass options are laptop options"
+[ -n "$shots$gp_loader$gp_dlls$keys" ] && [ "$on" != laptop ] && bad "--shots and the Game Pass options are laptop options"
 [ -n "$game_args$seed" ] && [ "$on" = laptop ] && bad "--args and --seed are desktop options for now"
 [ $keep_saves = 1 ] && [ "$on" != laptop ] && bad "--keep-copy-saves is a laptop option"
 [ $keep_saves = 1 ] && [ -n "$partner" ] && bad "--keep-copy-saves is refused with --partner"
@@ -181,6 +183,14 @@ for n in "$slot" ${redirect_wait:+"$redirect_wait"} "$secs" "$port" "$wait_clien
 [ $gp_no_instance = 1 ] && [ $keep_saves = 1 ] && bad "--gp-no-instance and --keep-copy-saves don't go together"
 [ -n "$gp_dlls" ] && [ -z "$gp_loader" ] && bad "--gp-interop-dlls needs --gp-loader (the stage they go into)"
 [ -n "$partner" ] && { [ "$edition" = both ] || [ ${#copies[@]} -gt 1 ] || [ $matrix = 1 ]; } && bad "--partner runs one pairing: no --edition both, matrix or several copies"
+if [ "$on" = thinkpad ]; then   # the owner's rules for that PC
+  [ -z "$partner" ] && [ $online = 0 ] || bad "the ThinkPad runs single-player tests only (its Steam stays in offline mode)"
+  [ ${#copies[@]} = 0 ] && [ $matrix = 0 ] || bad "the ThinkPad has one copy, the latest game version: no --copy or --matrix"
+  [ "$auto" = true ] || bad "no --hands-on on the ThinkPad"
+  [ -z "$seed" ] || bad "--seed isn't supported on the ThinkPad yet"
+  grep -qiE 'perf|profil|bench|timing|frame ?time' <<< "$section $only $game_args ${cfgs[*]:-}" && bad "no performance runs on the ThinkPad (Intel graphics)"
+  [ -n "$game_args" ] || game_args="-screen-fullscreen 0 -screen-width 1280 -screen-height 720"
+fi
 case "$transport" in direct|console|eos) ;; *) bad "--transport is direct, console or eos";; esac
 [ -z "$partner" ] && [ "$transport" != direct ] && bad "--transport is for --partner runs (a one-machine EOS run: --cfg 'NetTransport = eos')"
 [ -z "$partner" ] && [ -n "$p_slot$p_shots$p_gp_loader" ] && bad "--partner-slot, --partner-shots and --partner-gp-loader need --partner"
@@ -222,6 +232,7 @@ if [ "$on" = desktop ]; then
     cd_=${c%%|*}; ce=${c#*|}; [ "$ce" = "$c" ] && ce=$(win_exe "${exe_opt:-eos}")
     runs+=("desktop|steam|$cd_|$(win_exe "$ce")")
   done
+elif [ "$on" = thinkpad ]; then runs+=("thinkpad|steam|-|$(win_exe "${exe_opt:-steam}")")
 else
   [ ${#copies[@]} = 0 ] && [ $matrix = 0 ] || bad "--copy and --matrix are desktop options (the laptop has one copy per edition)"
   [ "$edition" != gp ] && runs+=("laptop|steam|-|$(win_exe "${exe_opt:-steam}")")
@@ -253,9 +264,9 @@ export_run() {
   export R_COPY=$3 R_SECTION=$section R_ONLY=$only R_SLOT=$slot R_AUTO=$auto R_RESULT_TAG=$result_tag R_NO_RESULT=$no_result
   export R_KEEP_COPY_SAVES=$keep_saves R_GP_NO_INSTANCE=$gp_no_instance
   # Game Pass: Cpp2IL's first start takes 60 to 70 s
-  export R_SECS=$secs R_REDIRECT_WAIT=${redirect_wait:-$([ "$2" = gp ] && echo 180 || echo 90)} R_ARGS=$game_args R_SEED=$seed R_ONLINE=$online
+  export R_SECS=$secs R_REDIRECT_WAIT=${redirect_wait:-$([ "$1" = thinkpad ] && echo 300 || { [ "$2" = gp ] && echo 180 || echo 90; })} R_ARGS=$game_args R_SEED=$seed R_ONLINE=$online
   export R_EXPECT="$(printf '%s\n' "${expects[@]}")" R_REJECT="$(printf '%s\n' "${rejects[@]}")"
-  export R_TIMEOUT=${timeout:-$([ "$1" = laptop ] && echo 2400 || echo 1200)}
+  export R_TIMEOUT=${timeout:-$([ "$1" = desktop ] && echo 1200 || echo 2400)}
   export R_SHOTS=$shots R_GP_LOADER=$gp_loader R_GP_DLLS=$gp_dlls R_KEYS=$keys R_GP_SIGNIN=$(signin_for "$2")
   export R_LOCK=${LOCK:-} R_LOCK_WAIT=$lock_wait R_LAUNCH=${LAUNCH:-} R_GAME_NAME=${GAME_NAME:-}
   export R_WINHOST=${WINHOST:-${WIN_HOST:-}} R_WIN_SSH=${WIN_SSH:-} R_WIN_KEY_ALIAS=${WIN_KEY_ALIAS:-}
@@ -265,7 +276,7 @@ export_run() {
   export R_CFG=$c R_GUEST_CFG=$(printf '%s\n' "${guests[@]}")
 }
 # CWAN_RUN_DESKTOP_BACKEND / CWAN_RUN_LAPTOP_BACKEND: stand-ins for the offline test (test-run.sh)
-backend() { [ "$1" = desktop ] && echo "${CWAN_RUN_DESKTOP_BACKEND:-$here/lib/desktop.sh}" || echo "${CWAN_RUN_LAPTOP_BACKEND:-$here/lib/laptop.sh}"; }
+backend() { [ "$1" = thinkpad ] && { echo "${CWAN_RUN_THINKPAD_BACKEND:-$here/lib/thinkpad.sh}"; return; }; [ "$1" = desktop ] && echo "${CWAN_RUN_DESKTOP_BACKEND:-$here/lib/desktop.sh}" || echo "${CWAN_RUN_LAPTOP_BACKEND:-$here/lib/laptop.sh}"; }
 
 # ---- a two-machine run ----
 if [ -n "$partner" ]; then
