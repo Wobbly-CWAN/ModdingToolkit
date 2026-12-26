@@ -14,7 +14,7 @@ WINHOST=${WINHOST:-${WIN_HOST:?set WIN_HOST in local.env}}
 lock=/tmp/wobbly-life-selftest-win.lock
 if [ -z "${CWAN_WIN_LOCK_HELD:-}" ]; then
   flock -n "$lock" true || echo "waiting for the laptop lock $lock"
-  exec flock -o "$lock" env CWAN_WIN_LOCK_HELD=1 bash "$0" "$@"
+  exec flock "$lock" env CWAN_WIN_LOCK_HELD=1 bash "$0" "$@"
 fi
 edition=steam
 . "$here/lib/winssh.sh"
