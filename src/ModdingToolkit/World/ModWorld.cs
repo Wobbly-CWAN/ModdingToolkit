@@ -55,8 +55,9 @@ namespace ModdingToolkit
         public static bool IsFreemode => WorldEvents.Freemode;
 
         /// <summary>
-        /// The game shows its loading screen, or did under 3 s ago: it loads scenes without its usual delay then, and a mod may
-        /// spend more of each frame on building its own things. False on games without the check (0.9.6.5). Main thread.
+        /// The game loads scenes without its usual delay: while it shows its loading screen, and for 3 s after anything asked
+        /// for that, such as a teleport by the toolkit on this machine. A mod may spend more of each frame on building its
+        /// own things then. It doesn't mean that a loading screen is up. False on games without the check (0.9.6.5). Main thread.
         /// </summary>
         public static bool LoadsAtOnce => WorldObjectsFeature.Safe("ModWorld.LoadsAtOnce", () => WorldObjectsFeature.LoadsAtOnce(), false);
 
