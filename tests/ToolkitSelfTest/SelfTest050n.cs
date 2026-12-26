@@ -208,6 +208,10 @@ namespace ToolkitSelfTest
                 Check($"net proxy {step}: Steam is logged on (a lobby host needs it)", false, "the Steam transport says it's offline: is the Steam client running and logged on?");
                 yield break;
             }
+            int mark = NpMark, lobbies0 = FriendsOnlyLobbies;
+            string open = PrepareFriendsOnlyHost();
+            Check($"net proxy {step}: the lobby will be friends-only", open == null, open ?? "");
+            if (open != null) yield break;
             int created = 0;
             Action<bool> watch = ok => { if (ok) created++; };
             int servers0 = NpInt("servers");
@@ -222,6 +226,10 @@ namespace ToolkitSelfTest
                 var world = new Outcome();
                 yield return UntilInWorld(180f, world);
                 Check($"net proxy {step}: the hosted world loads with the host's character", world.Ok, world.Detail ?? $"{world.Seconds:F0} s");
+                int made = FriendsOnlyLobbies - lobbies0;
+                int wentPublic = NpSince(mark).Split('\n').Count(l => l.Contains("PublicType changed: Public"));
+                Check($"net proxy {step}: the lobby was made friends-only at creation and nothing set it public", made == 1 && wentPublic == 0,
+                    $"{made} lobby made friends-only at creation, {wentPublic} 'PublicType changed: Public' line(s)");
                 var s = NpState();
                 Check($"net proxy {step}: hosting online (connected, server, not offline)", Get(s, "connected") == "True" && Get(s, "server") == "True" && Get(s, "offline") == "False", KitProbe.NetProxy("state"));
                 if (on)

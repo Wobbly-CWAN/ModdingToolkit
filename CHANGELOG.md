@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **ModdingToolkit.Testing:** every Steam lobby a self-test makes is friends-only from its creation (the game makes it public first), for a host and for a client that makes a lobby to join; an EOS run that can't do that neither hosts nor joins. A test that hosts by itself calls `PrepareFriendsOnlyHost()` first; ToolkitSelfTest's "net proxy" Steam hosts do.
+
 ## 0.6.0 (2026-12-25)
 
 Additions only. No released member changed or was removed.
