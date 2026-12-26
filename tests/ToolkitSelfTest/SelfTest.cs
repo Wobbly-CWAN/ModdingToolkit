@@ -229,6 +229,7 @@ namespace ToolkitSelfTest
             yield return Guard("platformid", PlatformIdChecks060m(), 60f);
             yield return Guard("playermoves", PlayerMoveChecks060m(), 300f);
             yield return Guard("playersplit", PlayerSplitChecks060m(), 300f);
+            yield return Guard("movemeetspiece", MoveMeetsPieceChecks070m(), 60f);
             yield return Guard("claims", ClaimsChecks050p(), 90f);
             yield return Guard("meter", MeterChecks050p(), 120f);
             yield return Guard("camerafix", CameraChecks050p(), 120f);

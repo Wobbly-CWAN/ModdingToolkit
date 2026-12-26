@@ -15,6 +15,7 @@ namespace ModdingToolkit
 
         private struct Moved
         {
+            internal ModPlayer Player;
             internal PlayerCharacter Character;
             internal Vector3 Feet;
             internal Quaternion Rotation;
@@ -44,6 +45,7 @@ namespace ModdingToolkit
                     inside.Add(character);
                 }
                 var spots = new List<Vector3>();
+                var players = new List<ModPlayer>();   // beside inside
                 foreach (var character in inside)
                 {
                     var player = Players.For(character.GetPlayerController());
@@ -52,13 +54,16 @@ namespace ModdingToolkit
                     if (ragdoll != null && !ragdoll.IsActiveRagdoll()) { ragdoll.Wakeup(true); Stays(piece, "lying down"); return moved; }
                     if (!FreeSpot(character, own, spots, out var spot)) { Stays(piece, "no free spot"); return moved; }
                     spots.Add(spot);
+                    players.Add(player);
                 }
                 for (int i = 0; i < inside.Count; i++)
                 {
                     var character = inside[i];
                     var rotation = character.GetPlayerRotation();
-                    moved.Add(new Moved { Character = character, Feet = character.GetCenterFeetPosition(), Rotation = rotation });
+                    var feet = character.GetCenterFeetPosition();
+                    moved.Add(new Moved { Player = players[i], Character = character, Feet = feet, Rotation = rotation });
                     character.SetPlayerPositionAndRotation(spots[i] + Vector3.up * 0.1f, Quaternion.Euler(0f, rotation.eulerAngles.y, 0f), true);
+                    PlayerMoves.Shifted(players[i], feet, spots[i]);
                 }
                 Physics.SyncTransforms();
             }
@@ -106,6 +111,7 @@ namespace ModdingToolkit
                     spots.Add(spot);
                     var rotation = character.GetPlayerRotation();
                     character.SetPlayerPositionAndRotation(spot + Vector3.up * 0.1f, Quaternion.Euler(0f, rotation.eulerAngles.y, 0f), true);
+                    PlayerMoves.Shifted(player, stood, spot);
                     Physics.SyncTransforms();
                     ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}moved a player clear of what came back: {stood.ToString("F2")} to {spot.ToString("F2")}");
                 }
@@ -146,7 +152,12 @@ namespace ModdingToolkit
         private static void StepBack(List<Moved> moved)
         {
             foreach (var m in moved)
-                if (m.Character != null) m.Character.SetPlayerPositionAndRotation(m.Feet, m.Rotation, true);
+            {
+                if (m.Character == null) continue;
+                var stood = m.Character.GetCenterFeetPosition();
+                m.Character.SetPlayerPositionAndRotation(m.Feet, m.Rotation, true);
+                PlayerMoves.Shifted(m.Player, stood, m.Feet);
+            }
             if (moved.Count > 0) Physics.SyncTransforms();
         }
 

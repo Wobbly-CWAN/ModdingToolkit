@@ -21,6 +21,16 @@ public class WiringTests
 
     [Theory]
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void AMoveIsToldWhenItsPlayerIsMovedClear(string edition)
+    {
+        foreach (var method in new[] { "StepAside", "StepBack", "ClearPlayers" })
+            Assert.Contains("PlayerMoves::Shifted", Toolkit.Uses(edition, "WorldObjectsFeature", method));
+        Assert.Contains("MoveRules::Shifted", Toolkit.Uses(edition, "PlayerMoves", "Shifted"));
+        Assert.Contains("Move::Expected", Toolkit.Uses(edition, "PlayerMoves", "Verify"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
     public void ABoundKeyWaitsForTheFlyCameraAndMenus(string edition)
     {
         Assert.Contains("BindsFeature::KeysTaken", Toolkit.Uses(edition, "BindsFeature", "Tick"));
