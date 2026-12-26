@@ -1052,7 +1052,11 @@ namespace ModdingToolkit.Testing
                 yield return Until(() => KitProbe.DirectIp("direct") == "false", 30f, back);
                 string detail = $"{DirectIp.TransportName()} after {back.Seconds:F0} s";
                 if (!quiet) Check("client rejoin: back on Steam lobbies on the main menu", back.Ok, detail);
-                else if (!back.Ok) result.Detail = "client rejoin: back on Steam lobbies on the main menu: " + detail;
+                else if (!back.Ok)
+                {
+                    result.Detail = "client rejoin: back on Steam lobbies on the main menu: " + detail;
+                    yield break;
+                }
                 ConsoleFeature.RunTyped($"connect {role.NetHostIp.Value}:{role.NetPort.Value} {role.SaveSlot.Value}");
             }
             else

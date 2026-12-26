@@ -60,6 +60,20 @@ namespace ToolkitSelfTest
                 KitProbe.PressBind("ctrl+K");
                 Check("binds 0.7.0: after the pause menu a press runs once", One410(n) != null, (_rans410.Count - n) + " ran");
 
+                var fly = ModFlyCamera.Start(this, me);
+                try
+                {
+                    yield return Frames(3);
+                    n = _rans410.Count;
+                    KitProbe.PressBind("ctrl+K");
+                    Check("binds 0.7.0: while flying a press runs nothing", fly.Active && _rans410.Count == n, $"flying {fly.Active} {fly.Error}, {_rans410.Count - n} ran");
+                }
+                finally { fly.Stop(); }
+                yield return Frames(3);
+                n = _rans410.Count;
+                KitProbe.PressBind("ctrl+K");
+                Check("binds 0.7.0: after flying a press runs once", One410(n) != null, (_rans410.Count - n) + " ran");
+
                 o = Cmd049("bind Tab x");
                 Check("binds 0.7.0: Tab is saved, and the game's use of it is said", BindLines410().Contains("bind Tab x") && o.Contains("is also used by the game"), o);
 
