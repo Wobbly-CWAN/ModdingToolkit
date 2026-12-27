@@ -57,7 +57,7 @@ namespace ModdingToolkit
             { "Debug screen/Toggle", "Debug screen key" },
             { "Game fixes/VehicleCamera", "Fix the vehicle camera at high frame rates" },
             { "Game fixes/EpicHostingCrash", "Fix the crash when the internet drops while hosting" },
-            { "Game fixes/FriendsOnlyFromStart", "Keep friends-only games closed from the start" },
+            { "Game fixes/FriendsOnlyFromStart", "Keep strangers out of friends-only games from the start" },
         };
 
         /// <summary>

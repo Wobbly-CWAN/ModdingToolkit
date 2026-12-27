@@ -19,7 +19,7 @@ namespace ModdingToolkit
 
         internal static void Init(ModdingToolkitPlugin p)
         {
-            var fix = new GameFix { Id = "friendsonly", Name = Name, LabelKey = "Game fixes/FriendsOnlyFromStart", Label = "Keep friends-only games closed from the start",
+            var fix = new GameFix { Id = "friendsonly", Name = Name, LabelKey = "Game fixes/FriendsOnlyFromStart", Label = "Keep strangers out of friends-only games from the start",
                 OwnText = "The game's own way of opening a lobby is used until the game restarts." };
             fix.Setting = p.Config.Bind("Game fixes", "FriendsOnlyFromStart", true,
                 "The game opens a friends-only game to everyone for a moment when you start hosting. This keeps it friends-only from the start. It does nothing when Friends Only isn't ticked. On by default. Switch it off to get the game's own behaviour.");
