@@ -60,6 +60,7 @@ namespace ModdingToolkit
             if (Camera.Setting.Value) InstallCamera();
             // Installed whatever the switch says: their patches ask each time, so switching on later works at once.
             Start("Epic hosting crash", () => EpicHostingFix.Init(p));
+            Start("friends-only from the start", () => FriendsOnlyFix.Init(p));
         }
 
         // Each on its own, so one that fails can't take another down.
