@@ -178,7 +178,7 @@ namespace ToolkitSelfTest
                 yield return Until(() => OnMainMenu, 120f, back);
                 Check("after070: back on the main menu after the EOS host", back.Ok, $"{back.Seconds:F0} s");
             }
-            finally { log.Dispose(); }
+            finally { log.Dispose(); if (!OnMainMenu) LeaveToMainMenu(); }
         }
 
         /// <summary>HostTools as a player has it (not treating every host as its own), with its Steam lobby patch on.</summary>
