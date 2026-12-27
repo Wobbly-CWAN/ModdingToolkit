@@ -4,7 +4,9 @@
 # folder). Runs as the real runner does (unelevated through lim-run.cmd) and holds the laptop lock while it works.
 # What it can't trigger here: "nobody is logged in" (someone always is while the slot is in use); the real runs cover
 # the snapshots, the restore, the prefs import and the backup cleanup.
-# Usage: tools/selftest/test-laptop.sh   (WINHOST or WIN_HOST in local.env: the laptop's address)
+# SKIP_GP_PREPOST=1 leaves out gp-pre-post, the one step that runs a real Game Pass pre and post (it reads the Xbox save
+# cache and LocalLow and writes into go\backups); go\backups isn't listed either then.
+# Usage: [SKIP_GP_PREPOST=1] tools/selftest/test-laptop.sh   (WINHOST or WIN_HOST in local.env: the laptop's address)
 set -u
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 tk_repo=$(cd "$here/../.." && pwd)
@@ -20,6 +22,8 @@ edition=steam
 . "$here/lib/winssh.sh"
 G='D:\cwan-test\go'
 
+backups_list="\$b = @(Get-ChildItem '$G\\backups' -Name | Sort-Object); 'backups ' + \$b.Count + ' ' + (\$b | Select-Object -Last 1)"
+[ "${SKIP_GP_PREPOST:-0}" = 1 ] && backups_list=""
 # what must not change: state files, both copies' plugins and patchers, backups, out\, our tasks, the loader record
 snapshot() {
   wl_psc "
@@ -30,7 +34,7 @@ snapshot() {
 'patchers gp ' + ((Get-ChildItem '$G\\gp\\copy\\BepInEx\\patchers' -Name -ErrorAction SilentlyContinue) -join ',')
 'toolkit steam ' + (Get-FileHash '$G\\copy\\BepInEx\\plugins\\ModdingToolkit\\ModdingToolkit.dll' -ErrorAction SilentlyContinue).Hash
 'config steam ' + @(Get-ChildItem '$G\\copy\\BepInEx\\config' -File -ErrorAction SilentlyContinue).Count
-\$b = @(Get-ChildItem '$G\\backups' -Name | Sort-Object); 'backups ' + \$b.Count + ' ' + (\$b | Select-Object -Last 1)
+$backups_list
 'out ' + ((Get-ChildItem '$G\\out' -Name | Sort-Object) -join ',')
 foreach (\$t in 'CWAN-RUN-selftest','CWAN-RUN-shot') { cmd /c \"schtasks /query /tn \$t >nul 2>&1\"; 'task ' + \$t + ' ' + (\$LASTEXITCODE -eq 0) }
 " | tr -d '\r'
@@ -45,7 +49,7 @@ stage() {
   [ -n "${2:-}" ] && rm -f "$S/$2"
   wl_stage "$S" || { echo "staging failed"; exit 1; }
 }
-pass=0; fail=0
+pass=0; fail=0; skipped=0
 # check <name> <want rc> <text the output must have> <edition> <action args...>
 check() {
   local name=$1 want=$2 text=$3; edition=$4; shift 4
@@ -104,11 +108,15 @@ stage gp; : > "$stage_dir/runner/no-instance.txt"; wl_stage "$stage_dir/runner"
 check gp-aside-left 2 'still aside' gp pre rtest
 ps_ok "if ((Get-Content '$G\\gp\\tmp\\instance.json.aside' -Raw) -match 'runnertest') { Remove-Item '$G\\gp\\tmp\\instance.json.aside' }" >/dev/null
 # Game Pass: pre and post with no game run leave instance.json in place, and LocalLow is listed without the copies' saves
+if [ "${SKIP_GP_PREPOST:-0}" = 1 ]; then
+  skipped=$((skipped+1)); echo "SKIPPED gp-pre-post (SKIP_GP_PREPOST=1): no Game Pass pre/post was run"
+else
 stage gp; o=$(LIMWAIT=600 wl_lim pre rtestprepost; LIMWAIT=600 wl_lim post)
 if grep -q 'pre done' <<< "$o" && grep -q 'post done, rc=0' <<< "$o" && ps_ok "Test-Path '$I'" | grep -q True \
     && ps_ok "\$f = Get-ChildItem '$G\\backups' -Filter 'gp-locallow-*.sha256' | Sort-Object Name | Select-Object -Last 1; @(Get-Content \$f.FullName | Where-Object { \$_ -match '  Wobbly Life\\\\CWAN\\\\' }).Count" | grep -qx 0; then
   pass=$((pass+1)); echo "ok   gp-pre-post"
 else fail=$((fail+1)); echo "FAIL gp-pre-post"; echo "$o" | sed 's/^/     | /' | tail -15; fi
+fi
 before=$(snapshot)
 # Game Pass: keys need the sign-in guard line; loaders
 if ps_ok "if (Test-Path '$G\\gp\\copy\\BepInEx\\LogOutput.log') { (Get-Content '$G\\gp\\copy\\BepInEx\\LogOutput.log' -Raw).Contains('sign-in guard on') } else { 'False' }" | grep -q True; then
@@ -128,5 +136,5 @@ rm -f "$bad" "$fake"
 now=$(snapshot)
 if [ $rc = 2 ] && grep -q IgnoresAccessChecksTo <<< "$o" && [ "$now" = "$before" ]; then pass=$((pass+1)); echo "ok   strict (exit 2)"; else fail=$((fail+1)); echo "FAIL strict: exit $rc"; echo "$o" | tail -5; fi
 wl_psc "Remove-Item -Recurse -Force '$G\\stage\\runner' -ErrorAction SilentlyContinue" >/dev/null
-echo "-- $pass passed, $fail failed"
+echo "-- $pass passed, $fail failed$([ $skipped = 0 ] || echo ", $skipped SKIPPED")"
 [ $fail = 0 ]

@@ -28,7 +28,7 @@ copy=$1; log="$copy/BepInEx/LogOutput.log"; mode=$(cat "$HOME/mode")
 echo x > /tmp/scratch-file; echo x 2>/dev/null > "$HOME/leak.txt" && echo LEAKED
 { echo "saves go to X"; echo "Loading [My Test 1.0]"; echo "Chainloader startup complete"; } > "$log"
 [ -f "$copy/BepInEx/plugins/MyMod/MyMod.dll" ] || echo "[selftest] FAIL no MyMod" >> "$log"
-: > "$TP_ROOT/work/fake-up"   # the run is up (work/ is new for every run): what group-term waits for
+: > "$TP_ROOT/work/fake-up"   # the run is up (work/ is new for every run): what owner-starts and group-term wait for
 case $mode in pass) echo "[selftest] PASS a" >> "$log"; echo "[selftest] RESULT PASS: 1 passed" >> "$log"; sleep 4; kill $g;; hang) wait $g;; esac
 L
 # other sessions' files beside the runner's folder, under names it uses itself too: none may change
@@ -79,7 +79,12 @@ if [ ${#only[@]} = 0 ] || [[ " ${only[*]} " == *" lock-wait-signal "* ]]; then
   done
 fi
 # the owner starts the game in the middle of a test
-echo hang > "$H/mode"; ( sleep 12; exec -a 'Z:\owner\game\Wobbly TpFake.exe' sleep 12 ) & case_ owner-starts 1 'the owner started Wobbly Life'; wait
+if [ ${#only[@]} = 0 ] || [[ " ${only[*]} " == *" owner-starts "* ]]; then
+  echo hang > "$H/mode"   # their game starts once ours is up, and stays until the case is over
+  ( end=$((SECONDS + 180)); until [ -e "$H/wobbly-testing/.cwan/work/fake-up" ]; do [ $SECONDS -lt $end ] || exit 0; sleep 0.2; done
+    exec -a 'Z:\owner\game\Wobbly TpFake.exe' sleep 120 ) & op=$!
+  case_ owner-starts 1 'the owner started Wobbly Life'; kill $op 2>/dev/null; wait $op 2>/dev/null
+fi
 # TERM to the whole group in the middle: the lock stays held until the ThinkPad is clean
 echo hang > "$H/mode"
 if [ ${#only[@]} = 0 ] || [[ " ${only[*]} " == *" group-term "* ]]; then
