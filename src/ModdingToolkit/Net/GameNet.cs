@@ -218,7 +218,7 @@ namespace ModdingToolkit
             d.HasNetworkId = true; d.NetworkId = no.GetNetworkID();
             // Only the server knows the owner: clients build spawned objects without one, so it's 0 there.
             var owner = no.IsServer() ? no.GetOwner() : null;
-            d.HasConnection = owner != null;
+            d.HasConnection = owner != null && !owner.Me;
             d.ConnectionId = owner != null ? Id(owner) : 0;
             return d;
         }
