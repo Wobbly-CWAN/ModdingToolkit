@@ -115,15 +115,22 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static IEnumerable<string> FixLines()
         {
-            var fix = GameFixes.Camera;
-            if (fix == null) return new[] { "game fixes: none on this game version" };
+            var lines = GameFixes.All.Where(f => f != GameFixes.Camera).Select(f => "game fixes: " + f.Name + " " + f.State).ToList();
+            var camera = GameFixes.Camera;
+            if (camera != null) lines.Insert(0, CameraLine(camera));
+            return lines.Count > 0 ? lines : new List<string> { "game fixes: none on this game version" };
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string CameraLine(GameFix fix)
+        {
             string text = "game fixes: " + fix.Name + " " + fix.State;
-            if (!fix.On) return new[] { text };
+            if (!fix.On) return text;
             var seen = VehicleCameraFix.States.Values.Where(s => Time.unscaledTime - s.SeenAt < 1f)
                 .Select(s => F($"{PlayerOf(s.CameraId)} {(s.Moving ? "moving" : "standing")}, {s.Speed:0.0} m/s")).ToList();
             if (seen.Count > 0) text += " (" + string.Join("; ", seen) + ")";
             if (VehicleCameraFix.Disagreements > 0) text += ", disagreements " + VehicleCameraFix.Disagreements;
-            return new[] { text };
+            return text;
         }
 
         private static string PlayerOf(int cameraId)

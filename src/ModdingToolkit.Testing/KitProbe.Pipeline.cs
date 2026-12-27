@@ -21,34 +21,37 @@ namespace ModdingToolkit.Testing
         /// <summary>CameraFocusVehicle.timeSinceMoved of a vehicle's camera focus.</summary>
         public static float CameraTimer(Component focus) => VehicleCameraFix.Timer(focus);
 
-        /// <summary>"on", "off (setting)" or "off: reason".</summary>
+        /// <summary>"on", "off (setting)", "off: reason" or "not needed: reason".</summary>
         public static string GameFixState(string id) => GameFixes.Find(id)?.State ?? "unknown";
+
+        // The test helpers below are the camera fix's own.
+        private static bool IsCamera(string id) => GameFixes.Camera != null && GameFixes.Find(id) == GameFixes.Camera;
 
         /// <summary>The fix's row label on the toolkit's settings page.</summary>
         public static string GameFixLabel(string id) => SettingsFeature.ToolkitLabels[GameFixes.Find(id).LabelKey];
 
         /// <summary>The next <paramref name="frames"/> camera updates count as disagreements.</summary>
-        public static void GameFixTestDisagree(string id, int frames) { if (GameFixes.Find(id) != null) VehicleCameraFix.TestDisagreeFrames = frames; }
+        public static void GameFixTestDisagree(string id, int frames) { if (IsCamera(id)) VehicleCameraFix.TestDisagreeFrames = frames; }
 
         /// <summary>The next moving frames write a too-short step, so the game reads standing; the self-off is held off until a reset.</summary>
         public static void GameFixTestShort(string id, int frames)
         {
-            if (GameFixes.Find(id) == null) return;
+            if (!IsCamera(id)) return;
             VehicleCameraFix.TestShortFrames = frames;
             VehicleCameraFix.TestNoSelfOff = true;
         }
 
         /// <summary>Disagreements this session.</summary>
-        public static int GameFixDisagreements(string id) => GameFixes.Find(id) == null ? 0 : VehicleCameraFix.Disagreements;
+        public static int GameFixDisagreements(string id) => !IsCamera(id) ? 0 : VehicleCameraFix.Disagreements;
 
         /// <summary>Back on after a test's self-off.</summary>
-        public static void GameFixResetForTest(string id) { if (GameFixes.Find(id) != null) VehicleCameraFix.ResetForTest(); }
+        public static void GameFixResetForTest(string id) { if (IsCamera(id)) VehicleCameraFix.ResetForTest(); }
 
         /// <summary>Starts a new mean for <see cref="GameFixMeanMs"/>.</summary>
-        public static void GameFixCostReset(string id) { if (GameFixes.Find(id) != null) VehicleCameraFix.ResetCost(); }
+        public static void GameFixCostReset(string id) { if (IsCamera(id)) VehicleCameraFix.ResetCost(); }
 
         /// <summary>Mean cost per camera update, ms.</summary>
-        public static double GameFixMeanMs(string id) => GameFixes.Find(id) == null ? 0 : VehicleCameraFix.MeanMs;
+        public static double GameFixMeanMs(string id) => !IsCamera(id) ? 0 : VehicleCameraFix.MeanMs;
 
         /// <summary>Starts (or keeps, for 1 s) the push meter's tracking of the body.</summary>
         public static bool MeterTrack(Rigidbody body)

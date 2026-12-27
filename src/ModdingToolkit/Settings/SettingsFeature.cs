@@ -56,6 +56,8 @@ namespace ModdingToolkit
             { "Display/ShowModdedLabel", "\"Modded\" label on the main menu" },
             { "Debug screen/Toggle", "Debug screen key" },
             { "Game fixes/VehicleCamera", "Fix the vehicle camera at high frame rates" },
+            { "Game fixes/EpicHostingCrash", "Fix the crash when the internet drops while hosting" },
+            { "Game fixes/FriendsOnlyFromStart", "Keep friends-only games closed from the start" },
         };
 
         /// <summary>

@@ -1,6 +1,7 @@
 // Fixes to the game itself (D116): few, each with its own setting and self-off.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BepInEx.Configuration;
 
 namespace ModdingToolkit
@@ -11,17 +12,21 @@ namespace ModdingToolkit
         internal ConfigEntry<bool> Setting;
         internal bool Installed, SelfOff;
         internal string OffReason;
+        /// <summary>What applies again once the fix has switched itself off: the warning ends with it.</summary>
+        internal string OwnText;
+        /// <summary>Why this edition of the game has no use for the fix, or null.</summary>
+        internal string NotNeeded;
 
         internal bool On => Setting != null && Setting.Value && Installed && !SelfOff;
 
-        internal string State => SelfOff || (Setting.Value && !Installed) ? "off: " + OffReason : Setting.Value ? "on" : "off (setting)";
+        internal string State => NotNeeded != null ? "not needed: " + NotNeeded : SelfOff || (Setting.Value && !Installed) ? "off: " + OffReason : Setting.Value ? "on" : "off (setting)";
 
         internal void SwitchOff(string reason, string labelNote)
         {
             SelfOff = true;
             OffReason = reason;
             SettingsFeature.ToolkitLabels[LabelKey] = Label + " (off: " + labelNote + ")";
-            ModdingToolkitPlugin.LogSource?.LogWarning($"[game fixes] {Name}: off, {reason}. The game's own camera is used until the game restarts.");
+            ModdingToolkitPlugin.LogSource?.LogWarning($"[game fixes] {Name}: off, {reason}. {OwnText}");
         }
 
         internal void ClearSelfOff()
@@ -35,6 +40,11 @@ namespace ModdingToolkit
     internal static class GameFixes
     {
         internal static GameFix Camera { get; private set; }
+        internal static GameFix EpicCrash { get; set; }
+        internal static GameFix FriendsOnly { get; set; }
+
+        /// <summary>The fixes there are, in the order they're listed.</summary>
+        internal static IEnumerable<GameFix> All => new[] { Camera, EpicCrash, FriendsOnly }.Where(f => f != null);
         private static ModdingToolkitPlugin plugin;
         private static bool cameraTried;
 
@@ -42,7 +52,8 @@ namespace ModdingToolkit
         {
             plugin = p;
             const string label = "Fix the vehicle camera at high frame rates";
-            Camera = new GameFix { Id = "vehiclecamera", Name = "vehicle camera", LabelKey = "Game fixes/VehicleCamera", Label = label };
+            Camera = new GameFix { Id = "vehiclecamera", Name = "vehicle camera", LabelKey = "Game fixes/VehicleCamera", Label = label,
+                OwnText = "The game's own camera is used until the game restarts." };
             Camera.Setting = p.Config.Bind("Game fixes", "VehicleCamera", true,
                 "Fixes the game's vehicle camera, which stops following the vehicle at high frame rates (at 144 fps, below about 32 mph). On by default. Switch it off to get the game's own camera.");
             Camera.Setting.SettingChanged += (s, e) => { if (Camera.Setting.Value) InstallCamera(); };
@@ -61,15 +72,15 @@ namespace ModdingToolkit
             ModdingToolkitPlugin.LogSource?.LogWarning($"[game fixes] {Camera.Name}: off, {group.Error}. The game's own camera is used.");
         }
 
-        internal static GameFix Find(string id) => string.Equals(id, "vehiclecamera", StringComparison.OrdinalIgnoreCase) ? Camera : null;
+        internal static GameFix Find(string id) => All.FirstOrDefault(f => string.Equals(id, f.Id, StringComparison.OrdinalIgnoreCase));
 
         internal static IEnumerable<string> Lines()
         {
-            if (Camera != null) yield return Camera.Name + ": " + Camera.State;
+            foreach (var f in All) yield return f.Name + ": " + f.State;
         }
 
         internal static void RegisterCommand(ModdingToolkitPlugin p) =>
-            ConsoleFeature.Add(p, "fixes", "Lists the toolkit's fixes to the game (fixes vehiclecamera on|off)", Command);
+            ConsoleFeature.Add(p, "fixes", "Lists the toolkit's fixes to the game (fixes <name> on|off)", Command);
 
         private static void Command(ConsoleCall c)
         {
@@ -81,7 +92,7 @@ namespace ModdingToolkit
             }
             var fix = Find(c.Args[0]);
             string value = c.Args.Count == 2 ? c.Args[1].ToLowerInvariant() : null;
-            if (fix == null || (value != "on" && value != "off")) { c.Error("Use: fixes, or fixes vehiclecamera on|off"); return; }
+            if (fix == null || (value != "on" && value != "off")) { c.Error("Use: fixes, or fixes vehiclecamera|epiccrash|friendsonly on|off"); return; }
             fix.Setting.Value = value == "on";
             // Logged every time, changed or not: test tools count these lines.
             ModdingToolkitPlugin.LogSource?.LogInfo($"[game fixes] {fix.Name}: {value} (console)");
