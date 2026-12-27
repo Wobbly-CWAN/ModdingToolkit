@@ -183,3 +183,6 @@ Game|GameInstance|method|ShouldSceneUseLoadDelay|
 #
 # Player/FlyInput.cs: whether the gameplay camera takes input (a GameField).
 Game|GameplayCamera|field|bInputAllowed|
+#
+# Fixes/FriendsOnlyFix.cs: GameField<HawkNetworkManager, HawkPublicType>(name)
+HawkNetworking|HawkNetworking.HawkNetworkManager|field|publicType|
