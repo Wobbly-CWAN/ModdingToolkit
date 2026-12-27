@@ -32,11 +32,11 @@ namespace ModdingToolkit
                 ModPlayer p;
                 lock (Cache)
                 {
-                    bool same = Cache.TryGetValue(key, out p) && p.NetworkId == d.NetworkId && p.ConnectionId == d.ConnectionId && p.LocalPlayerId == d.LocalPlayerId
+                    bool same = Cache.TryGetValue(key, out p) && p.NetworkId == d.NetworkId && p.ConnectionId == d.ConnectionId && p.HasConnection == d.HasConnection && p.LocalPlayerId == d.LocalPlayerId
                         && p.IsLocal == d.IsLocal && p.LocalIndex == index && p.Name == (d.Name ?? "");
                     if (!same)
                     {
-                        p = new ModPlayer(controller, d.NetworkId, index, d.IsLocal, d.ConnectionId, d.LocalPlayerId, d.Name);
+                        p = new ModPlayer(controller, d.NetworkId, index, d.IsLocal, d.ConnectionId, d.LocalPlayerId, d.Name, d.HasConnection);
                         Cache[key] = p;
                     }
                 }

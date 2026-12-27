@@ -39,7 +39,7 @@ namespace ModdingToolkit
         // The forms of toolkit commands aimed at players on other PCs, one mod per name.
         private static readonly HashSet<string> OthersNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "money" };
         private static readonly Dictionary<string, Entry> Others = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
-        private static readonly Dictionary<KeyValuePair<uint, string>, float> NextRun = new Dictionary<KeyValuePair<uint, string>, float>();
+        private static readonly CooldownBook NextRun = new CooldownBook();
         private static readonly List<ConsoleCall> Held = new List<ConsoleCall>();   // finished handlers waiting on an answer
         private static int mainThreadId;
         private static bool cooldownsHooked, callFailedLogged, prefixRouted;
@@ -522,15 +522,12 @@ namespace ModdingToolkit
         {
             if (e.Cooldown <= 0f || !Net.IsAuthority) return true;
             if (!cooldownsHooked) { cooldownsHooked = true; NetFeature.SessionChanged += NextRun.Clear; }
-            var key = new KeyValuePair<uint, string>(call.Player?.NetworkId ?? 0, e.Name.ToLowerInvariant());
-            float now = Time.unscaledTime;
-            if (NextRun.TryGetValue(key, out var next) && now < next)
+            if (!NextRun.Take(call.Player?.NetworkId, e.Name, Time.unscaledTime, e.Cooldown, out var wait))
             {
-                call.Error("Wait " + Mathf.CeilToInt(next - now).ToString(CultureInfo.InvariantCulture) + " s before " + e.Name + " again.");
+                call.Error("Wait " + Mathf.CeilToInt(wait).ToString(CultureInfo.InvariantCulture) + " s before " + e.Name + " again.");
                 call.Result = ModCommandResult.TooFast;
                 return false;
             }
-            NextRun[key] = now + e.Cooldown;
             return true;
         }
 

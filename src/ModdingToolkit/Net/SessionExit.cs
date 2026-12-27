@@ -82,6 +82,8 @@ namespace ModdingToolkit
                 }
                 if (player == null || !player.IsValid) return ModDisconnectResult.NoPlayer;
                 if (player.IsLocal) return ModDisconnectResult.ThisMachine;
+                // Unknown owner: its ConnectionId is 0, and kicking by that would take the first client's PC out.
+                if (!player.HasConnection) return ModDisconnectResult.NoPlayer;
                 if (!available) return ModDisconnectResult.Unavailable;
 
                 var leaving = new Leaving

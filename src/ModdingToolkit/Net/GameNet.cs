@@ -25,6 +25,7 @@ namespace ModdingToolkit
         {
             internal object Controller; internal bool HasNetworkId; internal uint NetworkId; internal bool IsLocal;
             internal int LocalPlayerId; internal uint ConnectionId; internal string Name;
+            internal bool HasConnection;   // the owner was read: without it ConnectionId is 0, which is also the first client
         }
 
         /// <summary>Touches every game type the feature uses, so a missing one throws here, at start.</summary>
@@ -217,6 +218,7 @@ namespace ModdingToolkit
             d.HasNetworkId = true; d.NetworkId = no.GetNetworkID();
             // Only the server knows the owner: clients build spawned objects without one, so it's 0 there.
             var owner = no.IsServer() ? no.GetOwner() : null;
+            d.HasConnection = owner != null;
             d.ConnectionId = owner != null ? Id(owner) : 0;
             return d;
         }

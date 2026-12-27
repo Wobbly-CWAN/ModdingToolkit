@@ -14,10 +14,12 @@ namespace ModdingToolkit
     /// </summary>
     public sealed class ModPlayer : IEquatable<ModPlayer>
     {
-        internal ModPlayer(object controller, uint networkId, int localIndex, bool isLocal, uint connectionId, int localPlayerId, string name)
+        internal ModPlayer(object controller, uint networkId, int localIndex, bool isLocal, uint connectionId, int localPlayerId, string name,
+            bool hasConnection)
         {
             GameController = controller; NetworkId = networkId; LocalIndex = localIndex; IsLocal = isLocal;
             ConnectionId = connectionId; LocalPlayerId = localPlayerId; Name = name ?? "";
+            HasConnection = hasConnection;
         }
 
         /// <summary>The game's PlayerController, typed object so toolkit-only mods don't need the game DLLs.</summary>
@@ -52,6 +54,9 @@ namespace ModdingToolkit
         /// 0 for every player. Use <see cref="NetworkId"/> to tell players apart.
         /// </summary>
         public uint ConnectionId { get; }
+
+        /// <summary>False when the owner wasn't read: <see cref="ConnectionId"/> is then 0 without meaning the first client.</summary>
+        internal bool HasConnection { get; }
 
         /// <summary>
         /// The game's local player id on that machine. Meaningful for this PC's own players, and on the authority for

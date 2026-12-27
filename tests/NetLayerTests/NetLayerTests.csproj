@@ -40,6 +40,8 @@
     <Compile Include="../../src/ModdingToolkit/Net/ModMove.cs" Link="Engine/ModMove.cs" />
     <Compile Include="../../src/ModdingToolkit/Net/MoveRules.cs" Link="Engine/MoveRules.cs" />
     <Compile Include="../../src/ModdingToolkit/Console/ModCommandResult.cs" Link="Engine/ModCommandResult.cs" />
+    <!-- Command cooldowns (CooldownBookTests.cs). -->
+    <Compile Include="../../src/ModdingToolkit/Console/CooldownBook.cs" Link="Engine/CooldownBook.cs" />
     <!-- Where a menu window's page goes to show a row (KitScrollMathTests.cs). -->
     <Compile Include="../../src/ModdingToolkit/UI/Kit/KitScrollMath.cs" Link="Engine/KitScrollMath.cs" />
     <!-- The kit's EOS privacy rules (KitPrivacyTests.cs). -->
