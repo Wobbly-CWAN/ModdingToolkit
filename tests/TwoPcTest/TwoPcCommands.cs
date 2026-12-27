@@ -482,12 +482,20 @@ namespace TwoPcTest
                 var d = client.Disconnect(this, "tpc bye");
                 Check("leaving: Disconnect with a message is Done", d == ModDisconnectResult.Done, $"{d}");
             }
+            var slept = new Slept();
+            if (_slowKick.Value) StartCoroutine(SleepUntilGone(slept));
             yield return Wait(0.5f);
             var again = client.Disconnect(this);
             Check("leaving: a second Disconnect is AlreadyLeaving", again == ModDisconnectResult.AlreadyLeaving, $"{again}");
             Check("leaving: Disconnecting once for the client, whole PC, with the message", seen.Count == 1 && seen[0].Player.NetworkId == client.NetworkId && !seen[0].OnlyThisPlayer && seen[0].Message == "tpc bye" && seen[0].Mod.Info.Metadata.GUID == (HostToolsLoaded ? HostTools : ((BepInEx.BaseUnityPlugin)this).Info.Metadata.GUID), $"{seen.Count}");
             Net.Disconnecting -= h;
             yield return Until(() => Net.Players.Count == 1, 20f);
+            if (_slowKick.Value)
+            {
+                yield return Until(() => slept.Done, 5f);
+                Check("leaving: the host slept 300 ms every frame from the kick until the client was gone",
+                    slept.Done && slept.Gone && slept.Frames >= 5, $"{slept.Frames} frames in {slept.Seconds:F1} s, client gone {slept.Gone}");
+            }
             Check("leaving: the host is alone again: one player, no peers", Net.Players.Count == 1 && Net.Peers.Count == 0, $"players {Net.Players.Count}, peers {Net.Peers.Count}");
             yield return Wait(1f);
             var ran = _rans.Skip(mark).Where(e => e.Command == "money").ToList();
@@ -497,6 +505,23 @@ namespace TwoPcTest
                 Check("leaving: HostTools' kick has one Ran, aimed at the client", _rans.Skip(mark).Count(e => e.Command == "kick" && e.Result == ModCommandResult.Ran && e.Targets.Count == 1) == 1,
                     string.Join(", ", _rans.Skip(mark).Select(e => e.Command + " " + e.Result).ToArray()));
             KitProbe.MoneyPromptSeconds(5f);
+        }
+
+        private sealed class Slept { public int Frames; public float Seconds; public bool Gone, Done; }
+
+        /// <summary>[TwoPc] SlowKick: long frames while a kick is pending. Gives up after 60 s when the client stays.</summary>
+        private static IEnumerator SleepUntilGone(Slept slept)
+        {
+            float t0 = Time.realtimeSinceStartup;
+            while (Net.Players.Count > 1 && Time.realtimeSinceStartup - t0 < 60f)
+            {
+                System.Threading.Thread.Sleep(300);
+                slept.Frames++;
+                yield return null;
+            }
+            slept.Seconds = Time.realtimeSinceStartup - t0;
+            slept.Gone = Net.Players.Count <= 1;
+            slept.Done = true;
         }
 
         // ================================================================== PeerMode = oldclient (host side, t3)
