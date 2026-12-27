@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.0 (unreleased)
+## 0.7.0 (2026-12-27)
 
 Additions, and two changes to `bind`: a bound key no longer runs while the keyboard's player has the mods menu or a toolkit window open, a prompt, the on-screen keyboard, the pause menu, Options or the Mods window up, or flies a `ModFlyCamera` (the game's own shop, wardrobe and map screens aren't covered); and Ctrl, Shift or Alt alone, which never worked, are refused.
 
@@ -8,14 +8,12 @@ Additions, and two changes to `bind`: a bound key no longer runs while the keybo
 - **`Net.TryPlatformIdOf`:** like `PlatformIdOf`, and says whether the ID could be read.
 - **ModdingToolkit.Testing:** `JoinHostAgain`, for a client the host threw out. `KitProbe.PressBind`, `KitProbe.FeedPointer`.
 
-- **`ModFlyCamera`: more buttons.** `ModFlyButton.Delete` (the right stick's click, X, Delete) and `Menu` (Y, Tab); `TurnFine`, a hint's picture of Shift and the wheel; `WheelFine`, a wheel's notch with Shift. A touchpad's small scroll amounts add up to notches; the log says what the first five swipes were made of. `Raise` and `Lower` are Ctrl and the wheel now (before: Shift). While a player flies, Tab and the right stick's click don't open the mods menu, and afterwards only once the button has been up. New: `ModWindowOptions.TabCloses`. ModdingToolkit.Testing: `KitProbe.FlyWheel`, `FeedMenuButton`, `MenuHotkeyAllowed`.
+- **`ModFlyCamera` buttons:** `ModFlyButton.Delete` (the right stick's click, X, Delete) and `Menu` (Y, Tab); `TurnFine`, a hint's picture of Shift and the wheel; `WheelFine`, a wheel's notch with Shift. A touchpad's small scroll amounts add up to notches; the log says what the first five swipes were made of. `Raise` and `Lower` are Ctrl and the wheel now. While a player flies, Tab and the right stick's click don't open the mods menu, and afterwards only once the button has been up. New: `ModWindowOptions.TabCloses`. ModdingToolkit.Testing: `KitProbe.FlyWheel`, `FeedMenuButton`, `MenuHotkeyAllowed`.
 - **Fixed:** a fixed loose door (a thing hung on the world by a hinge) swings open and shut where it was put down, instead of being frozen; a working door picked up while open goes back shut, also one that turns as a whole (the Fire Station Door). Other fixed objects stay frozen as before.
 - **Fixed:** with the mouse resting on a list item or picture, moving with keys or a pad shows the cursor's name and help, not the pointed one's. The last input wins.
 - **Fixed:** a kit window's Close button no longer shows a pad's button on mouse and keyboard.
 - **`ModWindowSize.ExtraWide`** has its own look: a plate nearly as high as the view, one header line with the title, the search field, its chips and an x, pictures sized to the view (up to 200 and six across for one player, 380 and four across in a half, up to 280 and as many across as fit in a wide, low half (and there the name is beside the tabs), 240 and six in a quarter; `MenuIconGridOptions.CellSize` goes to 400 there), the chosen thing's name on a line under them, and the keys of the device in use on a pill below the window. New: `MenuIconGridOptions.RestText` and `PickText`, `ModWindowOptions.TabsText`.
 - **Chip lines** keep a part of the next chip in view beside the cursor's, so a mouse can get to the ones beyond.
-- **Fixed:** a working standing thing whose script turns a part while it starts (the Ferris wheel) keeps that part where the object is.
-- **Fixed:** guests get the place and turn of a working standing thing with its spawn, instead of seeing it at the middle of the map.
 - **Fixed:** a loose door or the moving block that was moved and then let loose stays there, instead of being pulled back to where it was first made.
 - **Fixed:** a `Teleport` or `Respawn` whose player is moved clear of something put back at that place answers Done, instead of NotArrived.
 - **`ModFlyCamera.Orbit`, `StopOrbit`, `Orbiting`:** the camera goes round a thing, keeping its distance. **`MoveInput`**, **`Arrow`** (D-pad on every pad, or the arrow keys) and **`ReleasedAfter`** (how long a button let go of was held).
