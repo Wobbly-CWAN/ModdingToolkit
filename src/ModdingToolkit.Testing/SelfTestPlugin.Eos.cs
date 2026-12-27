@@ -33,6 +33,7 @@ using System.Text.RegularExpressions;
 using System.Runtime.ExceptionServices;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using HarmonyLib;
 using HawkNetworking;
 using UnityEngine;
 using UnityEngine.UI;
@@ -163,10 +164,68 @@ namespace ModdingToolkit.Testing
                 : $"friends-only isn't set: option {option?.ToString() ?? "unreadable"}, manager {(manager == null ? "unreadable" : manager.Value ? "FriendsOnly" : "not FriendsOnly")}";
         }
 
+        // ================================================================== hosting with only the option set
+
+        private static bool _hostGuarded, _hostRefused;
+
+        /// <summary>True once the guard of <see cref="PrepareOptionOnlyHost"/> has refused to host.</summary>
+        protected static bool OptionOnlyHostRefused => _hostRefused;
+
+        /// <summary>
+        /// The situation the game's friends-only bug needs: the saved option says friends-only, the manager still says public.
+        /// Arms a guard on the transport's HostServer first, which hosts nothing unless the manager says FriendsOnly by then,
+        /// so nothing is ever hosted openly. Null when ready, else why not, and then nothing may be hosted.
+        /// </summary>
+        protected static string PrepareOptionOnlyHost()
+        {
+            string closed = KitLobby.Close();
+            if (closed != null) return closed;
+            _hostRefused = false;
+            try
+            {
+                KitPrompts.OptionOnlyFriends();
+                if (!_hostGuarded)
+                {
+                    var target = KitLobby.HostServerTarget();
+                    if (target == null) return "the transport's HostServer(int) isn't there";
+                    // Last: after the toolkit's own prefix on the same method.
+#pragma warning disable CWAN002
+                    new Harmony("cwan.moddingtoolkit.testing.hostguard").Patch(target,
+                        prefix: new HarmonyMethod(typeof(SelfTestPlugin), nameof(HostGuard)) { priority = Priority.Last });
+#pragma warning restore CWAN002
+                    _hostGuarded = true;
+                }
+            }
+            catch (Exception e) { return e.GetBaseException().Message; }
+            return null;
+        }
+
+        private static bool HostGuard()
+        {
+            bool closed = false;
+            try { closed = KitPrompts.ManagerFriendsOnly() == true; }
+            catch (Exception) { }
+            if (!closed) _hostRefused = true;
+            return closed;
+        }
+
+        /// <summary>
+        /// A host over EOS by itself, friends-only. With <paramref name="optionOnly"/> only the saved option is set, so the
+        /// lobby is friends-only from its first moment only if the toolkit's fix (or another mod) makes it so.
+        /// </summary>
+        protected IEnumerator HostEosAlone(bool optionOnly, Outcome result)
+        {
+            result.Ok = false;
+            var ready = new Outcome();
+            yield return EosReady(ready);
+            if (!ready.Ok) yield break;
+            yield return EosEnter(true, result, optionOnly);
+        }
+
         // ================================================================== entering the session
 
         /// <summary>Host: hosts the slot online over EOS and reads the invite code. Client: joins with [SelfTest] NetInviteCode.</summary>
-        private IEnumerator EosEnter(bool host, Outcome result)
+        private IEnumerator EosEnter(bool host, Outcome result, bool optionOnly = false)
         {
             result.Ok = false;
             int slot = SaveSlot.Value;
@@ -175,8 +234,16 @@ namespace ModdingToolkit.Testing
                 Info($"hosting save slot {slot} online over EOS, friends-only (out of strangers' lobby lists; the invite code still finds it)");
                 try
                 {
-                    bool was = KitPrompts.HostFriendsOnly();
-                    Info($"the saved friends-only option was {was}; True for this run");
+                    if (optionOnly)
+                    {
+                        string why = PrepareOptionOnlyHost();
+                        if (why != null) { Check("host: hosting starts", false, why); yield break; }
+                    }
+                    else
+                    {
+                        bool was = KitPrompts.HostFriendsOnly();
+                        Info($"the saved friends-only option was {was}; True for this run");
+                    }
                     KitGame.SetActiveSlot(s =>
                     {
                         var game = UnitySingleton<GameInstance>.Instance;
@@ -194,6 +261,11 @@ namespace ModdingToolkit.Testing
             }
             var o = new Outcome();
             yield return EosUntilInWorld(host ? 300f : 420f, host, o);
+            if (optionOnly && _hostRefused)
+            {
+                Check("host: the lobby is friends-only when the game starts hosting", false, "the manager still said public, so nothing was hosted");
+                yield break;
+            }
             Check(host ? "host: the island and a local character load, online over EOS" : "client: joins the host by invite code and the island and a local character load",
                 o.Ok, o.Detail ?? $"{o.Seconds:F0} s");
             if (!o.Ok) yield break;
@@ -626,6 +698,16 @@ namespace ModdingToolkit.Testing
             o.bOnlyFriends = true;
             HawkNetworkManager.DefaultInstance.SetPublicType(HawkPublicType.FriendsOnly);
             return was;
+        }
+
+        /// <summary>The saved option friends-only, the manager public. The option is put back like <see cref="HostFriendsOnly"/>'s.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void OptionOnlyFriends()
+        {
+            var o = Options() ?? throw new InvalidOperationException("no options data (SaveGameManager.GetOptionsData): can't host friends-only");
+            KitPrivacy.Remember(o.bOnlyFriends);
+            o.bOnlyFriends = true;
+            HawkNetworkManager.DefaultInstance.SetPublicType(HawkPublicType.Public);
         }
 
         /// <summary>The saved friends-only option; null when the options aren't loaded.</summary>

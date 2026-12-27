@@ -12,11 +12,17 @@ namespace ModdingToolkit.Testing
 {
     internal static class KitLobby
     {
-        /// <summary>How many lobbies the replaced call has made friends-only in this process.</summary>
-        internal static int Closed;
+        /// <summary>How many lobbies have been made friends-only at creation in this process: by the replaced call here, or by
+        /// the toolkit's own fix, which then leaves this call unused.</summary>
+        internal static int Closed => _closed + FriendsOnlyFix.LobbiesClosed;
+        private static int _closed;
         private static bool _patched;
 
-        private static void Note() => Closed++;
+        private static void Note() => _closed++;
+
+        /// <summary>The transport's HostServer(int), where every way to host ends.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static MethodBase HostServerTarget() => AccessTools.DeclaredMethod(typeof(SteamP2PNetworkManager), "HostServer", new[] { typeof(int) });
 
         /// <summary>Makes every Steam lobby from now on friends-only at creation. Null when it does, else why it can't.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
