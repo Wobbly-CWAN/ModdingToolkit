@@ -215,20 +215,29 @@ namespace ToolkitSelfTest
                 yield break;
             }
             int mark = NpMark, lobbies0 = FriendsOnlyLobbies;
-            string open = PrepareFriendsOnlyHost();
-            Check($"net proxy {step}: the lobby will be friends-only", open == null, open ?? "");
+            // Step 3 is the game's own bug: only the saved option says friends-only, so the toolkit's fix has to close it.
+            bool optionOnly = step == "3";
+            string open = optionOnly ? PrepareOptionOnlyHost() : PrepareFriendsOnlyHost();
+            Check(optionOnly ? $"net proxy {step}: only the saved option says friends-only, and a public host would be refused" : $"net proxy {step}: the lobby will be friends-only", open == null, open ?? "");
             if (open != null) yield break;
+            if (optionOnly) mark = NpMark;   // the kit's own "Public" is before the host call
             int created = 0;
             Action<bool> watch = ok => { if (ok) created++; };
             int servers0 = NpInt("servers");
             StNetProxy.WatchServerCreated(watch);
+            var log = new A070Log();
             try
             {
                 Info($"net proxy {step}: hosting over Steam lobbies");
                 _npLobbyBad = true;   // until shown good, so a throw or a section timeout counts as bad
                 StNetProxy.Host(SaveSlot.Value, 0);
                 var hosting = new Outcome();
-                yield return UntilAnsweringTutorial(() => created > 0 && Get(NpState(), "server") == "True", 120f, hosting);
+                yield return UntilAnsweringTutorial(() => (optionOnly && OptionOnlyHostRefused) || (created > 0 && Get(NpState(), "server") == "True"), 120f, hosting);
+                if (optionOnly)
+                {
+                    Check($"net proxy {step}: the manager said friends-only when the game started hosting", !OptionOnlyHostRefused);
+                    Check($"net proxy {step}: the toolkit's fix says the lobby starts friends-only", log.Has(A070FriendsLine));
+                }
                 Check($"net proxy {step}: the Steam lobby is created and onServerCreated fires", hosting.Ok && StNetProxy.LobbyValid(), $"created {created}, lobby {StNetProxy.LobbyValid()}; {KitProbe.NetProxy("state")} after {hosting.Seconds:F0} s");
                 int made = FriendsOnlyLobbies - lobbies0;
                 int wentPublic = NpSince(mark).Split('\n').Count(l => l.Contains("PublicType changed: Public"));
@@ -256,7 +265,7 @@ namespace ToolkitSelfTest
                     }
                 }
             }
-            finally { StNetProxy.UnwatchServerCreated(watch); }
+            finally { StNetProxy.UnwatchServerCreated(watch); log.Dispose(); }
             LeaveToMainMenu();
             var back = new Outcome();
             yield return Until(() => OnMainMenu && KitProbe.DirectIp("settled").Length == 0 && Get(NpState(), "connected") == "False", 180f, back);

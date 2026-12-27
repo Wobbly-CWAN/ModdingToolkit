@@ -106,6 +106,7 @@ namespace ToolkitSelfTest
             AwakeHandsOn047();
             Awake048p();
             Awake050();
+            AwakeAfter070();
             foreach (var e in _regErrors) Check("registration: " + e, false);
             Check("registration: every Awake call returned without throwing", _regErrors.Count == 0, _regErrors.Count == 0 ? "" : _regErrors.Count + " threw");
             Check("registration: ModConsole.Add returned true for a new name", _echoAdded);
@@ -138,6 +139,7 @@ namespace ToolkitSelfTest
         protected override IEnumerator MenuChecks()
         {
             yield return Guard("0.4.8 plugin base, flavour and Guid", PluginBaseChecks048(), 60f);
+            yield return Guard("after070 EOS host", After070Eos(), 900f);   // only with After070Eos set: it hosts and leaves
             yield return Guard("main menu", MainMenuChecks());
             yield return Guard("gp local saves", GpSavesMenuChecks(), 30f);
             yield return Guard("0.4 main menu", MenuChecks04());
@@ -243,6 +245,7 @@ namespace ToolkitSelfTest
             yield return Guard("since", SinceChecks060p(), 120f);
             yield return Guard("helis", HeliChecks060p(), 240f);
             yield return Guard("planes", PlaneChecks060p(), 600f);   // after since and helis: it ends with the plane hooks off
+            yield return Guard("after070", After070Checks(), 120f);
             yield return Guard("0.4.5 a death and respawn", DeathChecks045());   // last: it kills the player
         }
 
