@@ -2,11 +2,10 @@
 
 ## unreleased
 
-- **Fixed in the game:** a host whose connection to Epic drops no longer crashes (Crossplay and Game Pass). Can be switched off.
+- **Fixed in the game:** a crash when a host's connection to Epic drops: the game released the same lobby update several times (Crossplay and Game Pass). Can be switched off.
 - **Fixed in the game:** a friends-only game is friends-only from its first moment. Can be switched off.
-- A kicked or banned player's 4 seconds count in real time, and the log says why when it takes longer.
+- A kicked or banned player's 4 seconds count in real time, and the log says so when it took over a second longer.
 - A command run by nobody no longer shares its cooldown with player 0.
-- **Fixed:** `Disconnect` answers `NoPlayer` for a player whose owner couldn't be read, instead of taking the first client's PC out.
 - **ModdingToolkit.Testing:** `PrepareOptionOnlyHost`, `HostEosAlone` and `OptionOnlyHostRefused`; `FriendsOnlyLobbies` counts the toolkit's own lobbies too.
 
 ## 0.7.0 (unreleased)
