@@ -390,7 +390,11 @@ step, the hook disposed, the role moving) is a cut-off: the toolkit recomputes t
 
 ## Game fixes
 
-The toolkit fixes one thing in the game itself: at high frame rates the vehicle camera stops following, because the game counts a vehicle as standing when it moves less than 0.1 m in one frame. The fix decides from the speed instead (standing under 6 m/s, reversing as before). It's on by default, has its own setting on the toolkit's page and the `fixes` console command, and switches itself off, saying so in the log and on that row, when a game update changes the camera code.
+The toolkit fixes three things in the game itself. Each is on by default, has its own setting on the toolkit's page and the `fixes` console command (`fixes vehiclecamera|epiccrash|friendsonly on|off`), and switches itself off, saying so in the log and on that row, when it no longer fits the game.
+
+- **Vehicle camera:** at high frame rates it stops following, because the game counts a vehicle as standing when it moves less than 0.1 m in one frame. The fix decides from the speed instead (standing under 6 m/s, reversing as before).
+- **Epic hosting crash:** when the connection to Epic drops while you host an online game (Crossplay or Game Pass), the game can close by itself.
+- **Friends-only from the start:** a friends-only game is open to everyone for a moment when you start hosting. It does nothing when Friends Only isn't ticked.
 
 ## Cameras, graphics and time
 
