@@ -56,8 +56,9 @@ namespace ModdingToolkit
             int found = 0;
             try
             {
-                foreach (var c in original)
+                foreach (var o in original)
                 {
+                    var c = new CodeInstruction(o);   // a copy: a throw part way returns the originals with their labels
                     var friendsOnly = IsSetPublic(c) ? FriendsOnlyCall((MethodInfo)c.operand) : null;
                     if (friendsOnly == null) { list.Add(c); continue; }
                     found++;
