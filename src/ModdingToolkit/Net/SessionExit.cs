@@ -159,8 +159,8 @@ namespace ModdingToolkit
                 if (!Net.IsAuthority) continue;
                 try
                 {
-                    if (now - l.At > 1f) LogLate(l, now);
                     var result = Leave(l);
+                    if (result == ModDisconnectResult.Done && now - l.At > 1f) LogLate(l, now);   // not for one who had gone already
                     if (result == ModDisconnectResult.Failed) Warn("disconnecting " + l.Player.Name + " failed");
                 }
                 catch (Exception e) { Warn("disconnecting a player failed: " + e); }
