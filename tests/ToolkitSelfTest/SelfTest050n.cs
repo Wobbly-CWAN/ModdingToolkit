@@ -214,7 +214,7 @@ namespace ToolkitSelfTest
                 Check($"net proxy {step}: not hosting: an earlier lobby wasn't friends-only from its creation", false);
                 yield break;
             }
-            int mark = NpMark, lobbies0 = FriendsOnlyLobbies;
+            int mark = NpMark, lobbies0 = FriendsOnlyLobbies, own0 = A070ToolkitLobbies();
             // Step 3 is the game's own bug: only the saved option says friends-only, so the toolkit's fix has to close it.
             bool optionOnly = step == "3";
             string open = optionOnly ? PrepareOptionOnlyHost() : PrepareFriendsOnlyHost();
@@ -240,6 +240,8 @@ namespace ToolkitSelfTest
                 }
                 Check($"net proxy {step}: the Steam lobby is created and onServerCreated fires", hosting.Ok && StNetProxy.LobbyValid(), $"created {created}, lobby {StNetProxy.LobbyValid()}; {KitProbe.NetProxy("state")} after {hosting.Seconds:F0} s");
                 int made = FriendsOnlyLobbies - lobbies0;
+                // The kit closes any lobby the toolkit's fix leaves public and counts it too, so the toolkit's own count is checked apart.
+                if (optionOnly) Check($"net proxy {step}: the toolkit's own fix closed the Steam lobby, not the kit", A070ToolkitLobbies() - own0 == 1, $"{A070ToolkitLobbies() - own0} by the toolkit, {made} in all");
                 int wentPublic = NpSince(mark).Split('\n').Count(l => l.Contains("PublicType changed: Public"));
                 Check($"net proxy {step}: the lobby was made friends-only at creation and nothing set it public", made == 1 && wentPublic == 0,
                     $"{made} lobby made friends-only at creation, {wentPublic} 'PublicType changed: Public' line(s)");

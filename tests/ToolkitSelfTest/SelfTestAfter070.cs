@@ -281,6 +281,10 @@ namespace ToolkitSelfTest
             }
         }
 
+        /// <summary>FriendsOnlyFix.LobbiesClosed: the Steam lobbies the toolkit's fix itself made friends-only.</summary>
+        private static int A070ToolkitLobbies() =>
+            (int)typeof(ModConsole).Assembly.GetType("ModdingToolkit.FriendsOnlyFix", true).GetField("LobbiesClosed", A070Any).GetValue(null);
+
         private static bool A070IsUpdateCallback(MethodInfo m) => m.Name.Contains("UpdateSession") && m.Name.Contains("b__");
 
         private static IntPtr A070Handle(object o) => (IntPtr)o.GetType().GetProperty("InnerHandle", A070Any).GetValue(o, null);
