@@ -1,5 +1,14 @@
 # Changelog
 
+## unreleased
+
+- **Fixed in the game:** a host whose connection to Epic drops no longer crashes (Crossplay and Game Pass). Can be switched off.
+- **Fixed in the game:** a friends-only game is friends-only from its first moment. Can be switched off.
+- A kicked or banned player's 4 seconds count in real time, and the log says why when it takes longer.
+- A command run by nobody no longer shares its cooldown with player 0.
+- **Fixed:** `Disconnect` answers `NoPlayer` for a player whose owner couldn't be read, instead of taking the first client's PC out.
+- **ModdingToolkit.Testing:** `PrepareOptionOnlyHost`, `HostEosAlone` and `OptionOnlyHostRefused`; `FriendsOnlyLobbies` counts the toolkit's own lobbies too.
+
 ## 0.7.0 (unreleased)
 
 Additions, and two changes to `bind`: a bound key no longer runs while the keyboard's player has the mods menu or a toolkit window open, a prompt, the on-screen keyboard, the pause menu, Options or the Mods window up, or flies a `ModFlyCamera` (the game's own shop, wardrobe and map screens aren't covered); and Ctrl, Shift or Alt alone, which never worked, are refused.
