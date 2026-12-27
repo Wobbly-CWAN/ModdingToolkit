@@ -58,6 +58,15 @@ namespace ModdingToolkit
                 "Fixes the game's vehicle camera, which stops following the vehicle at high frame rates (at 144 fps, below about 32 mph). On by default. Switch it off to get the game's own camera.");
             Camera.Setting.SettingChanged += (s, e) => { if (Camera.Setting.Value) InstallCamera(); };
             if (Camera.Setting.Value) InstallCamera();
+            // Installed whatever the switch says: their patches ask each time, so switching on later works at once.
+            Start("Epic hosting crash", () => EpicHostingFix.Init(p));
+        }
+
+        // Each on its own, so one that fails can't take another down.
+        private static void Start(string name, Action init)
+        {
+            try { init(); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning($"[game fixes] {name}: off, {e.GetType().Name}: {e.Message}"); }
         }
 
         private static void InstallCamera()

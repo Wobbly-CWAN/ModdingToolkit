@@ -47,6 +47,11 @@
     <GameReference Include="Rewired_Core;UnityEngine.UI;Unity.TextMeshPro;Unity.Addressables;Unity.ResourceManager;Unity.Localization;Unity.Postprocessing.Runtime" />
   </ItemGroup>
 
+  <!-- The Epic hosting fix. Steam reaches these types by name: games 0.9.6.5 and 1.0.0.3 have no EOS.dll. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net6.0'">
+    <GameReference Include="EOS" />
+  </ItemGroup>
+
   <!-- Game Pass only, compile reference: INativeDetour (Runtime/Il2Cpp/LocalSaves) derives from MonoMod's IDetour. BepInEx 6
        ships the DLL, so it's downloaded, never a dependency, as the SDK does with BepInEx.Unity.IL2CPP. -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net6.0'">
