@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using BepInEx;
 using HarmonyLib;
@@ -39,7 +40,10 @@ namespace ModdingToolkit
             internal uint ConnectionId, NetworkId;
             internal bool Guest;
             internal string Mod;
-            internal float At;
+            internal float At;                   // real time (realtimeSinceStartup)
+            internal float Asked, AskedGame;     // when it was asked for: real time and unscaledTime
+            internal float LastTick, LongestGap; // the updates since then, for the line about a late leave
+            internal int Ticks;
         }
 
         private static readonly List<Leaving> Pending = new List<Leaving>();
@@ -103,7 +107,9 @@ namespace ModdingToolkit
                     var shown = ModNotify.Banner(mod, player, message.Trim());
                     if (shown == ModSendResult.RanHere || shown == ModSendResult.Queued)
                     {
-                        leaving.At = Time.unscaledTime + MessageSeconds;
+                        leaving.Asked = leaving.LastTick = Time.realtimeSinceStartup;
+                        leaving.AskedGame = Time.unscaledTime;
+                        leaving.At = leaving.Asked + MessageSeconds;
                         Pending.Add(leaving);
                         RaiseStarted(leaving, mod, message);
                         return ModDisconnectResult.Done;
@@ -142,19 +148,32 @@ namespace ModdingToolkit
         internal static void Tick()
         {
             if (Pending.Count == 0) return;
-            float now = Time.unscaledTime;
+            float now = Time.realtimeSinceStartup;
             foreach (var l in Pending.ToArray())
             {
+                l.Ticks++;
+                l.LongestGap = Math.Max(l.LongestGap, now - l.LastTick);
+                l.LastTick = now;
                 if (now < l.At) continue;
                 Pending.Remove(l);
                 if (!Net.IsAuthority) continue;
                 try
                 {
+                    if (now - l.At > 1f) LogLate(l, now);
                     var result = Leave(l);
                     if (result == ModDisconnectResult.Failed) Warn("disconnecting " + l.Player.Name + " failed");
                 }
                 catch (Exception e) { Warn("disconnecting a player failed: " + e); }
             }
+        }
+
+        // Few updates with a long gap means this PC froze; a game clock well under the real one means unscaledTime fell behind.
+        // The name was read when the player was found, so it's there even if the player has gone.
+        private static void LogLate(Leaving l, float now)
+        {
+            string S(float v) => v.ToString("0.0", CultureInfo.InvariantCulture) + " s";
+            Log($"{l.Player.Name} left after {S(now - l.Asked)} instead of {MessageSeconds.ToString("0", CultureInfo.InvariantCulture)} s: this PC was busy "
+                + $"({l.Ticks} updates, longest gap {S(l.LongestGap)}; game clock {S(Time.unscaledTime - l.AskedGame)})");
         }
     }
 }
