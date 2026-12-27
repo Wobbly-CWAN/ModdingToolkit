@@ -183,6 +183,25 @@ public class WiringTests
 
     private static string Source([CallerFilePath] string path = null) => path;
 
+    // The unscaled clock is read for the late line only (SessionExit.GameClock), never to decide when someone leaves.
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void AKickedPlayersSecondsAreRealOnes(string edition)
+    {
+        foreach (var method in new[] { "Disconnect", "Tick" })
+        {
+            var uses = Toolkit.Uses(edition, "SessionExit", method);
+            Assert.Contains("Time::get_realtimeSinceStartup", uses);
+            Assert.DoesNotContain("Time::get_unscaledTime", uses);
+        }
+        Assert.DoesNotContain("SessionExit::GameClock", Toolkit.Uses(edition, "SessionExit", "Tick"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void CooldownsAreKeptByTheBook(string edition) =>
+        Assert.Contains("CooldownBook::Take", Toolkit.Uses(edition, "ConsoleFeature", "CooldownOk"));
+
     [Theory]
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
     public void LoadsAtOnceCallsTheGameDirectly(string edition) =>
