@@ -62,3 +62,32 @@ write_cfg() {
   printf '[%s]\nAuto = %s\nQuitWhenDone = %s\nSaveSlot = %s\n%b%b\n' "${R_SECTION:-SelfTest}" "${R_AUTO:-true}" "${R_AUTO:-true}" \
     "${R_SLOT:-5}" "$only" "${R_CFG:-}" > "$1"
 }
+
+# old_snapshots <folder> <kind> <copy name> <keep> [current]: the paths of this copy's snapshots of one kind that fall
+# outside the newest <keep>, one per line. Only regular files (no links) named exactly <kind>-<copy name>.bak-<8 digits>-
+# <6 digits>.tar.gz, the name compared literally (copy names hold dots and spaces and are prefixes of each other). Newest
+# means the timestamp in the name, not the mtime. <current> (a path) is never listed. Prints nothing for a missing folder
+# or a <keep> that isn't a positive number.
+# real-steam-saves.bak-* are the owner's own saves and are NEVER pruned: that kind is refused here.
+old_snapshots() {
+  local LC_ALL=C dir=$1 kind=$2 copy=$3 keep=$4 current=${5:-} f prefix i
+  local -a found=()
+  [ -d "$dir" ] && [[ "$keep" =~ ^[1-9][0-9]*$ ]] && [ -n "$kind" ] && [ -n "$copy" ] || return 0
+  case "$kind" in real-steam*) return 0;; esac
+  prefix="$kind-$copy.bak-"
+  for f in "$dir/$prefix"*; do   # the glob sorts by name, so oldest first
+    [ -f "$f" ] && [ ! -L "$f" ] && [[ "${f#"$dir/$prefix"}" =~ ^[0-9]{8}-[0-9]{6}\.tar\.gz$ ]] && found+=("$f")
+  done
+  for ((i = 0; i < ${#found[@]} - keep; i++)); do
+    [ "${found[i]}" = "$current" ] || printf '%s\n' "${found[i]}"
+  done
+}
+
+# prune_snapshots <folder> <kind> <copy name> <keep> [current]: deletes what old_snapshots lists; prints how many went.
+prune_snapshots() {
+  local f n=0
+  while IFS= read -r f; do
+    [ -n "$f" ] && rm -f -- "$f" && n=$((n + 1))
+  done < <(old_snapshots "$@")
+  echo "$n"
+}

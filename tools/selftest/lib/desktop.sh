@@ -19,6 +19,8 @@
 #              failed to load: the game would then write the real Steam saves
 #   verify     on every exit: this copy's game ended, plugins, toolkit, config and saves put back, the real Steam saves
 #              compared with their hashes from before (exit 1 if they changed; the backup is named)
+#   prune      after a full restore only: this copy's saves, config and toolkit snapshots in $WORK/backups are cut to the
+#              newest $keep_snapshots of each (10); the real-steam-saves backups are never pruned
 #   nvrm       the game is ended when the kernel log gets an NVRM line during the run (a GPU driver fault froze the desktop)
 set -u
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -39,6 +41,7 @@ tag=${R_RESULT_TAG:-selftest}
 ts=$(date +%Y%m%d-%H%M%S)
 out=${R_OUT:?}
 bk="$WORK/backups"
+keep_snapshots=10   # per copy and per kind of snapshot; older ones go once a run has put the copy back
 test_name=$(basename "$test_dll" .dll)
 park="$copy/BepInEx/parked-$ts"
 lock=${R_LOCK:-/tmp/wobbly-life-selftest.lock}
@@ -129,8 +132,9 @@ undo() {
   fi
   [ -n "$launcher" ] && { kill "$launcher" 2>/dev/null; wait "$launcher" 2>/dev/null; }
   [ -f "$log" ] && [ "$(stat -c %Y "$log")" -ge "${start:-9999999999}" ] && cp "$log" "$out/LogOutput.log"
+  local restored=1   # 0 once a restore from a snapshot (or the real saves check) fails: then nothing is pruned
   for d in "${deployed[@]}"; do rm -rf "$plugins/$d"; done
-  if [ -n "$tk_snap" ]; then rm -rf "$plugins/ModdingToolkit" && tar -xzf "$tk_snap" -C "$plugins" && echo "put the copy's own toolkit back"; fi
+  if [ -n "$tk_snap" ]; then rm -rf "$plugins/ModdingToolkit" && tar -xzf "$tk_snap" -C "$plugins" && echo "put the copy's own toolkit back" || restored=0; fi
   if [ $parked = 1 ]; then
     for x in "$park"/* "$park"/.[!.]*; do [ -e "$x" ] || continue; mv "$x" "$plugins/" || echo "!!! could not move $(basename "$x") back from $park"; done
     rmdir "$park" 2>/dev/null && echo "put the parked plugins back" || echo "!!! $park isn't empty; move its contents back into plugins/"
@@ -138,17 +142,25 @@ undo() {
   for s in "$copy"/*-shots "$copy"/BepInEx/*shots; do [ -d "$s" ] && mv "$s" "$out/$(basename "$s")"; done
   local t; t=$(mktemp -d "$bk/restore.XXXX")
   tar -czf "$out/config-after-run.tar.gz" -C "$copy/BepInEx" config 2>/dev/null
-  tar -xzf "$cfg_snap" -C "$t" && rm -rf "$copy/BepInEx/config" && mv "$t/config" "$copy/BepInEx/config" && echo "put BepInEx/config back"
+  tar -xzf "$cfg_snap" -C "$t" && rm -rf "$copy/BepInEx/config" && mv "$t/config" "$copy/BepInEx/config" && echo "put BepInEx/config back" || restored=0
   tar -czf "$out/saves-after-run.tar.gz" -C "$(dirname "$saves_dir")" "$copy_id" 2>/dev/null
   if tar -xzf "$saves_snap" -C "$t"; then
-    mv "$saves_dir" "$t/replaced" && mv "$t/$copy_id" "$saves_dir" && echo "put $copy_name's saves back ($(find "$saves_dir" -type f | wc -l) files; the run's are in saves-after-run.tar.gz, a seed for the next run)"
-  else echo "!!! could not unpack $saves_snap; $copy_name's saves are as the run left them"; rc=1; fi
+    mv "$saves_dir" "$t/replaced" && mv "$t/$copy_id" "$saves_dir" && echo "put $copy_name's saves back ($(find "$saves_dir" -type f | wc -l) files; the run's are in saves-after-run.tar.gz, a seed for the next run)" || restored=0
+  else echo "!!! could not unpack $saves_snap; $copy_name's saves are as the run left them"; rc=1; restored=0; fi
   rm -rf "$t"
   if [ "$(real_hashes)" != "$real_before" ]; then
     echo "!!! THE REAL STEAM SAVES CHANGED during this run. Backup from before: $real_bak"
-    diff <(echo "$real_before") <(real_hashes) | head -20; rc=1
+    diff <(echo "$real_before") <(real_hashes) | head -20; rc=1; restored=0
   else echo "real Steam saves unchanged"; fi
   [ $finished = 1 ] || { [ $rc = 0 ] && rc=1; echo "the run didn't finish"; }
+  if [ $restored = 1 ]; then   # never real-steam-saves.bak-*: those are the owner's own saves
+    local kind n pruned=0
+    for kind in saves config ModdingToolkit; do
+      n=$(prune_snapshots "$bk" "$kind" "$copy_name" "$keep_snapshots" "$bk/$kind-$copy_name.bak-$ts.tar.gz")
+      pruned=$((pruned + ${n:-0}))
+    done
+    [ $pruned = 0 ] || echo "pruned $pruned old snapshots of $copy_name (kept $keep_snapshots)"
+  fi
   echo "RUNNER RESULT: $([ $rc = 0 ] && echo PASS || echo FAIL) (exit $rc)"
   exit $rc
 }

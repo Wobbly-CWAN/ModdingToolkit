@@ -162,6 +162,16 @@ run() {   # run <name> <want exit> [VAR=value ...] -- [run options]
       pgrep -f "orphan-$T" >/dev/null || { ok=0; why="the orphan isn't running"; }
       flock -n "$T/lock" true || { ok=0; why="the lock is still held after the run (an orphaned game process inherited it)"; }
       pkill -f "orphan-$T";;
+    prune|prune-dirty)   # 12 older snapshots of each kind and 12 real-saves backups were put there first
+      local k want_old=9 n; [ "$name" = prune ] || want_old=12
+      for k in saves config ModdingToolkit; do
+        n=$(ls "$T/work/backups/$k-fakecopy.bak-20200101-"* 2>/dev/null | wc -l)
+        [ "$k" != ModdingToolkit ] || [ "$name" != prune ] || [ "$n" = 9 ] || { ok=0; why="$why; $n old $k snapshots left"; }
+        [ "$k" = ModdingToolkit ] || [ "$n" = "$want_old" ] || { ok=0; why="$why; $n old $k snapshots left, wanted $want_old"; }
+      done
+      [ "$(ls "$T/work/backups/real-steam-saves.bak-20200101-"* | wc -l)" = 12 ] || { ok=0; why="$why; a real-saves backup was deleted"; }
+      if [ "$name" = prune ]; then echo "$o" | grep -q 'old snapshots of fakecopy (kept 10)' || { ok=0; why="$why; no prune line"; }
+      else echo "$o" | grep -q '^pruned ' && { ok=0; why="$why; pruned after changed real saves"; }; echo real > "$LL/Save/SaveSlot_1/a.sav"; fi;;
     shots) ls "$T"/work/selftest-runs/cwan.mytest/*/MyTest-shots/01.png "$T"/work/selftest-runs/cwan.mytest/*/mhshots/01.png >/dev/null 2>&1 || { ok=0; why="shots not collected"; };;
     seed-after) ls "$T"/work/selftest-runs/cwan.mytest/*/saves-after-run.tar.gz >/dev/null 2>&1 || { ok=0; why="no saves-after-run.tar.gz"; };;
     matrix) [ "$(echo "$o" | grep -c 'exit 0  PASS')" = 2 ] || { ok=0; why="no summary with two passing rows"; };;
@@ -205,6 +215,13 @@ run shots 0 MODE=pass
 run probe 0 MODE=probe -- --no-result --secs 5 --expect 'probe line ok'
 run probe-reject 1 MODE=probe -- --no-result --secs 5 --reject 'probe line ok'
 run dirty 1 MODE=dirty
+old_snaps() {   # a clean backups folder with 12 old files of each kind
+  local k i; rm -rf "$T/work/backups"; mkdir -p "$T/work/backups"
+  for k in saves config ModdingToolkit; do for i in $(seq -w 1 12); do : > "$T/work/backups/$k-fakecopy.bak-20200101-0000$i.tar.gz"; done; done
+  for i in $(seq -w 1 12); do : > "$T/work/backups/real-steam-saves.bak-20200101-0000$i.tar.gz"; done
+}
+old_snaps; run prune 0 MODE=pass -- --tk "$T/tk.dll"
+old_snaps; run prune-dirty 1 MODE=dirty -- --tk "$T/tk.dll"
 run bad-tk 2 MODE=pass -- --tk "$T/bad-tk.dll"
 run bad-kit 2 MODE=pass -- --kit "$T/bad-tk.dll"
 run bad-plugin-item 2 MODE=pass -- --plugin NoEquals

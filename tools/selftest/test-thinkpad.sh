@@ -28,6 +28,7 @@ copy=$1; log="$copy/BepInEx/LogOutput.log"; mode=$(cat "$HOME/mode")
 echo x > /tmp/scratch-file; echo x 2>/dev/null > "$HOME/leak.txt" && echo LEAKED
 { echo "saves go to X"; echo "Loading [My Test 1.0]"; echo "Chainloader startup complete"; } > "$log"
 [ -f "$copy/BepInEx/plugins/MyMod/MyMod.dll" ] || echo "[selftest] FAIL no MyMod" >> "$log"
+: > "$TP_ROOT/work/fake-up"   # the run is up (work/ is new for every run): what owner-starts and group-term wait for
 case $mode in pass) echo "[selftest] PASS a" >> "$log"; echo "[selftest] RESULT PASS: 1 passed" >> "$log"; sleep 4; kill $g;; hang) wait $g;; esac
 L
 # other sessions' files beside the runner's folder, under names it uses itself too: none may change
@@ -78,14 +79,22 @@ if [ ${#only[@]} = 0 ] || [[ " ${only[*]} " == *" lock-wait-signal "* ]]; then
   done
 fi
 # the owner starts the game in the middle of a test
-echo hang > "$H/mode"; ( sleep 12; exec -a 'Z:\owner\game\Wobbly TpFake.exe' sleep 12 ) & case_ owner-starts 1 'the owner started Wobbly Life'; wait
+if [ ${#only[@]} = 0 ] || [[ " ${only[*]} " == *" owner-starts "* ]]; then
+  echo hang > "$H/mode"   # their game starts once ours is up, and stays until the case is over
+  ( end=$((SECONDS + 180)); until [ -e "$H/wobbly-testing/.cwan/work/fake-up" ]; do [ $SECONDS -lt $end ] || exit 0; sleep 0.2; done
+    exec -a 'Z:\owner\game\Wobbly TpFake.exe' sleep 120 ) & op=$!
+  case_ owner-starts 1 'the owner started Wobbly Life'; kill $op 2>/dev/null; wait $op 2>/dev/null
+fi
 # TERM to the whole group in the middle: the lock stays held until the ThinkPad is clean
 echo hang > "$H/mode"
 if [ ${#only[@]} = 0 ] || [[ " ${only[*]} " == *" group-term "* ]]; then
   setsid env TP_SSH_CMD="$T/ssh" TP_SSH=fake TP_DESKTOP_MANIFEST="$T/desk/appmanifest_$A.acf" TP_LAUNCH="$T/launch" TP_REFLINK=auto TP_SKIP_SESSION=1 TP_MIN_FREE_GB=1 TP_UNIT="$unit" TP_GAME_NAME="Wobbly TpFake" \
     R_GAME_NAME="Wobbly TpFake" R_TP_LOCK="$T/lock" TP_POLL=2 R_OUT="$T/out-term" R_TEST="$T/MyTest.dll" R_TK="$T/tk.dll" R_KIT=none R_GUID=cwan.mytest R_EXE="Wobbly Life.exe" R_PLUGINS="MyMod=$T/MyMod.dll" R_TIMEOUT=60 bash "$T/repo/tools/selftest/lib/thinkpad.sh" > "$T/term.txt" 2>&1 & p=$!
-  sleep 12; kill -TERM -- -$p; early=0
+  # TERM only once the fake run is up: how long that takes depends on how busy this PC is
+  end=$((SECONDS + 180)); up=0
+  while [ $SECONDS -lt $end ] && kill -0 $p 2>/dev/null; do [ -e "$H/wobbly-testing/.cwan/work/fake-up" ] && { up=1; break; }; sleep 0.2; done
+  kill -TERM -- -$p 2>/dev/null; early=0
   while kill -0 $p 2>/dev/null; do flock -n "$T/lock" true && [ -e "$H/wobbly-testing/.cwan/work" ] && early=1; sleep 0.3; done
-  if [ $early = 0 ] && [ ! -e "$H/wobbly-testing/.cwan/work" ] && flock -n "$T/lock" true && grep -q 'RESULT: FAIL' "$T/term.txt" && ! systemctl --user -q is-active "$unit"; then echo "ok   group-term"; else echo "FAIL group-term (early=$early)"; tail -20 "$T/term.txt"; fails=1; fi
+  if [ $up = 1 ] && [ $early = 0 ] && [ ! -e "$H/wobbly-testing/.cwan/work" ] && flock -n "$T/lock" true && grep -q 'RESULT: FAIL' "$T/term.txt" && ! systemctl --user -q is-active "$unit"; then echo "ok   group-term"; else echo "FAIL group-term (up=$up early=$early)"; tail -20 "$T/term.txt"; fails=1; fi
 fi
 [ $fails = 0 ] && echo "all ok"; exit $fails
