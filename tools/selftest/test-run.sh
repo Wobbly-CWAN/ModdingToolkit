@@ -153,6 +153,9 @@ run() {   # run <name> <want exit> [VAR=value ...] -- [run options]
       grep -q hacked "$LL/Save/SaveSlot_1/a.sav" || { ok=0; why="the fake game didn't write the real save"; }
       echo "$o" | grep -q 'THE REAL STEAM SAVES CHANGED' || { ok=0; why="$why; no warning"; }
       echo real > "$LL/Save/SaveSlot_1/a.sav";;
+    pause-caller|pair-caller-paused|pause-at-lock) echo "$o" | grep -q 'REFUSED: paused' || { ok=0; why="no pause refusal"; }
+      [ -e "$T/launched" ] || [ -e "$T/laptop.ran" ] && { ok=0; why="$why; something was started"; };;
+    pause-waits) echo "$o" | grep -q '^resumed' || { ok=0; why="it didn't wait"; }; [ ! -e "$T/pause" ] || { ok=0; why="$why; it ran while paused"; };;
     notloaded) echo "$o" | grep -q "didn't load" || { ok=0; why="no 'didn't load' abort"; };;
     nvrm) echo "$o" | grep -q 'NVRM line' || { ok=0; why="no NVRM abort"; }; rm -f "$T/nvrm.on";;
     steam-missing) echo "$o" | grep -q "Steam client isn't running" || { ok=0; why="no Steam refusal"; };;
@@ -297,6 +300,17 @@ EOF
 chmod +x "$T/crashhost.sh"
 run pair-host-crashed 1 LOCK= CWAN_RUN_DESKTOP_BACKEND="$T/crashhost.sh" CWAN_RUN_LAPTOP_BACKEND="$T/crashhost.sh" -- --partner laptop --ready-wait 30
 run pair-host-crashed-laptop 1 LOCK= CWAN_RUN_DESKTOP_BACKEND="$T/crashhost.sh" CWAN_RUN_LAPTOP_BACKEND="$T/crashhost.sh" -- --on laptop --partner desktop --ready-wait 30
+
+# the pause file: no run starts while it exists. A caller's lock can't be given back, so then it refuses; else it waits
+: > "$T/pause"
+run pause-caller 2 MODE=pass PAUSE="$T/pause"
+run pair-caller-paused 2 MODE=ready PAUSE="$T/pause" CWAN_WIN_LOCK_HELD=1 LOCK= CWAN_RUN_LAPTOP_BACKEND="$F" -- --partner laptop
+( sleep 3; rm -f "$T/pause" ) & pz=$!
+run pause-waits 0 MODE=pass PAUSE="$T/pause" LOCK= CWAN_RUN_DESKTOP_BACKEND="$T/crashhost.sh"
+wait $pz
+( exec 8> "$T/lock"; flock 8; sleep 2; : > "$T/pause"; sleep 3 ) & pz=$!; sleep 0.5
+run pause-at-lock 2 MODE=pass PAUSE="$T/pause" -- --wait 30
+wait $pz; rm -f "$T/pause"
 
 # pair_env [VAR=value ...] -- [run options]: a run started in the background by the scenarios below (ex=exec: its pid is
 # the run's own, or its process group's with setsid)

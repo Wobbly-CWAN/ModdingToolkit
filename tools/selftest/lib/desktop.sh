@@ -63,6 +63,7 @@ if [ -n "${R_LOCK_WAIT:-}" ]; then
   echo "waiting up to ${R_LOCK_WAIT}s for $lock"
   lock_wait "$R_LOCK_WAIT" 9 || die "$lock still held after ${R_LOCK_WAIT}s"
 else flock -n 9 || die "another self-test run holds $lock"; fi
+[ -z "${R_PAUSE:-}" ] || [ ! -e "$R_PAUSE" ] || die "paused while waiting for the lock ($R_PAUSE exists)"
 running=$(game_pids "")
 [ -z "$running" ] || die "a $game_name exe is already running (pids $running); the prefix is shared"
 steam_running || die "the Steam client isn't running (a copy would hang on \"loading save data\"); start Steam first"
@@ -133,21 +134,26 @@ undo() {
   [ -n "$launcher" ] && { kill "$launcher" 2>/dev/null; wait "$launcher" 2>/dev/null; }
   [ -f "$log" ] && [ "$(stat -c %Y "$log")" -ge "${start:-9999999999}" ] && cp "$log" "$out/LogOutput.log"
   local restored=1   # 0 once a restore from a snapshot (or the real saves check) fails: then nothing is pruned
-  for d in "${deployed[@]}"; do rm -rf "$plugins/$d"; done
-  if [ -n "$tk_snap" ]; then rm -rf "$plugins/ModdingToolkit" && tar -xzf "$tk_snap" -C "$plugins" && echo "put the copy's own toolkit back" || restored=0; fi
+  for d in "${deployed[@]}"; do rm -rf "$plugins/$d" || { echo "!!! could not remove the deployed $plugins/$d"; rc=1; restored=0; }; done
+  if [ -n "$tk_snap" ]; then
+    if rm -rf "$plugins/ModdingToolkit" && tar -xzf "$tk_snap" -C "$plugins"; then echo "put the copy's own toolkit back"
+    else echo "!!! could not put the copy's own toolkit back; unpack $tk_snap into $plugins"; rc=1; restored=0; fi
+  fi
   if [ $parked = 1 ]; then
-    for x in "$park"/* "$park"/.[!.]*; do [ -e "$x" ] || continue; mv "$x" "$plugins/" || echo "!!! could not move $(basename "$x") back from $park"; done
+    for x in "$park"/* "$park"/.[!.]*; do [ -e "$x" ] || continue; mv "$x" "$plugins/" || { echo "!!! could not move $(basename "$x") back from $park"; rc=1; restored=0; }; done
     rmdir "$park" 2>/dev/null && echo "put the parked plugins back" || echo "!!! $park isn't empty; move its contents back into plugins/"
   fi
   for s in "$copy"/*-shots "$copy"/BepInEx/*shots; do [ -d "$s" ] && mv "$s" "$out/$(basename "$s")"; done
   local t; t=$(mktemp -d "$bk/restore.XXXX")
   tar -czf "$out/config-after-run.tar.gz" -C "$copy/BepInEx" config 2>/dev/null
-  tar -xzf "$cfg_snap" -C "$t" && rm -rf "$copy/BepInEx/config" && mv "$t/config" "$copy/BepInEx/config" && echo "put BepInEx/config back" || restored=0
+  local keep_t=0   # a failed restore leaves $t: it may hold the only unpacked or moved-aside copy
+  if tar -xzf "$cfg_snap" -C "$t" && rm -rf "$copy/BepInEx/config" && mv "$t/config" "$copy/BepInEx/config"; then echo "put BepInEx/config back"
+  else echo "!!! could not put BepInEx/config back; unpack $cfg_snap into $copy/BepInEx"; rc=1; restored=0; keep_t=1; fi
   tar -czf "$out/saves-after-run.tar.gz" -C "$(dirname "$saves_dir")" "$copy_id" 2>/dev/null
-  if tar -xzf "$saves_snap" -C "$t"; then
-    mv "$saves_dir" "$t/replaced" && mv "$t/$copy_id" "$saves_dir" && echo "put $copy_name's saves back ($(find "$saves_dir" -type f | wc -l) files; the run's are in saves-after-run.tar.gz, a seed for the next run)" || restored=0
-  else echo "!!! could not unpack $saves_snap; $copy_name's saves are as the run left them"; rc=1; restored=0; fi
-  rm -rf "$t"
+  if tar -xzf "$saves_snap" -C "$t" && mv "$saves_dir" "$t/replaced" && mv "$t/$copy_id" "$saves_dir"; then
+    echo "put $copy_name's saves back ($(find "$saves_dir" -type f | wc -l) files; the run's are in saves-after-run.tar.gz, a seed for the next run)"
+  else echo "!!! could not put $copy_name's saves back; unpack $saves_snap into $(dirname "$saves_dir")"; rc=1; restored=0; keep_t=1; fi
+  [ $keep_t = 1 ] || rm -rf "$t"
   if [ "$(real_hashes)" != "$real_before" ]; then
     echo "!!! THE REAL STEAM SAVES CHANGED during this run. Backup from before: $real_bak"
     diff <(echo "$real_before") <(real_hashes) | head -20; rc=1; restored=0

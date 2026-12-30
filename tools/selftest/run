@@ -40,6 +40,8 @@
 #                              (with --partner: for both PCs' locks)
 #   --out <dir>                output folder (default $WORK/selftest-runs/<guid>/<time>-<machine>-<edition>[-<copy>])
 #   --dry-run                  print the resolved runs and stop
+# Pausing: while /tmp/wobbly-life-selftest.pause (PAUSE) exists no run starts. run waits for it before it takes a lock; a
+# caller that holds one (CWAN_WIN_LOCK_HELD, LOCK) is refused instead, since run can't give its lock back.
 # Laptop only:
 #   --shots "<s> ..."          screenshots at these seconds after launch
 #   --gp-loader <stage>        Game Pass: run on the loader in gp\stage\<stage> (fork794 is our Il2CppInterop fork); the
@@ -271,6 +273,8 @@ export_run() {
   export R_EXPECT="$(printf '%s\n' "${expects[@]}")" R_REJECT="$(printf '%s\n' "${rejects[@]}")"
   export R_TIMEOUT=${timeout:-$([ "$1" = desktop ] && echo 1200 || echo 2400)}
   export R_SHOTS=$shots R_GP_LOADER=$gp_loader R_GP_DLLS=$gp_dlls R_KEYS=$keys R_GP_SIGNIN=$(signin_for "$2")
+  # a backend that had to wait for its lock looks again; not on two-machine runs, which hold both locks from the start
+  export R_PAUSE=$([ -n "$partner" ] || echo "$pause")
   export R_LOCK=${LOCK:-} R_LOCK_WAIT=$lock_wait R_LAUNCH=${LAUNCH:-} R_GAME_NAME=${GAME_NAME:-}
   export R_WINHOST=${WINHOST:-${WIN_HOST:-}} R_WIN_SSH=${WIN_SSH:-} R_WIN_KEY_ALIAS=${WIN_KEY_ALIAS:-}
   local c; c=$(printf '%s\n' "${cfgs[@]}"); [ -n "$7" ] && c=$(printf '%s\n%s' "$7" "$c")
@@ -280,6 +284,16 @@ export_run() {
 }
 # CWAN_RUN_DESKTOP_BACKEND / CWAN_RUN_LAPTOP_BACKEND: stand-ins for the offline test (test-run.sh)
 backend() { [ "$1" = thinkpad ] && { echo "${CWAN_RUN_THINKPAD_BACKEND:-$here/lib/thinkpad.sh}"; return; }; [ "$1" = desktop ] && echo "${CWAN_RUN_DESKTOP_BACKEND:-$here/lib/desktop.sh}" || echo "${CWAN_RUN_LAPTOP_BACKEND:-$here/lib/laptop.sh}"; }
+
+# ---- pausing ----
+pause=${PAUSE:-/tmp/wobbly-life-selftest.pause}
+# pause_gate <what is about to start>: returns once there is no pause file; never waits with a lock held
+pause_gate() {
+  [ -e "$pause" ] || return 0
+  if [ -n "${CWAN_WIN_LOCK_HELD:-}${LOCK:-}" ]; then
+    echo "REFUSED: paused ($pause exists); not waiting with a lock held"; echo "RUNNER RESULT: REFUSED"; exit 2; fi
+  echo "paused before $1: remove $pause to go on"; while [ -e "$pause" ]; do sleep 10; done; echo "resumed"
+}
 
 # ---- stopping ----
 # stop_run <signal>: the trap while a backend runs. A backend waiting for its lock ends at once; a running one puts its PC
@@ -362,7 +376,9 @@ if [ -n "$partner" ]; then
     nc -z -w 5 "$win_addr" 22 2>/dev/null || { (exec 3<>"/dev/tcp/$win_addr/22") 2>/dev/null; } \
       || { rmdir "$hout" 2>/dev/null; bad "the laptop doesn't answer on $win_addr; DHCP moves it, set WIN_HOST"; }
   fi
+  pause_gate "the two-machine run"
   pair_lock "${lock_wait:-0}" "$hout/desktop-inner.lock" || { rmdir "$hout" 2>/dev/null; exit 2; }
+  pause_gate "the two-machine run"   # made while the locks were waited for: refused, the locks go with this process
   on_stop
   start=$(date +%s)
   ( t_test=$h_test t_tk=$h_tk t_kit=$h_kit t_plugins=$h_plugins
@@ -408,7 +424,6 @@ if [ -n "$partner" ]; then
 fi
 
 # ---- one or more runs, one after the other ----
-pause=${PAUSE:-/tmp/wobbly-life-selftest.pause}
 declare -a rows=(); all=0; n=0
 for r in "${runs[@]}"; do
   IFS='|' read -r m e c x <<< "$r"
@@ -426,7 +441,7 @@ for r in "${runs[@]}"; do
     [ -n "$t_plugins" ] && echo "  plugins: $(echo "$t_plugins" | tr '\n' ' ')"
     continue
   fi
-  if [ -e "$pause" ]; then echo "paused before $name: remove $pause to go on"; while [ -e "$pause" ]; do sleep 10; done; echo "resumed"; fi
+  pause_gate "$name"
   echo "=== $name"
   mkdir -p "$o"
   # The backend in the background, so that a signal reaches stop_run at once; its pid is the backend's own (exec).

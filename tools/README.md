@@ -250,7 +250,7 @@ Packs the current tree into the local feed (`$WORK/local-feed`) for mods to buil
 
 ## Pausing a matrix
 
-`touch /tmp/wobbly-life-selftest.pause` (or the matrix's `PAUSE` file): the matrix finishes its current run, then waits before the next one until the file is removed. Never stop or kill `matrix.sh` or `run.sh` instead: on 2026-12-14 a `SIGSTOP` on the matrix made its caller end it, and the run it was waiting on was killed before it could put its game copy back (restored by hand from that run's snapshots in `$WORK/backups`).
+`touch /tmp/wobbly-life-selftest.pause` (or the matrix's `PAUSE` file): the matrix finishes its current run, then waits before the next one until the file is removed. `run` starts nothing while it exists: it waits holding no lock, and refuses (exit 2) when its caller holds one (`CWAN_WIN_LOCK_HELD`, `LOCK`) or when the file appeared while it waited for a lock. Never stop or kill `matrix.sh` or `run.sh` instead: on 2026-12-14 a `SIGSTOP` on the matrix made its caller end it, and the run it was waiting on was killed before it could put its game copy back (restored by hand from that run's snapshots in `$WORK/backups`).
 
 ## Runner gotchas
 

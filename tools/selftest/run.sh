@@ -127,21 +127,26 @@ undo() {
   fi
   [ -n "$launcher" ] && { kill "$launcher" 2>/dev/null; wait "$launcher" 2>/dev/null; }
   [ -f "$log" ] && [ "$(stat -c %Y "$log")" -ge "${start:-9999999999}" ] && cp "$log" "$out/LogOutput.log"
-  for d in "${deployed[@]}"; do rm -rf "$plugins/$d"; done
-  if [ -n "$tk_snap" ]; then rm -rf "$plugins/ModdingToolkit" && tar -xzf "$tk_snap" -C "$plugins" && echo "put the copy's own toolkit back"; fi
+  for d in "${deployed[@]}"; do rm -rf "$plugins/$d" || { echo "!!! could not remove the deployed $plugins/$d"; rc=1; }; done
+  if [ -n "$tk_snap" ]; then
+    if rm -rf "$plugins/ModdingToolkit" && tar -xzf "$tk_snap" -C "$plugins"; then echo "put the copy's own toolkit back"
+    else echo "!!! could not put the copy's own toolkit back; unpack $tk_snap into $plugins"; rc=1; fi
+  fi
   if [ $parked = 1 ]; then
-    for x in "$park"/* "$park"/.[!.]*; do [ -e "$x" ] || continue; mv "$x" "$plugins/" || echo "!!! could not move $(basename "$x") back from $park"; done
+    for x in "$park"/* "$park"/.[!.]*; do [ -e "$x" ] || continue; mv "$x" "$plugins/" || { echo "!!! could not move $(basename "$x") back from $park"; rc=1; }; done
     rmdir "$park" 2>/dev/null && echo "put the parked plugins back" || echo "!!! $park isn't empty; move its contents back into plugins/"
   fi
   for s in "$copy"/*-shots; do [ -d "$s" ] && mv "$s" "$out/$(basename "$s")"; done
   local t; t=$(mktemp -d "$bk/restore.XXXX")
   tar -czf "$out/config-after-run.tar.gz" -C "$copy/BepInEx" config 2>/dev/null
-  tar -xzf "$cfg_snap" -C "$t" && rm -rf "$copy/BepInEx/config" && mv "$t/config" "$copy/BepInEx/config" && echo "put BepInEx/config back"
+  local keep_t=0   # a failed restore leaves $t: it may hold the only unpacked or moved-aside copy
+  if tar -xzf "$cfg_snap" -C "$t" && rm -rf "$copy/BepInEx/config" && mv "$t/config" "$copy/BepInEx/config"; then echo "put BepInEx/config back"
+  else echo "!!! could not put BepInEx/config back; unpack $cfg_snap into $copy/BepInEx"; rc=1; keep_t=1; fi
   tar -czf "$out/saves-after-run.tar.gz" -C "$(dirname "$saves_dir")" "$copy_id" 2>/dev/null
-  if tar -xzf "$saves_snap" -C "$t"; then
-    mv "$saves_dir" "$t/replaced" && mv "$t/$copy_id" "$saves_dir" && echo "put $copy_name's saves back ($(find "$saves_dir" -type f | wc -l) files; the run's are in saves-after-run.tar.gz)"
-  else echo "!!! could not unpack $saves_snap; $copy_name's saves are as the run left them"; rc=1; fi
-  rm -rf "$t"
+  if tar -xzf "$saves_snap" -C "$t" && mv "$saves_dir" "$t/replaced" && mv "$t/$copy_id" "$saves_dir"; then
+    echo "put $copy_name's saves back ($(find "$saves_dir" -type f | wc -l) files; the run's are in saves-after-run.tar.gz)"
+  else echo "!!! could not put $copy_name's saves back; unpack $saves_snap into $(dirname "$saves_dir")"; rc=1; keep_t=1; fi
+  [ $keep_t = 1 ] || rm -rf "$t"
   if [ "$(real_hashes)" != "$real_before" ]; then
     echo "!!! THE REAL STEAM SAVES CHANGED during this run. Backup from before: $real_bak"
     diff <(echo "$real_before") <(real_hashes) | head -20; rc=1

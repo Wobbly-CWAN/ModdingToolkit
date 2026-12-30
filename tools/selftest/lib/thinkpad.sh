@@ -46,6 +46,7 @@ version=$(head -1 "$(dirname "$manifest")/common/Wobbly Life/version.txt" | tr -
 exec 9> "$lock"
 if [ -n "${R_LOCK_WAIT:-}" ]; then lock_wait "$R_LOCK_WAIT" 9 || die "$lock still held after ${R_LOCK_WAIT}s"
 else flock -n 9 || die "another run holds $lock"; fi
+[ -z "${R_PAUSE:-}" ] || [ ! -e "$R_PAUSE" ] || die "paused while waiting for the lock ($R_PAUSE exists)"
 tp "bash -s -- check $build $version" < "$side/remote.sh"; rc=$?
 [ $rc = 0 ] || die "$([ $rc = 2 ] && echo "by the ThinkPad, see above" || echo "the ThinkPad doesn't answer (ssh $host, exit $rc)")"
 

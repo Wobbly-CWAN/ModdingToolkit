@@ -49,6 +49,8 @@ case "$MODE" in loadfail) echo "[Error: BepInEx] Could not load [My Mod 1.0] bec
 echo "x" > "$FAKE_LL/CWAN/fakeid/Save/x/GameSaves/SaveSlot_5/b.sav"; echo new > "$FAKE_LL/CWAN/fakeid/Save/x/GameSaves/SaveSlot_5/new.sav"
 echo "changed = 1" >> "$copy/BepInEx/config/some.cfg"; mkdir -p "$copy/MyTest-shots"; echo png > "$copy/MyTest-shots/01.png"
 [ "$MODE" = dirty ] && echo hacked > "$FAKE_LL/Save/SaveSlot_1/a.sav"
+# BREAK=config|ModdingToolkit|saves: that snapshot is spoiled, so putting it back fails
+[ -n "${BREAK:-}" ] && for f in "$(dirname "$copy")"/work/backups/"$BREAK"-*; do echo junk > "$f"; done
 case "$MODE" in noredirect|hang|notloaded) wait $g; exit;; crash) sleep 1; kill $g; exit;; esac
 sleep 1
 [ "$MODE" = fail ] && echo "[Info: MyTest] [selftest] RESULT FAIL: 3 passed, 1 failed, 0 skipped" >> "$log" || echo "[Info: MyTest] [selftest] RESULT PASS: 4 passed, 0 failed, 0 skipped" >> "$log"
@@ -67,6 +69,11 @@ run() {   # run <name> <want exit> <env...>
     grep -q hacked "$LL/Save/SaveSlot_1/a.sav" || { ok=0; why="the fake game didn't write the real save"; }
     echo "$o" | grep -q 'THE REAL STEAM SAVES CHANGED' || { ok=0; why="$why; no warning"; }
     echo real > "$LL/Save/SaveSlot_1/a.sav"
+  fi
+  if [[ "$name" == broken-* ]]; then   # a restore that fails is loud and fails a run that otherwise passed
+    echo "$o" | grep -q '^!!! could not put' || { ok=0; why="no '!!! could not put' line"; }
+    echo "$o" | grep -q '^exit 1$' || { ok=0; why="$why; no 'exit 1' at the end"; }
+    rm -rf "$C" "$LL"; cp -a "$T/keep-copy" "$C"; cp -a "$T/keep-ll" "$LL"
   fi
   [ "$name" = notloaded ] && { echo "$o" | grep -q "didn't load" || { ok=0; why="no 'didn't load' abort"; }; }
   local now; now=$(state)
@@ -91,6 +98,10 @@ run no-toolkit 0 MODE=pass TK=none KIT=none NO_TK_CHECK=1
 run guest-cfg 0 MODE=pass GUEST_CHECK=1 GUEST_CFG='cwan.other|[X]\nA = 1;;cwan.guest|[SelfTest]\nMode = b'
 run bad-guest-cfg 2 MODE=pass GUEST_CFG='no separator here'
 run dirty 1 MODE=dirty
+cp -a "$C" "$T/keep-copy"; cp -a "$LL" "$T/keep-ll"
+run broken-config 1 MODE=pass BREAK=config
+run broken-toolkit 1 MODE=pass BREAK=ModdingToolkit TK="$T/tk.dll"
+run broken-saves 1 MODE=pass BREAK=saves
 run bad-tk 2 MODE=pass TK="$T/bad-tk.dll"
 run bad-plugin-item 2 MODE=pass PLUGINS="NoEquals"
 ( exec -a "Z:\\other\\copy\\$FAKE_GAME.exe" sleep 317 ) & other=$!; sleep 0.3

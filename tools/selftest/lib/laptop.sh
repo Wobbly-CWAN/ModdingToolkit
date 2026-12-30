@@ -54,6 +54,7 @@ if [ -z "${CWAN_WIN_LOCK_HELD:-}" ]; then
   flock -n "$lock" true || echo "waiting for the laptop lock $lock (another session's run)"
   exec flock -F "$lock" env CWAN_WIN_LOCK_HELD=1 bash "$0"
 fi
+[ -z "${R_PAUSE:-}" ] || [ ! -e "$R_PAUSE" ] || die "paused while waiting for the lock ($R_PAUSE exists)"
 
 . "$here/winssh.sh"
 
