@@ -26,7 +26,7 @@ namespace ModdingToolkit
 
     /// <summary>
     /// Game UI helpers that need no game types: copies of the game's own controls, so a mod's button looks, sounds and
-    /// navigates like the game's (knowledge/toolkit-0.4.md, "ModUI.CloneButton"). Main thread.
+    /// navigates like the game's. Main thread.
     /// </summary>
     public static class ModUI
     {

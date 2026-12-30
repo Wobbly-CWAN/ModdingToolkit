@@ -108,7 +108,7 @@ namespace ModdingToolkit
 
         /// <summary>
         /// Adds amount (negative takes away) to the money of one of this PC's players; the balance stays within 0..2,147,483,647.
-        /// An increase switches achievements off for good (D44): on the host or offline in the loaded world, on an online client in the
+        /// An increase switches achievements off for good, so added money can't earn them: on the host or offline in the loaded world, on an online client in the
         /// player's own world (backed up first; if that world can't be marked, nothing changes and the result is Failed). Taking never
         /// does. Another machine's player: Unavailable (ExchangeMoney handles them). <paramref name="done"/> runs exactly once,
         /// before this returns. Never throws. Doesn't check <see cref="ModPermissions"/>: that is the caller's job.
@@ -123,7 +123,7 @@ namespace ModdingToolkit
         /// players only). done runs exactly once on the main thread: before this returns for this PC's players, for players
         /// without the toolkit and for refusals the host can tell at once; for another PC's player with toolkit 0.4.10 or later,
         /// when her PC answers. A raise for her asks her first ("Accept" / "No thanks", 60 s) unless her save is marked already;
-        /// on accept her save is backed up and marked (D44), then the money added. Taking never asks and never marks. A player
+        /// on accept her save is backed up and marked (achievements stay off in it), then the money added. Taking never asks and never marks. A player
         /// without the toolkit can't be asked, so a raise for her is refused (NoToolkit); a take uses the game's own path, from
         /// the host's copy (Estimated). Inside a console command the receiver sees the name of the player who ran it, else the
         /// mod's name. Never throws. Doesn't check ModPermissions. The money doesn't come from anyone: the actor's balance and the
@@ -135,7 +135,7 @@ namespace ModdingToolkit
 
         /// <summary>
         /// Host only: sends this player's PC (everyone on it) out of the session, or only this split-screen guest when asked
-        /// (asking for a PC's first player alone still sends the whole PC, D88). A message shows first as the game's banner on
+        /// (asking for a PC's first player alone still sends the whole PC: the game can't drop that player and keep the guests). A message shows first as the game's banner on
         /// that PC (cut to 200 characters), and the disconnect follows 4 s later; no message: at once. The guest drop works on
         /// Mono hosts only (the Steam and Crossplay exes); a Game Pass host answers Unavailable.
         /// </summary>

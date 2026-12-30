@@ -130,7 +130,7 @@ namespace ModdingToolkit.Testing
         }
 
         /// <summary>
-        /// The toolkit's network manager (D97): "off" (why it isn't the game's manager, "" when it is), "mode" (Native or
+        /// The toolkit's network manager: "off" (why it isn't the game's manager, "" when it is), "mode" (Native or
         /// Direct), "state" (key=value words: type, mode, connected, server, offline, objects and its counters).
         /// </summary>
         public static string NetProxy(string what)

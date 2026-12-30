@@ -64,7 +64,7 @@ namespace ModdingToolkit
         /// <summary>
         /// Makes the toolkit's per-world cheats switch this mod's activation (instead of <see cref="UseActivation(string)"/>): the
         /// switch is shown first on the mod's world settings page ("Cheats on in this world"); turning it on in a world that still
-        /// earns achievements asks first and then switches achievements off there for good (D44); <see cref="IsActivated"/> and
+        /// earns achievements asks first and then switches achievements off there for good, so cheating can't earn them; <see cref="IsActivated"/> and
         /// <see cref="ActiveHere"/> follow it, and so does <see cref="Activation"/> (the mod's own Toolkit.Active, kept in step on the
         /// host so clients with an older version of the mod see the same). The switch is also the console's <c>cheats on</c> / <c>cheats off</c>.
         /// Calling it again is harmless; calling it after <see cref="UseActivation(string)"/> throws InvalidOperationException.

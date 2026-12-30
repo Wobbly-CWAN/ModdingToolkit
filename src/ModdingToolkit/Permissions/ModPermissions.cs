@@ -4,7 +4,7 @@ using BepInEx;
 
 namespace ModdingToolkit
 {
-    /// <summary>Who may do what (the first part of D80's permission service). The host decides; clients get the host's answers for their own players.</summary>
+    /// <summary>Who may do what. The host decides; clients get the host's answers for their own players.</summary>
     public static class ModPermissions
     {
         /// <summary>
