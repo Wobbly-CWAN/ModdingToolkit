@@ -586,7 +586,9 @@ namespace TwoPcTest
                 case "cmd-marked":
                 {
                     var mark = KitProbe.MyWorldMark();
-                    Check("client: the own world is marked", mark != null && mark.Contains("cwan.moddingtoolkit"), $"'{mark}'");
+                    // The toolkit marks under its own name through Host Tools; without it the test's own `money` command does.
+                    Check("client: the own world is marked", mark != null && (mark.StartsWith("cwan.moddingtoolkit: money added", StringComparison.Ordinal)
+                        || mark.StartsWith("cwan.twopctest: money added", StringComparison.Ordinal)), $"'{mark}'");
                     break;
                 }
                 case "cmd-seam":
