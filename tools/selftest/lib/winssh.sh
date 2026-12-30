@@ -51,4 +51,19 @@ PS
 # wl_ro <action>: cwan-run.ps1 elevated, read-only actions (status)
 wl_ro() { wl_psc "& 'D:\\cwan-test\\go\\scripts\\cwan-run.ps1' $* -Edition $edition"; }
 wl_get() { scp -q -r "${WSSH[@]}" "$WIN_SSH:D:/cwan-test/go/$1" "$2"; }
+# wl_drop_fetched <folder under go\, with /> <local dir it was copied into>: deletes the laptop's folder only when every
+# file there is in the local dir with the same size; says why when it keeps it
+wl_drop_fetched() {
+  local rel=$1 to=$2 d list n=0 size path
+  [[ "$rel" =~ ^[A-Za-z0-9_.-]+(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+$ ]] || { echo "kept the laptop's $rel (odd name)"; return 1; }
+  d="D:/cwan-test/go/$rel"
+  list=$(wl_psc "\$ErrorActionPreference = 'Stop'; \$ProgressPreference = 'SilentlyContinue'; \$f = @(Get-ChildItem -LiteralPath '$d' -Recurse -File -Force); \$f | ForEach-Object { 'F {0} {1}' -f \$_.Length, \$_.FullName.Substring('$d'.Length + 1) }; 'END ' + \$f.Count" | tr -d '\r')
+  while read -r _ size path; do
+    n=$((n + 1)); path=${path//\\//}
+    [ -f "$to/$path" ] && [ "$(stat -c %s "$to/$path")" = "$size" ] || { echo "!!! kept the laptop's $rel: the fetched $path is missing or has another size"; return 1; }
+  done < <(grep -a '^F ' <<<"$list")
+  grep -a -qx "END $n" <<<"$list" || { echo "!!! kept the laptop's $rel: its file list didn't come through ($n files read)"; return 1; }
+  wl_psc "Remove-Item -LiteralPath '$d' -Recurse -Force" >/dev/null
+  echo "removed the laptop's $rel ($n files, all fetched)"
+}
 

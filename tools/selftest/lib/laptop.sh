@@ -28,7 +28,8 @@
 #   verify     on every exit: post ends the game, deletes the tasks, removes the deployed plugins, puts the toolkit,
 #              config and copy saves back (hash-checked), checks the real saves (never written: a change fails the run and
 #              keeps the backup; Game Pass: LocalLow and the package folder are verify-only), imports the prefs back when
-#              they changed, and keeps the newest 10 backup sets
+#              they changed, and keeps the newest 10 backup sets; the laptop's out\<name> is deleted once the fetched copy
+#              matches it (file count and sizes)
 #   loader     Game Pass with --gp-loader: the copy's loader is recorded first and put back after the run, with its interop
 #   sign-in    Game Pass: keys are refused unless the log says "sign-in guard on" (sign-in waits for the owner's OK);
 #              --gp-signin (the default on Game Pass; the owner, 2026-12-19) starts win/signin-watch.ps1, which signs the copy in to the account
@@ -119,7 +120,7 @@ undo() {
       cat "$out/.post2.txt" >> "$out/.post.txt"
     fi
     local t; t=$(mktemp -d); wl_get "out/$N" "$t" 2>&1 | tail -3
-    if [ -d "$t/$N" ]; then cp -a "$t/$N/." "$out/" && echo "fetched the run's output into $out"; else echo "nothing to fetch"; fi
+    if [ -d "$t/$N" ]; then cp -a "$t/$N/." "$out/" && echo "fetched the run's output into $out" && wl_drop_fetched "out/$N" "$out"; else echo "nothing to fetch"; fi
     if [ -n "${R_SHOTS:-}" ]; then
       mkdir -p "$out/shots"; wl_get out/runner-shots/. "$out/shots/" 2>/dev/null
       wl_psc "Remove-Item -Recurse -Force 'D:\\cwan-test\\go\\out\\runner-shots' -ErrorAction SilentlyContinue" >/dev/null

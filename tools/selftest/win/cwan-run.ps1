@@ -243,11 +243,22 @@ function Bep([string]$stage) {
   Get-ChildItem $s -Force | ForEach-Object { Copy-Item $_.FullName $Copy -Recurse -Force }
   Say "  installed $stage : $(@(Get-ChildItem $s -Recurse -File -Force).Count) files"
 }
+# A switch removes BepInEx\LogOutput.log with the rest. A dying game or a log reader can still hold it, so wait up to 30 s
+# for it before anything is removed.
+function LogFree {
+  $t0 = Get-Date
+  while (Test-Path -LiteralPath $Log) {
+    try { [IO.File]::Open($Log, 'Open', 'ReadWrite', 'None').Dispose(); break }
+    catch { if (((Get-Date) - $t0).TotalSeconds -ge 30) { return $false }; Start-Sleep 1 }
+  }
+  $true
+}
 function SwitchLoader([string]$from, [string]$to) {
   # plugins, and patchers the old stage didn't bring itself, would be dropped by the switch
   $own = @(Get-ChildItem "$GP\stage\$from\BepInEx\patchers" -Force -ErrorAction SilentlyContinue | ForEach-Object Name)
   $leftover = @(Get-ChildItem $Plug, "$Copy\BepInEx\patchers" -Force -ErrorAction SilentlyContinue | Where-Object { $own -notcontains $_.Name })
   if ($leftover) { throw "the copy has plugins or patchers ($($leftover.Name -join ', ')); a loader switch would drop them" }
+  if (-not (LogFree)) { throw "$Log is still in use after 30 s; nothing was removed, the copy is still on $from" }
   Say "loader: $from -> $to"
   # each loader keeps its own BepInEx\config (BepInEx.cfg may have been edited for it): saved here, put back below
   $ts = Stamp
@@ -709,7 +720,13 @@ Set-Content '$done' ([B]::Close(`$ids))
     }
     Remove-Item "$Tmp\loader-prev.txt"
     Say "loader back on $prev"
-  } catch { Say "!!! loader restore: $_"; exit 1 }
+  } catch {
+    Say "!!! loader restore: $_"
+    Say "!!! THE COPY IS LEFT HALF SWITCHED: the run's loader was not (or only partly) swapped back for $prev."
+    Say "!!! To finish: close whatever holds the copy's files (its game, a log viewer), then on the laptop, not elevated:"
+    Say "    powershell -ExecutionPolicy Bypass -File $Root\scripts\cwan-run.ps1 loaderback -Edition gp"
+    exit 1
+  }
 }
 
 default { Say "unknown action $Action"; exit 2 }
