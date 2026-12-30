@@ -7,9 +7,10 @@
 #   the scheduled tasks CWAN-RUN-selftest, CWAN-RUN-shot and CWAN-RUN-signin (while a run is active; ended and deleted by
 #          every post);
 #   Steam: the copy's own redirected saves LocalLow\RubberBandGames\Wobbly Life\CWAN\<id> (backed up and put back) and
-#          the real saves LocalLow\...\Wobbly Life\Save (only read, except to put back files a run changed);
-#   Game Pass: LocalLow\RubberBandGames (put back from the backup when a run changed it) and the package folder
-#          %LOCALAPPDATA%\Packages\<PFN> (the Xbox save cache: verify-only, never written back, D93);
+#          the real saves LocalLow\...\Wobbly Life\Save: only ever read. A change fails the run and keeps the backup from
+#          before (kept-real-saves-<ts>.zip in go\backups, never pruned); putting files back is done by hand;
+#   Game Pass: LocalLow\RubberBandGames (the Steam real saves are in it) and the package folder
+#          %LOCALAPPDATA%\Packages\<PFN> (the Xbox save cache): both verify-only, never written back (D93);
 #   both: the game's prefs key HKCU\Software\RubberBandGames\Wobbly Life (exported; imported back when a run changed it).
 # State files: go\tmp\state.json (Steam, shared with Graphics Overhaul's go.ps1 and the toolkit's go-tk.ps1) and
 # go\gp\tmp\state.json (Game Pass, shared with gp.ps1): a run of any of them refuses while another's state exists.
@@ -115,6 +116,15 @@ function Schtasks([string]$argline) { $o = cmd /c "schtasks $argline 2>&1"; $scr
 function TaskExists([string]$t) { (Schtasks "/query /tn $t") -eq 0 }
 function GameProcs { Get-Process -Name $GameName -ErrorAction SilentlyContinue }
 function CopyProcs { Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$Copy\", [StringComparison]::OrdinalIgnoreCase) } }
+# The real saves are never written here. A run that could not confirm them unchanged keeps its backup: the zip gets
+# another name, which no pruning rule (this script's, or an older copy's) picks up.
+function KeepRealBackup([string]$ts) {
+  $z = "$Bak\real-saves-$ts.zip"; $k = "$Bak\kept-real-saves-$ts.zip"
+  if (Test-Path -LiteralPath $z) {
+    try { Move-Item -LiteralPath $z $k } catch { $script:noPrune = $true; return $z }   # no Say here: it would end up in the returned path
+  }
+  $k
+}
 function InstanceId { (Get-Content "$Copy\CWAN\instance.json" -Raw | ConvertFrom-Json).id }
 # The copy's own saves (LocalLow\...\CWAN\<id>): snapshot before the run, put back after it
 function CopySavesPre([string]$sd, [string]$pfx, $st) {
@@ -387,6 +397,7 @@ switch ($Action) {
 
 'post' {
   $rc = 0
+  $noPrune = $false
   if (-not (Test-Path $State)) { Say 'no state file: pre never completed, nothing to put back' }
   # first of all, before anything can fail: the instance.json a no-instance run moved aside
   else {
@@ -444,33 +455,34 @@ switch ($Action) {
   elseif ($KeepSaves) { Say 'kept the copy''s saves as the run left them (--keep-copy-saves)' }
   else { CopySavesPost "$LL\CWAN\$($st.id)" $Pfx $st }
   if ($Edition -eq 'steam') {
-    # 6. the real saves: hashes must be what they were
+    # 6. the real saves: compared only, never written, deleted from or restored. A change may be someone's progress in the
+    # real game during the run.
+    $same = $false; $differs = $false
     try {
       $now = @(HashList $Real); $was = @(Get-Content "$Bak\real-$ts.sha256")
       $diff = Compare-Object $was $now
-      if (-not $diff) { Say "real saves unchanged ($($now.Count) files)" }
+      if (-not $diff) { Say "real saves unchanged ($($now.Count) files)"; $same = $true }
       else {
+        $differs = $true
         Say '!!! THE REAL SAVES CHANGED during this run. Differences (<= was, => now):'
         $diff | Select-Object -First 20 | ForEach-Object { Say "    $($_.SideIndicator) $($_.InputObject)" }
-        # restore from the zip: only files that differ or are missing are overwritten; extras are reported, not deleted
-        $rtmp = "$Tmp\restore-$ts"; SafeRm $rtmp
-        [IO.Compression.ZipFile]::ExtractToDirectory("$Bak\real-saves-$ts.zip", $rtmp)
-        $src = "$rtmp\Save"
-        foreach ($f in Get-ChildItem $src -Recurse -File -Force) {
-          $rel = $f.FullName.Substring($src.Length + 1); $dst = "$Real\$rel"
-          if (-not (Test-Path -LiteralPath $dst) -or ((Get-FileHash $dst).Hash -ne (Get-FileHash $f.FullName).Hash)) {
-            New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item $f.FullName $dst -Force; Say "    restored $rel"
-          }
-        }
-        SafeRm $rtmp
-        $again = Compare-Object $was @(HashList $Real)
-        if ($again) { Say '!!! after the restore these still differ (new files a run added are left in place):'; $again | Select-Object -First 20 | ForEach-Object { Say "    $($_.SideIndicator) $($_.InputObject)" } }
-        else { Say 'the real saves are back to their backed-up state' }
-        $rc = 1
       }
-    } catch { Say "!!! real saves check: $_"; $rc = 1 }
+    } catch { Say "!!! real saves check: $_" }
+    if (-not $same) {
+      $rc = 1
+      $zip = KeepRealBackup $ts
+      if ($noPrune) { Say "!!! could not rename the backup: nothing is pruned this time" }
+      if ($differs) { Say '!!! they were left as they are: the runner never writes them (someone may have played the real game meanwhile)' }
+      else { Say '!!! the real saves could not be compared; the runner did not write them' }
+      if (Test-Path -LiteralPath $zip) {
+        Say "!!! backup from before the run (never pruned): $zip"
+        Say "    by hand, only if what is there now is not wanted: close the game, copy $Real elsewhere, then unzip"
+        Say "    the files you want from the backup (it holds Save\...) into $LL"
+      } else { Say "!!! no backup zip at $zip" }
+    }
   } else {
-    # 6. Game Pass: LocalLow put back from the backup; the package folder (the Xbox save cache) verify-only
+    # 6. Game Pass: LocalLow (it holds the Steam edition's real saves) and the package folder (the Xbox save cache) are
+    # verify-only. Nothing in them is written, deleted or restored.
     foreach ($k in $Places.Keys) {
       try {
         $p = $Places[$k]; $was = "$Bak\gp-$k-$ts.sha256"
@@ -478,49 +490,27 @@ switch ($Action) {
         $before = @(Get-Content $was); $now = @(HashList $p $PlaceSkip[$k])
         $d = @(Compare-Object $before $now)
         if (-not $d) { Say "$k unchanged ($($now.Count) files)"; continue }
-        Say "$k CHANGED during the run (<= before, => now):"; $d | Select-Object -First 30 | ForEach-Object { Say "    $($_.SideIndicator) $($_.InputObject)" }
         $paths = @($d | ForEach-Object { $_.InputObject.Substring($_.InputObject.IndexOf('  ') + 2) } | Sort-Object -Unique)
-        if ($k -eq 'locallow') {
-          $mine = @($paths | Where-Object { $_ -ne 'Wobbly Life\Player.log' -and $_ -ne 'Wobbly Life\Player-prev.log' })
-          if ($mine) { Say "!!! the unmodded local saves changed: $($mine -join ', ')"; $rc = 1 }
-        } elseif ($k -eq 'pkg') {
+        $mine = @($paths | Where-Object { $_ -ne 'Wobbly Life\Player.log' -and $_ -ne 'Wobbly Life\Player-prev.log' })
+        if ($k -eq 'locallow' -and -not $mine) { Say "locallow unchanged apart from Player.log (left as the run wrote it)"; continue }
+        Say "$k CHANGED during the run (<= before, => now):"; $d | Select-Object -First 30 | ForEach-Object { Say "    $($_.SideIndicator) $($_.InputObject)" }
+        if ($k -eq 'locallow') { Say "!!! THE REAL SAVES CHANGED (or other files of the unmodded game): $($mine -join ', ')"; $rc = 1 }
+        else {
           $wgs = @($paths | Where-Object { $_.StartsWith('SystemAppData\wgs\', [StringComparison]::OrdinalIgnoreCase) })
           if ($wgs) { Say "!!! the Xbox save cache (wgs) changed during a modded run: $(@($wgs | ForEach-Object { Split-Path $_ -Parent } | Sort-Object -Unique) -join ', ')"; $rc = 1 }
         }
+        # copies of what is there now, for a look later. Writing old files back could overwrite progress someone made
+        # meanwhile, and Gaming Services syncs the package cache with the cloud (D93).
         $bmap = @{}; foreach ($l in $before) { $i = $l.IndexOf('  '); $bmap[$l.Substring($i + 2)] = $l.Substring(0, $i) }
         $nmap = @{}; foreach ($l in $now) { $i = $l.IndexOf('  '); $nmap[$l.Substring($i + 2)] = $l.Substring(0, $i) }
         $keep = "$o\changed-$k"
-        if ($k -eq 'pkg') {
-          # Gaming Services syncs this cache with the cloud: writing old files back could fight the sync or upload stale
-          # state (D93), so keep copies of what changed (forensics) and report; never restore.
-          foreach ($rel in $nmap.Keys) {
-            if ($bmap.ContainsKey($rel) -and $bmap[$rel] -eq $nmap[$rel]) { continue }
-            $dst = Join-Path $keep $rel; New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
-            try { Copy-Item -LiteralPath (Join-Path $p $rel) $dst -Force; Say "    kept a copy of $rel (left in place, not restored)" } catch { Say "    could not keep $rel : $_" }
-          }
-          foreach ($rel in $bmap.Keys) { if (-not $nmap.ContainsKey($rel)) { Say "    !!! deleted during the run (not re-created): $rel" } }
-          Say "!!! pkg changed and was left as the run left it (verify-only: cloud-synced save cache). Copies in $keep, the before-zip in $Bak\gp-$k-$ts.zip."
-          continue
+        foreach ($rel in $nmap.Keys) {
+          if ($bmap.ContainsKey($rel) -and $bmap[$rel] -eq $nmap[$rel]) { continue }
+          $dst = Join-Path $keep $rel; New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+          try { Copy-Item -LiteralPath (Join-Path $p $rel) $dst -Force; Say "    kept a copy of $rel (left in place, not restored)" } catch { Say "    could not keep $rel : $_" }
         }
-        $z = [IO.Compression.ZipFile]::OpenRead("$Bak\gp-$k-$ts.zip")
-        try {
-          foreach ($rel in $nmap.Keys) {
-            if ($bmap.ContainsKey($rel) -and $bmap[$rel] -eq $nmap[$rel]) { continue }
-            $dst = Join-Path $keep $rel; New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
-            try { Copy-Item -LiteralPath (Join-Path $p $rel) $dst -Force } catch { Say "    could not keep $rel : $_" }
-            if ($bmap.ContainsKey($rel)) {
-              try { [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry($rel), (Join-Path $p $rel), $true); Say "    restored $rel" } catch { Say "    !!! could not restore $rel : $_"; $rc = 1 }
-            } else { Say "    new file (kept a copy, left in place): $rel" }
-          }
-          foreach ($rel in $bmap.Keys) {
-            if (-not $nmap.ContainsKey($rel)) {
-              $dst = Join-Path $p $rel; New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
-              try { [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry($rel), $dst, $true); Say "    re-created deleted $rel" } catch { Say "    !!! could not re-create $rel : $_"; $rc = 1 }
-            }
-          }
-        } finally { $z.Dispose() }
-        $again = @(Compare-Object $before @(HashList $p $PlaceSkip[$k]) | Where-Object { $_.SideIndicator -eq '<=' })
-        if ($again) { Say "!!! $k still differs from the backup:"; $again | Select-Object -First 10 | ForEach-Object { Say "    $($_.InputObject)" }; $rc = 1 } else { Say "$k back to its backed-up state (extra new files, if any, listed above)" }
+        foreach ($rel in $bmap.Keys) { if (-not $nmap.ContainsKey($rel)) { Say "    !!! deleted during the run (not re-created): $rel" } }
+        Say "!!! $k was left as it is. Copies of the changed files in $keep; the backup from before (never pruned): $Bak\gp-$k-$ts.zip (by hand: unzip the files you want into $p)."
       } catch { Say "!!! $k check: $_"; $rc = 1 }
     }
   }
@@ -544,11 +534,12 @@ switch ($Action) {
     } else { Say 'game display prefs unchanged' }
     Remove-Item "$Tmp\prefs-now.reg" -ErrorAction SilentlyContinue
   } catch { Say "!!! prefs: $_"; $rc = 1 }
-  # 8. done: forget the state. Steam: keep the newest 10 backup sets (go-tk.ps1's rule; gp-* files are never touched).
+  # 8. done: forget the state. Steam: keep the newest 10 backup sets (go-tk.ps1's rule; gp-* files are never touched,
+  # nor sets KeepRealBackup renamed).
   # Game Pass: nothing is pruned (gp.ps1 never pruned; the LocalLow zips are the only record of earlier states
   # of that folder). Prune those by hand when the disk needs it.
   Remove-Item $State -Force
-  if ($Edition -eq 'steam') {
+  if ($Edition -eq 'steam' -and -not $noPrune) {
     try {
       $sets = Get-ChildItem $Bak -File -Filter 'real-saves-*.zip' | Sort-Object Name -Descending
       foreach ($x in ($sets | Select-Object -Skip 10)) {

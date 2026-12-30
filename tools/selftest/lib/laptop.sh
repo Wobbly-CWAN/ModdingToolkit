@@ -26,9 +26,9 @@
 #              load. Game Pass also fails (and is ended at once) on an Xbox save container line in Player.log;
 #              a --no-result probe keeps going on a fail line its own --expect matches (run 6's message box)
 #   verify     on every exit: post ends the game, deletes the tasks, removes the deployed plugins, puts the toolkit,
-#              config and copy saves back (hash-checked), checks the real saves (Steam: restores changed files and fails
-#              the run; Game Pass: LocalLow put back, the package folder verify-only), imports the prefs back when they
-#              changed, and keeps the newest 10 backup sets
+#              config and copy saves back (hash-checked), checks the real saves (never written: a change fails the run and
+#              keeps the backup; Game Pass: LocalLow and the package folder are verify-only), imports the prefs back when
+#              they changed, and keeps the newest 10 backup sets
 #   loader     Game Pass with --gp-loader: the copy's loader is recorded first and put back after the run, with its interop
 #   sign-in    Game Pass: keys are refused unless the log says "sign-in guard on" (sign-in waits for the owner's OK);
 #              --gp-signin (the default on Game Pass; the owner, 2026-12-19) starts win/signin-watch.ps1, which signs the copy in to the account
@@ -126,7 +126,7 @@ undo() {
       echo "screenshots: $(ls "$out/shots" 2>/dev/null | wc -l)"
     fi
     if [ "$edition" = steam ]; then grep -a -q 'real saves unchanged' "$out/.post.txt" && real_ok=0
-    else grep -a -q -E 'locallow (unchanged|back to its backed-up state)' "$out/.post.txt" && real_ok=0; fi
+    else grep -a -q 'locallow unchanged' "$out/.post.txt" && real_ok=0; fi
     cp "$out/.post.txt" "$out/post.txt"; rm -rf "$t" "$out/.post.txt" "$out/.post2.txt"
     [ "$post_rc" = 0 ] || { echo "!!! the restore on the laptop reported problems (see above)"; [ $rc = 0 ] && rc=1; }
     [ $real_ok = 0 ] || { echo "!!! the real saves were not confirmed unchanged: treat them as unverified"; [ $rc = 0 ] && rc=1; }
