@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.1 (unreleased)
+## 0.7.1 (2026-12-30)
 
 - **Fixed in the game:** a crash when a host's connection to Epic drops: the game released the same lobby update several times (Crossplay and Game Pass). Can be switched off.
 - **Fixed in the game:** a friends-only game is friends-only from its first moment. Can be switched off.
