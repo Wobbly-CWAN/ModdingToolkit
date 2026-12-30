@@ -56,10 +56,29 @@ park="$copy/BepInEx/parked-$ts"
 
 die() { echo "REFUSED: $*" >&2; exit 2; }
 
-# Game processes by their first argument (Proton runs the exe as a wine process). Never pgrep -f: it can match this
-# script's own command line. game_pids "" lists every game; game_pids <copy name> only this copy's.
-game_pids() { for p in /proc/[0-9]*; do a=$(tr '\0' '\n' 2>/dev/null < "$p/cmdline" | head -1 || true)
-  case "$a" in *"$1"*.exe) case "$a" in *UnityCrashHandler*) ;; *"$game_name"*) basename "$p";; esac;; esac; done; }
+# >>> game processes (the same block in run.sh, lib/desktop.sh and tests/run-selftest.sh; test-gamepids.sh checks it)
+# By their first argument (Proton runs the exe as a wine process). Never pgrep -f: it can match this script's own command
+# line. game_pids "" lists every game; game_pids <copy folder> only the games whose exe sits directly in that folder.
+# A copy's folder name is not enough: "cwan-test/Wobbly Life" shares it with the owner's Steam install.
+proc_dir=/proc   # test-gamepids.sh points it at a fake one
+# in_copy <argv0> <copy folder>: argv0 is wine's Z:\... form (Z: is /) or an absolute unix path, and its folder is that
+# folder, as written or with symlinks resolved. Anything that can't be mapped to a folder isn't ours.
+in_copy() { local a=$1 d r
+  case "$a" in [Zz]:\\*) a=${a:2}; a=${a//\\//};; /*) ;; *) return 1;; esac
+  d=${a%/*}; [ -n "$2" ] || return 1
+  [ "$d" = "${2%/}" ] && return 0
+  r=$(realpath -e -- "$d" 2>/dev/null) && [ "$r" = "$(realpath -e -- "$2" 2>/dev/null)" ]; }
+# is_game <pid> <copy folder or "">
+is_game() { local a; a=$(tr '\0' '\n' 2>/dev/null < "$proc_dir/$1/cmdline" | head -1 || true)
+  case "$a" in *.exe) ;; *) return 1;; esac
+  case "$a" in *UnityCrashHandler*) return 1;; *"$game_name"*) ;; *) return 1;; esac
+  [ -z "$2" ] || in_copy "$a" "$2"; }
+game_pids() { local p; for p in "$proc_dir"/[0-9]*; do is_game "${p##*/}" "$1" && echo "${p##*/}"; done; }
+# signal_copy_game <signal> <copy folder> <pid>...: looks again right before each signal (pids get reused). No folder:
+# nothing is signalled.
+signal_copy_game() { local sig=$1 dir=$2 p; shift 2; [ -n "$dir" ] || return 0
+  for p in "$@"; do is_game "$p" "$dir" && kill -s "$sig" "$p" 2>/dev/null; done; }
+# <<< game processes
 flagged() { grep -a -q IgnoresAccessChecksTo "$1" 2>/dev/null; }
 
 # ---- 0. refuse before changing anything ----
@@ -119,13 +138,14 @@ launcher=""; parked=0; deployed=(); finished=0
 undo() {
   local rc=$?
   trap '' INT TERM HUP PIPE; set +e; trap - EXIT   # a second signal must not cut the restore short
-  local pids; pids=$(game_pids "$copy_name")
+  local pids; pids=$(game_pids "$copy")
+  # shellcheck disable=SC2086  # $pids: one pid per word
   if [ -n "$pids" ]; then
-    echo "ending this copy's game ($pids)"; for p in $pids; do kill "$p" 2>/dev/null; done
-    for i in $(seq 1 60); do [ -z "$(game_pids "$copy_name")" ] && break; sleep 1; done   # a dying game can still write
-    pids=$(game_pids "$copy_name"); [ -n "$pids" ] && { echo "still running after 60 s; kill -9 $pids"; for p in $pids; do kill -9 "$p" 2>/dev/null; done; sleep 3; }
+    echo "ending this copy's game ($pids)"; signal_copy_game TERM "$copy" $pids
+    for i in $(seq 1 60); do [ -z "$(game_pids "$copy")" ] && break; sleep 1; done   # a dying game can still write
+    pids=$(game_pids "$copy"); [ -n "$pids" ] && { echo "still running after 60 s; kill -9 $pids"; signal_copy_game KILL "$copy" $pids; sleep 3; }
   fi
-  [ -n "$launcher" ] && { kill "$launcher" 2>/dev/null; wait "$launcher" 2>/dev/null; }
+  [ -n "$launcher" ] && { case " $(jobs -pr | tr '\n' ' ') " in *" $launcher "*) kill "$launcher" 2>/dev/null;; esac; wait "$launcher" 2>/dev/null; }
   [ -f "$log" ] && [ "$(stat -c %Y "$log")" -ge "${start:-9999999999}" ] && cp "$log" "$out/LogOutput.log"
   for d in "${deployed[@]}"; do rm -rf "$plugins/$d" || { echo "!!! could not remove the deployed $plugins/$d"; rc=1; }; done
   if [ -n "$tk_snap" ]; then
@@ -227,11 +247,11 @@ while true; do
   if [ $el -ge "$redirect_wait" ] && ! { fresh && grep -q 'saves go to' "$log"; }; then
     result="ABORTED: no 'saves go to' line ${redirect_wait}s after launch (the toolkit didn't load?)"; break; fi
   [ $el -ge "$timeout" ] && { result="ABORTED: no RESULT line within ${timeout}s"; break; }
-  [ -z "$(game_pids "$copy_name")" ] && [ $el -ge 60 ] && ! kill -0 "$launcher" 2>/dev/null && { result="the game closed without a RESULT line"; break; }
+  [ -z "$(game_pids "$copy")" ] && [ $el -ge 60 ] && ! kill -0 "$launcher" 2>/dev/null && { result="the game closed without a RESULT line"; break; }
 done
 echo "$result"
 case "$result" in RESULT*)   # the self-test quits by itself a few seconds after RESULT
-  for i in $(seq 1 40); do [ -z "$(game_pids "$copy_name")" ] && break; sleep 1; done;; esac
+  for i in $(seq 1 40); do [ -z "$(game_pids "$copy")" ] && break; sleep 1; done;; esac
 
 # ---- 4. verdict ----
 fresh && cp "$log" "$out/LogOutput.log"

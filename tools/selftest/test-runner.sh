@@ -34,7 +34,7 @@ EOF
 cat > "$T/launch" <<'EOF'
 #!/bin/bash
 copy=$1; log="$copy/BepInEx/LogOutput.log"
-( exec -a "Z:\\fake\\fakecopy\\${FAKE_GAME}_EOS.exe" sleep 313 ) &
+( exec -a "Z:${copy//\//\\}\\${FAKE_GAME}_EOS.exe" sleep 313 ) &
 g=$!
 sleep 1; : > "$log"
 echo "[Info: BepInEx] Loading [Some Plugin 1.0]" >> "$log"

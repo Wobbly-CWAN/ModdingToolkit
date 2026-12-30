@@ -24,7 +24,7 @@ printf '#!/bin/bash\nshift; export HOME="%s"; cd "$HOME"; exec bash -c "$*"\n' "
 cat > "$T/launch" <<'L'
 #!/bin/bash
 copy=$1; log="$copy/BepInEx/LogOutput.log"; mode=$(cat "$HOME/mode")
-( exec -a "Z:\\x\\tp-latest\\Wobbly TpFake.exe" sleep 60 ) & g=$!
+( exec -a "Z:${copy//\//\\}\\Wobbly TpFake.exe" sleep 60 ) & g=$!
 echo x > /tmp/scratch-file; echo x 2>/dev/null > "$HOME/leak.txt" && echo LEAKED
 { echo "saves go to X"; echo "Loading [My Test 1.0]"; echo "Chainloader startup complete"; } > "$log"
 [ -f "$copy/BepInEx/plugins/MyMod/MyMod.dll" ] || echo "[selftest] FAIL no MyMod" >> "$log"

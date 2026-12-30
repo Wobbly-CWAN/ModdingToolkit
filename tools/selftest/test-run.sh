@@ -60,7 +60,7 @@ cat > "$T/launch" <<'EOF'
 #!/bin/bash
 copy=$1; exe=$2; shift 2; log="$copy/BepInEx/LogOutput.log"
 date +%s > "$T_DIR/launched"
-( exec -a "Z:\\fake\\fakecopy\\${FAKE_GAME}_EOS.exe" sleep 313 ) &
+( exec -a "Z:${copy//\//\\}\\${FAKE_GAME}_EOS.exe" sleep 313 ) &
 g=$!
 { [ "$MODE" = orphan ] || [ "${ORPHAN:-}" = 1 ]; } && { setsid bash -c "exec -a orphan-$T_DIR sleep 300" < /dev/null > /dev/null 2>&1 & }
 sleep 1; : > "$log"

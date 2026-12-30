@@ -56,7 +56,8 @@ did_tk=0; had_tk=0; parked=0; did_pae=0; did_st=0; had_cfg=0; pae_cfg_new=0; did
 restore() {
   trap - EXIT
   if [ -n "$launcher" ] && kill -0 "$launcher" 2>/dev/null; then
-    for p in $(game_pids "$copy_name"); do kill "$p" 2>/dev/null; done
+    # shellcheck disable=SC2046  # pids, one per word
+    signal_copy_game TERM "$copy" $(game_pids "$copy")
     for i in $(seq 1 30); do kill -0 "$launcher" 2>/dev/null || break; sleep 2; done
   fi
   if [ $did_tk = 1 ]; then
@@ -119,10 +120,30 @@ else
 fi
 [ -n "$cwan_backups" ] && ls "$cwan_backups" 2>/dev/null > "$out/cwan-backups-before.txt"
 
-# Game processes by their first argument (Proton runs the exe as a wine process); never pgrep -f, which can
-# match this script's own command line.
-game_pids() { for p in /proc/[0-9]*; do a=$(tr '\0' '\n' 2>/dev/null < $p/cmdline | head -1 || true)
-  case "$a" in *"$1"*.exe) case "$a" in *UnityCrashHandler*) ;; *"Wobbly Life"*) basename $p;; esac;; esac; done; }
+game_name="Wobbly Life"
+# >>> game processes (the same block in run.sh, lib/desktop.sh and tests/run-selftest.sh; test-gamepids.sh checks it)
+# By their first argument (Proton runs the exe as a wine process). Never pgrep -f: it can match this script's own command
+# line. game_pids "" lists every game; game_pids <copy folder> only the games whose exe sits directly in that folder.
+# A copy's folder name is not enough: "cwan-test/Wobbly Life" shares it with the owner's Steam install.
+proc_dir=/proc   # test-gamepids.sh points it at a fake one
+# in_copy <argv0> <copy folder>: argv0 is wine's Z:\... form (Z: is /) or an absolute unix path, and its folder is that
+# folder, as written or with symlinks resolved. Anything that can't be mapped to a folder isn't ours.
+in_copy() { local a=$1 d r
+  case "$a" in [Zz]:\\*) a=${a:2}; a=${a//\\//};; /*) ;; *) return 1;; esac
+  d=${a%/*}; [ -n "$2" ] || return 1
+  [ "$d" = "${2%/}" ] && return 0
+  r=$(realpath -e -- "$d" 2>/dev/null) && [ "$r" = "$(realpath -e -- "$2" 2>/dev/null)" ]; }
+# is_game <pid> <copy folder or "">
+is_game() { local a; a=$(tr '\0' '\n' 2>/dev/null < "$proc_dir/$1/cmdline" | head -1 || true)
+  case "$a" in *.exe) ;; *) return 1;; esac
+  case "$a" in *UnityCrashHandler*) return 1;; *"$game_name"*) ;; *) return 1;; esac
+  [ -z "$2" ] || in_copy "$a" "$2"; }
+game_pids() { local p; for p in "$proc_dir"/[0-9]*; do is_game "${p##*/}" "$1" && echo "${p##*/}"; done; }
+# signal_copy_game <signal> <copy folder> <pid>...: looks again right before each signal (pids get reused). No folder:
+# nothing is signalled.
+signal_copy_game() { local sig=$1 dir=$2 p; shift 2; [ -n "$dir" ] || return 0
+  for p in "$@"; do is_game "$p" "$dir" && kill -s "$sig" "$p" 2>/dev/null; done; }
+# <<< game processes
 running=$(game_pids "")
 if [ -n "$running" ]; then echo "A Wobbly Life exe is already running (pids $running); not starting (shared prefix)." >&2; exit 1; fi
 
@@ -190,7 +211,8 @@ while kill -0 $launcher 2>/dev/null && [ $(( $(date +%s)-start )) -lt 1200 ]; do
   # Guard: no save redirect means the toolkit didn't load, and the game would write the real Steam saves.
   if [ $(( $(date +%s)-start )) -ge 90 ] && ! { [ -f "$log" ] && [ "$(stat -c %Y "$log")" -ge "$start" ] && grep -q 'saves go to' "$log"; }; then
     echo "ABORT: no 'saves go to' line 90 s after launch (the toolkit didn't load?); closing the game before it saves" >&2
-    for p in $(game_pids "$copy_name"); do kill "$p" 2>/dev/null; done
+    # shellcheck disable=SC2046  # pids, one per word
+    signal_copy_game TERM "$copy" $(game_pids "$copy")
     result="ABORTED: no save redirect"; break
   fi
   if [ -f "$log" ] && [ "$(stat -c %Y "$log")" -ge "$start" ] && grep -q '\[selftest\] RESULT' "$log"; then
@@ -202,7 +224,8 @@ echo "self-test result: ${result:-none within $(( $(date +%s)-start ))s}"
 for i in $(seq 1 30); do kill -0 $launcher 2>/dev/null || break; sleep 2; done
 if kill -0 $launcher 2>/dev/null; then
   echo "game still running; closing the copy's exe"
-  for p in $(game_pids "$copy_name"); do kill "$p" 2>/dev/null; done
+  # shellcheck disable=SC2046  # pids, one per word
+  signal_copy_game TERM "$copy" $(game_pids "$copy")
   for i in $(seq 1 30); do kill -0 $launcher 2>/dev/null || break; sleep 2; done
 fi
 wait $launcher 2>/dev/null; launcher=""
