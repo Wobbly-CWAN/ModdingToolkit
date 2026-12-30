@@ -35,9 +35,9 @@ namespace ModdingToolkit
 
         /// <summary>
         /// Every frame. <paramref name="kit"/> is the keyboard owner's open Tab menu and <paramref name="active"/> says whether
-        /// it's on top and settled; <paramref name="close"/> closes it.
+        /// it's on top and settled; <paramref name="close"/> closes it, on <paramref name="closeKey"/>.
         /// </summary>
-        internal static void Tick(KitHost kit, bool active, Action close)
+        internal static void Tick(KitHost kit, bool active, Action close, KeyCode closeKey)
         {
             tickedFrame = Time.frameCount;
             if (!active || kit == null)
@@ -50,7 +50,7 @@ namespace ModdingToolkit
             Holding = true;
             // A kit field takes the keys (KitField reads them), and the Esc or Enter that ended it this frame is spent.
             if (KitField.Typing || KitField.KeyEndedFrame == Time.frameCount) { held = KeyCode.None; return; }
-            try { Keys(kit, close); errors = 0; }
+            try { Keys(kit, close, closeKey); errors = 0; }
             catch (Exception e) { if (errors++ < 3) ModdingToolkitPlugin.LogSource?.LogWarning("Mods menu keys failed: " + e); }
         }
 
@@ -61,7 +61,7 @@ namespace ModdingToolkit
             held = KeyCode.None;
         }
 
-        private static void Keys(KitHost kit, Action close)
+        private static void Keys(KitHost kit, Action close, KeyCode closeKey)
         {
             var mouse = Input.mousePosition;
             if ((mouse - lastMouse).sqrMagnitude > 4f && lastMouse != Vector3.zero && kit.KeyboardNav)
@@ -73,10 +73,12 @@ namespace ModdingToolkit
             }
             lastMouse = mouse;
 
-            if (close != null && KitInput.Down(MenuCanvases.SandboxKey())) { close(); return; }
+            if (close != null && KitInput.Down(closeKey)) { close(); return; }
+            if (kit.Wheel != null) { kit.Wheel.Keys(); return; }   // arrows, Q / E, Enter and Esc are the wheel's
             if (KitInput.Down(KeyCode.Escape)) { kit.Escape(); return; }
             if (kit.HasTabs && KitInput.Down(KeyCode.Q)) { kit.SwitchTab(-1); return; }
             if (kit.HasTabs && KitInput.Down(KeyCode.E)) { kit.SwitchTab(1); return; }
+            if (KitInput.Down(KeyCode.F)) kit.CellOptions(kit.SelectedView);
             if (Input.GetKey(KeyCode.PageUp)) kit.ScrollText(1f);
             if (Input.GetKey(KeyCode.PageDown)) kit.ScrollText(-1f);
 

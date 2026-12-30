@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Offline tests for the fly camera's movement and buttons: no game, no Unity. They compile the toolkit's own source files
+    (linked below) against the few vector members in UnityStubs.cs. Run: dotnet test tests/FlyCameraTests
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);1591;CS1573</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../src/ModdingToolkit/Player/FlyMotion.cs" Link="Engine/FlyMotion.cs" />
+    <Compile Include="../../src/ModdingToolkit/Notify/HintLayout.cs" Link="Engine/HintLayout.cs" />
+    <Compile Include="../../src/ModdingToolkit/Notify/ModHint.cs" Link="Engine/ModHint.cs" />
+    <Compile Include="../../src/ModdingToolkit/Player/FlyButtons.cs" Link="Engine/FlyButtons.cs" />
+    <Compile Include="../../src/ModdingToolkit/World/MeshCut.cs" Link="Engine/MeshCut.cs" />
+    <Compile Include="../../src/ModdingToolkit/World/ShownBox.cs" Link="Engine/ShownBox.cs" />
+    <Compile Include="../../src/ModdingToolkit/World/RiseSearch.cs" Link="Engine/RiseSearch.cs" />
+    <Compile Include="../../src/ModdingToolkit/World/BalloonBasket.cs" Link="Engine/BalloonBasket.cs" />
+    <Compile Include="../../src/ModdingToolkit/World/CarSpot.cs" Link="Engine/CarSpot.cs" />
+    <Compile Include="../../src/ModdingToolkit/UI/Kit/KitGridMath.cs" Link="Engine/KitGridMath.cs" />
+    <Compile Include="../../src/ModdingToolkit/UI/Kit/KitColour.cs" Link="Engine/KitColour.cs" />
+    <Compile Include="../../src/ModdingToolkit/UI/Kit/KitTabMath.cs" Link="Engine/KitTabMath.cs" />
+    <Compile Include="../../src/ModdingToolkit/UI/Kit/KitCursorKey.cs" Link="Engine/KitCursorKey.cs" />
+    <Compile Include="../../src/ModdingToolkit/UI/Kit/KitPointer.cs" Link="Engine/KitPointer.cs" />
+    <Compile Include="../../src/ModdingToolkit/UI/Kit/KitChipMath.cs" Link="Engine/KitChipMath.cs" />
+    <Compile Include="../../src/ModdingToolkit/UI/Kit/KitExtra.cs" Link="Engine/KitExtra.cs" />
+    <Compile Include="../../src/ModdingToolkit/UI/Kit/KitHintList.cs" Link="Engine/KitHintList.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

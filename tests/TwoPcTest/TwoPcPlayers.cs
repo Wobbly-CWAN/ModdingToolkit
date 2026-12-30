@@ -101,6 +101,9 @@ namespace TwoPcTest
             var byConnection = Net.PlatformIdOf(connection);
             Check("players P1: PlatformIdOf of the connection is the same", address != null && byConnection.Id == id && byConnection.Key == "DirectIp:" + address,
                 byConnection + ", matches " + (byConnection.Id == id));
+            bool readIt = Net.TryPlatformIdOf(connection, out var tried);
+            Check("players P1: TryPlatformIdOf of the connection is true with the same ID", address != null && readIt && tried.Id == id,
+                "read " + readIt + ", matches " + (tried.Id == id));
             if (!PlSteamSignedIn()) Skip("players P2: the host's own ID", "Steam not signed in");
             else Check("players P2: the host's own player is Steam", me.Platform == ModPlatform.Steam && me.PlatformId != null && me.PlatformId.Length == 17,
                 me.Platform + ", 17 digits " + (me.PlatformId?.Length == 17));

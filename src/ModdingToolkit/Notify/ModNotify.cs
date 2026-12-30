@@ -128,6 +128,13 @@ namespace ModdingToolkit
         /// 0 or less: none.
         /// </summary>
         public float? TimeoutSeconds { get; set; }
+
+        /// <summary>
+        /// The choice Back answers with: while the prompt shows, Back from its player (B on their pad, or Esc) closes it and
+        /// answers <see cref="ModPromptEnd.Chosen"/> with this index. Null: Back does nothing. An index outside the choices is
+        /// ignored. Local players' prompts only.
+        /// </summary>
+        public int? BackChoice { get; set; }
     }
 
     /// <summary>Why a prompt ended. Later toolkits may add reasons.</summary>

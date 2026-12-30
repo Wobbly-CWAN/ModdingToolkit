@@ -177,3 +177,9 @@ Game|PlayerCharacter|method|SetPlayerPositionAndRotation|UnityEngine.Vector3,Uni
 Game|BaseGamemode|method|RespawnPlayerCharacter|PlayerController,System.Int32,System.Action`1<PlayerCharacter>
 Game|BaseGamemode|method|RespawnPlayerCharacter|PlayerController,PlayerCharacterSpawnPoint,System.Boolean,System.Action`1<PlayerCharacter>
 Game|PlayerControllerInteractor|method|ForceRequestExit|
+#
+# World/WorldObjectsFeature.Plain.cs, LoadsAtOnce: ModInterop.Method (1.0 and later; allow.txt)
+Game|GameInstance|method|ShouldSceneUseLoadDelay|
+#
+# Player/FlyInput.cs: whether the gameplay camera takes input (a GameField).
+Game|GameplayCamera|field|bInputAllowed|

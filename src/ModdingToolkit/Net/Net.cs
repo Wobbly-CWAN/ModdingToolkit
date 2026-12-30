@@ -15,6 +15,12 @@ namespace ModdingToolkit
         /// </summary>
         public static bool IsAuthority => Safe(() => NetFeature.IsAuthority(), false);
 
+        /// <summary>
+        /// True on the host from the moment someone on another PC connects, before their character is there.
+        /// False offline, for a guest, and with split-screen players only.
+        /// </summary>
+        public static bool HasGuests => Safe(() => NetFeature.HasGuests(), false);
+
         /// <summary>True in offline play (including split-screen).</summary>
         public static bool IsOffline => Safe(() => NetFeature.IsOffline(), false);
 
@@ -79,6 +85,18 @@ namespace ModdingToolkit
         /// off the main thread. Never throws.
         /// </summary>
         public static ModPlatformId PlatformIdOf(object connection) { try { return PlayerIdentity.OfConnection(connection); } catch { return default; } }
+
+        /// <summary>
+        /// <see cref="PlatformIdOf"/> that also says whether the answer can be trusted. True: the connection was read; id is its ID,
+        /// or Unknown when that kind of connection has none. False, with Unknown: it couldn't be found out (the read failed, the
+        /// account isn't signed in yet, not a connection, a client asking about anyone but itself and the host, or off the main
+        /// thread). Never throws. (0.7.0)
+        /// </summary>
+        public static bool TryPlatformIdOf(object connection, out ModPlatformId id)
+        {
+            try { return PlayerIdentity.TryOfConnection(connection, out id); }
+            catch { id = default; return false; }
+        }
 
         // Only the host knows which connection owns a player: on a client every ConnectionId reads 0 (GameNet.cs), and the
         // host peer's id there is the client's own id for its host connection (0 on Steam, a counter on EOS).

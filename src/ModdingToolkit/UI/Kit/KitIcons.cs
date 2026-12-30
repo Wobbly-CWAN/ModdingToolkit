@@ -22,6 +22,7 @@ namespace ModdingToolkit
 
         internal static void Made(ModIcon icon)
         {
+            if (icon.From == ModIcon.Source.Sprite) return;   // the picture is already there: nothing to load again
             if (++made == ManyIcons + 1)
                 ModdingToolkitPlugin.LogSource?.LogWarning($"Mods have made more than {ManyIcons} menu icons. Make each icon once (a static field), not in a build callback: each new one loads its picture again.");
         }

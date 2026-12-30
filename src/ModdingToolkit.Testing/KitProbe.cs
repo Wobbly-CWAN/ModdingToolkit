@@ -52,6 +52,13 @@ namespace ModdingToolkit.Testing
         /// <summary>Puts the cursor on the first row labelled <paramref name="label"/>. False when there's none or it can't take the cursor.</summary>
         public static bool Focus(ModPlayer player, string label) => InWindow(player) ? KitWindowProbe.Act(player, "focus", label, 0) : MenuFeature.Probe(player, "focus", label, 0);
 
+        /// <summary>
+        /// The mouse pointer of the player's top window, made up: over the row or cell labelled <paramref name="label"/> (null:
+        /// over nothing), at the place <paramref name="at"/>. It rests there, whatever the real mouse does, until fed again;
+        /// another <paramref name="at"/> is a move. A negative one gives the real mouse back. False without a window or that row.
+        /// </summary>
+        public static bool FeedPointer(ModPlayer player, string label, int at) => InWindow(player) && KitWindowProbe.Act(player, "pointer", label, at);
+
         /// <summary>LB (<paramref name="dir"/> &lt; 0) or RB on the player's top window (0.4.7). The Tab menu has no tabs: false there.</summary>
         public static bool SwitchTab(ModPlayer player, int dir) => InWindow(player) && KitWindowProbe.Act(player, "tab", null, dir);
 
@@ -185,8 +192,27 @@ namespace ModdingToolkit.Testing
         /// </summary>
         public static void FeedKeys(string typed, params KeyCode[] keys) => KitWindowProbe.FeedKeys(typed, keys);
 
-        /// <summary>Feeds a pad button for this frame ("B", "LB", "RB", or "Y": a list's search) on <paramref name="player"/>'s pad (null: the main menu's), read where the real pad is.</summary>
+        /// <summary>True when the row or tile labelled <paramref name="label"/> in the player's top window lies wholly inside the view of the rows, so it shows without scrolling.</summary>
+        public static bool InView(ModPlayer player, string label) => KitWindowProbe.InView(player, label);
+
+        /// <summary>Feeds a pad button for this frame ("B", "LB", "RB", "Y": a list's search, "A" and "X": the colour wheel's and a cell's) on <paramref name="player"/>'s pad (null: the main menu's), read where the real pad is.</summary>
         public static void FeedPad(ModPlayer player, string button) => KitWindowProbe.FeedPad(player, button);
+
+        /// <summary>
+        /// The mouse comes to colour <paramref name="index"/> of the swatch row <paramref name="key"/> in the player's top window
+        /// (-1: leaves them all), and clicks it with <paramref name="press"/>. It stays there until fed again or the real mouse
+        /// moves. False without such a row or colour.
+        /// </summary>
+        public static bool Swatch(ModPlayer player, string key, int index, bool press) => KitWindowProbe.Swatch(player, key, index, press);
+
+        /// <summary>
+        /// The colour wheel of the player's top window gets this stick and light (1 the right trigger held, -1 the left) for this
+        /// frame. Its A, B, LB and RB go through <see cref="FeedPad"/>.
+        /// </summary>
+        public static void Wheel(ModPlayer player, Vector2 stick, float light) => KitWindowProbe.Wheel(player, stick, light);
+
+        /// <summary>The colour the wheel in the player's top window is on, or null without a wheel.</summary>
+        public static Color32? WheelColor(ModPlayer player) => KitWindowProbe.WheelColor(player);
 
         /// <summary>True while the input row labelled <paramref name="label"/> is open for typing.</summary>
         public static bool FieldOpen(string label) => KitWindowProbe.FieldOpen(label);
@@ -347,7 +373,7 @@ namespace ModdingToolkit.Testing
     public sealed class KitProbeRow
     {
         public int Index;
-        /// <summary>info, header, note, separator, textview, button, submenu, gamepage, toggle, choice, stepper, root, back; in 0.4.7 also checkbox, slider, input, item, columns, search, cell, custom (Label is its key).</summary>
+        /// <summary>info, header, note, separator, textview, button, submenu, gamepage, toggle, choice, stepper, root, back; in 0.4.7 also checkbox, slider, input, item, columns, search, cell, custom (Label is its key); tile: a button beside a swatch grid.</summary>
         public string Kind;
         public string Label, Value, Help, Badge;
         /// <summary>False for a read-only row (drawn greyed, still takes the cursor).</summary>

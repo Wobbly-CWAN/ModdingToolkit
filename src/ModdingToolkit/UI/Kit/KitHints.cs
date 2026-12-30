@@ -43,6 +43,11 @@ namespace ModdingToolkit
             catch (Exception) { asset = null; return plain; }
         }
 
+        /// <summary>The line while the colour wheel holds the input.</summary>
+        internal static string WheelLine(bool pad) => pad
+            ? Key("Stick") + " Colour" + Gap + Key("LT") + Key("RT") + " Light" + Gap + Key("A") + " Use" + Gap + Key("B") + " Back"
+            : Key("Arrows") + " Colour" + Gap + Key("Q") + Key("E") + " Light" + Gap + Key("Enter") + " Use" + Gap + Key("Esc") + " Back";
+
         /// <summary>One more group for the end of a line: a key cap and what it does (a list's search: "Y Search").</summary>
         internal static string More(string key, string what) => Gap + Key(key) + " " + what;
 

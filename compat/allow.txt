@@ -32,3 +32,11 @@ SpacePlayerControllerEmployment
 CrossPlayPlatform
 # 1.0 and later: PlayerMovesGame.NoLoadingDelayDirect (NoInlining); NoLoadingDelay catches the MissingMethodException and moves go on, the new area popping in bit by bit (0.6.0).
 GameInstance::ForceNoLoadingDelay()
+# 1.0 and later. ModWorld.LoadsAtOnce looks it up by name, then calls it; without it that answers false (0.7.0).
+GameInstance|method|ShouldSceneUseLoadDelay
+GameInstance::ShouldSceneUseLoadDelay()
+# 1.1 and later (Unity 2021.2): SceneryMesh's readback, reached only after WorldObjectsFeature.Prepare's version check; older builds mark trees CantPrepare (0.7.0)
+Mesh::GetVertexBuffer(
+Mesh::GetIndexBuffer()
+Mesh::GetVertexBufferStride(
+Mesh::GetVertexAttributeOffset(

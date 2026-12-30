@@ -178,7 +178,9 @@ namespace ModdingToolkit
         /// within about 25 s. Called from another thread, it answers Failed at once, on that thread. A rotation must be a valid
         /// quaternion (not default(Quaternion)); it's normalised. Never throws. Doesn't check <see cref="ModPermissions"/>, doesn't
         /// switch achievements off, doesn't tell the player: all of that is the caller's to decide. A job the player is in may fail or
-        /// call them back, by the game's own rules.
+        /// call them back, by the game's own rules. If something put back or put down at the place moves them clear in the same moment,
+        /// the answer is Done with the position they ended at. Something that comes back at the place before the player gets there
+        /// isn't looked at: they arrive inside it.
         /// </summary>
         public void Teleport(PluginBase mod, UnityEngine.Vector3 position, UnityEngine.Quaternion? rotation = null, Action<ModMoveResult> done = null)
             => PlayerMoves.Teleport(this, mod, position, rotation, done);
@@ -187,12 +189,14 @@ namespace ModdingToolkit
         /// The game's own respawn (as from the pause menu: the respawn point the game picks), with a fresh character. Same rules as
         /// <see cref="Teleport"/>, plus the game's: RespawnNotAllowed while a job or mission holds the player, while they sleep, or in a
         /// game mode without respawns. Done when the new character is there (up to 10 s).
+        /// Respawns them now. Where a player who died comes back is <see cref="ModPlayerRespawns.Offer"/>.
         /// </summary>
         public void Respawn(PluginBase mod, Action<ModMoveResult> done = null) => PlayerMoves.Respawn(this, mod, null, null, done);
 
         /// <summary>
         /// A respawn at <paramref name="position"/>, facing <paramref name="rotation"/> (null: facing as before; straight along +z
         /// when the old body lay flat). Same rules as the other Respawn.
+        /// Respawns them now. Where a player who died comes back is <see cref="ModPlayerRespawns.Offer"/>.
         /// </summary>
         public void Respawn(PluginBase mod, UnityEngine.Vector3 position, UnityEngine.Quaternion? rotation = null, Action<ModMoveResult> done = null)
             => PlayerMoves.Respawn(this, mod, position, rotation, done);

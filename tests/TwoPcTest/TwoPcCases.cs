@@ -82,9 +82,41 @@ namespace TwoPcTest
 
         // ================================================================== host
 
+#if !OLDCLIENT
+        /// <summary>Hosting, nobody in yet: the first of Net.HasGuests' three checks.</summary>
+        protected override IEnumerator HostBeforeJoin()
+        {
+            Check("guests: Net.HasGuests is false while the host is alone", !Net.HasGuests, $"players {Net.Players.Count}, peers {Net.Peers.Count}");
+            StartCoroutine(WatchGuests());
+            yield break;
+        }
+
+        private bool _guestEarly;
+        private int _guestEarlyFrames;
+
+        /// <summary>Whether Net.HasGuests turns true before the guest's character is there, as it promises.</summary>
+        private IEnumerator WatchGuests()
+        {
+            float t0 = Time.realtimeSinceStartup;
+            while (Net.Players.All(p => p.IsLocal) && Time.realtimeSinceStartup - t0 < 900f)
+            {
+                if (Net.HasGuests)
+                {
+                    _guestEarly = true;
+                    _guestEarlyFrames++;
+                }
+                yield return null;
+            }
+        }
+#endif
+
         /// <summary>The cases, once the kit has the client in (and has waited 3 s).</summary>
         private IEnumerator HostRun()
         {
+            Check("guests: Net.HasGuests is true once the guest is connected", Net.HasGuests, $"players {Net.Players.Count}, peers {Net.Peers.Count}");
+#if !OLDCLIENT
+            Check("guests: Net.HasGuests was already true before the guest's character", _guestEarly, $"{_guestEarlyFrames} frames");
+#endif
             if (Want("peers")) yield return Guard("peers", HostPeers(), SectionLimit);
             if (Want("reads")) yield return Guard("reads", HostReads(), SectionLimit);
             if (Want("typed")) yield return Guard("typed", HostTyped(), SectionLimit);
@@ -102,6 +134,9 @@ namespace TwoPcTest
             if (Want("players")) yield return Guard("players", HostPlayers(), SectionLimit);
             if (Want("commands")) yield return Guard("leaving", HostCommandLeave(), SectionLimit);
             if (!_kicked) yield return Guard("leave", HostLeave(), SectionLimit);   // not after the leaving case sent the client out
+            var gone = new Outcome();
+            yield return Until(() => !Net.HasGuests, 30f, gone);
+            Check("guests: Net.HasGuests is false after the guest left", gone.Ok, $"players {Net.Players.Count}, peers {Net.Peers.Count}");
         }
 
         private IEnumerator HostPeers()

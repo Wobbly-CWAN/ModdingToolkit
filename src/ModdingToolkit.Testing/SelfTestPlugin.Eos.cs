@@ -134,7 +134,33 @@ namespace ModdingToolkit.Testing
             Check("EOS: crossplay is on (the Steam and Game Pass editions only meet with it)", optionOn && managerOn,
                 $"options {optionOn}, transport {managerOn}" + (optionOn && managerOn ? "" : ": turn Cross-play on in the game's options (on Game Pass the Xbox privacy setting may hold it off)"));
             if (!(optionOn && managerOn)) yield break;
+
+            // both roles: a host makes a Steam lobby on the Crossplay exe, and so does a client joining a Game Pass host
+            string closed = KitLobby.Close();
+            Check("EOS: the Steam lobby is made friends-only from the start", closed == null, closed ?? "");
+            if (closed != null) yield break;
             result.Ok = true;
+        }
+
+        // ================================================================== a test that hosts over Steam by itself
+
+        /// <summary>How many Steam lobbies the kit has made friends-only at creation in this process.</summary>
+        protected static int FriendsOnlyLobbies => KitLobby.Closed;
+
+        /// <summary>
+        /// Call before hosting over Steam lobbies outside the kit's network mode: the next lobby is friends-only from its
+        /// creation, and the saved option and the manager say so too (<see cref="Finish"/> puts the option back). Null when
+        /// ready, else why not, and then nothing may be hosted.
+        /// </summary>
+        protected static string PrepareFriendsOnlyHost()
+        {
+            string closed = KitLobby.Close();
+            if (closed != null) return closed;
+            try { KitPrompts.HostFriendsOnly(); }
+            catch (Exception e) { return e.GetBaseException().Message; }
+            bool? option = KitPrompts.FriendsOnlyOption(), manager = KitPrompts.ManagerFriendsOnly();
+            return option == true && manager == true ? null
+                : $"friends-only isn't set: option {option?.ToString() ?? "unreadable"}, manager {(manager == null ? "unreadable" : manager.Value ? "FriendsOnly" : "not FriendsOnly")}";
         }
 
         // ================================================================== entering the session
@@ -171,6 +197,7 @@ namespace ModdingToolkit.Testing
             Check(host ? "host: the island and a local character load, online over EOS" : "client: joins the host by invite code and the island and a local character load",
                 o.Ok, o.Detail ?? $"{o.Seconds:F0} s");
             if (!o.Ok) yield break;
+            Info($"Steam lobbies made friends-only at creation: {KitLobby.Closed}");
             if (host)
             {
                 string code = null;
@@ -303,11 +330,16 @@ namespace ModdingToolkit.Testing
         /// Client: looks the code up (retrying while the host's session isn't found yet), refuses a session of this machine's
         /// own Epic user, then sets the slot active and joins by code as the lobby list's join button does.
         /// </summary>
-        private IEnumerator EosStartJoin(int slot, Outcome result)
+        private IEnumerator EosStartJoin(int slot, Outcome result, bool quiet = false)
         {
             result.Ok = false;
+            void Say(string what, bool ok, string detail)
+            {
+                if (!quiet) Check(what, ok, detail);
+                else if (!ok) result.Detail = what + ": " + detail;
+            }
             string raw = RoleSource.NetInviteCode?.Value ?? "", code = raw.Trim().ToUpperInvariant();
-            if (!CodeShape.IsMatch(code)) { Check("client: an invite code to join with ([SelfTest] NetInviteCode)", false, $"'{raw}'"); yield break; }
+            if (!CodeShape.IsMatch(code)) { Say("client: an invite code to join with ([SelfTest] NetInviteCode)", false, $"'{raw}'"); yield break; }
             EosInviteCode = code;
             bool cross = KitEos.Crossplay();
             float t0 = Time.realtimeSinceStartup;
@@ -332,29 +364,29 @@ namespace ModdingToolkit.Testing
             }
             if (found == null && lastWhy != null)
             {
-                Check("client: the host's session is found by its invite code", false, $"{code}: {lastWhy} after {Time.realtimeSinceStartup - t0:F0} s ({tries} searches)");
+                Say("client: the host's session is found by its invite code", false, $"{code}: {lastWhy} after {Time.realtimeSinceStartup - t0:F0} s ({tries} searches)");
                 yield break;
             }
             if (found != null)
             {
-                Check("client: the host's session is found by its invite code", true, $"{code} after {Time.realtimeSinceStartup - t0:F0} s; {found.Describe()}");
+                Say("client: the host's session is found by its invite code", true, $"{code} after {Time.realtimeSinceStartup - t0:F0} s; {found.Describe()}");
                 string me = KitEos.UserId();
                 if (found.Owner != null && me.Length > 0 && string.Equals(found.Owner, me, StringComparison.OrdinalIgnoreCase))
                 {
-                    Check("client: the host is another Epic user than this machine's", false,
+                    Say("client: the host is another Epic user than this machine's", false,
                         $"both are {me}: one Steam account signs both machines in to the same Epic user, and EOS can't connect a user to itself; use two accounts (a Steam and an Xbox one, or two Steam ones)");
                     yield break;
                 }
                 string refuse = KitPrivacy.ClientRefusal(true, found.HasDetails, found.FriendsOnly);
                 if (refuse != null)
                 {
-                    Check("client: the host's lobby is friends-only", false, refuse + "; " + found.Describe());
+                    Say("client: the host's lobby is friends-only", false, refuse + "; " + found.Describe());
                     yield break;
                 }
             }
             Info($"joining with invite code {code}, save slot {slot}");
             try { KitGame.SetActiveSlot(s => KitEos.JoinByCode(code), slot); }
-            catch (Exception e) { Check("client: joining by invite code starts", false, e.ToString()); yield break; }
+            catch (Exception e) { Say("client: joining by invite code starts", false, e.ToString()); yield break; }
             result.Ok = true;
         }
 
@@ -367,6 +399,7 @@ namespace ModdingToolkit.Testing
         {
             float t0 = Time.realtimeSinceStartup;
             bool answeredTutorial = false;
+            var watch = new TutorialWatch();
             bool pressedIntro = false;
             float lastPress = -10f;
             while (Time.realtimeSinceStartup - t0 < timeout)
@@ -389,18 +422,18 @@ namespace ModdingToolkit.Testing
                 string text = null; int buttons = 0;
                 try { if (OnMainMenu && KitPrompts.GenericShowing()) { text = KitPrompts.GenericText(); buttons = KitPrompts.GenericButtons(); } }
                 catch (Exception e) { L.LogWarning($"{Prefix}reading the game's prompt failed: {e.Message}"); }
+                watch.Look(OnMainMenu);
                 if (text != null)
                 {
-                    yield return Wait(0.5f);   // the game's prompt buttons ignore clicks for a moment after they appear
                     if (host && !answeredTutorial && buttons == 2 && (_eosTutorialAsked || text.IndexOf("tutorial", StringComparison.OrdinalIgnoreCase) >= 0))
                     {
                         answeredTutorial = true;
-                        bool clicked = false;
-                        try { clicked = KitPrompts.ClickGeneric(1); } catch (Exception e) { Info("answering the tutorial question failed: " + e.Message); }
-                        Info($"the slot asks for the tutorial ('{text}'): answered No{(clicked ? "" : " (the click failed)")}, as a player who skips it");
+                        watch.Asked = true;
+                        yield return AnswerTutorialNo(text, ", as a player who skips it");
                         yield return Wait(1f);
                         continue;
                     }
+                    yield return Wait(0.5f);
                     result.Detail = $"the game showed '{text}' after {Time.realtimeSinceStartup - t0:F0} s";
                     break;
                 }
@@ -522,6 +555,9 @@ namespace ModdingToolkit.Testing
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static bool GenericShowing() { var c = Canvas(); return c && c.IsShowingGeneric(); }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool LoadingScreen() { var c = UnitySingleton<UILoadingCanvas>.GetRawInstance(); return c && c.IsShowingLoading(); }
+
         private static UIGenericPrompt Generic() { var c = Canvas(); return c ? c.GetComponentInChildren<UIGenericPrompt>(true) : null; }
 
         /// <summary>The generic prompt's visible texts (title, description, buttons), joined with " | ".</summary>
@@ -542,6 +578,22 @@ namespace ModdingToolkit.Testing
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static int GenericButtons() { var g = Generic(); return g ? g.GetComponentsInChildren<Button>(false).Length : 0; }
+
+        /// <summary>True when the generic prompt's button <paramref name="i"/> is there and takes a player's click.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool GenericReady(int i)
+        {
+            var g = Generic();
+            if (!g) return false;
+            var bs = g.GetComponentsInChildren<Button>(false);
+            return i >= 0 && i < bs.Length && Pressable(bs[i]);
+        }
+
+        /// <summary>
+        /// True when a player could press the button. A new prompt's buttons stay off for 0.3 s of game time, which is longer
+        /// in real time when frames are slow; onClick on one of those closes the prompt without an answer.
+        /// </summary>
+        internal static bool Pressable(Button b) => b && b.isActiveAndEnabled && b.IsInteractable();
 
         /// <summary>Clicks the generic prompt's button <paramref name="i"/> (0 is the first); false when there's no such button.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]

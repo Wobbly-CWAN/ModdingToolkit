@@ -1,4 +1,4 @@
-// 0.6.0 ModWorldStore and ModWorldObjects (--only worldobjects). Assertions go through the public API. Reflection only sets
+// 0.7.0 ModWorldStore and ModWorldObjects (--only worldobjects). Assertions go through the public API. Reflection only sets
 // things up: a store's load, unload and paths, and origins built by hand so Respawn can furnish an empty pad for Near.
 // Evidence: a grab counts only with both hands holding, and "didn't move" only next to a control that did.
 using System;
@@ -30,9 +30,9 @@ namespace ToolkitSelfTest
         private readonly Dictionary<string, List<(string id, Vector3 p, Quaternion q)>> _wo6Loaded = new Dictionary<string, List<(string, Vector3, Quaternion)>>();
         private readonly List<(ModWorldObject o, GameObject go)> _wo6Appeared = new List<(ModWorldObject, GameObject)>();
 
-        private IEnumerator WorldObjectsChecks060w()
+        private IEnumerator WorldObjectsChecks070w()
         {
-            yield return Guard("0.6.0 worldobjects: store", Wo6Store(), 120f);
+            yield return Guard("0.7.0 worldobjects: store", Wo6Store(), 120f);
             _wo6Recording = true;
             Action<ModWorldObject> seen = o => _wo6Appeared.Add((o, o.GameObject));
             ModWorldObjects.Appeared += seen;
@@ -41,15 +41,15 @@ namespace ToolkitSelfTest
                 ModWorldObjects.Track(this, new[] { Wo6CouchW, Wo6Couch1, Wo6Table, Wo6Lamp, Wo6Chair });
                 Check("worldobjects: Available on the host", ModWorldObjects.Available);
                 Wo6ComputeMask();
-                yield return Guard("0.6.0 worldobjects: couches", Wo6Couches(), 420f);
-                yield return Guard("0.6.0 worldobjects: pointing", Wo6Pointing(), 240f);
+                yield return Guard("0.7.0 worldobjects: couches", Wo6Couches(), 420f);
+                yield return Guard("0.7.0 worldobjects: pointing", Wo6Pointing(), 240f);
             }
             finally
             {
                 _wo6Recording = false;
                 ModWorldObjects.Appeared -= seen;
             }
-            yield return Guard("0.6.0 worldobjects: store over a world reload", Wo6StoreReload(), 300f);
+            yield return Guard("0.7.0 worldobjects: store over a world reload", Wo6StoreReload(), 300f);
         }
 
         /// <summary>The store's own subscriptions: a real unload and load, with a save from a mod's Unloading handler.</summary>
@@ -276,9 +276,9 @@ namespace ToolkitSelfTest
             try
             {
                 // Each part sets itself up, so one that fails doesn't hide the others.
-                yield return Guard("0.6.0 worldobjects: pointing, a lamp on a table", Wo6PointTable(pad, player, made), 100f);
-                yield return Guard("0.6.0 worldobjects: pointing, something in the place", Wo6PointBlocked(pad, made), 100f);
-                yield return Guard("0.6.0 worldobjects: pointing, two chairs", Wo6PointChairs(pad, player, made), 100f);
+                yield return Guard("0.7.0 worldobjects: pointing, a lamp on a table", Wo6PointTable(pad, player, made), 100f);
+                yield return Guard("0.7.0 worldobjects: pointing, something in the place", Wo6PointBlocked(pad, made), 100f);
+                yield return Guard("0.7.0 worldobjects: pointing, two chairs", Wo6PointChairs(pad, player, made), 100f);
             }
             finally
             {
@@ -579,11 +579,22 @@ namespace ToolkitSelfTest
                 Directory.CreateDirectory(backups);
                 File.WriteAllText(backups + name + ".20200101-000000", "GOOD 0");
                 File.Move(info, info + ".sttest");
-                try { Wo6Do(s, "LoadNow"); }
+                bool own;
+                try
+                {
+                    // The same world, not saved by the game yet: its file is its own.
+                    Wo6Do(s, "LoadNow");
+                    own = s.State == ModWorldStoreState.Ok && s.Text == "GOOD 3" && File.Exists(file);
+                    // Another world in the slot: the world it was last loaded in is unknown, which counts as another one.
+                    Wo6Do(s, "UnloadNow");
+                    typeof(ModWorldStore).GetField("world", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(s, null);
+                    Wo6Do(s, "LoadNow");
+                }
                 finally { File.Move(info + ".sttest", info); }
+                Check("worldobjects store: no SlotInfo.sav, the same world: its own file is kept", own);
                 var oldFiles = Wo6Beside(file, ".old-");
                 var oldBackups = Directory.GetDirectories(backups, "old-*").SelectMany(d => Directory.GetFiles(d, name + "*")).ToList();
-                Check("worldobjects store: no SlotInfo.sav: file and backups set aside, nothing recovered",
+                Check("worldobjects store: no SlotInfo.sav, another world: file and backups set aside, nothing recovered",
                     s.State == ModWorldStoreState.Ok && s.Text == null && !File.Exists(file) && oldFiles.Count == 1 && Wo6Backups(backups, name).Count == 0 && oldBackups.Count == 1,
                     $"{s.State}, old files {oldFiles.Count}, old backups {oldBackups.Count}");
 
@@ -618,6 +629,44 @@ namespace ToolkitSelfTest
                 Wo6Do(s, "LoadNow");
                 Check("worldobjects store: a write still waiting when its world is deleted is dropped",
                     s.Text == "GOOD 5" && s.State == ModWorldStoreState.Ok && Wo6Read(file) == "GOOD 5", $"{s.State}, text {s.Text}, file {Wo6Read(file)}");
+
+                // ---- SaveLines: the writing thread, on this game's runtime ----
+                string[] Pieces(string tag) => new[] { "GOOD lines\n" }.Concat(Enumerable.Range(0, 200000).Select(i => $"{tag} record {i} é漢 😀 {new string('x', 60)}\n")).ToArray();
+                byte[] Bytes(string[] pieces) => new System.Text.UTF8Encoding(false).GetBytes(string.Concat(pieces));
+                bool Holds(byte[] bytes) => File.Exists(file) && new FileInfo(file).Length == bytes.Length && File.ReadAllBytes(file).SequenceEqual(bytes);
+                var running = (IDictionary)typeof(ModWorldStore).GetField("Running", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+
+                var first = Pieces("a");
+                var firstBytes = Bytes(first);
+                bool took0 = s.SaveLines(first);
+                yield return WaitFor(() => running.Count == 0 && new FileInfo(file).Length == firstBytes.Length, 30f);
+                Check("worldobjects store: SaveLines writes the pieces' bytes after the pump's delay",
+                    took0 && Holds(firstBytes) && s.State == ModWorldStoreState.Ok, $"saved {took0}, {s.State}, {new FileInfo(file).Length} of {firstBytes.Length} bytes");
+                Wo6Reload(s);
+                Check("worldobjects store: what SaveLines wrote loads again", s.State == ModWorldStoreState.Ok && s.Text == string.Concat(first), $"{s.State}, {s.Text?.Length} chars");
+
+                var newer = Pieces("c");
+                s.SaveLines(Pieces("b"));
+                yield return WaitFor(() => running.Count > 0, 10f);
+                bool wasRunning = running.Count > 0;
+                s.SaveLines(newer);
+                s.Flush();
+                Check("worldobjects store: Flush while a write runs leaves the newest pieces on disk",
+                    wasRunning && Holds(Bytes(newer)) && s.State == ModWorldStoreState.Ok, $"running {wasRunning}, {s.State}");
+
+                // Held without sharing, as another program may: the replace fails.
+                bool failing;
+                var last = new[] { "GOOD after the lock\n" };
+                using (var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    long before = held.Length;
+                    s.SaveLines(last);
+                    yield return WaitFor(() => s.State == ModWorldStoreState.WriteFailing, 20f);
+                    failing = s.State == ModWorldStoreState.WriteFailing && held.Length == before;
+                }
+                yield return WaitFor(() => s.State == ModWorldStoreState.Ok && running.Count == 0, 30f);
+                Check("worldobjects store: a map file held during the replace: WriteFailing, the old file kept, written once it's free",
+                    failing && Holds(Bytes(last)) && s.State == ModWorldStoreState.Ok, $"failing {failing}, {s.State}");
 
                 // ---- pruning: two backups on each of the last 10 days, then one more from a write ----
                 Wo6Do(s, "UnloadNow");

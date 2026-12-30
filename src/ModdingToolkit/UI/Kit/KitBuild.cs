@@ -47,8 +47,21 @@ namespace ModdingToolkit
                 if (r.Kind == RowKind.Search) r.Pinned = rows.Count == 0;
                 rows.Add(r);
             }
+            PinChips(asked, rows);
             if (rows.Count == 0 && info.Count == 0) info.Add(ToolkitMenuPageText.NothingHere);
             return rows;
+        }
+
+        /// <summary>A line of chips is pinned when every row above it is and a grid comes after it (an empty one too).</summary>
+        private static void PinChips(List<RowSpec> asked, List<RowSpec> rows)
+        {
+            int grid = -1;
+            for (int i = 0; i < asked.Count; i++) if (asked[i] != null && asked[i].Kind == RowKind.Grid) grid = i;
+            foreach (var r in rows)
+            {
+                if (r.Chips && asked.IndexOf(r) < grid) r.Pinned = true;
+                if (!r.Pinned) break;
+            }
         }
 
         /// <summary>

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using UnityEngine;
 
 namespace ModdingToolkit
 {
@@ -51,6 +53,44 @@ namespace ModdingToolkit
         /// some builds and scenes; combine it with <see cref="Kind"/> for "free play on the island". Refreshed about once a second.
         /// </summary>
         public static bool IsFreemode => WorldEvents.Freemode;
+
+        /// <summary>
+        /// The game loads scenes without its usual delay: while it shows its loading screen, and for 3 s after anything asked
+        /// for that, such as a teleport by the toolkit on this machine. A mod may spend more of each frame on building its
+        /// own things then. It doesn't mean that a loading screen is up. False on games without the check (0.9.6.5). Main thread.
+        /// </summary>
+        public static bool LoadsAtOnce => WorldObjectsFeature.Safe("ModWorld.LoadsAtOnce", () => WorldObjectsFeature.LoadsAtOnce(), false);
+
+        /// <summary>
+        /// How far under deep water a place for someone's feet is, in metres: 0 when there's no deep water over it, which
+        /// is checked up to 3 m above. float.MaxValue when it can't be read, so a test for shallow enough fails. Main thread.
+        /// </summary>
+        public static float WaterDepth(UnityEngine.Vector3 feet) => WorldObjectsFeature.Safe("ModWorld.WaterDepth", () => DeepWater.Over(feet), float.MaxValue);
+
+        /// <summary>
+        /// The name of the loaded map square at this place, or null. Outside the map's grid (more than 1500 m out) there are no
+        /// squares: on the island it's the active scene's name there, and nothing the game unloads takes what's put there.
+        /// </summary>
+        public static string AreaAt(Vector3 position) =>
+            WorldObjectsFeature.Safe("ModWorld.AreaAt", () => WorldObjectsFeature.AreaAt(position), (string)null);
+
+        /// <summary>
+        /// Adds the grid's loaded squares to <paramref name="into"/>. Square (x, y) spans x * 100 to (x + 1) * 100 metres along
+        /// X, and y the same along Z.
+        /// </summary>
+        public static void LoadedSquares(ICollection<Vector2Int> into) =>
+            WorldObjectsFeature.Safe("ModWorld.LoadedSquares", () => { WorldObjectsFeature.LoadedSquares(into); return true; }, false);
+
+        /// <summary>Adds the squares the game is told to keep loaded (a teleport's target, say). Numbered as in <see cref="LoadedSquares"/>.</summary>
+        public static void KeptSquares(ICollection<Vector2Int> into) =>
+            WorldObjectsFeature.Safe("ModWorld.KeptSquares", () => { WorldObjectsFeature.KeptSquares(into); return true; }, false);
+
+        /// <summary>
+        /// The scene of the first solid thing within 20 m below this place, or null. Loose objects, vehicles and players don't
+        /// count: they may belong to another scene than the floor they're on.
+        /// </summary>
+        public static string SceneBelow(Vector3 position) =>
+            WorldObjectsFeature.Safe("ModWorld.SceneBelow", () => WorldObjectsFeature.SceneBelow(position), (string)null);
 
         /// <summary>
         /// The save slot this machine's game is using (1 to 5), or 0 when none is chosen. On an online client it's the client's

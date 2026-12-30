@@ -484,7 +484,7 @@ namespace ModdingToolkit.Testing
 
         /// <summary>
         /// Answers every basic prompt that opens for this machine's players while it runs: <paramref name="settle"/> seconds
-        /// after a prompt shows (the game ignores clicks for 0.3 s), it clicks button <paramref name="button"/> (0 is the first:
+        /// after a prompt shows, and once the button takes clicks, it clicks button <paramref name="button"/> (0 is the first:
         /// Yes in the game's travel vote). Runs for <paramref name="seconds"/> (0: until stopped), in the background.
         /// <paramref name="who"/> limits it to some players. Logs each click.
         /// </summary>
@@ -501,6 +501,7 @@ namespace ModdingToolkit.Testing
             float t0 = Time.realtimeSinceStartup;
             var since = new Dictionary<int, float>();
             var clicked = new Dictionary<int, Button>();
+            var saidUnready = new Dictionary<int, Button>();
             while (!a.Stopping && (seconds <= 0f || Time.realtimeSinceStartup - t0 < seconds))
             {
                 List<PlayerController> pcs;
@@ -518,6 +519,15 @@ namespace ModdingToolkit.Testing
                         if (clicked.TryGetValue(k, out var last) && last == bs[button]) continue;   // answered; wait for the next prompt
                         if (!since.TryGetValue(k, out var t)) { since[k] = Time.realtimeSinceStartup; continue; }
                         if (Time.realtimeSinceStartup - t < settle) continue;
+                        if (!KitPrompts.Pressable(bs[button]))
+                        {
+                            if (Time.realtimeSinceStartup - t >= settle + 10f && (!saidUnready.TryGetValue(k, out var said) || said != bs[button]))
+                            {
+                                saidUnready[k] = bs[button];
+                                Info($"prompt answerer: button {button} on player {k + 1}'s prompt didn't become pressable in 10 s, not clicked");
+                            }
+                            continue;
+                        }
                         bs[button].onClick.Invoke();
                         clicked[k] = bs[button];
                         since.Remove(k);
@@ -593,7 +603,7 @@ namespace ModdingToolkit.Testing
 
         /// <summary>
         /// Waits for a player's basic prompt to show (<paramref name="timeout"/>), waits <paramref name="settle"/> seconds
-        /// (the game's prompt buttons ignore clicks for 0.3 s after they appear), clicks button <paramref name="button"/>
+        /// and then until the button takes clicks (at most 10 s more), clicks button <paramref name="button"/>
         /// (0 is the first) and waits for the prompt to close. <paramref name="result"/> is ok when it closed.
         /// </summary>
         protected static IEnumerator ClickPrompt(PlayerController pc, int button, Outcome result = null, float timeout = 10f, float settle = 0.4f)
@@ -605,9 +615,20 @@ namespace ModdingToolkit.Testing
             if (p && p.IsShowing())
             {
                 yield return Wait(settle);
-                var buttons = p.GetComponentsInChildren<Button>(false);
-                if (button >= 0 && button < buttons.Length) { buttons[button].onClick.Invoke(); clicked = true; }
-                else Info($"prompt: no button {button} (it has {buttons.Length})");
+                float r0 = Time.realtimeSinceStartup;
+                Button b = null;
+                int count = 0;
+                while (p)
+                {
+                    var buttons = p.GetComponentsInChildren<Button>(false);
+                    count = buttons.Length;
+                    b = button >= 0 && button < count ? buttons[button] : null;
+                    if (!b || KitPrompts.Pressable(b) || Time.realtimeSinceStartup - r0 >= 10f) break;
+                    yield return null;
+                }
+                if (KitPrompts.Pressable(b)) { b.onClick.Invoke(); clicked = true; }
+                else if (!b) Info($"prompt: no button {button} (it has {count})");
+                else Info($"prompt: button {button} didn't become pressable in 10 s, not clicked");
             }
             var closed = new Outcome();
             if (clicked) yield return Until(() => !p || !p.IsShowing(), 5f, closed);
@@ -1013,25 +1034,9 @@ namespace ModdingToolkit.Testing
             if (!menu.Ok) { Check("client rejoin: back on the main menu", false, "120 s"); yield break; }
             yield return Wait(away);
             yield return Until(GameReady.SaveListKnown, 60f);
-            if (NetOverEos)
-            {
-                var started = new Outcome();
-                yield return EosStartJoin(SaveSlot.Value, started);
-                if (!started.Ok) { Check("client rejoin: joining by invite code starts", false); yield break; }
-            }
-            else if (NetOverConsole)
-            {
-                // The toolkit went back to Steam lobbies on the menu; connect switches again.
-                var back = new Outcome();
-                yield return Until(() => KitProbe.DirectIp("direct") == "false", 30f, back);
-                Check("client rejoin: back on Steam lobbies on the main menu", back.Ok, $"{DirectIp.TransportName()} after {back.Seconds:F0} s");
-                ConsoleFeature.RunTyped($"connect {NetHostIp.Value}:{NetPort.Value} {SaveSlot.Value}");
-            }
-            else
-            {
-                try { DirectIp.Enter(false, SaveSlot.Value, NetHostIp.Value, NetPort.Value); }
-                catch (Exception e) { Check("client rejoin: joining starts", false, e.ToString()); yield break; }
-            }
+            var joining = new Outcome();
+            yield return StartJoinAgain(false, joining);
+            if (!joining.Ok) yield break;
             var o = new Outcome();
             yield return Until(() => IslandLoaded && GameReady.LocalCharacter(0) != null && NetIsOnlineClient(), 300f, o);
             if (!o.Ok) { Check("client rejoin: joins the host again", false, $"{o.Seconds:F0} s"); yield break; }
@@ -1045,6 +1050,74 @@ namespace ModdingToolkit.Testing
             foreach (var t in NetTests()) t.HasPartner = NetHostHasKitChannel() && NetHostHasMod(t.TestGuid);
             Info($"rejoin: back in the host's world after {o.Seconds:F0} s");
             result.Ok = true;
+        }
+
+        /// <summary>
+        /// Client, on the main menu: starts joining the same host again, the way this run joined. Ok: the join started. The
+        /// address, port and slot are the driving test's. Not quiet, a failure is a failed check; quiet, it goes in Detail.
+        /// </summary>
+        private IEnumerator StartJoinAgain(bool quiet, Outcome result)
+        {
+            result.Ok = false;
+            var role = RoleSource;
+            if (NetOverEos)
+            {
+                yield return EosStartJoin(role.SaveSlot.Value, result, quiet);
+                if (!result.Ok && !quiet) Check("client rejoin: joining by invite code starts", false);
+                yield break;
+            }
+            if (NetOverConsole)
+            {
+                // The toolkit went back to Steam lobbies on the menu; connect switches again.
+                var back = new Outcome();
+                yield return Until(() => KitProbe.DirectIp("direct") == "false", 30f, back);
+                string detail = $"{DirectIp.TransportName()} after {back.Seconds:F0} s";
+                if (!quiet) Check("client rejoin: back on Steam lobbies on the main menu", back.Ok, detail);
+                else if (!back.Ok)
+                {
+                    result.Detail = "client rejoin: back on Steam lobbies on the main menu: " + detail;
+                    yield break;
+                }
+                ConsoleFeature.RunTyped($"connect {role.NetHostIp.Value}:{role.NetPort.Value} {role.SaveSlot.Value}");
+            }
+            else
+            {
+                try { DirectIp.Enter(false, role.SaveSlot.Value, role.NetHostIp.Value, role.NetPort.Value); }
+                catch (Exception e)
+                {
+                    if (!quiet) Check("client rejoin: joining starts", false, e.ToString());
+                    else result.Detail = "client rejoin: joining starts: " + e;
+                    yield break;
+                }
+            }
+            result.Ok = true;
+        }
+
+        /// <summary>
+        /// On a client the host threw out (a kick, a ban): waits for the main menu and starts joining the same host again, the way
+        /// this run joined (EOS by its invite code, direct IP, or the connect command). Ok means the join started, not that it
+        /// worked: a banned client is refused after this, so wait for the world or the game's message yourself. Call it inside a
+        /// <see cref="ClientStep(string, string, Action{string})"/> and return only once back in: the kit fails a client that isn't
+        /// connected between steps. Close the game's "kicked" screen first. Starting can take minutes (the menu 120 s, the save
+        /// list 60 s, the EOS search 180 s), so give the step a limit that fits. Logs no checks; Detail says why it didn't
+        /// start. (0.7.0)
+        /// </summary>
+        protected IEnumerator JoinHostAgain(Outcome result = null)
+        {
+            var r = new Outcome();
+            if (!IsNetClient) r.Detail = "joining again needs the client role";
+            else
+            {
+                var menu = new Outcome();
+                yield return Until(() => OnMainMenu, 120f, menu);
+                if (!menu.Ok) r.Detail = "not on the main menu in 120 s";
+                else
+                {
+                    yield return Until(GameReady.SaveListKnown, 60f);
+                    yield return StartJoinAgain(true, r);
+                }
+            }
+            if (result != null) { result.Ok = r.Ok; result.Detail = r.Detail; }
         }
 
         /// <summary>Host: sends a step (guid "" = the kit's own) and waits for the answer.</summary>

@@ -174,6 +174,8 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.7 windows, split-screen", WindowSplitChecks047(), 300f);
             yield return Guard("0.4.7b list in a window", ListChecks047b(), 300f);
             yield return Guard("0.4.7b list grid", GridChecks047b(), 240f);
+            yield return Guard("0.7.0 icongrid", IconGridChecks(), 240f);
+            yield return Guard("0.7.0 colour", ColourChecks(), 240f);
             yield return Guard("0.4.7b list on the Tab menu", TabListChecks047b(), 180f);
             yield return Guard("0.4.7b list split-screen", ListSplitChecks047b(), 300f);
             yield return Guard("0.4.7b list spike", ListSpike047b(), 420f);
@@ -204,6 +206,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.10 commands", CommandChecks0410(), 300f);
             yield return Guard("0.4.10 money", MoneyChecks0410(), 300f);
             yield return Guard("0.4.10 binds", BindChecks0410(), 300f);
+            yield return Guard("0.7.0 binds", BindChecks070b(), 120f);
             yield return Guard("0.4.10 leaving and banners", LeavingChecks0410(), 300f);
             yield return Guard("0.4.5 game exceptions keep their trace", TraceChecks045());
             yield return Guard("0.4.5 on-screen text", NotifyChecks045(), 240f);
@@ -223,15 +226,20 @@ namespace ToolkitSelfTest
             yield return Guard("claims: after a world load", ClaimsAfterLoad050p());
             yield return Guard("0.4.3 map after a world load", MapReloadChecks043());
             yield return Guard("0.4.4 map filters after a world load", MapEntryReloadChecks044());
-            yield return Guard("0.6.0 worldobjects", WorldObjectsChecks060w(), 420f);
+            yield return Guard("0.7.0 worldobjects", WorldObjectsChecks070w(), 420f);
             yield return Guard("platformid", PlatformIdChecks060m(), 60f);
             yield return Guard("playermoves", PlayerMoveChecks060m(), 300f);
             yield return Guard("playersplit", PlayerSplitChecks060m(), 300f);
+            yield return Guard("movemeetspiece", MoveMeetsPieceChecks070m(), 60f);
             yield return Guard("claims", ClaimsChecks050p(), 90f);
             yield return Guard("meter", MeterChecks050p(), 120f);
             yield return Guard("camerafix", CameraChecks050p(), 120f);
             yield return Guard("pipelinepage", PipelinePageChecks050p(), 60f);
             yield return RemoveCar050p();   // outside any Guard: --only must not leave the car behind
+            yield return Guard("spawnprepare", SpawnPrepareChecks(), 90f);
+            yield return Guard("standing", StandingChecks(), 150f);
+            yield return Guard("vehicle", VehicleChecks(), 150f);
+            yield return Guard("orbit", OrbitChecks(), 120f);
             yield return Guard("since", SinceChecks060p(), 120f);
             yield return Guard("helis", HeliChecks060p(), 240f);
             yield return Guard("planes", PlaneChecks060p(), 600f);   // after since and helis: it ends with the plane hooks off

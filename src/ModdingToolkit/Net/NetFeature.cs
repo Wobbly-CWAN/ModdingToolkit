@@ -127,6 +127,7 @@ namespace ModdingToolkit
         // ---- facade ----
 
         internal static bool IsAuthority() { if (!Ready) return false; var s = GameNet.ReadState(); return s.Exists && s.Server; }
+        internal static bool HasGuests() => Ready && GameNet.HasGuests();
         internal static bool IsOffline() { if (!Ready) return false; var s = GameNet.ReadState(); return s.Exists && s.Offline; }
         internal static bool IsOnlineClient() { if (!Ready) return false; var s = GameNet.ReadState(); return s.Exists && s.Connected && !s.Server; }
         internal static bool InSession() { if (!Ready) return false; var s = GameNet.ReadState(); return s.Exists && s.Connected; }

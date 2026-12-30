@@ -43,6 +43,9 @@ namespace ModdingToolkit
         /// <summary>The mod's selection, drawn highlighted (not the cursor).</summary>
         public bool Selected { get; set; }
 
+        /// <summary>A small grey cross in a grid cell's top left corner, for something that doesn't work. Lists don't draw it. (0.7.0)</summary>
+        public bool CrossMark { get; set; }
+
         /// <summary>Null: no checkbox. Otherwise a checkbox before the label; a press flips it, then onPick runs.</summary>
         public bool? Checked { get; set; }
 
@@ -72,6 +75,74 @@ namespace ModdingToolkit
 
         /// <summary>The line shown when the list has no items.</summary>
         public string Empty { get; set; } = "Nothing here.";
+    }
+
+    /// <summary>How <see cref="MenuPage.AddIconGrid"/> draws its cells and what it reports. (0.7.0)</summary>
+    public sealed class MenuIconGridOptions
+    {
+        /// <summary>Cells on a line; 0 fits as many as the width takes, and a larger number is cut to what fits.</summary>
+        public int Columns { get; set; }
+
+        /// <summary>A cell's width and height, 60 to 300 (to 400 in an <see cref="ModWindowSize.ExtraWide"/> window, where each view has its own cap).</summary>
+        public float CellSize { get; set; } = 150f;
+
+        /// <summary>
+        /// 0 (the default): off. Else cells are sized so that at least this many whole lines fill the view, never a part of
+        /// one, with <see cref="CellSize"/> the largest they get. A view too short for them at 96 wide shows fewer; in split
+        /// screen (a Wide window) at least two are asked.
+        /// </summary>
+        public int FitLines { get; set; }
+
+        /// <summary>The cursor came to another item (not the mouse).</summary>
+        public Action<MenuListItem> OnFocus { get; set; }
+
+        /// <summary>X on a pad or F on the keyboard with the cursor on an item, or a right click on one.</summary>
+        public Action<MenuListItem> OnOptions { get; set; }
+
+        /// <summary>What the hints line calls <see cref="OnOptions"/>. (0.7.0)</summary>
+        public string OptionsText { get; set; } = "Options";
+
+        /// <summary>What an <see cref="ModWindowSize.ExtraWide"/> window's hint calls a press on a picture. (0.7.0)</summary>
+        public string PickText { get; set; } = "Select";
+
+        /// <summary>
+        /// An <see cref="ModWindowSize.ExtraWide"/> window's name line while neither the mouse nor the cursor is on a cell; null
+        /// (the default): empty. (0.7.0)
+        /// </summary>
+        public string RestText { get; set; }
+
+        /// <summary>An item's picture, asked only when its cell is drawn and by <see cref="ModWindow.RedrawCells"/>. Null, or a null answer: the item's own <see cref="MenuListItem.Icon"/>.</summary>
+        public Func<MenuListItem, ModIcon> Icon { get; set; }
+    }
+
+    /// <summary>One chip of <see cref="MenuPage.AddChips"/> or of a search line. (0.7.0)</summary>
+    public sealed class MenuChip
+    {
+        /// <summary><paramref name="id"/> null or empty: the text.</summary>
+        public MenuChip(string id, string text)
+        {
+            Text = text ?? "";
+            Id = string.IsNullOrEmpty(id) ? Text : id;
+        }
+
+        /// <summary>Stable id: the chip is reused by it, so the cursor stays on it.</summary>
+        public string Id { get; }
+        public string Text { get; set; }
+        public ModIcon Icon { get; set; }
+        /// <summary>A small number after the text; null: none.</summary>
+        public int? Count { get; set; }
+        /// <summary>Drawn filled: chosen.</summary>
+        public bool On { get; set; }
+        /// <summary>False: faint, and the cursor and presses pass it by.</summary>
+        public bool Enabled { get; set; } = true;
+        /// <summary>A small cross after the text: a press takes it away (the mod's doing).</summary>
+        public bool Cross { get; set; }
+        /// <summary>A press opens this page; Back returns to the chip.</summary>
+        public Action<MenuPage> SubPage { get; set; }
+        /// <summary>Anything the mod wants to find again in onPick.</summary>
+        public object Tag { get; set; }
+
+        public override string ToString() => $"chip '{Text}'";
     }
 
     /// <summary>How a text field behaves (<see cref="MenuPage.AddInput"/>). (0.4.7)</summary>

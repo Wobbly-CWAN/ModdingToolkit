@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Offline tests for ModWorldStore on real files in a temp folder: no game, no Unity. They compile the store's own source
+    file (linked below) against the few things it uses, in Stubs.cs. Run: dotnet test tests/WorldStoreTests
+    The full-disk test needs /dev/full, so it does nothing on Windows.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);1591;CS1573</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../src/ModdingToolkit/World/ModWorldStore.cs" Link="Engine/ModWorldStore.cs" />
+    <Compile Include="../../src/ModdingToolkit/World/LeftoverSettings.cs" Link="Engine/LeftoverSettings.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

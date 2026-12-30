@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BepInEx;
 using UnityEngine;
 
@@ -25,6 +26,17 @@ namespace ModdingToolkit
 
         /// <summary>A root entry with an icon on its left (make the icon once, in a static field).</summary>
         public static void Add(PluginBase mod, string title, ModIcon icon, Action<MenuPage> build) => MenuFeature.Add(mod, title, icon, build, null);
+
+        /// <summary>
+        /// A root entry that does something instead of opening a page: a press closes the menu, then <paramref name="run"/>
+        /// is called for the player who pressed it once the menu is gone. A null <paramref name="icon"/> draws the toolkit's
+        /// default one. An entry with the same mod and title replaces the earlier one.
+        /// </summary>
+        public static void AddAction(PluginBase mod, string title, ModIcon icon, Action<ModPlayer> run)
+        {
+            if (run == null) throw new ArgumentNullException(nameof(run));
+            MenuFeature.AddAction(mod, title, icon, run);
+        }
 
         /// <summary>
         /// Advanced: a root entry that pushes one of the game's own Sandbox menus (a SandboxMenuBase from Sandbox.dll), made by
@@ -226,6 +238,34 @@ namespace ModdingToolkit
             });
 
         /// <summary>
+        /// As <see cref="AddSearch(Func{string}, Action{string}, string)"/>, with up to four <paramref name="chips"/> at the right
+        /// of the field, on its line (more are left out). Left and right go from the field to them. (0.7.0)
+        /// </summary>
+        public MenuRow AddSearch(Func<string> get, Action<string> set, string placeholder, IList<MenuChip> chips, Action<MenuChip> onPick)
+        {
+            var row = AddSearch(get, set, placeholder);
+            var spec = Rows[Rows.Count - 1];
+            spec.ChipList = chips?.Where(c => c != null).Take(KitChips.MostOnSearch).ToList() ?? new List<MenuChip>();
+            spec.OnChip = onPick;
+            return row;
+        }
+
+        /// <summary>
+        /// A line of chips: small buttons with a text, and if set a picture, a number and a cross, after a
+        /// <paramref name="label"/> (null or empty: none). One line 48 high that slides to keep the cursor's chip in view, or
+        /// with <paramref name="wrap"/> as many lines as they take. A press opens the chip's <see cref="MenuChip.SubPage"/>,
+        /// else runs <paramref name="onPick"/>. Chips are reused by <see cref="MenuChip.Id"/>, so the cursor stays on its chip
+        /// over a refresh. <paramref name="key"/> tells the page's chip lines apart, as in <see cref="AddCustom"/>. Lines of
+        /// chips that have only pinned rows above them and a grid after them stay above the scrolling rows. (0.7.0)
+        /// </summary>
+        public MenuRow AddChips(string key, string label, IList<MenuChip> chips, Action<MenuChip> onPick, bool wrap = false)
+        {
+            var spec = new RowSpec(this, RowKind.Custom) { Label = key ?? "", CustomKey = "chips:" + key, CustomHeight = KitChipMath.Height, Chips = true, ChipLabel = label, ChipWrap = wrap };
+            KitChips.Wire(spec, label, chips?.Where(c => c != null).ToList() ?? new List<MenuChip>(), onPick, wrap);
+            return Add(spec);
+        }
+
+        /// <summary>
         /// Icon cells, 150x150 with 10 between them (the Sandbox menu's icon grid): the icon, the label under it,
         /// <see cref="MenuListItem.Value"/> as a price band at the top (or "Owned" for an owned item with no value), the
         /// badge in the top corner. <paramref name="columns"/> 0 fits as many as the width takes. Arrows and the pad move in
@@ -239,6 +279,21 @@ namespace ModdingToolkit
                 Label = "", Items = items != null ? new List<MenuListItem>(items) : new List<MenuListItem>(), OnPick = onPick, ListOptions = options ?? new MenuListOptions { Search = false },
                 GridColumns = Math.Max(0, columns),
             });
+
+        /// <summary>
+        /// A grid of pictures without labels, for long sets: as <see cref="AddGrid"/>, but only the cells in view are ever drawn.
+        /// Several on one page (a header each) work as one: up and down go from grid to grid in the same column. The locked
+        /// state, badge, value and checkbox of an item show as in a grid. (0.7.0)
+        /// </summary>
+        public MenuRow AddIconGrid(IList<MenuListItem> items, Action<MenuListItem> onPick, MenuIconGridOptions options = null)
+        {
+            var o = options ?? new MenuIconGridOptions();
+            return Add(new RowSpec(this, RowKind.Grid)
+            {
+                Label = "", Items = items != null ? new List<MenuListItem>(items) : new List<MenuListItem>(), OnPick = onPick, ListOptions = new MenuListOptions { Search = false },
+                GridColumns = Math.Max(0, o.Columns), IconOptions = o,
+            });
+        }
 
         /// <summary>
         /// The mod's own Unity UI in a block <paramref name="height"/> tall, across the row's full width. <paramref name="create"/>
@@ -255,6 +310,45 @@ namespace ModdingToolkit
                 Label = key ?? "", CustomKey = key ?? "", CustomHeight = float.IsNaN(height) ? 1f : Mathf.Clamp(height, 1f, 4000f), CustomCreate = create, CustomUpdate = update,
             });
 
+        /// <summary>
+        /// A grid of colour squares to pick from, with the pad, keys or mouse. <paramref name="onPick"/> gets the index of the
+        /// colour pressed. The square with the cursor (or the mouse) has a white frame, and the one
+        /// <see cref="MenuSwatchOptions.Selected"/> names has a tick, read every frame, so no rebuild is needed after a pick.
+        /// <paramref name="key"/> tells the page's swatch rows apart, as in <see cref="AddCustom"/>. <see cref="MenuSwatchOptions.Side"/>
+        /// puts up to three buttons beside the squares. (0.7.0)
+        /// </summary>
+        public MenuRow AddSwatches(string key, IList<Color32> colors, Action<int> onPick, MenuSwatchOptions options = null)
+        {
+            var o = options ?? new MenuSwatchOptions();
+            var list = colors != null ? new List<Color32>(colors) : new List<Color32>();
+            int columns = Mathf.Clamp(o.Columns, 1, 16), lines = Math.Max(1, (list.Count + columns - 1) / columns);
+            var side = o.Side?.Where(a => a != null).Take(KitSwatches.MostSide).ToList() ?? new List<MenuSwatchAction>();
+            var spec = new RowSpec(this, RowKind.Custom) { Label = key ?? "", CustomKey = "swatches:" + key, CustomHeight = KitSwatches.Height(lines, side.Count) };
+            KitSwatches.Wire(spec, list, onPick, o, side);
+            return Add(spec);
+        }
+
+        /// <summary>
+        /// A colour wheel with a light bar, for a page of its own, in a window (<see cref="ModUI"/>; on the Tab menu a note says
+        /// so instead). It holds its player's input from the moment the page shows: the left stick or D-pad (arrows) moves the
+        /// dot, LT / RT or LB / RB (Q / E) change the light, the mouse drags either. <paramref name="change"/> runs each time the
+        /// colour changes; A (Enter, "Use this colour") runs <paramref name="take"/>; B (Esc, "Back") runs
+        /// <paramref name="back"/>. After either the window goes back a page, as B does; a mod that shows something else on the
+        /// same page instead calls <see cref="ModWindow.Refresh"/> in the callback. It starts at <paramref name="before"/>,
+        /// shown beside the colour of now. Other players' windows go on working. (0.7.0)
+        /// </summary>
+        public MenuRow AddColorWheel(string key, Color32 before, Action<Color32> change, Action<Color32> take, Action back)
+        {
+            if (!(KitHost.BuildingHost is KitWindowView)) return AddNote("The colour wheel opens in a window.");
+            var spec = new RowSpec(this, RowKind.Custom) { Label = key ?? "", CustomKey = "wheel:" + key, CustomHeight = KitColourWheel.Height };
+            KitColourWheel.Wire(spec, KitHost.BuildingHost, before, change, take, back);
+            var row = Add(spec);
+            // For the mouse: the pad's cursor stays on the wheel.
+            AddButton("Use this colour", ModIcon.FromSprite(KitSwatches.TickSprite()), () => (spec.CustomState as KitColourWheel)?.Leave(true));
+            AddButton("Back", ModIcon.FromSprite(KitColourWheel.BackSprite()), () => (spec.CustomState as KitColourWheel)?.Leave(false));
+            return row;
+        }
+
         private MenuRow Add(RowSpec spec)
         {
             Rows.Add(spec);
@@ -266,6 +360,44 @@ namespace ModdingToolkit
         Search, Grid, Cell, ListBody, Custom }
 
     /// <summary>What a build asked for, one per row. The public handle (<see cref="MenuRow"/>) reads and writes it.</summary>
+    /// <summary>How <see cref="MenuPage.AddSwatches"/> looks and answers. (0.7.0)</summary>
+    public sealed class MenuSwatchOptions
+    {
+        /// <summary>Squares on a line, 1 to 16. In a narrow view they get smaller, not fewer.</summary>
+        public int Columns { get; set; } = 8;
+
+        /// <summary>The index of the colour in use (it gets a tick), -1 for none. Asked every frame.</summary>
+        public Func<int> Selected { get; set; }
+
+        /// <summary>The cursor or the mouse came to the colour with this index.</summary>
+        public Action<int> OnFocus { get; set; }
+
+        /// <summary>Neither the cursor nor the mouse is on a colour any more (also when the row goes).</summary>
+        public Action OnLeave { get; set; }
+
+        /// <summary>
+        /// Buttons in a column beside the squares, at most three (more are left out); null: none. The squares are narrower
+        /// then, and the cursor goes right from a line's last square to the button beside it. (0.7.0)
+        /// </summary>
+        public IList<MenuSwatchAction> Side { get; set; }
+    }
+
+    /// <summary>One button of <see cref="MenuSwatchOptions.Side"/>: a picture and a label. (0.7.0)</summary>
+    public sealed class MenuSwatchAction
+    {
+        /// <summary>The text on it, on at most two lines.</summary>
+        public string Label { get; set; }
+
+        /// <summary>The picture left of the text.</summary>
+        public ModIcon Icon { get; set; }
+
+        /// <summary>Runs on a press, when <see cref="SubPage"/> is null.</summary>
+        public Action OnPress { get; set; }
+
+        /// <summary>A press opens this page, titled <see cref="Label"/>, as a sub-menu row does.</summary>
+        public Action<MenuPage> SubPage { get; set; }
+    }
+
     internal sealed class RowSpec
     {
         internal RowSpec(MenuPage page, RowKind kind) : this(page?.Owner, kind) { }
@@ -302,10 +434,16 @@ namespace ModdingToolkit
         internal string Error;                     // an input's last validation error (the help line shows it)
         // ---- 0.4.7 phase B ----
         internal int GridColumns;                  // a grid: its columns, 0 to fit the width
+        internal MenuIconGridOptions IconOptions;  // an icon grid (a Grid with these)
         internal KitListState ListState;           // a list's or grid's body and its built-in search (KitList.cs)
         internal Action<string> Live;              // a search field: runs on every change while typing (the built-in search)
-        internal bool Pinned;                      // a search field that's the page's first row: drawn above the scrolling rows
+        internal bool Pinned;                      // a first-row search field, or chips before a grid: drawn above the scrolling rows
+        internal bool Chips;                       // a line of chips (a custom block)
+        internal string ChipLabel; internal bool ChipWrap;   // its name and whether it takes as many lines as it needs
+        internal List<MenuChip> ChipList; internal Action<MenuChip> OnChip;   // a search line's chips
         internal string CustomKey; internal float CustomHeight; internal Action<RectTransform> CustomCreate, CustomUpdate;   // a custom block
+        internal Action<KitHost, RectTransform, bool> CustomTick;   // every frame: the host, the block, nothing is over the page
+        internal KitBlockState CustomState;                          // carried over to the next build's spec with the block
 
         /// <summary>Set while drawn: the row view (KitRowView) that shows this spec. Typed object so this class needs no kit types.</summary>
         internal object View;
@@ -315,6 +453,6 @@ namespace ModdingToolkit
         internal string What => $"menu row '{Label}'";
 
         /// <summary>The key rows are matched by between builds and the cursor is kept on: the label, or an item's Key.</summary>
-        internal string ReuseLabel => (Kind == RowKind.Item || Kind == RowKind.Cell) && Item != null ? "\u0001" + Item.Key : Kind == RowKind.Custom ? "\u0002" + CustomKey : Label;
+        internal string ReuseLabel => (Kind == RowKind.Item || Kind == RowKind.Cell) && Item != null ? KitCursorKey.Item.ToString() + Item.Key : Kind == RowKind.Custom ? KitCursorKey.Custom.ToString() + CustomKey : Label;
     }
 }

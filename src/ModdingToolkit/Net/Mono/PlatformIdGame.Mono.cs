@@ -19,9 +19,11 @@ namespace ModdingToolkit
         private static readonly Dictionary<Type, Func<object, ModPlatformId>> Readers = new Dictionary<Type, Func<object, ModPlatformId>>();
         private static bool steamMissing, epicMissing;
 
-        internal static ModPlatformId Read(object connection)
+        /// <summary><paramref name="none"/>: this kind of connection carries no platform ID.</summary>
+        internal static ModPlatformId Read(object connection, out bool none)
         {
             var type = connection.GetType();
+            none = type == typeof(HawkConnection);
             if (!Readers.TryGetValue(type, out var read)) Readers[type] = read = Reader(type);
             return read(connection);
         }

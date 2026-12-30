@@ -24,6 +24,7 @@ namespace ModdingToolkit
             internal uint Key, ConnectionId;
             internal bool Respawn;
             internal Vector3? Target;
+            internal Vector3? Expected;   // where they should end up: Target, unless the toolkit moved them clear of a piece since
             internal Quaternion? Rotation;
             internal float Started;
             internal Step Step;
@@ -147,7 +148,7 @@ namespace ModdingToolkit
             Pending[p.NetworkId] = new Move
             {
                 Player = p, Mod = mod, Done = done, Key = p.NetworkId, ConnectionId = p.ConnectionId, Respawn = respawn,
-                Target = position, Rotation = clean, Started = Time.unscaledTime, Step = Step.Exit,
+                Target = position, Expected = position, Rotation = clean, Started = Time.unscaledTime, Step = Step.Exit,
                 Release = ConsoleFeature.HoldCurrent(MoveRules.HoldSeconds),
             };
         }
@@ -347,20 +348,30 @@ namespace ModdingToolkit
             return id != 0 && id != m.OldCharacter;
         }
 
+        private static V3 ToV3(Vector3 v) => new V3(v.x, v.y, v.z);
+
         private static bool Near(Vector3? position, Vector3 target) =>
-            MoveRules.Near(position.HasValue ? new V3(position.Value.x, position.Value.y, position.Value.z) : (V3?)null, new V3(target.x, target.y, target.z));
+            MoveRules.Near(position.HasValue ? ToV3(position.Value) : (V3?)null, ToV3(target));
+
+        /// <summary>The toolkit moved this player clear of a piece: a move that had got them there expects the new spot.</summary>
+        internal static void Shifted(ModPlayer p, Vector3 from, Vector3 to)
+        {
+            if (p == null || !Pending.TryGetValue(p.NetworkId, out var m)) return;
+            var expected = MoveRules.Shifted(m.Acted, m.Expected.HasValue ? ToV3(m.Expected.Value) : (V3?)null, ToV3(from), ToV3(to));
+            m.Expected = expected.HasValue ? new Vector3(expected.Value.X, expected.Value.Y, expected.Value.Z) : (Vector3?)null;
+        }
 
         private static void Verify(Move m)
         {
             float since = Time.unscaledTime - m.ActAt;
             if (!m.Respawn)
             {
-                if (Time.frameCount >= m.ActFrame + 3 && since >= 0.1f && Near(m.Player.Position, m.Target.Value)) End(m, ModMoveStatus.Done, null);
+                if (Time.frameCount >= m.ActFrame + 3 && since >= 0.1f && Near(m.Player.Position, m.Expected.Value)) End(m, ModMoveStatus.Done, null);
                 else if (since > MoveRules.VerifyTeleportSeconds) NotArrived(m, false);
                 return;
             }
             bool fresh = NewCharacter(m);
-            if (fresh && (!m.Target.HasValue || Near(m.Player.Position, m.Target.Value))) End(m, ModMoveStatus.Done, null);
+            if (fresh && (!m.Target.HasValue || Near(m.Player.Position, m.Expected.Value))) End(m, ModMoveStatus.Done, null);
             else if (since > MoveRules.VerifyRespawnSeconds) NotArrived(m, fresh);
         }
 
@@ -369,7 +380,7 @@ namespace ModdingToolkit
             var name = NameOf(m.Player);
             var seen = m.Player.Position;
             string reason = m.Respawn && !newCharacter ? MoveRules.NoNewCharacter(name)
-                : m.Target.HasValue && seen.HasValue ? MoveRules.NotThere(name, Vector3.Distance(seen.Value, m.Target.Value))
+                : m.Target.HasValue && seen.HasValue ? MoveRules.NotThere(name, Vector3.Distance(seen.Value, m.Expected.Value))
                 : MoveRules.NoCharacter(name);
             End(m, ModMoveStatus.NotArrived, reason);
         }

@@ -9,7 +9,7 @@
     <RootNamespace>ModdingToolkit</RootNamespace>
     <Product>ModdingToolkit</Product>
     <BepInExPluginGuid>cwan.moddingtoolkit</BepInExPluginGuid>
-    <Version>0.6.0</Version>
+    <Version>0.7.0</Version>
     <Description>Base layer for Wobbly Life BepInEx mods: ToolkitMod base class, GameInfo and version checks.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591;BepInEx001</NoWarn>
@@ -52,6 +52,11 @@
   <ItemGroup Condition="'$(TargetFramework)' == 'net6.0'">
     <PackageDownload Include="MonoMod.RuntimeDetour" Version="[22.7.31.1]" />
     <Reference Include="MonoMod.RuntimeDetour" HintPath="$(NuGetPackageRoot)monomod.runtimedetour/22.7.31.1/lib/netstandard2.0/MonoMod.RuntimeDetour.dll" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The toolkit's own drawing: the icon of a root action without one. -->
+    <EmbeddedResource Include="Menu/action-icon.png" LogicalName="ModdingToolkit.action-icon.png" />
   </ItemGroup>
 
   <ItemGroup>

@@ -34,7 +34,7 @@ namespace ModdingToolkit
 
         internal static string FilePath => Path.Combine(Paths.ConfigPath, "ModdingToolkit", "binds.txt");
 
-        private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning("[binds] " + s);
+        internal static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning("[binds] " + s);
 
         internal static void Register(ModdingToolkitPlugin p)
         {
@@ -65,6 +65,7 @@ namespace ModdingToolkit
                 return;
             }
             if (Refused(bind.Code)) { c.Error(bind.Key + " is the toolkit's own key."); return; }
+            if (IsModifier(bind.Code)) { c.Error(bind.Key + " can't be bound on its own; use it with another key, like ctrl+K."); return; }
             Fill(bind, words.Skip(1).ToList());
             if (bind.Line.Trim().Length == 0) { c.Error(Use); return; }
             int at = Bound.FindIndex(b => b.Key == bind.Key);
@@ -73,7 +74,12 @@ namespace ModdingToolkit
             else Bound.Add(bind);
             if (!Save()) c.Error("The bind works, but it couldn't be saved (see the log).");
             c.Reply(Written(bind));
-            if (bind.Code == KeyCode.F8) c.Reply("F8 also opens HostTools' window.");
+            var uses = BindKeys.Uses(bind.Code, bind.Ctrl, bind.Shift, bind.Alt);
+            foreach (var use in uses) c.Reply(bind.Key + " is also used by " + use + "; both happen.");
+            if (bind.Code == KeyCode.F8 && !uses.Any(u => u.Replace(" ", "").IndexOf("HostTools", StringComparison.OrdinalIgnoreCase) >= 0))
+                c.Reply("F8 also opens HostTools' window.");
+            if (bind.Code.ToString().StartsWith("Joystick", StringComparison.Ordinal))
+                c.Reply("Controller buttons aren't really supported: any controller's button runs this, as player 1.");
         }
 
         private static void Unbind(ConsoleCall c)
@@ -131,6 +137,10 @@ namespace ModdingToolkit
             code == KeyCode.Escape || code == KeyCode.F2 || code == KeyCode.F3 || code == KeyCode.F6
             || (ConsoleFeature.Key != null && code == ConsoleFeature.Key.Value.MainKey)
             || (DebugFeature.Toggle != null && code == DebugFeature.Toggle.Value.MainKey);
+
+        private static bool IsModifier(KeyCode code) =>
+            code == KeyCode.LeftControl || code == KeyCode.RightControl || code == KeyCode.LeftShift || code == KeyCode.RightShift
+            || code == KeyCode.LeftAlt || code == KeyCode.RightAlt;
 
         private static Bind Find(string key) => Bound.Find(b => b.Key == key);
 
@@ -193,10 +203,37 @@ namespace ModdingToolkit
             Bind hit = null;
             foreach (var b in Bound)
                 if (b.Ctrl == ctrl && b.Shift == shift && b.Alt == alt && Input.GetKeyDown(b.Code)) { hit = b; break; }
-            if (hit != null) Run(hit, locals[0]);
+            if (hit != null) Pressed(hit, locals);
+        }
+
+        // What a detected key does: nothing while the keyboard's player has the keys taken.
+        private static void Pressed(Bind hit, IReadOnlyList<ModPlayer> locals)
+        {
+            if (!KeysTaken(locals)) Run(hit, locals[0]);
         }
 
         private static bool Held(KeyCode left, KeyCode right) => Input.GetKey(left) || Input.GetKey(right);
+
+        /// <summary>The keyboard's player flies the fly camera (the keys are its buttons) or has a menu up.</summary>
+        private static bool KeysTaken(IReadOnlyList<ModPlayer> locals)
+        {
+            try
+            {
+                foreach (var player in locals)
+                {
+                    var pc = player.GameController as PlayerController ?? ModInterop.As<PlayerController>(player.GameController);
+                    if (!pc || pc.GetPlayerControllerInputManager()?.GetRewiredPlayer()?.controllers.hasKeyboard != true) continue;
+                    if (FlyCameraFeature.Flies(player) || MenuFeature.IsOpen(player) || KitWindows.HasWindow(pc) || KitStack.Covered(pc)) return true;
+                }
+            }
+            catch (Exception e)
+            {
+                if (!menuWarned) { menuWarned = true; Warn("the open menus couldn't be checked: " + e.GetType().Name + ": " + e.Message); }
+            }
+            return false;
+        }
+
+        private static bool menuWarned;
 
         /// <summary>Runs a key's line as the key would, for the self-test.</summary>
         internal static void Fire(string key)
@@ -215,6 +252,15 @@ namespace ModdingToolkit
                 // A library command's own output is in the console already.
                 else if (!ConsoleFeature.Relaying) ConsoleFeature.Print(text);
             });
+        }
+
+        /// <summary>A key's press as <see cref="Tick"/> handles it once detected, for the self-test.</summary>
+        internal static void Press(string key)
+        {
+            var parsed = ParseKey(key);
+            var b = parsed == null ? null : Find(parsed.Key);
+            var locals = Net.LocalPlayers;
+            if (b != null && locals.Count > 0) Pressed(b, locals);
         }
 
         private static bool GameFieldFocused()

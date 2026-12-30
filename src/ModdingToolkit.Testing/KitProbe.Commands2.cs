@@ -12,6 +12,7 @@ namespace ModdingToolkit.Testing
         private const int RanKept = 50;
         private static readonly List<ModCommandRan> Rans = new List<ModCommandRan>();
         private static readonly Dictionary<uint, float> GiftShownAt = new Dictionary<uint, float>();   // by NetworkId
+        private static readonly Dictionary<uint, (Button Button, float Since, bool Said)> GiftUnready = new Dictionary<uint, (Button, float, bool)>();
 
         // Before any probe is used, so the log misses nothing that runs after it.
         static KitProbe()
@@ -72,8 +73,8 @@ namespace ModdingToolkit.Testing
         }
 
         /// <summary>
-        /// Call every frame until true: once the gift prompt has shown for 0.4 s (the game ignores clicks for 0.3 s), clicks
-        /// its button <paramref name="choice"/> through the game's onClick.
+        /// Call every frame until true: once the gift prompt has shown for 0.4 s and the button takes clicks, clicks
+        /// its button <paramref name="choice"/> through the game's onClick. A button still off after 5 s is logged.
         /// </summary>
         public static bool AnswerGiftPrompt(ModPlayer player, int choice)
         {
@@ -85,13 +86,27 @@ namespace ModdingToolkit.Testing
             var prompt = canvas ? canvas.GetComponentInChildren<UIPlayerBasedPromptBasicPrompt>(true) : null;
             var buttons = prompt ? prompt.GetComponentsInChildren<Button>(false) : null;
             if (buttons == null || choice < 0 || choice >= buttons.Length) return false;
+            var b = buttons[choice];
+            if (!KitPrompts.Pressable(b))
+            {
+                if (!GiftUnready.TryGetValue(id, out var w) || w.Button != b) GiftUnready[id] = (b, Time.unscaledTime, false);
+                else if (!w.Said && Time.unscaledTime - w.Since >= 5f)   // the callers give up after 8 to 10 s
+                {
+                    GiftUnready[id] = (b, w.Since, true);
+                    SelfTestPlugin.KitInfo($"gift prompt: button {choice} isn't pressable after 5 s, not clicked");
+                }
+                return false;
+            }
+            GiftUnready.Remove(id);
             GiftShownAt.Remove(id);
-            buttons[choice].onClick.Invoke();
+            b.onClick.Invoke();
             return true;
         }
 
         public static string BindsPath() => BindsFeature.FilePath;
         public static void FireBind(string key) => BindsFeature.Fire(key);
+        /// <summary>A bound key's press, which does nothing under a menu or window (<see cref="FireBind"/> runs the line regardless). (0.7.0)</summary>
+        public static void PressBind(string key) => BindsFeature.Press(key);
 
         /// <summary>Forwarded lines still waiting for the host.</summary>
         public static int CommandPending() => CommandNet.Unanswered;

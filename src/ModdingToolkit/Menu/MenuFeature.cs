@@ -21,7 +21,11 @@ namespace ModdingToolkit
             internal Action<MenuPage> Build;            // a page of rows, or
             internal Func<ModPlayer, object> Make;      // one of the game's own menus
             internal ModIcon Icon;
+            internal Action<ModPlayer> Run;             // or an action: the menu closes first
         }
+
+        private static ModIcon actionIcon;
+        private static ModIcon ActionIcon => actionIcon ?? (actionIcon = ModIcon.FromResource(typeof(MenuFeature).Assembly, "ModdingToolkit.action-icon.png"));
 
         internal const string ConfigSection = "Mods menu";
 
@@ -61,7 +65,20 @@ namespace ModdingToolkit
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             if (build == null && make == null) throw new ArgumentNullException(nameof(build));
-            if (string.IsNullOrEmpty(title)) title = Callbacks.Name(mod);
+            Put(new Registration { Owner = mod, Title = title, Build = build, Make = make, Icon = icon });
+        }
+
+        internal static void AddAction(PluginBase mod, string title, ModIcon icon, Action<ModPlayer> run)
+        {
+            if (mod == null) throw new ArgumentNullException(nameof(mod));
+            Put(new Registration { Owner = mod, Title = title, Run = run, Icon = icon ?? ActionIcon });
+        }
+
+        private static void Put(Registration entry)
+        {
+            var mod = entry.Owner;
+            if (string.IsNullOrEmpty(entry.Title)) entry.Title = Callbacks.Name(mod);
+            var title = entry.Title;
             for (int i = 0; i < registrations.Count; i++)
             {
                 {
@@ -69,13 +86,13 @@ namespace ModdingToolkit
                     var r = registrations[i];
                     if (r.Owner == mod && r.Title == title)
                     {
-                        registrations[i] = new Registration { Owner = mod, Title = title, Build = build, Make = make, Icon = icon };
+                        registrations[i] = entry;
                         rootsDirty = true;
                         return;
                     }
                 }
             }
-            registrations.Add(new Registration { Owner = mod, Title = title, Build = build, Make = make, Icon = icon });
+            registrations.Add(entry);
             rootsDirty = true;
         }
 

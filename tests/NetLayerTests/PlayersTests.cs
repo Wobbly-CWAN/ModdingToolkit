@@ -142,6 +142,47 @@ namespace NetLayerTests
             foreach (var s in Samples()) Assert.DoesNotContain(s.Id, s.ToString());
         }
 
+        // A player moved clear of a piece in the instant a move verifies: the move expects them at the new spot.
+        [Fact]
+        public void APlayerMovedClearOfAPieceHasArrived()
+        {
+            var target = new V3(0, 0, 0);
+            var from = new V3(0.1f, 0, 0);
+            foreach (var there in new[] { new V3(3, 0, 0), new V3(0, 12, 0) })
+            {
+                Assert.False(MoveRules.Near(there, target));
+                Assert.True(MoveRules.Near(there, MoveRules.Shifted(true, target, from, there).Value));
+            }
+        }
+
+        [Fact]
+        public void ItStillHasToArrive()
+        {
+            var target = new V3(0, 0, 0);
+            Assert.Equal(target, MoveRules.Shifted(true, target, new V3(40, 0, 0), new V3(43, 0, 0)));
+        }
+
+        [Fact]
+        public void BeforeTheMoveNothingChanges()
+        {
+            var target = new V3(0, 0, 0);
+            Assert.Equal(target, MoveRules.Shifted(false, target, new V3(0.1f, 0, 0), new V3(3, 0, 0)));
+        }
+
+        [Fact]
+        public void ARefusedPieceShiftsItBack()
+        {
+            var target = new V3(0, 0, 0);
+            var feet = new V3(0.1f, 0, 0);
+            var aside = new V3(3, 0, 0);
+            var expected = MoveRules.Shifted(true, target, feet, aside);
+            expected = MoveRules.Shifted(true, expected, aside, feet);
+            Assert.True(MoveRules.Near(feet, expected.Value));
+        }
+
+        [Fact]
+        public void NoPlaceStaysNoPlace() => Assert.Null(MoveRules.Shifted(true, null, new V3(0, 0, 0), new V3(3, 0, 0)));
+
         [Fact]
         public void Near()
         {

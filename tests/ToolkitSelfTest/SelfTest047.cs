@@ -406,7 +406,7 @@ namespace ToolkitSelfTest
             KitProbe.Press(p1, "ST Player 5"); yield return Frames(2);
             Check("windows: an item with a SubPage opens it", KitProbe.Depth(p1) == 2 && KitProbe.Title(p1) == "ST Player 5" && KitProbe.Rows(p1).Any(r => r.Label == "ST Kick 5"));
             KitProbe.Back(p1); yield return Frames(2);
-            Check("windows: the cursor comes back to that item (matched by Key)", KitProbe.Rows(p1).FirstOrDefault(r => r.Focused)?.Label == "ST Player 5");
+            Check("windows: the cursor comes back to that item (matched by Key)", KitProbe.Rows(p1).FirstOrDefault(r => r.Focused)?.Label == "ST Player 5", KitProbe.Rows(p1).FirstOrDefault(r => r.Focused)?.Label);
             KitProbe.ClickTab(p1, 0); yield return Frames(2);
             Check("windows: a click on a tab switches to it", KitProbe.Tab(p1) == 0);
             w.Tab = 2; yield return Frames(2);

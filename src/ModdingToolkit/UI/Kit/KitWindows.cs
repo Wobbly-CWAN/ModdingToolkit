@@ -23,6 +23,9 @@ namespace ModdingToolkit
         /// <summary>The window the keyboard drives this frame (the keyboard owner's top window, or the main menu's), or null.</summary>
         internal static KitHost KeysHost { get; private set; }
 
+        /// <summary>Set beside <see cref="KeysHost"/>: closes the top window on Tab, when its options say so; else null.</summary>
+        internal static Action KeysCloser { get; private set; }
+
         internal static IReadOnlyList<ModWindow> Open => open;
 
         internal static void Install(ModdingToolkitPlugin plugin)
@@ -142,6 +145,7 @@ namespace ModdingToolkit
         internal static void Tick()
         {
             KeysHost = null;
+            KeysCloser = null;
             try
             {
                 KitField.Tick();
@@ -171,7 +175,12 @@ namespace ModdingToolkit
                 var keysPc = KeyboardPc();
                 var top = keysPc ? Top(keysPc) : null;
                 if (top == null && OnMainMenu()) top = Top(null);
-                if (top != null && top.Window.Active && KitStack.OnTop(top)) KeysHost = top;
+                if (top != null && top.Window.Active && KitStack.OnTop(top))
+                {
+                    KeysHost = top;
+                    var window = top.Window;
+                    if (window.Options.TabCloses) KeysCloser = window.Close;
+                }
                 errors = 0;
             }
             catch (Exception e)
@@ -183,7 +192,7 @@ namespace ModdingToolkit
         /// <summary>The keys when the Tab menu isn't installed (its upkeep drives them otherwise).</summary>
         internal static void TickKeysAlone()
         {
-            try { KitKeys.Tick(KeysHost, KeysHost != null, null); }
+            try { KitKeys.Tick(KeysHost, KeysHost != null, KeysCloser, KeyCode.Tab); }
             catch { KitKeys.Release(); }
         }
 
