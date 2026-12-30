@@ -18,6 +18,23 @@ lock_wait() {
   return $rc
 }
 
+# held <desktop|laptop|thinkpad|name>: this run's caller says it holds that PC's lock: the name is a word of
+# CWAN_LOCKS_HELD, or the older sign of it is there (the laptop: CWAN_WIN_LOCK_HELD; the desktop: LOCK naming another
+# file than the shared lock; the ThinkPad: R_TP_LOCK).
+held() {
+  local list=" ${CWAN_LOCKS_HELD:-} "
+  list=${list//[$'\n\t']/ }
+  [[ "$list" == *" $1 "* ]] && return 0
+  case $1 in
+    laptop) [ -n "${CWAN_WIN_LOCK_HELD:-}" ];;
+    desktop) [ -n "${LOCK:-}" ] && [ "$LOCK" != "${CWAN_DESK_LOCK:-/tmp/wobbly-life-selftest.lock}" ];;
+    thinkpad) [ -n "${R_TP_LOCK:-}" ];;
+    *) return 1;;
+  esac
+}
+# any_held: the caller holds some PC's lock
+any_held() { local list=${CWAN_LOCKS_HELD:-}; [ -n "${list//[[:space:]]/}" ] || held laptop || held desktop || held thinkpad; }
+
 # split_list <text>: one item per line from a list given with newlines or ';' (EXPECT, REJECT, PLUGINS).
 split_list() { printf '%s\n' "$1" | tr ';' '\n' | sed '/^$/d'; }
 

@@ -24,7 +24,9 @@ $ErrorActionPreference = 'Stop'
 # the one argument after the action (pre's run name, a stage, a tag, keys) arrives as -Name when given positionally
 if (-not $Arg1) { $Arg1 = $Name }
 if ($Edition -notin @('steam', 'gp')) { Write-Output "REFUSED: edition must be steam or gp"; exit 2 }
-$Root  = 'D:\cwan-test\go'
+# the parent of the scripts folder this file was pushed to; anything else than a test folder is refused
+$Root  = Split-Path -Parent $PSScriptRoot
+if ($Root -notmatch '^[A-Za-z]:\\cwan-test\\go$') { Write-Output "REFUSED: not a test folder: $Root"; exit 2 }
 $GP    = "$Root\gp"
 $Bak   = "$Root\backups"
 $OutD  = "$Root\out"
@@ -401,7 +403,10 @@ switch ($Action) {
   $loaded = if (-not $tp) { 'na' } elseif ($txt.Contains("Loading [$tp ")) { '1' } else { '0' }
   $res = ''; foreach ($l in ($txt -split "`n")) { if ($l.Contains("[$Tag] RESULT")) { $res = $l.Trim(); break } }
   $ts = 'none'; if ((Schtasks "/query /tn $Task /fo csv /nh") -eq 0) { $ts = (([string]($SchtasksOut | Select-Object -First 1)) -split '","')[2].Trim('"') }
-  Say "running=$($procs.Count) anygame=$($all.Count) log=$([int](Test-Path $Log)) saves=$saves chain=$chain loaded=$loaded task=$ts ready=$ready guard=$guard invite=$invite"
+  # who is at the screen (pc-check.ps1); anything unclear is 0
+  $seat = 0
+  try { . "$PSScriptRoot\pc-check.ps1"; if ((Pc-Seat $Edition) -eq 'seat=1') { $seat = 1 } } catch {}
+  Say "running=$($procs.Count) anygame=$($all.Count) log=$([int](Test-Path $Log)) saves=$saves chain=$chain loaded=$loaded task=$ts ready=$ready guard=$guard invite=$invite seat=$seat"
   if ($failLine) { Say "fail=$failLine" }
   if ($res) { Say "result=$res" }
 }

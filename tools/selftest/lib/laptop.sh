@@ -18,6 +18,13 @@
 #   game       refuse while any Wobbly Life process runs on the laptop
 #   steam      Steam edition: refuse when the Steam client isn't running there
 #   session    refuse when nobody is logged in to a desktop (the game needs one)
+#   account    win/pc-check.ps1 (read only), before anything is staged and again right before the launch: the ssh account
+#              is the one at the screen, no other account is signed in, and (Steam edition) Steam is that account's. On the
+#              laptop it is only reported; on every other PC it refuses, and two polls in a row without it end the run
+#   offline    a PC whose Steam must be offline (WIN_STEAM=offline; always on PCs other than the laptop): refused unless
+#              the account's settings and Steam's connection log both say so; checked again after the run (a change fails it)
+#   all saves  PCs other than the laptop: the save folders of every Windows account are hashed before and after, read
+#              only; the count of accounts must match local.env and a difference fails the run (nothing is put back)
 #   leftovers  refuse when the copy has plugins other than ModdingToolkit (Game Pass: any patchers too)
 #   snapshot   Steam: the real saves (zip + hashes, the counts must match), the copy's saves, config, toolkit folder;
 #              Game Pass: LocalLow\RubberBandGames and the package folder (zip + hashes), config, toolkit folder;
@@ -47,20 +54,97 @@ TO=${R_TIMEOUT:-2400}; redirect_wait=${R_REDIRECT_WAIT:-90}; secs=${R_SECS:-0}
 WINHOST=${R_WINHOST:?set WIN_HOST in local.env (the laptop address; DHCP moves it)}
 WIN_SSH=${R_WIN_SSH:-}; WIN_KEY_ALIAS=${R_WIN_KEY_ALIAS:-}
 lock=${R_WIN_LOCK:-/tmp/wobbly-life-selftest-win.lock}
+# the PC: every setting's default means the laptop. Any other PC is strict and offline, whatever the settings say, and
+# brings its whole row (never the laptop's lock or folder by default).
+R_ON=${R_ON:-laptop}; pcseat=report; pcsteam=${R_WIN_STEAM:-any}
+if [ "$R_ON" != laptop ]; then
+  pcseat=strict; pcsteam=offline
+  [[ "$R_ON" =~ ^[a-z][a-z0-9]*$ ]] && [ -n "${R_WIN_LOCK:-}" ] && [ -n "${R_WIN_ROOT:-}" ] && [ -n "$WIN_SSH" ] && [ -n "$WIN_KEY_ALIAS" ] \
+    && [[ "${R_WIN_PROFILES:-}" =~ ^[1-9][0-9]*$ ]] && [ "$edition" = steam ] || die "incomplete settings for the PC '$R_ON'"
+fi
+[ "$pcsteam" = any ] || [ "$pcsteam" = offline ] || die "bad Steam setting '$pcsteam' for the $R_ON"
+export R_WIN_SEAT=$pcseat
 mkdir -p "$out"
 
-# ---- the laptop lock: wait for it, hold it for the whole run ----
-if [ -z "${CWAN_WIN_LOCK_HELD:-}" ]; then
-  flock -n "$lock" true || echo "waiting for the laptop lock $lock (another session's run)"
-  exec flock -F "$lock" env CWAN_WIN_LOCK_HELD=1 bash "$0"
+# ---- the PC's lock: wait for it, hold it for the whole run ----
+# Never wait while the caller holds another PC's lock (the laptop excepted, which waits as it always has): one try.
+if ! held "$R_ON"; then
+  if [ "$R_ON" != laptop ] && any_held; then
+    exec {pcfd}>>"$lock"
+    flock -n "$pcfd" || die "another run holds the $R_ON lock $lock; not waiting with another PC's lock held"
+    export CWAN_LOCKS_HELD="${CWAN_LOCKS_HELD:-} $R_ON"
+  else
+    flock -n "$lock" true || echo "waiting for the $R_ON lock $lock (another session's run)"
+    declare -a says=("CWAN_LOCKS_HELD=${CWAN_LOCKS_HELD:-} $R_ON"); [ "$R_ON" != laptop ] || says+=(CWAN_WIN_LOCK_HELD=1)
+    exec flock -F "$lock" env "${says[@]}" bash "$0"
+  fi
 fi
 [ -z "${R_PAUSE:-}" ] || [ ! -e "$R_PAUSE" ] || die "paused while waiting for the lock ($R_PAUSE exists)"
 
-. "$here/winssh.sh"
+. "$here/winssh.sh" || die "bad test folder for the $R_ON"
+
+# ---- the PC's account, Steam and save checks (win/pc-check.ps1, read only). No whole answer means no. ----
+pc_check() { WL_TIMEOUT=${2:-120} wl_check "$1" | tr -d '\r' | grep -a -v '^[[:space:]]*$'; }
+# answer <text> <key>: the answer's "<key>=..." line(s), or "<key>=0 why=no-answer" when the END line is missing
+answer() { if [ "$(tail -n1 <<<"$1")" = END ]; then grep -a "^$2=" <<<"$1" || echo "$2=0 why=no-answer"; else echo "$2=0 why=no-answer"; fi; }
+# seat_gate: says what it found; returns 1 when the run must not go on
+seat_gate() {
+  local o s
+  o=$(pc_check seat); s=$(answer "$o" seat)
+  if [ "$s" = seat=1 ]; then echo "account check: $s $(grep -a '^locked=' <<<"$o")"
+  elif [ "$pcseat" = report ]; then echo "account check (only reported on the $R_ON): $s"
+  else echo "REFUSED: the account check on the $R_ON: $s"; return 1; fi
+  [ "$pcsteam" = offline ] && [ "$edition" = steam ] || return 0
+  s=$(answer "$(pc_check steam)" offline)
+  [ "$s" = offline=1 ] || { echo "REFUSED: Steam on the $R_ON isn't certainly offline: $s"; return 1; }
+  echo "Steam on the $R_ON is offline"
+}
+# saves_problem <list>: prints what is wrong with it, nothing when it is whole and as local.env expects
+saves_problem() {
+  awk -v want="${R_WIN_PROFILES:-0}" '
+    ended { bad = "lines after END"; next }
+    /^END$/ { ended = 1; next }
+    /^S [0-9]+ UNREADABLE / { bad = "a save file is unreadable"; next }
+    /^A [0-9]+ own=[01] files=[0-9]+$/ { split($3, o, "="); split($4, f, "="); if ($2 in n) bad = "an account is listed twice"; n[$2] = f[2]; acc++; own += o[2]; next }
+    /^S [0-9]+ [0-9a-f]{64} ./ { got[$2]++; next }
+    { bad = "no list" }
+    END {
+      if (!ended) bad = "no END line"
+      else if (bad == "") {
+        for (a in n) if (got[a] + 0 != n[a] + 0) bad = "the list is incomplete"
+        for (a in got) if (!(a in n)) bad = "the list is incomplete"
+        if (own != 1) bad = "the ssh account is not exactly one of the accounts with saves"
+        if (acc != want + 0) bad = sprintf("%d accounts have saves there, local.env says %d", acc, want)
+      }
+      if (bad != "") print bad
+    }' "$1"
+}
+saves_before() {
+  local f="$out/saves-before.txt" why
+  rm -f "$f" "$out/saves-after.txt"
+  pc_check saves 600 > "$f"
+  why=$(saves_problem "$f") || why="the list couldn't be read"
+  [ -z "$why" ] || { echo "REFUSED: the saves on the $R_ON: $why"; return 1; }
+  echo "saves listed: $(grep -c '^A ' "$f") accounts, $(grep -c '^S ' "$f") files (only the ssh account's get a backup; the others are compared only)"
+}
+saves_after() {
+  local b="$out/saves-before.txt" a="$out/saves-after.txt" d n left=20 paths
+  pc_check saves 600 > "$a"
+  [ "$(tail -n1 "$a")" = END ] || { echo "!!! the saves on the $R_ON were not confirmed unchanged: no whole list after the run"; return 1; }
+  if cmp -s <(LC_ALL=C sort "$b") <(LC_ALL=C sort "$a"); then echo "saves of all accounts on the $R_ON unchanged"; return 0; fi
+  d=$(diff <(LC_ALL=C sort "$b") <(LC_ALL=C sort "$a") | sed -n 's/^[<>] //p')
+  for n in $(awk '$1 == "A" || $1 == "S" { print $2 }' <<<"$d" | sort -u); do
+    echo "!!! THE SAVES OF ACCOUNT $n CHANGED"
+    paths=$(grep -a "^S $n " <<<"$d" | cut -d' ' -f4- | sort -u | head -n "$left")
+    [ -z "$paths" ] || { sed 's/^/    /' <<<"$paths"; left=$((left - $(wc -l <<<"$paths"))); }
+  done
+  echo "!!! the saves on the $R_ON differ (lists: $b, $a). Nothing was put back; only the ssh account's folder has a backup from before."
+  return 1
+}
 
 # ---- refuse before changing anything ----
 tk=${R_TK:-}; kit=${R_KIT:-}; exe=${R_EXE:-Wobbly Life.exe}
-[ -n "$tk" ] || die "the laptop needs --tk (a ModdingToolkit.dll, or none)"
+[ -n "$tk" ] || die "the $R_ON needs --tk (a ModdingToolkit.dll, or none)"
 notk=0; [ "$tk" = none ] && { notk=1; tk=""; }
 [ "$kit" = none ] && kit=""
 for f in ${tk:+"$tk"} ${kit:+"$kit"} "$DLL"; do [ -f "$f" ] || die "missing $f"; done
@@ -103,7 +187,7 @@ while IFS= read -r entry; do
   echo "guest config: $g.cfg"
 done < <(guest_entries "${R_GUEST_CFG:-}")
 test_plugin=$(plugin_name "$DLL" "$guid"); printf '%s' "$test_plugin" > "$S/testplugin.txt"
-echo "laptop $WINHOST, $edition: test plugin ${test_plugin:-(name not read)}; exe $exe; toolkit $([ $notk = 1 ] && echo none || sha256sum "$tk" | cut -c1-16)"
+echo "$R_ON $WINHOST, $edition: test plugin ${test_plugin:-(name not read)}; exe $exe; toolkit $([ $notk = 1 ] && echo none || sha256sum "$tk" | cut -c1-16)"
 
 pre_done=0; finished=0; start=0; result=""; post_rc=0; loader_prep=0
 # On every exit: end the copy's game, put the copy back, check the real saves, delete the tasks, fetch the log and shots,
@@ -114,7 +198,7 @@ undo() {
   rm -rf "$stage"
   local real_ok=1
   if [ $pre_done = 1 ]; then
-    echo "--- putting the laptop back"
+    echo "--- putting the $R_ON back"
     LIMWAIT=900 wl_lim post > "$out/.post.txt" 2>&1; cat "$out/.post.txt"; post_rc=$WL_RC
     if [ "$post_rc" != 0 ] && ! grep -a -q 'post done' "$out/.post.txt"; then
       echo "post exit $post_rc before it finished; trying once more"; LIMWAIT=900 wl_lim post > "$out/.post2.txt" 2>&1; cat "$out/.post2.txt"; post_rc=$WL_RC
@@ -124,18 +208,24 @@ undo() {
     if [ -d "$t/$N" ]; then cp -a "$t/$N/." "$out/" && echo "fetched the run's output into $out" && wl_drop_fetched "out/$N" "$out"; else echo "nothing to fetch"; fi
     if [ -n "${R_SHOTS:-}" ]; then
       mkdir -p "$out/shots"; wl_get out/runner-shots/. "$out/shots/" 2>/dev/null
-      wl_psc "Remove-Item -Recurse -Force 'D:\\cwan-test\\go\\out\\runner-shots' -ErrorAction SilentlyContinue" >/dev/null
+      wl_psc "Remove-Item -Recurse -Force '$winroot\\out\\runner-shots' -ErrorAction SilentlyContinue" >/dev/null
       echo "screenshots: $(ls "$out/shots" 2>/dev/null | wc -l)"
     fi
     if [ "$edition" = steam ]; then grep -a -q 'real saves unchanged' "$out/.post.txt" && real_ok=0
     else grep -a -q 'locallow unchanged' "$out/.post.txt" && real_ok=0; fi
     cp "$out/.post.txt" "$out/post.txt"; rm -rf "$t" "$out/.post.txt" "$out/.post2.txt"
-    [ "$post_rc" = 0 ] || { echo "!!! the restore on the laptop reported problems (see above)"; [ $rc = 0 ] && rc=1; }
-    [ $real_ok = 0 ] || { echo "!!! the real saves were not confirmed unchanged: treat them as unverified"; [ $rc = 0 ] && rc=1; }
+    [ "$post_rc" = 0 ] || { echo "!!! the restore on the $R_ON reported problems (see above)"; [[ $rc = 0 || $rc = 2 ]] && rc=1; }
+    [ $real_ok = 0 ] || { echo "!!! the real saves were not confirmed unchanged: treat them as unverified"; [[ $rc = 0 || $rc = 2 ]] && rc=1; }
+    if [ "$pcseat" = strict ]; then saves_after || { [[ $rc = 0 || $rc = 2 ]] && rc=1; }; fi
+    echo "account check after the run: $(answer "$(pc_check seat)" seat)"
+    if [ "$pcsteam" = offline ] && [ "$edition" = steam ]; then
+      local s; s=$(answer "$(pc_check steam)" offline)
+      [ "$s" = offline=1 ] || { echo "!!! Steam went online during the run, a cloud sync may follow ($s)"; [[ $rc = 0 || $rc = 2 ]] && rc=1; }
+    fi
   fi
   if [ $loader_prep = 1 ]; then
     echo "--- putting the Game Pass copy's loader back"
-    LIMWAIT=900 wl_lim loaderback; [ "$WL_RC" = 0 ] || { echo "!!! loaderback exit $WL_RC: the copy may be on another loader"; [ $rc = 0 ] && rc=1; }
+    LIMWAIT=900 wl_lim loaderback; [ "$WL_RC" = 0 ] || { echo "!!! loaderback exit $WL_RC: the copy may be on another loader"; [[ $rc = 0 || $rc = 2 ]] && rc=1; }
   fi
   if [ $finished = 1 ]; then verdict "$out/LogOutput.log" || { [ $rc = 0 ] && rc=1; }; else [ $rc = 0 ] && rc=1; echo "the run didn't finish"; fi
   echo "RUNNER RESULT: $(case $rc in 0) echo PASS;; 2) echo REFUSED;; *) echo FAIL;; esac) (exit $rc)"
@@ -146,9 +236,11 @@ trap undo EXIT
 on_signal() { trap '' INT TERM HUP; echo "interrupted"; exit 130; }
 trap on_signal INT TERM HUP
 
-# ---- laptop: reachable? ----
-nc -z -w 5 "$WINHOST" 22 2>/dev/null || { (exec 3<>/dev/tcp/$WINHOST/22) 2>/dev/null; } || { echo "REFUSED: the laptop doesn't answer on $WINHOST:22"; refused; }
+# ---- the PC: reachable? ----
+nc -z -w 5 "$WINHOST" 22 2>/dev/null || { (exec 3<>/dev/tcp/$WINHOST/22) 2>/dev/null; } || { echo "REFUSED: the $R_ON doesn't answer on $WINHOST:22"; refused; }
 wl_push || { echo "REFUSED: couldn't push the scripts"; refused; }
+seat_gate || refused
+if [ "$pcseat" = strict ]; then saves_before || refused; fi
 wl_stage "$S" || { echo "REFUSED: couldn't push the staged DLLs"; refused; }
 echo "staged $tname"
 
@@ -164,9 +256,9 @@ if [ "$edition" = gp ] && [ -n "${R_GP_LOADER:-}" ]; then
   loader_prep=1
   if [ -n "${R_GP_DLLS:-}" ]; then
     LIMWAIT=120 wl_lim stagebak "$R_GP_LOADER"; [ "$WL_RC" = 0 ] || { echo "stagebak failed ($WL_RC)"; exit 1; }
-    scp -q "${WSSH[@]}" "$R_GP_DLLS"/Il2CppInterop.*.dll "$WIN_SSH:D:/cwan-test/go/gp/stage/$R_GP_LOADER/BepInEx/core/" || { echo "copying the Il2CppInterop DLLs failed"; exit 1; }
-    wl_own "D:\\cwan-test\\go\\gp\\stage\\$R_GP_LOADER"
-    wl_psc "Get-ChildItem 'D:\\cwan-test\\go\\gp\\stage\\$R_GP_LOADER\\BepInEx\\core' -Filter 'Il2CppInterop.*.dll' | ForEach-Object { '  now {0} {1}' -f \$_.Name, \$_.VersionInfo.ProductVersion }"
+    scp -q "${WSSH[@]}" "$R_GP_DLLS"/Il2CppInterop.*.dll "$WIN_SSH:$winfwd/gp/stage/$R_GP_LOADER/BepInEx/core/" || { echo "copying the Il2CppInterop DLLs failed"; exit 1; }
+    wl_own "$winroot\\gp\\stage\\$R_GP_LOADER"
+    wl_psc "Get-ChildItem '$winroot\\gp\\stage\\$R_GP_LOADER\\BepInEx\\core' -Filter 'Il2CppInterop.*.dll' | ForEach-Object { '  now {0} {1}' -f \$_.Name, \$_.VersionInfo.ProductVersion }"
   fi
   LIMWAIT=900 wl_lim loader "$R_GP_LOADER"; [ "$WL_RC" = 0 ] || { echo "the loader switch failed ($WL_RC)"; exit 1; }
 fi
@@ -181,17 +273,22 @@ trap on_signal INT TERM HUP
 
 # ---- launch and watch ----
 echo "--- launch"
+seat_gate || exit 2   # the account or Steam changed since the first look: undo puts the PC back
 LIMWAIT=120 wl_lim launch; [ "$WL_RC" = 0 ] || { echo "launch failed ($WL_RC)"; exit 1; }
 # --gp-signin: the Xbox sign-in watcher (win/signin-watch.ps1) as the logged-in user; post ends it
 if [ "$edition" = gp ] && [ "${R_GP_SIGNIN:-0}" = 1 ]; then
   LIMWAIT=60 wl_lim signin "${R_GP_SIGNIN_SECS:-900}" | tail -2; [ "$WL_RC" = 0 ] || echo "!!! the sign-in watcher didn't start ($WL_RC): the owner signs in by hand"
 fi
-start=$(date +%s); empties=0; ready_done=0; done_s=""; done_k=""; fail_seen=""; fail_shot=""; box_closed=""
+start=$(date +%s); seat_lost=0; empties=0; ready_done=0; done_s=""; done_k=""; fail_seen=""; fail_shot=""; box_closed=""
 while true; do
   sleep 3; el=$(( $(date +%s) - start ))
   st=$(WL_TIMEOUT=60 wl_ro status)
-  if ! grep -q '^running=' <<<"$st"; then empties=$((empties+1)); [ $empties -ge 8 ] && { result="ABORTED: the laptop stopped answering"; break; }; continue; fi
+  if ! grep -q '^running=' <<<"$st"; then empties=$((empties+1)); [ $empties -ge 8 ] && { result="ABORTED: the $R_ON stopped answering"; break; }; continue; fi
   empties=0
+  if [ "$pcseat" = strict ]; then   # two polls in a row without the ssh account alone at the screen end the run
+    [ "$(grep -a -m1 '^running=' <<<"$st" | sed -n 's/.* seat=\([01]\).*/\1/p')" = 1 ] && seat_lost=0 || seat_lost=$((seat_lost+1))
+    [ $seat_lost -ge 2 ] && { result="ABORTED: another account came to the screen"; break; }
+  fi
   val() { sed -n "s/.* $1=\([A-Za-z0-9]*\).*/\1/p" <<<" $st" | head -1; }
   running=$(val running); saves=$(val saves); chain=$(val chain); loaded=$(val loaded); task=$(val task); ready=$(val ready); guard=$(val guard); invite=$(val invite)
   fail=$(sed -n 's/^fail=//p' <<<"$st" | head -1)

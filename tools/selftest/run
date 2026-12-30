@@ -7,6 +7,8 @@
 #
 # Where:
 #   --on desktop|laptop        the machine (default desktop). The laptop is the Windows test slot (WIN_SSH and WIN_HOST in local.env).
+#   --on <name>                another Windows PC, a row of local.env (WIN_PCS, WIN_<NAME>_*): single-player Steam runs
+#                              only; refused unless its Steam is offline and only the ssh account is signed in there.
 #   --on thinkpad              the owner's Linux laptop (lib/thinkpad.sh): one single-player Steam self-test on the latest
 #                              game version, exe steam by default, --tk required. No timing runs, no online or two-PC runs.
 #   --edition steam|gp|both    the game edition (default steam). Game Pass exists only on the laptop.
@@ -42,7 +44,7 @@
 #   --dry-run                  print the resolved runs and stop
 # Pausing: while /tmp/wobbly-life-selftest.pause (PAUSE) exists no run starts. run waits for it before it takes a lock; a
 # caller that holds one (CWAN_WIN_LOCK_HELD, LOCK) is refused instead, since run can't give its lock back.
-# Laptop only:
+# Windows PCs only (the Game Pass ones: the laptop):
 #   --shots "<s> ..."          screenshots at these seconds after launch
 #   --gp-loader <stage>        Game Pass: run on the loader in gp\stage\<stage> (fork794 is our Il2CppInterop fork); the
 #                              copy's own loader and its interop go back afterwards
@@ -75,6 +77,8 @@
 #   --port <n> (27015), --wait-client <s> (600), --ready-wait <s> (900)
 #   Locks: both PCs' locks are taken before either game starts. A busy PC is refused at once; --wait <s> waits up to <s>
 #   for both. A caller that holds them passes CWAN_WIN_LOCK_HELD=1 (laptop) and LOCK=<own inner lock> (desktop).
+# Locks a caller holds: CWAN_LOCKS_HELD="laptop <name>" names the PCs. CWAN_WIN_LOCK_HELD=1 means the laptop only. A run
+#   on another Windows PC whose caller holds a different PC's lock tries that PC's lock once and refuses when it is busy.
 #
 # The old variables still work as defaults: TK, KIT, PLUGINS, CFG, GUEST_CFG, SLOT, EXPECT, REJECT, TIMEOUT,
 # REDIRECT_WAIT, OUT, AUTO, COPY, LOCK, LAUNCH, GAME_NAME, WINHOST.
@@ -87,6 +91,7 @@ tk_repo=$(cd "$here/../.." && pwd)
 [ -f "$tk_repo/local.env" ] || { echo "Copy $tk_repo/local.env.example to $tk_repo/local.env and fill it in." >&2; exit 2; }
 . "$tk_repo/local.env"
 . "$here/lib/common.sh"
+. "$here/lib/pcs.sh"
 usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2; }
 bad() { echo "run: $*" >&2; exit 2; }
 
@@ -171,20 +176,30 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$test_arg" ] || usage
-case "$on" in desktop|laptop|thinkpad) ;; *) bad "--on is desktop, laptop or thinkpad";; esac
+case "$on" in desktop|thinkpad) ;; *) is_win "$on" || bad "--on is desktop, laptop or thinkpad (or a PC named in WIN_PCS)";; esac
 case "$edition" in steam|gp|both) ;; *) bad "--edition is steam, gp or both";; esac
 case "$auto" in true|false) ;; *) bad "AUTO must be true or false";; esac
-[ "$on" != laptop ] && [ "$edition" != steam ] && bad "Game Pass runs only on the laptop (--on laptop)"
+# Windows PCs of this run: their rows must be whole. on_gp: the machine has the Game Pass edition
+declare -a wins=(); on_gp=0
+is_win "$on" && wins+=("$on")
+[ -n "$partner" ] && [ "${partner%%:*}" = laptop ] && [ "$on" != laptop ] && wins+=(laptop)
+[ ${#wins[@]} = 0 ] || pcs_check "${wins[@]}" || exit 2
+is_win "$on" && { pc_row "$on"; on_gp=$pc_gp; }
+[[ " ${CWAN_LOCKS_HELD:-} " == *" desktop "* ]] && { [ -z "${LOCK:-}" ] || [ "$LOCK" = "${CWAN_DESK_LOCK:-/tmp/wobbly-life-selftest.lock}" ]; } \
+  && bad "CWAN_LOCKS_HELD names the desktop: a caller holding its lock also passes LOCK=<its own inner lock file>"
+[ -n "$partner" ] && [ "$on" != desktop ] && [ "$on" != laptop ] && [ "$on" != thinkpad ] && bad "--partner runs between the desktop and the laptop only; $on has no two-machine runs"
+[ "$on_gp" != 1 ] && [ "$edition" != steam ] && bad "Game Pass runs only on the laptop (--on laptop)"
 for n in "$slot" ${redirect_wait:+"$redirect_wait"} "$secs" "$port" "$wait_client" "$ready_wait" ${timeout:+"$timeout"} ${lock_wait:+"$lock_wait"} ${p_slot:+"$p_slot"}; do
   [[ "$n" =~ ^[0-9]+$ ]] || bad "'$n' isn't a number"; done
 [ $no_result = 1 ] && [ "$secs" = 0 ] && bad "--no-result needs --secs (how long the probe runs)"
 [ "$secs" != 0 ] && [ $no_result = 0 ] && bad "--secs is for probes: add --no-result"
 [ -n "$keys$gp_loader$gp_dlls" ] && [ "$edition" = steam ] && bad "--keys, --gp-loader and --gp-interop-dlls are Game Pass options"
-[ -n "$shots$gp_loader$gp_dlls$keys" ] && [ "$on" != laptop ] && bad "--shots and the Game Pass options are laptop options"
-[ -n "$game_args$seed" ] && [ "$on" = laptop ] && bad "--args and --seed are desktop options for now"
-[ $keep_saves = 1 ] && [ "$on" != laptop ] && bad "--keep-copy-saves is a laptop option"
+[ -n "$shots" ] && ! is_win "$on" && bad "--shots and the Game Pass options are laptop options"
+[ -n "$gp_loader$gp_dlls$keys" ] && [ "$on_gp" != 1 ] && bad "--shots and the Game Pass options are laptop options"
+[ -n "$game_args$seed" ] && is_win "$on" && bad "--args and --seed are desktop options for now"
+[ $keep_saves = 1 ] && ! is_win "$on" && bad "--keep-copy-saves is a laptop option"
 [ $keep_saves = 1 ] && [ -n "$partner" ] && bad "--keep-copy-saves is refused with --partner"
-[ $gp_no_instance = 1 ] && { [ "$on" != laptop ] || [ "$edition" != gp ]; } && bad "--gp-no-instance is a laptop Game Pass option (--on laptop --edition gp)"
+[ $gp_no_instance = 1 ] && { [ "$on_gp" != 1 ] || [ "$edition" != gp ]; } && bad "--gp-no-instance is a laptop Game Pass option (--on laptop --edition gp)"
 [ $gp_no_instance = 1 ] && [ $keep_saves = 1 ] && bad "--gp-no-instance and --keep-copy-saves don't go together"
 [ -n "$gp_dlls" ] && [ -z "$gp_loader" ] && bad "--gp-interop-dlls needs --gp-loader (the stage they go into)"
 [ -n "$partner" ] && { [ "$edition" = both ] || [ ${#copies[@]} -gt 1 ] || [ $matrix = 1 ]; } && bad "--partner runs one pairing: no --edition both, matrix or several copies"
@@ -240,8 +255,8 @@ if [ "$on" = desktop ]; then
 elif [ "$on" = thinkpad ]; then runs+=("thinkpad|steam|-|$(win_exe "${exe_opt:-steam}")")
 else
   [ ${#copies[@]} = 0 ] && [ $matrix = 0 ] || bad "--copy and --matrix are desktop options (the laptop has one copy per edition)"
-  [ "$edition" != gp ] && runs+=("laptop|steam|-|$(win_exe "${exe_opt:-steam}")")
-  [ "$edition" != steam ] && runs+=("laptop|gp|-|Wobbly Life.exe")
+  [ "$edition" != gp ] && runs+=("$on|steam|-|$(win_exe "${exe_opt:-steam}")")
+  [ "$edition" != steam ] && runs+=("$on|gp|-|Wobbly Life.exe")
 fi
 
 ts=$(date +%Y%m%d-%H%M%S)
@@ -276,7 +291,14 @@ export_run() {
   # a backend that had to wait for its lock looks again; not on two-machine runs, which hold both locks from the start
   export R_PAUSE=$([ -n "$partner" ] || echo "$pause")
   export R_LOCK=${LOCK:-} R_LOCK_WAIT=$lock_wait R_LAUNCH=${LAUNCH:-} R_GAME_NAME=${GAME_NAME:-}
-  export R_WINHOST=${WINHOST:-${WIN_HOST:-}} R_WIN_SSH=${WIN_SSH:-} R_WIN_KEY_ALIAS=${WIN_KEY_ALIAS:-}
+  # a Windows PC's settings come from its one row, never from the environment (the laptop's lock excepted: R_WIN_LOCK)
+  if is_win "$1"; then
+    pc_row "$1"
+    export R_WINHOST=$pc_host R_WIN_SSH=$pc_ssh R_WIN_KEY_ALIAS=$pc_alias R_WIN_ROOT=$pc_root R_WIN_LOCK=$pc_lock
+    export R_WIN_STEAM=$pc_steam R_WIN_SEAT=$pc_seat R_WIN_PROFILES=$pc_profiles
+  else
+    export R_WINHOST=${WINHOST:-${WIN_HOST:-}} R_WIN_SSH=${WIN_SSH:-} R_WIN_KEY_ALIAS=${WIN_KEY_ALIAS:-}
+  fi
   local c; c=$(printf '%s\n' "${cfgs[@]}"); [ -n "$7" ] && c=$(printf '%s\n%s' "$7" "$c")
   # a signed-in Game Pass side: ToolkitSelfTest's sign-in guard ([SelfTest] BlockSignIn, on by default) would block it
   [ "$(signin_for "$2")" = 1 ] && c=$(printf 'BlockSignIn = false\n%s' "$c")
