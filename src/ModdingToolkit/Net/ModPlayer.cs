@@ -209,8 +209,8 @@ namespace ModdingToolkit
         // ---- state reads: null means this machine can't know (read them on the main thread) ----
 
         /// <summary>
-        /// Where this player's body is: the character, not the seat or vehicle it sits in (checked for this machine's
-        /// players). Known on every machine; a remote player's is replicated, so slightly behind. Null when there's no character (not spawned yet,
+        /// Where this player's body is, in metres with y up: the character, not the seat or vehicle it sits in (checked for
+        /// this machine's players). <see cref="Teleport"/> takes the feet, not this point. Known on every machine; a remote player's is replicated, so slightly behind. Null when there's no character (not spawned yet,
         /// dead and waiting to respawn, an arcade game), the player has gone, or off the main thread.
         /// </summary>
         public UnityEngine.Vector3? Position => PlayerReads.Position(this);

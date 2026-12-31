@@ -67,7 +67,8 @@ namespace ModdingToolkit
         /// <summary>Called after every scene load.</summary>
         protected virtual void OnSceneLoaded(Scene scene, LoadSceneMode mode) { }
 
-        /// <summary>Binds a config entry in this mod's config file.</summary>
+        /// <summary>Binds a config entry in this mod's config file. The type has to be one BepInEx can write as text, as numbers,
+        /// bool, string and enums are; any other throws <see cref="System.ArgumentException"/>.</summary>
         protected ConfigEntry<T> BindConfig<T>(string section, string key, T defaultValue, string description)
             => Config.Bind(section, key, defaultValue, description);
 

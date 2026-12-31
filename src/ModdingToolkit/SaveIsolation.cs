@@ -10,7 +10,7 @@ using UnityEngine;
 namespace ModdingToolkit
 {
     /// <summary>
-    /// Gives a CWAN modded copy its own save folder.
+    /// Gives a CWAN modded instance its own save folder.
     /// CWAN writes <c>CWAN/instance.json</c> with an <c>id</c> into every copy it makes.
     /// When that file is present, the game's save root
     /// (<c>SaveGameManager.GetPersistentSavePath()</c>, normally <c>persistentDataPath/Save/</c>)

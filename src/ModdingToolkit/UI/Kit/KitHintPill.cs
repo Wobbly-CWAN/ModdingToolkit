@@ -14,8 +14,7 @@ namespace ModdingToolkit
     internal sealed class KitHintPill
     {
         private const float Side = 22f, Between = 34f, BetweenKeys = 4f, BeforeText = 10f;
-        private static readonly Color Dark = new Color(30f / 255f, 24f / 255f, 20f / 255f, 0.75f), CapInk = new Color(30f / 255f, 24f / 255f, 20f / 255f, 1f);
-        private static Sprite round;
+        private static readonly Color Dark = new Color(30f / 255f, 24f / 255f, 20f / 255f, 0.75f);
 
         private readonly RectTransform root;
         private readonly TMP_Text style;
@@ -37,18 +36,7 @@ namespace ModdingToolkit
             this.style = style;
             root = KitText.NewUI("Kit keys (ModdingToolkit)", parent);
             var back = root.gameObject.AddComponent<Image>();
-            back.sprite = Round(); back.type = Image.Type.Sliced; back.color = Dark; back.raycastTarget = false;
-        }
-
-        private static Sprite Round()
-        {
-            if (round) return round;
-            round = KitColourWheel.Drawn(32, (x, y) =>
-            {
-                float qx = Mathf.Max(Mathf.Abs(x - 16f) - 4f, 0f), qy = Mathf.Max(Mathf.Abs(y - 16f) - 4f, 0f);
-                return new Color(1f, 1f, 1f, Mathf.Clamp01(12.5f - Mathf.Sqrt(qx * qx + qy * qy)));
-            }, new Vector4(13f, 13f, 13f, 13f));
-            return round;
+            back.sprite = KitCap.Round(); back.type = Image.Type.Sliced; back.color = Dark; back.raycastTarget = false;
         }
 
         /// <summary>Where it sits: centred, its bottom at <paramref name="bottomY"/>, never wider than <paramref name="widest"/>.</summary>
@@ -110,7 +98,7 @@ namespace ModdingToolkit
                     if (at > 0f) at += BetweenKeys;
                     var sprite = key.Picture != null ? HintsFeature.KeyPicture(key.Picture, pad, rp) : null;
                     if (key.Picture != null && !sprite) missing.Add(key.Picture);   // the game's pictures may not be in memory yet
-                    at = sprite ? Picture(part, sprite, at) : Cap(part, key.Cap, at);
+                    at = sprite ? Picture(part, sprite, at) : KitCap.Draw(part, key.Cap, at, textSize, style);
                 }
                 at += BeforeText;
                 at = Word(part, g.Text, at, Color.white);
@@ -145,19 +133,6 @@ namespace ModdingToolkit
             img.sprite = sprite; img.preserveAspect = true; img.raycastTarget = false;
             float high = textSize * 1.2f, wide = Mathf.Min(high * sprite.rect.width / sprite.rect.height, high * HintLayout.Widest);
             Put(img.rectTransform, at, wide, high);
-            return at + wide;
-        }
-
-        private float Cap(RectTransform part, string word, float at)
-        {
-            var cap = KitText.NewUI("Cap", part);
-            var back = cap.gameObject.AddComponent<Image>();
-            back.sprite = Round(); back.type = Image.Type.Sliced; back.color = Color.white; back.raycastTarget = false;
-            var text = KitText.NewText("Word", cap, word, textSize * 0.8f, CapInk, TextAlignmentOptions.Center, style);
-            text.enableWordWrapping = false; text.fontStyle = FontStyles.Bold;
-            KitText.Stretch(text.rectTransform, 0f, 0f, 0f, 0f);
-            float high = textSize * 1.2f, wide = Mathf.Max(high, Mathf.Ceil(text.GetPreferredValues(word).x) + textSize * 0.5f);
-            Put(cap, at, wide, high);
             return at + wide;
         }
 

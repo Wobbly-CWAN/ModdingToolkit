@@ -23,7 +23,8 @@ namespace ModdingToolkit
         internal WorldConfigFile(PluginBase owner) { Owner = owner; }
         internal PluginBase Owner { get; }
 
-        /// <summary>A per-world setting whose default for new worlds is a fixed value.</summary>
+        /// <summary>A per-world setting whose default for new worlds is a fixed value. The type has to be one BepInEx can write as
+        /// text, as numbers, bool, string and enums are; any other throws <see cref="System.ArgumentException"/>.</summary>
         public WorldSetting<T> Bind<T>(string section, string key, T defaultValue, string description) => WorldFeature.Bind(this, section, key, () => defaultValue, description);
 
         /// <summary>A per-world setting whose default for new worlds comes from a global config entry (read when a world without a file loads).</summary>

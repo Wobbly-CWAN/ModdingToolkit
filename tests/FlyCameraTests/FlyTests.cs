@@ -179,6 +179,46 @@ public class FlyButtonTests
     }
 
     [Fact]
+    public void DownAndUpInOneFrameIsAPressAndATap()
+    {
+        var s = new FlyButtonState();
+        int i = (int)ModFlyButton.Use;
+        s.Step(ModFlyButton.Use, false, false, 0f);
+        Assert.True(s.Step(ModFlyButton.Use, true, false, 1f));      // what GetMouseButtonDown alone gives
+        Assert.False(s.Step(ModFlyButton.Use, false, false, 1.02f));
+        Assert.True(s.Tapped[i]);
+    }
+
+    [Fact]
+    public void LetGoAndPressedInOneFrameIsANewPress()
+    {
+        var s = new FlyButtonState();
+        int i = (int)ModFlyButton.Use;
+        s.Step(ModFlyButton.Use, false, false, 0f);
+        s.Step(ModFlyButton.Use, true, false, 1f);
+        Assert.True(s.StepAgain(ModFlyButton.Use, false, 1.1f));
+        Assert.True(s.Tapped[i]);
+        Assert.Equal(0.1f, s.Released[i], 3);
+        Assert.Equal(0f, s.HeldFor[i]);
+        int presses = 0;
+        for (int f = 0; f < 3; f++) if (s.StepAgain(ModFlyButton.Use, false, 1.2f + f * 0.02f)) presses++;
+        Assert.Equal(3, presses);
+    }
+
+    [Fact]
+    public void StepAgainAfterDisarmGivesNothingUntilSeenUp()
+    {
+        var s = new FlyButtonState();
+        s.Step(ModFlyButton.Use, false, false, 0f);
+        s.Step(ModFlyButton.Use, true, false, 1f);
+        s.Disarm();
+        Assert.False(s.StepAgain(ModFlyButton.Use, false, 1.1f));
+        Assert.False(s.Tapped[(int)ModFlyButton.Use]);
+        s.Step(ModFlyButton.Use, false, false, 1.2f);
+        Assert.True(s.StepAgain(ModFlyButton.Use, false, 1.3f));
+    }
+
+    [Fact]
     public void DisarmMidPressIsNoTap()
     {
         var s = new FlyButtonState();

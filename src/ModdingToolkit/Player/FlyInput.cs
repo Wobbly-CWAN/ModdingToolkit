@@ -178,7 +178,9 @@ namespace ModdingToolkit
                 bool down = fed != null && fed.Buttons[i];
                 if (pad) down |= ActionDown(rp, i);
                 if (keys) down |= KeyDown(b, ctrl, undoKey, redoKey);
-                pressed[i] = state.Step(b, down, notched == b, now);
+                // A click let go and made again within one frame would otherwise read as held.
+                bool again = keys && Again(b) && !(fed != null && fed.Buttons[i]);
+                pressed[i] = again ? state.StepAgain(b, notched == b, now) : state.Step(b, down, notched == b, now);
             }
             return frame;
         }
@@ -282,20 +284,33 @@ namespace ModdingToolkit
             return false;
         }
 
+        // Down now, or down and up again since the last frame: a short click or tap reads as up in both frames otherwise.
+        private static bool Mouse(int n) => Input.GetMouseButton(n) || Input.GetMouseButtonDown(n);
+
+        private static bool Held(KeyCode k) => Input.GetKey(k) || Input.GetKeyDown(k);
+
+        // Let go and pressed again within one frame: the mouse's buttons only.
+        private static bool Again(ModFlyButton b)
+        {
+            if (b != ModFlyButton.Use && b != ModFlyButton.Back) return false;
+            int n = b == ModFlyButton.Use ? 0 : 1;
+            return Input.GetMouseButtonUp(n) && Input.GetMouseButtonDown(n);
+        }
+
         private static bool KeyDown(ModFlyButton b, bool ctrl, KeyCode undo, KeyCode redo)
         {
             switch (b)
             {
-                case ModFlyButton.Use: return Input.GetMouseButton(0);
-                case ModFlyButton.Back: return Input.GetMouseButton(1);
-                case ModFlyButton.Extra1: return Input.GetKey(KeyCode.F);
-                case ModFlyButton.Extra2: return Input.GetKey(KeyCode.C);
-                case ModFlyButton.TurnRight: return Input.GetKey(KeyCode.R);
-                case ModFlyButton.Undo: return ctrl && Input.GetKey(undo);
-                case ModFlyButton.Redo: return ctrl && Input.GetKey(redo);
+                case ModFlyButton.Use: return Mouse(0);
+                case ModFlyButton.Back: return Mouse(1);
+                case ModFlyButton.Extra1: return Held(KeyCode.F);
+                case ModFlyButton.Extra2: return Held(KeyCode.C);
+                case ModFlyButton.TurnRight: return Held(KeyCode.R);
+                case ModFlyButton.Undo: return ctrl && Held(undo);
+                case ModFlyButton.Redo: return ctrl && Held(redo);
                 // Ctrl+X is no delete, and Alt+Tab leaves the game. X by its place: there on QWERTY, QWERTZ and AZERTY.
-                case ModFlyButton.Delete: return !ctrl && (Input.GetKey(KeyCode.X) || Input.GetKey(KeyCode.Delete));
-                case ModFlyButton.Menu: return Input.GetKey(KeyCode.Tab) && !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt);
+                case ModFlyButton.Delete: return !ctrl && (Held(KeyCode.X) || Held(KeyCode.Delete));
+                case ModFlyButton.Menu: return Held(KeyCode.Tab) && !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt);
                 default: return false;
             }
         }

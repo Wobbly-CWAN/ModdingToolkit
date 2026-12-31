@@ -264,6 +264,18 @@ namespace ModdingToolkit
             if (next[i] <= now) next[i] = now + RepeatEvery;   // a long frame gives one press, not a burst
             return true;
         }
+
+        /// <summary>As Step, for a button let go and pressed again within one frame: the old press ends, then a new one starts.</summary>
+        internal bool StepAgain(ModFlyButton b, bool impulse, float now)
+        {
+            int i = (int)b;
+            if (!held[i]) return Step(b, true, impulse, now);
+            Step(b, false, false, now);
+            bool tapped = Tapped[i]; float released = Released[i];
+            bool pressed = Step(b, true, impulse, now);
+            Tapped[i] = tapped; Released[i] = released;
+            return pressed;
+        }
     }
 
     /// <summary>One player's button for the mods menu: not theirs while they fly, and after that only once it has been seen up.</summary>

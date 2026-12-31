@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 (not released)
+
+- **Fixed:** a click or key tap shorter than one frame was lost in the fly camera.
+- **New:** hints for any key: `ModHint(KeyCode, text)` shows the game's picture of the key or a square with its name, and can name a pad button.
+- **Changed:** a banner's 200 characters no longer count colour and other text tags (with tags at most 1,000 bytes), and a cut closes the tags it left open.
+- "modded copy" is now "modded instance" in the log and the docs.
+
 ## 0.7.2 (2026-12-31)
 
 - **Fixed:** things a mod spawned or put back (`ModWorldObjects.Spawn` and `Respawn`) could be missing for players who joined: their game didn't get the position, so a thing was in the wrong place until it moved on the host, and one the mod had fixed in place stayed there. `Respawn` did this since 0.4.10, `Spawn` since 0.7.0.

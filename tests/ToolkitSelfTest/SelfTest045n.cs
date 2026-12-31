@@ -98,6 +98,8 @@ namespace ToolkitSelfTest
             if (!ModNotify.Available) { Skip("input first", "ModNotify is off on this game version"); yield break; }
             var pc = (PlayerController)p1.GameController;
             var states = (IDictionary)AccessTools.Field(NFeature, "States").GetValue(null);
+            // With Only, a section picked along with this one may have shown text already: the check below would test nothing.
+            if (states.Contains(pc) && !string.IsNullOrWhiteSpace(_only?.Value)) { Skip("input first", "text was shown before"); yield break; }
             Check("input first: nothing has used ModNotify for this player since the world loaded (else the next check tests nothing)",
                 !states.Contains(pc));
             var line = ModNotify.Input(this, p1, "First> ", null);
