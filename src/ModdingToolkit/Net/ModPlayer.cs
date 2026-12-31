@@ -4,14 +4,25 @@ using BepInEx;
 
 namespace ModdingToolkit
 {
-    /// <summary>
-    /// One player in the current session, as the toolkit's menus, commands and channel see them. Every machine lists
-    /// the players it knows in <see cref="Net.Players"/> (its own and, in an online session, the remote ones) and its
-    /// own in <see cref="Net.LocalPlayers"/>. Players are the same when their <see cref="NetworkId"/> is: to name a
-    /// player to another machine, send <see cref="NetworkId"/> in your channel message and find the player there by
-    /// it. Never holds a game type in public: mods that want the game's PlayerController use
-    /// <see cref="GameController"/> and cast it themselves.
-    /// </summary>
+    /// <summary>One player in the current session, on this PC or on another.</summary>
+    /// <remarks>
+    /// <para>
+    /// Get one from <see cref="Net.LocalPlayers"/>, <see cref="Net.Players"/>, <see cref="Net.PlayerFor"/> or <see cref="ConsoleCall.Player"/>.
+    /// Every PC lists the players it knows: its own and, in an online session, the remote ones.
+    /// </para>
+    /// <para>
+    /// Two objects are the same player when <see cref="Equals(ModPlayer)"/> says so, which compares <see cref="NetworkId"/>.
+    /// Don't compare with <c>==</c>: the toolkit can make a new object for the same player, for example when the name changes.
+    /// <see cref="Name"/> and the other identifying values don't change on an object you keep, so read the player again when you need fresh ones.
+    /// </para>
+    /// <para>
+    /// To name a player to another PC, send <see cref="NetworkId"/> in your message and read it there with <see cref="ModMessage.ReadPlayer"/>.
+    /// </para>
+    /// </remarks>
+    /// <example><code>
+    /// foreach (var player in Net.Players)
+    ///     Logger.LogInfo(player.Name + " (" + player.Id + ")" + (player.IsLocal ? " is on this PC" : ""));
+    /// </code></example>
     public sealed class ModPlayer : IEquatable<ModPlayer>
     {
         internal ModPlayer(object controller, uint networkId, int localIndex, bool isLocal, uint connectionId, int localPlayerId, string name,
@@ -22,21 +33,35 @@ namespace ModdingToolkit
             HasConnection = hasConnection;
         }
 
-        /// <summary>The game's PlayerController, typed object so toolkit-only mods don't need the game DLLs.</summary>
+        /// <summary>The game's <c>PlayerController</c>, typed <c>object</c> so that mods without the game DLLs can still use <see cref="ModPlayer"/>.</summary>
+        /// <remarks>
+        /// Turn it into the game type with <see cref="ModInterop.As{T}"/>, which works on Steam and on Game Pass.
+        /// It is the controller, not the character body. After the player leaves or the world changes, the controller is destroyed
+        /// and <see cref="IsValid"/> is false.
+        /// </remarks>
+        /// <example><code>
+        /// foreach (var player in Net.LocalPlayers)
+        /// {
+        ///     var controller = ModInterop.As&lt;PlayerController&gt;(player.GameController);
+        ///     if (controller) Logger.LogInfo(controller.GetPlayerName());
+        /// }
+        /// </code></example>
         public object GameController { get; }
 
-        /// <summary>
-        /// The network id the host gave this player's PlayerController. Every machine in the session sees the same
-        /// value, and no two players in a session share it, so this is how mods name a player in channel messages.
+        /// <summary>A number for this player that is the same on every PC in the session.</summary>
+        /// <remarks>
+        /// The host gives it out, and no two players in a session share it, so use it to name a player in channel messages.
         /// It holds for the session only: a later session can give the same number to someone else, so drop
-        /// per-player state on <see cref="Net.SessionChanged"/>.
-        /// </summary>
+        /// per-player state on <see cref="Net.SessionChanged"/>. 0 is a valid number.
+        /// <see cref="Net.PlayerById"/> finds the player again.
+        /// </remarks>
         public uint NetworkId { get; }
 
         /// <summary>0 for the first local player on this PC, 1 for the second split-screen player, and so on; -1 for remote players.</summary>
         public int LocalIndex { get; }
 
-        /// <summary>True when this player plays on this PC.</summary>
+        /// <summary>True when this player plays on this PC, including a split-screen player.</summary>
+        /// <remarks>Check it before doing something that belongs on the player's own screen. It is not the same as being the host: a client's own players are local too.</remarks>
         public bool IsLocal { get; }
 
         /// <summary>The first local player on this PC (the one who started the game).</summary>
@@ -45,7 +70,11 @@ namespace ModdingToolkit
         /// <summary>True for the primary player on the authority machine: the one person allowed to change host rules.</summary>
         public bool CanChangeHostRules => IsPrimary && Net.IsAuthority;
 
-        /// <summary>Display name, as the game shows it.</summary>
+        /// <summary>The player's display name, as the game shows it.</summary>
+        /// <remarks>
+        /// Never null; empty when the game gives none. Two players can have the same name, so don't use it as a key: see <see cref="Id"/>.
+        /// It is read when the object is made and doesn't change on it.
+        /// </remarks>
         public string Name { get; }
 
         /// <summary>
@@ -65,7 +94,11 @@ namespace ModdingToolkit
         /// </summary>
         public int LocalPlayerId { get; }
 
-        /// <summary><see cref="NetworkId"/> as text: the same on every machine in the session. Key per-player state on this (or on NetworkId), never on LocalIndex.</summary>
+        /// <summary><see cref="NetworkId"/> as text, the same on every PC in the session.</summary>
+        /// <remarks>
+        /// Use it (or <see cref="NetworkId"/>) as the key for per-player state, never <see cref="LocalIndex"/>.
+        /// It is for one session only and is not an account ID; see <see cref="PlatformId"/> for that.
+        /// </remarks>
         public string Id => NetworkId.ToString(CultureInfo.InvariantCulture);
 
         /// <summary>False once the game has destroyed this player's controller (left, dropped out, scene change).</summary>

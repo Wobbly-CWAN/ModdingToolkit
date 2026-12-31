@@ -33,12 +33,35 @@ namespace ModdingToolkit
         /// </summary>
         public static bool HasMap => MapFeature.HasMap();
 
-        /// <summary>
-        /// Adds an icon at <paramref name="position"/> (only x and z place it; y only greys it on the minimap when the player
-        /// is 15 m or more above or below). By default every local player sees it, including split-screen players who join
-        /// later. The options are copied. Dispose the handle to remove the icon, or tie it to a <see cref="ModScope"/>:
-        /// <c>scope.OnEnd(icon.Dispose)</c>.
-        /// </summary>
+        /// <summary>Puts an icon on the map and minimap of this PC's players.</summary>
+        /// <remarks>
+        /// <para>
+        /// Call it on the main thread, after <see cref="ModWorld.Loaded"/>: the icon ends when the world unloads.
+        /// Remote players don't see it; to show it to them, send the position in a channel message and add the icon on their PC.
+        /// </para>
+        /// <para>Remove it by disposing the handle, or tie it to a <see cref="ModScope"/>: <c>scope.OnEnd(icon.Dispose)</c>.</para>
+        /// </remarks>
+        /// <param name="mod">Your plugin.</param>
+        /// <param name="name">A name for log lines. Players don't see it; for their text set <see cref="ModMapIconOptions.Title"/>.</param>
+        /// <param name="position">Where, in world coordinates in metres. x and z place the icon; y only greys it on the minimap when the player is 15 m or more above or below.</param>
+        /// <param name="sprite">The picture, for example from <see cref="GameSprite"/> or from <see cref="ModIcon.Sprite"/>. Null adds nothing.</param>
+        /// <param name="options">Title, category, who sees it and what it follows; copied here. Null shows it to every local player, also ones who join later.</param>
+        /// <returns>A handle, never null. When the icon couldn't be added, <see cref="ModMapIcon.Active"/> is false and <see cref="ModMapIcon.Error"/> says why.</returns>
+        /// <example><code>
+        /// private ModIcon treasure;
+        ///
+        /// private void Awake()
+        /// {
+        ///     treasure = ModIcon.FromFile(GetType().Assembly, "treasure.png");
+        ///     ModWorld.Loaded += kind =&gt;
+        ///     {
+        ///         if (kind != WorldKind.Island) return;
+        ///         var icon = ModMap.Add(this, "treasure", new Vector3(10f, 0f, 20f), treasure.Sprite,
+        ///             new ModMapIconOptions { Title = "Treasure" });
+        ///         if (!icon.Active) Logger.LogWarning(icon.Error);
+        ///     };
+        /// }
+        /// </code></example>
         public static ModMapIcon Add(PluginBase mod, string name, Vector3 position, Sprite sprite, ModMapIconOptions options = null) =>
             MapFeature.Add(mod, name, position, sprite, options);
 

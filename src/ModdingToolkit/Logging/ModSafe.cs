@@ -25,7 +25,20 @@ namespace ModdingToolkit
     {
         private static readonly Dictionary<string, int> Failures = new Dictionary<string, int>();
 
-        /// <summary>Runs <paramref name="action"/>. Returns false if it threw (logged the first time for this <paramref name="what"/>).</summary>
+        /// <summary>Runs <paramref name="action"/> and catches anything it throws, so an error in your code doesn't reach the game.</summary>
+        /// <remarks>
+        /// Use it around the body of a patch, a per-frame method or an event handler. It runs at once, on the calling thread.
+        /// The first failure for a <paramref name="what"/> is logged with the exception; later ones are only counted.
+        /// </remarks>
+        /// <param name="mod">Your plugin, named in the log.</param>
+        /// <param name="what">A short fixed name for this piece of code, such as "Money postfix". Don't put changing values in it, or each one is logged.</param>
+        /// <param name="action">The code to run. Null does nothing and returns true.</param>
+        /// <returns>False if it threw.</returns>
+        /// <example><code>
+        /// private void Update() =&gt; ModSafe.Run(this, "update", Tick);
+        ///
+        /// private void Tick() { }
+        /// </code></example>
         public static bool Run(PluginBase mod, string what, Action action)
         {
             if (action == null) return true;

@@ -14,16 +14,70 @@ namespace ModdingToolkit
     /// </summary>
     public static class ModConsole
     {
-        /// <summary>Adds a command. Returns false if the name is taken.</summary>
+        /// <summary>Adds a console command with a plain handler. It runs on the PC where the line is typed, with no host or cheats checks.</summary>
+        /// <remarks>
+        /// <para>
+        /// Call it in <c>Awake</c>. The handler runs on the main thread, and also on the main menu, where <see cref="ConsoleCall.Player"/> is null.
+        /// An exception from it is logged, and the console shows that the command failed.
+        /// </para>
+        /// <para>
+        /// The other overload, <see cref="ModConsole.Add(PluginBase, ModCommand)"/>, can check cheats and permissions, run on the host and limit how often a command is used.
+        /// Commands added here also differ from those in these ways:
+        /// </para>
+        /// <list type="bullet">
+        /// <item><description>The line can have at most four words after the command name. A quoted group counts as one, and so does <c>p1</c> to <c>p4</c>.</description></item>
+        /// <item><description><see cref="ConsoleCall.Player"/> can be null, and <see cref="ModConsole.Execute"/> can't choose the player.</description></item>
+        /// <item><description>A final <c>confirm</c> is an ordinary word, and <see cref="ConsoleCall.Confirmed"/> is always false.</description></item>
+        /// <item><description><see cref="ConsoleCall.Refuse"/> shows its text, but <see cref="ModConsole.Ran"/> reports the line as run.</description></item>
+        /// </list>
+        /// </remarks>
+        /// <param name="mod">Your plugin.</param>
+        /// <param name="name">What the player types. No spaces; upper and lower case are the same.</param>
+        /// <param name="help">One line shown by the <c>help</c> command. Null shows no text.</param>
+        /// <param name="run">The code to run. Null makes the call return false.</param>
+        /// <returns>
+        /// False when the command wasn't added: the name is empty, contains a space, belongs to the console (<c>help</c>, <c>sysinfo</c>, <c>logs.save</c>)
+        /// or is already taken, or this game version has no console. The log says why for a taken or refused name.
+        /// </returns>
+        /// <example><code>
+        /// ModConsole.Add(this, "hello", "Says hello to you", call =&gt;
+        /// {
+        ///     if (call.Player == null) { call.Error("Load a world first."); return; }
+        ///     call.Reply("Hello, " + call.Player.Name);
+        /// });
+        /// </code></example>
         public static bool Add(PluginBase mod, string name, string help, Action<ConsoleCall> run) => ConsoleFeature.Add(mod, name, help, run);
 
-        /// <summary>
-        /// Adds a command run by the toolkit's own parser (quotes, commas kept, no argument limit) with gates. False if the name is
-        /// taken, or a toolkit name. Add copies Name, Help, NeedsCheats, Audience, Runs, Cooldown and the capability; later changes
-        /// to the object are ignored. The default capability is written back to command.Capability. The capability is declared.
-        /// The host answers every capability, so a command that runs on a client works only when the host runs the mod too.
-        /// It runs only with a player in a world: elsewhere the gate refuses it ("No player." or "Not in a world.").
-        /// </summary>
+        /// <summary>Adds a command that the toolkit reads and checks itself: quotes, any number of words, cheats, permissions, a cooldown and running on the host.</summary>
+        /// <remarks>
+        /// <para>
+        /// Call it in <c>Awake</c>. Set up <paramref name="command"/> first: its values are copied here, and later changes are ignored.
+        /// For a short command that needs no checks, or one for the main menu, use the overload that takes a name, a help text and a handler.
+        /// </para>
+        /// <list type="bullet">
+        /// <item><description>It needs a player in a world. Elsewhere the line is refused with an error, and your handler isn't called.</description></item>
+        /// <item><description><see cref="ModCommand.NeedsCheats"/>, <see cref="ModCommand.Audience"/> and permission policies are checked before your handler. <see cref="ModCommand.Cooldown"/> applies on the host and offline.</description></item>
+        /// <item><description>With <see cref="ModCommandRuns.Here"/> the handler runs on the PC where the line is typed. On a client, the host answers the permission, so the host needs your mod too.</description></item>
+        /// <item><description>With <see cref="ModCommandRuns.OnHost"/> a client's line is sent to the host. The handler runs there, <see cref="ConsoleCall.Player"/> is the client's player, and replies go back to the client. The host needs your mod, and a sent line has at most 300 characters.</description></item>
+        /// </list>
+        /// </remarks>
+        /// <param name="mod">Your plugin.</param>
+        /// <param name="command">The name, help text, handler and rules. When <see cref="ModCommand.Capability"/> is empty, the default is written into it.</param>
+        /// <returns>
+        /// False when the command wasn't added: an argument is null, the name is empty, contains a space or is taken, the capability isn't 1 to 64 characters without spaces, or this game version has no console.
+        /// </returns>
+        /// <example><code>
+        /// ModConsole.Add(this, new ModCommand("announce", "announce &lt;text&gt;: logs a line on the host", call =&gt;
+        /// {
+        ///     if (call.Words.Count == 0) { call.Error("Type the text after the command."); return; }
+        ///     Logger.LogInfo(call.Player.Name + " says: " + string.Join(" ", call.Words));
+        ///     call.Reply("Sent");
+        /// })
+        /// {
+        ///     Runs = ModCommandRuns.OnHost,
+        ///     Cooldown = 5f,
+        /// });
+        /// </code></example>
         public static bool Add(PluginBase mod, ModCommand command) => ConsoleFeature.Add(mod, command);
 
         /// <summary>
@@ -59,10 +113,27 @@ namespace ModdingToolkit
     public sealed class ConsoleCall
     {
         internal ConsoleCall(string name, IReadOnlyList<string> args, ModPlayer player) { Name = name; Args = args; Player = player; }
+        /// <summary>The command's name as it was added, whatever letter case the player typed.</summary>
         public string Name { get; }
-        /// <summary>The arguments after the command name, split on spaces and commas; parentheses are dropped. Quotes are not kept: "a b" is two arguments.</summary>
+        /// <summary>The words after the command name, split on spaces and commas. Empty when there are none, never null.</summary>
+        /// <remarks>
+        /// Parentheses are dropped. Quotes don't keep words together here: <c>"a b"</c> is two entries. Use <see cref="Words"/> to keep quoted text whole.
+        /// A final <c>p1</c> to <c>p4</c> is removed, and so is <c>confirm</c> for a command added as a <see cref="ModCommand"/>.
+        /// <see cref="TryInt"/>, <see cref="TryFloat"/> and <see cref="TryVector3"/> read numbers from it.
+        /// </remarks>
         public IReadOnlyList<string> Args { get; }
-        /// <summary>The local player the command acts for: player 1 unless the arguments end with "p1" to "p4" (removed from Args). Null outside a session (for example on the main menu): check it before use.</summary>
+        /// <summary>The player the command acts for: player 1 on this PC, unless the line ends with <c>p1</c> to <c>p4</c>.</summary>
+        /// <remarks>
+        /// <para>
+        /// For a command added as a <see cref="ModCommand"/> it is never null in the handler. A line that <see cref="ModConsole.Execute"/> runs acts for the player given there, unless it ends with <c>p1</c> to <c>p4</c>.
+        /// On the host, for a line sent by a client, it is the client's player.
+        /// </para>
+        /// <para>
+        /// For a command added with <c>Add(mod, name, help, run)</c> it is null outside a world, for example on the main menu: check it before use.
+        /// Such a command ignores the player given to <see cref="ModConsole.Execute"/>.
+        /// </para>
+        /// <para>When the line names a split-screen player who isn't there, the handler isn't called.</para>
+        /// </remarks>
         public ModPlayer Player { get; }
 
         // Output, waiting and the result that Ran reports.
@@ -152,12 +223,48 @@ namespace ModdingToolkit
             return line;
         }
 
+        /// <summary>Writes an answer to whoever ran the command.</summary>
+        /// <remarks>
+        /// <para>Call it from your handler, on the main thread. It can be called several times. A line written after the handler has returned may not reach the player.</para>
+        /// <list type="bullet">
+        /// <item><description>Typed in the console: the line appears there and in the log.</description></item>
+        /// <item><description>Run by <see cref="ModConsole.Execute"/> with an output callback: the callback gets it.</description></item>
+        /// <item><description>Sent by a client and run on the host: it appears on the client's PC. Each line is cut to 900 bytes.</description></item>
+        /// <item><description>Run by a bound key: it appears in the console.</description></item>
+        /// </list>
+        /// </remarks>
+        /// <param name="text">The answer. It may have several lines.</param>
+        /// <example><code>
+        /// ModConsole.Add(this, "where", "Shows where you are", call =&gt;
+        /// {
+        ///     var position = call.Player?.Position;
+        ///     if (position == null) { call.Error("You're not in a world yet."); return; }
+        ///     call.Reply("You are at " + position.Value);
+        /// });
+        /// </code></example>
         public void Reply(string text)
         {
             if (FirstReply == null) FirstReply = text;
             ConsoleFeature.Say(Sink, text, false);
         }
 
+        /// <summary>Answers the command with an error line. It doesn't stop your code, so return afterwards.</summary>
+        /// <remarks>
+        /// <para>
+        /// The line goes to the same place as a <see cref="Reply"/>, marked as an error. For a command run by a bound key, the player sees it as a message on screen.
+        /// </para>
+        /// <para>
+        /// <see cref="ModConsole.Ran"/> still reports the line as run. To have a <see cref="ModCommand"/> reported as refused, use <see cref="Refuse"/>.
+        /// </para>
+        /// </remarks>
+        /// <param name="text">What went wrong and what to type instead.</param>
+        /// <example><code>
+        /// ModConsole.Add(this, "wait", "wait &lt;seconds&gt;", call =&gt;
+        /// {
+        ///     if (!call.TryFloat(0, out float seconds)) { call.Error("Type a number, for example: wait 2.5"); return; }
+        ///     call.Reply("Waiting " + seconds + " s");
+        /// });
+        /// </code></example>
         public void Error(string text)
         {
             if (FirstError == null) FirstError = text;

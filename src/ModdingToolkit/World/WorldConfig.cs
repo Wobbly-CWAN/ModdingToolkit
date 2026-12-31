@@ -23,24 +23,81 @@ namespace ModdingToolkit
         internal WorldConfigFile(PluginBase owner) { Owner = owner; }
         internal PluginBase Owner { get; }
 
-        /// <summary>A per-world setting whose default for new worlds is a fixed value.</summary>
+        /// <summary>Creates a setting that is stored with the world, with a fixed default.</summary>
+        /// <remarks>
+        /// <para>
+        /// Call it in <c>Awake</c>, on every PC: the same calls let a client receive the host's values.
+        /// The host and offline play read the world's file, within about a second of entering the world. A client gets the host's value and can't change it.
+        /// If the host sends none, for example because it doesn't have your mod, the client reads the default.
+        /// </para>
+        /// <para>
+        /// The file only holds values that were changed. A world with no stored value uses the default each time it is loaded,
+        /// and setting a value equal to the current one stores nothing.
+        /// </para>
+        /// <para>
+        /// The file is in the world's save folder on the host's PC. On Game Pass, worlds played with mods are local files that never go to the Xbox cloud, and the same is true of this file.
+        /// </para>
+        /// <para>Binding the same section and key again returns the same setting; the first default and description stay.</para>
+        /// </remarks>
+        /// <param name="section">The group in the file. Not empty, and without <c>= [ ]</c> or line breaks.</param>
+        /// <param name="key">The setting's name in that group. Same rules.</param>
+        /// <param name="defaultValue">The value where nothing is stored. Also what <see cref="WorldSetting{T}.Value"/> gives outside a world.</param>
+        /// <param name="description">What the setting does. It is written above the value in the file and shown by the console's <c>config</c> command. Null leaves it out.</param>
+        /// <returns>The setting. Read it through <see cref="WorldSetting{T}.Value"/>.</returns>
+        /// <exception cref="System.ArgumentException">A name breaks the rules, or the type can't be stored in a config file.</exception>
+        /// <exception cref="System.InvalidOperationException">The same section and key were bound with another type.</exception>
+        /// <example><code>
+        /// var enabled = WorldConfig.For(this).Bind("Rules", "DoubleJump", false, "Lets players jump twice in this world.");
+        /// enabled.Changed += value =&gt; Logger.LogInfo("Double jump: " + value);
+        /// </code></example>
         public WorldSetting<T> Bind<T>(string section, string key, T defaultValue, string description) => WorldFeature.Bind(this, section, key, () => defaultValue, description);
 
-        /// <summary>A per-world setting whose default for new worlds comes from a global config entry (read when a world without a file loads).</summary>
+        /// <summary>Creates a setting that is stored with the world, whose default comes from a setting of this PC.</summary>
+        /// <remarks>
+        /// <para>
+        /// Use it so the host can choose once what new worlds start with. A world with no stored value follows <paramref name="defaultsFrom"/>:
+        /// the entry is read when the world loads, and each time <see cref="WorldSetting{T}.Value"/> is read outside a world.
+        /// Changing the entry later therefore also changes worlds where the value was never changed, the next time they load.
+        /// </para>
+        /// <para>Everything else is as for <see cref="Bind{T}(string, string, T, string)"/>.</para>
+        /// </remarks>
+        /// <param name="section">The group in the file.</param>
+        /// <param name="key">The setting's name in that group.</param>
+        /// <param name="defaultsFrom">A config entry of this PC. Don't pass null.</param>
+        /// <param name="description">What the setting does. Null leaves it out.</param>
+        /// <returns>The setting.</returns>
+        /// <example><code>
+        /// var startWith = BindConfig("New worlds", "Lives", 3, "Lives in a new world.");
+        /// var lives = WorldConfig.For(this).Bind("Rules", "Lives", startWith, "Lives in this world.");
+        /// </code></example>
         public WorldSetting<T> Bind<T>(string section, string key, ConfigEntry<T> defaultsFrom, string description) => WorldFeature.Bind(this, section, key, () => defaultsFrom.Value, description);
 
-        /// <summary>
-        /// As <see cref="Bind{T}(string, string, T, string)"/>, with the values the setting accepts (for example
-        /// <c>new AcceptableValueRange&lt;float&gt;(495f, 5000f)</c>). The console's <c>config</c> command refuses others; values set
-        /// by code are clamped; a value read from the world's file or received from the host that it doesn't accept counts as unreadable,
-        /// so the setting uses its default (the file is left as it is). Without it, <c>config</c> takes any value of the type.
-        /// </summary>
+        /// <summary>Like <see cref="Bind{T}(string, string, T, string)"/>, with the values the setting accepts.</summary>
+        /// <remarks>
+        /// The console's <c>config</c> command refuses other values, and a value set by code is moved to an accepted one.
+        /// A value in the world's file, or one from the host, that isn't accepted counts as unreadable: the setting uses its default and the file stays as it is.
+        /// </remarks>
+        /// <param name="section">The group in the file.</param>
+        /// <param name="key">The setting's name in that group.</param>
+        /// <param name="defaultValue">The value where nothing is stored.</param>
+        /// <param name="description">What the setting does. Null leaves it out.</param>
+        /// <param name="acceptableValues">For example <c>new AcceptableValueRange&lt;float&gt;(495f, 5000f)</c>. Null accepts any value of the type.</param>
+        /// <returns>The setting.</returns>
+        /// <example><code>
+        /// var speed = WorldConfig.For(this).Bind("Rules", "Speed", 1f, "Game speed for the mod's objects.", new AcceptableValueRange&lt;float&gt;(0.5f, 2f));
+        /// </code></example>
         public WorldSetting<T> Bind<T>(string section, string key, T defaultValue, string description, AcceptableValueBase acceptableValues)
         {
             return WorldFeature.Bind(this, section, key, () => defaultValue, description, acceptableValues);
         }
 
-        /// <summary>As <see cref="Bind{T}(string, string, ConfigEntry{T}, string)"/>, with the values the setting accepts.</summary>
+        /// <summary>Like <see cref="Bind{T}(string, string, ConfigEntry{T}, string)"/>, with the values the setting accepts.</summary>
+        /// <param name="section">The group in the file.</param>
+        /// <param name="key">The setting's name in that group.</param>
+        /// <param name="defaultsFrom">A config entry of this PC. Don't pass null.</param>
+        /// <param name="description">What the setting does. Null leaves it out.</param>
+        /// <param name="acceptableValues">The values the setting accepts, as in <see cref="Bind{T}(string, string, T, string, AcceptableValueBase)"/>. Null accepts any value of the type.</param>
+        /// <returns>The setting.</returns>
         public WorldSetting<T> Bind<T>(string section, string key, ConfigEntry<T> defaultsFrom, string description, AcceptableValueBase acceptableValues)
         {
             return WorldFeature.Bind(this, section, key, () => defaultsFrom.Value, description, acceptableValues);
@@ -88,7 +145,21 @@ namespace ModdingToolkit
         /// <summary>True when the mod is on in this world: values are loaded and the activation switch, if the mod uses one, is on.</summary>
         public bool IsActivated => WorldFeature.IsActivated(this);
 
-        /// <summary>True when values can be changed on this machine: loaded, on the authority. On a client, setting a value is ignored.</summary>
+        /// <summary>True when a value set here is stored: a world's values are loaded and this PC is the host or plays offline.</summary>
+        /// <remarks>
+        /// False on the main menu, during the first moment in a world before the file is loaded, and always on a client.
+        /// It is the same for every split-screen player on the PC; to let only player 1 change rules, check <see cref="ModPlayer.CanChangeHostRules"/>.
+        /// </remarks>
+        /// <example><code>
+        /// var file = WorldConfig.For(this);
+        /// var hard = file.Bind("Rules", "Hard", false, "Hard mode in this world.");
+        /// ModConsole.Add(this, "hard", "Turns hard mode on", call =&gt;
+        /// {
+        ///     if (!file.CanEdit) { call.Error("Only the host can change this, inside a world."); return; }
+        ///     hard.Value = true;
+        ///     call.Reply("Hard mode is on");
+        /// });
+        /// </code></example>
         public bool CanEdit => WorldFeature.CanEdit(this);
 
         /// <summary>The loaded world's save slot (1-5), or 0.</summary>
@@ -127,6 +198,21 @@ namespace ModdingToolkit
         AcceptableValueBase AcceptableValues { get; }
     }
 
+    /// <summary>A setting that belongs to one world, made with <see cref="WorldConfigFile.Bind{T}(string, string, T, string)"/>.</summary>
+    /// <remarks>
+    /// Keep the object and read <see cref="Value"/> when you need it, or follow <see cref="Changed"/>.
+    /// The host owns the value. Clients with your mod and ModdingToolkit receive it.
+    /// </remarks>
+    /// <typeparam name="T">A type the config file can store: a bool, a number, a string, an enum and a few more.</typeparam>
+    /// <example><code>
+    /// private WorldSetting&lt;int&gt; lives;
+    ///
+    /// private void Awake()
+    /// {
+    ///     lives = WorldConfig.For(this).Bind("Rules", "Lives", 3, "Lives in this world.");
+    ///     lives.Changed += value =&gt; Logger.LogInfo("Lives: " + value);
+    /// }
+    /// </code></example>
     public sealed class WorldSetting<T> : IWorldSetting
     {
         internal WorldSetting(WorldConfigFile file, string section, string key, Func<T> defaultValue, string description)
@@ -144,7 +230,18 @@ namespace ModdingToolkit
         /// <summary>The toolkit's own bookkeeping (the achievements mark): shown by config, never written by it.</summary>
         internal bool ReadOnly;
 
-        /// <summary>The value for this world; outside a world, the default. Setting it on the authority saves the world's file (and the toolkit sends it to clients); on a client it's ignored.</summary>
+        /// <summary>The value in the loaded world. Outside a world it is the default.</summary>
+        /// <remarks>
+        /// <para>
+        /// On the host and offline, setting it in a loaded world saves it to the world's file, sends it to clients and raises <see cref="Changed"/>.
+        /// Setting the value it already has does nothing. Set it from the main thread.
+        /// </para>
+        /// <para>
+        /// On a client, and outside a world, setting it does nothing except for a warning in the log, written once.
+        /// Check <see cref="WorldConfigFile.CanEdit"/> first when the player should get an answer.
+        /// A value outside <see cref="AcceptableValues"/> is moved to an accepted one.
+        /// </para>
+        /// </remarks>
         public T Value
         {
             get => WorldFeature.Get(this);
