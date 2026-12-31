@@ -221,6 +221,7 @@ namespace TwoPcTest
             yield return Until(() => set != null, 30f);
             yield return ClientHasMoney(100);
 
+            Check("take: CanTakeMoney is true for a player with the toolkit", client.CanTakeMoney);
             client.TakeMoney(this, 60, x => r = x);
             yield return Until(() => r != null, 15f);
             Check("take: enough is taken", r?.Status == ModMoneyStatus.Done && r.Before == 100 && r.After == 40 && r.Outcome == ModMoneyOutcome.Applied, $"{r}");
@@ -242,6 +243,7 @@ namespace TwoPcTest
 
             KitProbe.MoneyForceNoTake(true);
             r = null;
+            Check("take: CanTakeMoney is false without the channel", !client.CanTakeMoney);
             client.TakeMoney(this, 1, x => r = x);
             KitProbe.MoneyForceNoTake(false);
             Check("take: without the channel nothing is sent", r?.Outcome == ModMoneyOutcome.NoToolkit && r.Status == ModMoneyStatus.Unavailable, $"{r} {r?.Reason}");

@@ -230,11 +230,19 @@ namespace ModdingToolkit
             }
 
             // Never the host's copy: that's an estimate, and an older toolkit would take a part.
-            var peer = p.Peer;
-            if (MoneyNet.ForceNoTake || peer == null || !peer.HasChannel(MoneyNet.TakeChannelName))
+            if (!CanTake(p))
                 Answer(mod, done, Outcome(p, ModMoneyStatus.Unavailable, ModMoneyOutcome.NoToolkit,
                     p.Name + " needs ModdingToolkit 0.8.0 or later to pay, so nothing was taken."));
             else MoneyNet.SendTake(p, mod, amount, actor, done);
+        }
+
+        /// <summary>Whether a take can reach the PC that keeps this player's money: <see cref="ModPlayer.CanTakeMoney"/>, and TakeMoney itself.</summary>
+        internal static bool CanTake(ModPlayer p)
+        {
+            // Main thread first: the rest touches Unity objects.
+            if (!NetFeature.OnMain || !available || p == null || !p.IsValid) return false;
+            if (p.IsLocal) return true;
+            return Net.IsAuthority && !MoneyNet.ForceNoTake && p.Peer?.HasChannel(MoneyNet.TakeChannelName) == true;
         }
 
         /// <summary>All of <paramref name="amount"/> from one of this PC's players, or nothing. Never throws.</summary>

@@ -183,6 +183,14 @@ namespace ModdingToolkit
         public void TakeMoney(PluginBase mod, int amount, Action<ModMoneyResult> done) => PlayerMoney.TakeMoney(this, mod, amount, done);
 
         /// <summary>
+        /// Whether <see cref="TakeMoney"/> can reach the PC that keeps this player's money: true for this PC's players, and on the host
+        /// for a player whose PC has ModdingToolkit 0.8.0 or later. False for another PC's player when this PC isn't the host, for a
+        /// player who has gone, and off the main thread. Right after someone joins it can be false until the two PCs have greeted each
+        /// other. It says nothing about their balance, about cheats or about permission, so a true can still end in NotEnough. (0.8.0)
+        /// </summary>
+        public bool CanTakeMoney => PlayerMoney.CanTake(this);
+
+        /// <summary>
         /// Host only: sends this player's PC (everyone on it) out of the session, or only this split-screen guest when asked
         /// (asking for a PC's first player alone still sends the whole PC: the game can't drop that player and keep the guests). A message shows first as the game's banner on
         /// that PC (cut to 200 characters), and the disconnect follows 4 s later; no message: at once. The guest drop works on

@@ -5,6 +5,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using ModdingToolkit;
+using ModdingToolkit.Testing;
 using UnityEngine;
 
 namespace ToolkitSelfTest
@@ -654,6 +655,11 @@ namespace ToolkitSelfTest
                 ModMoneyResult r = null;
                 int calls = 0;
                 Action<ModMoneyResult> done = x => { r = x; calls++; };
+
+                KitProbe.MoneyForceNoTake(true);   // that switch is about other PCs' players only
+                bool can = p.CanTakeMoney;
+                KitProbe.MoneyForceNoTake(false);
+                Check("take: CanTakeMoney is true for this PC's player", can && p.CanTakeMoney);
 
                 p.TakeMoney(this, 51, done);
                 Check("take: one too many takes nothing, answered before the call returns",
