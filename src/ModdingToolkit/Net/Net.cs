@@ -256,14 +256,17 @@ namespace ModdingToolkit
         internal void RaisePeerJoined(ModPeer peer) => Callbacks.Guard(Owner, "channel " + Name, () => PeerJoined?.Invoke(peer));
     }
 
-    /// <summary>Which machines a mod must be installed on. The toolkit logs it at session start; the catalog mirrors it as x_cwan_network.</summary>
+    /// <summary>
+    /// Who has to install the whole mod for an online game. A mod can be used online with any of these values. The toolkit logs it at
+    /// session start and doesn't enforce it; the catalog mirrors it as x_cwan_network.
+    /// </summary>
     public enum NetworkSide
     {
-        /// <summary>Only changes this PC (visuals, UI). Fine in any session.</summary>
+        /// <summary>Your friends don't have to install it, because it changes nothing in their game.</summary>
         Local,
-        /// <summary>Works when the host has it; clients may have it for extras.</summary>
+        /// <summary>The host has to install it. Friends who join don't, but may have it for extras.</summary>
         Host,
-        /// <summary>Every player needs it.</summary>
+        /// <summary>Every player has to install it.</summary>
         Everyone,
     }
 

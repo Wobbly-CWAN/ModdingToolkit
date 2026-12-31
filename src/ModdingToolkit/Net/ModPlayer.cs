@@ -165,6 +165,8 @@ namespace ModdingToolkit
         /// change the host grants, not a transfer. After she says "No thanks" or a gift times out, her PC refuses new gifts for
         /// 30 s (<see cref="ModMoneyOutcome.RecentlyRefused"/>).
         /// Taking more than there is empties the balance; <see cref="TakeMoney"/> takes all or nothing.
+        /// A minus amount is a host's correction, not a payment: it takes without asking and can take less than was asked, so a shop
+        /// uses <see cref="TakeMoney"/>.
         /// </summary>
         public void ExchangeMoney(PluginBase mod, bool set, int amount, Action<ModMoneyResult> done) => PlayerMoney.ExchangeMoney(this, mod, set, amount, done);
 
@@ -174,7 +176,8 @@ namespace ModdingToolkit
         /// Only Done means paid. When the balance doesn't fall by exactly the amount (another mod may hold it), what moved is put back:
         /// Unchanged when the balance is as before, else Failed, with Before and After as they are.
         /// From the host for anyone, on a guest's PC for its own players. A player on another PC needs ModdingToolkit 0.8.0 or later there;
-        /// without it nothing is taken and the outcome is NoToolkit. The player isn't asked, but sees a line saying who took what.
+        /// without it, so also with the plain game, nothing is taken and the outcome is NoToolkit: ask <see cref="CanTakeMoney"/> before
+        /// you offer something for money. The player isn't asked, but sees a line saying who took what.
         /// <paramref name="done"/> runs exactly once: before this returns for this PC's players, otherwise when the other PC answers.
         /// With outcome TimedOut (no answer in 10 s) or TargetLeft, and with status NotInWorld for another PC's player, it isn't known
         /// whether the money went.
