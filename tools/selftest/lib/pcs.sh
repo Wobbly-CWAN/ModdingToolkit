@@ -2,7 +2,7 @@
 # Windows PC is a row of local.env: its name in WIN_PCS and its settings in WIN_<NAME>_*.
 #
 # is_win <name>      the laptop, or a word of WIN_PCS
-# pc_row <name>      sets pc_host pc_ssh pc_alias pc_root pc_lock pc_addr pc_steam pc_seat pc_profiles pc_gp. Another PC
+# pc_row <name>      sets pc_host pc_ssh pc_alias pc_root pc_lock pc_addr pc_steam pc_seat pc_gp. Another PC
 #                    than the laptop is always pc_steam=offline, pc_seat=strict, pc_gp=0: no setting weakens that.
 # pcs_check <pc>...  the settings are whole and unambiguous for a run on these Windows PCs; says why when not, returns 1
 
@@ -16,7 +16,7 @@ pc_row() {
   if [ "$1" = laptop ]; then
     pc_host=${WINHOST:-${WIN_HOST:-}}; pc_ssh=${WIN_SSH:-}; pc_alias=${WIN_KEY_ALIAS:-}
     pc_root=${WIN_ROOT:-'D:\cwan-test\go'}; pc_lock=${R_WIN_LOCK:-/tmp/wobbly-life-selftest-win.lock}
-    pc_addr=${WIN_ADDR:-$pc_host}; pc_steam=${WIN_STEAM:-any}; pc_seat=report; pc_profiles=""; pc_gp=1
+    pc_addr=${WIN_ADDR:-$pc_host}; pc_steam=${WIN_STEAM:-any}; pc_seat=report; pc_gp=1
     return
   fi
   u=${1^^}
@@ -26,7 +26,6 @@ pc_row() {
   v=WIN_${u}_ROOT; pc_root=${!v:-'D:\cwan-test\go'}
   v=WIN_${u}_LOCK; pc_lock=${!v:-/tmp/wobbly-life-selftest-$1.lock}
   v=WIN_${u}_ADDR; pc_addr=${!v:-$pc_host}
-  v=WIN_${u}_PROFILES; pc_profiles=${!v:-}
   pc_steam=offline; pc_seat=strict; pc_gp=0
 }
 pcs_no() { echo "run: $*" >&2; return 1; }
@@ -50,8 +49,6 @@ pcs_check() {
     if [ "$p" != laptop ]; then
       [ -n "$pc_host" ] && [ -n "$pc_ssh" ] && [ -n "$pc_alias" ] \
         || { pcs_no "$p needs WIN_${p^^}_HOST, WIN_${p^^}_SSH and WIN_${p^^}_KEY_ALIAS in local.env"; return 1; }
-      [[ "$pc_profiles" =~ ^[1-9][0-9]*$ ]] \
-        || { pcs_no "$p needs WIN_${p^^}_PROFILES in local.env (how many Windows accounts have Wobbly Life saves there)"; return 1; }
     fi
     [[ "$pc_root" =~ ^[A-Za-z]:\\cwan-test\\go$ ]] || { pcs_no "$p: its folder must be <drive>:\\cwan-test\\go, not '$pc_root'"; return 1; }
     [ "$pc_steam" = any ] || [ "$pc_steam" = offline ] || { pcs_no "WIN_STEAM is any or offline, not '$pc_steam'"; return 1; }

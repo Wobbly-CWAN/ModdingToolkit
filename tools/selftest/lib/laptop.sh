@@ -24,8 +24,8 @@
 #   offline    a PC whose Steam must be offline (WIN_STEAM=offline; always on PCs other than the laptop): refused unless
 #              the account's settings and Steam's connection log both say so and steam.exe is a minute old or more; checked
 #              again before the launch and after the run (going online or a restart of Steam refuses or fails the run)
-#   all saves  PCs other than the laptop: the save folders of every Windows account are hashed before and after, read
-#              only; the count of accounts must match local.env and a difference fails the run (nothing is put back)
+#   our saves  PCs other than the laptop: our account's saves (only the ssh account's; no other account's profile is
+#              read) are hashed before and after, read only; a difference fails the run (nothing is put back)
 #   leftovers  refuse when the copy has plugins other than ModdingToolkit (Game Pass: any patchers too)
 #   snapshot   Steam: the real saves (zip + hashes, the counts must match), the copy's saves, config, toolkit folder;
 #              Game Pass: LocalLow\RubberBandGames and the package folder (zip + hashes), config, toolkit folder;
@@ -61,7 +61,7 @@ R_ON=${R_ON:-laptop}; pcseat=report; pcsteam=${R_WIN_STEAM:-any}
 if [ "$R_ON" != laptop ]; then
   pcseat=strict; pcsteam=offline
   [[ "$R_ON" =~ ^[a-z][a-z0-9]*$ ]] && [ -n "${R_WIN_LOCK:-}" ] && [ -n "${R_WIN_ROOT:-}" ] && [ -n "$WIN_SSH" ] && [ -n "$WIN_KEY_ALIAS" ] \
-    && [[ "${R_WIN_PROFILES:-}" =~ ^[1-9][0-9]*$ ]] && [ "$edition" = steam ] || die "incomplete settings for the PC '$R_ON'"
+    && [ "$edition" = steam ] || die "incomplete settings for the PC '$R_ON'"
 fi
 [ "$pcsteam" = any ] || [ "$pcsteam" = offline ] || die "bad Steam setting '$pcsteam' for the $R_ON"
 export R_WIN_SEAT=$pcseat
@@ -106,22 +106,20 @@ saves_before() {
   rm -f "$f" "$out/saves-after.txt"
   pc_check saves 600 > "$f"
   why=$(saves_problem "$f") || why="the list couldn't be read"
-  [ -z "$why" ] || { echo "REFUSED: the saves on the $R_ON: $why"; return 1; }
-  echo "saves listed: $(grep -c '^A ' "$f") accounts, $(grep -c '^S ' "$f") files (only the ssh account's get a backup; the others are compared only)"
+  [ -z "$why" ] || { echo "REFUSED: our account's saves on the $R_ON: $why"; return 1; }
+  echo "our account's saves on the $R_ON listed: $(grep -c '^S ' "$f") files"
 }
 saves_after() {
-  local b="$out/saves-before.txt" a="$out/saves-after.txt" d n left=20 paths
+  local b="$out/saves-before.txt" a="$out/saves-after.txt" d paths
   pc_check saves 600 > "$a"
   [ "$(tail -n1 "$a")" = END ] || { echo "no whole save list after the run; reading it once more"; pc_check saves 600 > "$a"; }
-  [ "$(tail -n1 "$a")" = END ] || { echo "!!! the saves on the $R_ON were not confirmed unchanged: no whole list after the run"; return 1; }
-  if cmp -s <(LC_ALL=C sort "$b") <(LC_ALL=C sort "$a"); then echo "saves of all accounts on the $R_ON unchanged"; return 0; fi
+  [ "$(tail -n1 "$a")" = END ] || { echo "!!! our account's saves on the $R_ON were not confirmed unchanged: no whole list after the run"; return 1; }
+  if cmp -s <(LC_ALL=C sort "$b") <(LC_ALL=C sort "$a"); then echo "our account's saves on the $R_ON unchanged"; return 0; fi
   d=$(diff <(LC_ALL=C sort "$b") <(LC_ALL=C sort "$a") | sed -n 's/^[<>] //p')
-  for n in $(awk '$1 == "A" || $1 == "S" { print $2 }' <<<"$d" | sort -u); do
-    echo "!!! THE SAVES OF ACCOUNT $n CHANGED"
-    paths=$(grep -a "^S $n " <<<"$d" | cut -d' ' -f4- | sort -u | head -n "$left")
-    [ -z "$paths" ] || { sed 's/^/    /' <<<"$paths"; left=$((left - $(wc -l <<<"$paths"))); }
-  done
-  echo "!!! the saves on the $R_ON differ (lists: $b, $a). Nothing was put back; only the ssh account's folder has a backup from before."
+  echo "!!! OUR ACCOUNT'S SAVES ON THE $R_ON CHANGED"
+  paths=$(grep -a '^S ' <<<"$d" | cut -d' ' -f4- | sort -u | head -n 20)
+  [ -z "$paths" ] || sed 's/^/    /' <<<"$paths"
+  echo "!!! our account's saves on the $R_ON differ (lists: $b, $a). Nothing was put back; the backup from before the run is kept."
   return 1
 }
 

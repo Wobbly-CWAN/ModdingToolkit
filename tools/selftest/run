@@ -296,7 +296,7 @@ export_run() {
   if is_win "$1"; then
     pc_row "$1"
     export R_WINHOST=$pc_host R_WIN_SSH=$pc_ssh R_WIN_KEY_ALIAS=$pc_alias R_WIN_ROOT=$pc_root R_WIN_LOCK=$pc_lock
-    export R_WIN_STEAM=$pc_steam R_WIN_SEAT=$pc_seat R_WIN_PROFILES=$pc_profiles
+    export R_WIN_STEAM=$pc_steam R_WIN_SEAT=$pc_seat
   else
     export R_WINHOST=${WINHOST:-${WIN_HOST:-}} R_WIN_SSH=${WIN_SSH:-} R_WIN_KEY_ALIAS=${WIN_KEY_ALIAS:-}
   fi

@@ -17,9 +17,9 @@ for v in $(compgen -v | grep -E '^(WIN|R|CWAN)_'); do unset "$v"; done
 unset LOCK WINHOST TK KIT PLUGINS CFG GUEST_CFG EXPECT REJECT TIMEOUT REDIRECT_WAIT OUT AUTO COPY SLOT
 export CWAN_DESK_LOCK="$T/desk.lock" R_WIN_LOCK="$T/laptop.lock" PAUSE="$T/pause"
 printf 'MZ test \x01\x00\x0bcwan.mytest\x07My Test\x031.0\x00\x00 x' > "$T/MyTest.dll"; echo tk > "$T/tk.dll"
-# a save list of three accounts, the second the ssh account's; <hash of account 3's file>
-list() { printf 'A 1 own=0 files=1\nS 1 %064d SaveSlot_1\\a.sav\nA 2 own=1 files=1\nS 2 %064d SaveSlot_1\\a.sav\nA 3 own=0 files=1\nS 3 %064d SaveSlot_1\\a.sav\nEND\n' 1 2 "$1"; }
-list 3 > "$T/saves.default"
+# the save list of our account; <hash of its second file>
+list() { printf 'A 1 own=1 files=2\nS 1 %064d SaveSlot_1\\a.sav\nS 1 %064d SaveSlot_1\\b.sav\nEND\n' 1 "$1"; }
+list 2 > "$T/saves.default"
 # the stand-in ssh helpers: every call is logged with the PC's settings; the checks answer from $T/answers/<what>[.<n>]
 # (the n-th call of that check), else "all fine"
 cat > "$T/repo/tools/selftest/lib/winssh.sh" <<'STUB'
@@ -58,7 +58,7 @@ local_env() {   # local_env [more lines]: the fake local.env
     echo 'WIN_HOST=laptop.invalid'; echo 'WIN_SSH=lapssh'; echo 'WIN_KEY_ALIAS=lapkey'
     echo 'WIN_PCS="tv"'
     echo 'WIN_TV_HOST=tv.invalid'; echo 'WIN_TV_SSH=tvssh'; echo 'WIN_TV_KEY_ALIAS=tvkey'
-    echo "WIN_TV_LOCK=\"$T/tv.lock\""; echo 'WIN_TV_PROFILES=3'
+    echo "WIN_TV_LOCK=\"$T/tv.lock\""
     printf '%s\n' "$@"
   } > "$T/repo/local.env"
 }
@@ -107,8 +107,6 @@ usage_case reserved-name "isn't a PC name" 'WIN_PCS="tv desktop"' -- --on tv
 usage_case no-host 'needs WIN_TV_HOST' 'WIN_TV_HOST=' -- --on tv
 usage_case no-ssh 'needs WIN_TV_HOST' 'WIN_TV_SSH=' -- --on tv
 usage_case no-alias 'needs WIN_TV_HOST' 'WIN_TV_KEY_ALIAS=' -- --on tv
-usage_case no-profiles 'needs WIN_TV_PROFILES' 'WIN_TV_PROFILES=' -- --on tv
-usage_case bad-profiles 'needs WIN_TV_PROFILES' 'WIN_TV_PROFILES=0' -- --on tv
 usage_case bad-root 'its folder must be' "WIN_TV_ROOT='D:\\games'" -- --on tv
 usage_case bad-laptop-root 'its folder must be' "WIN_ROOT='D:\\games'" -- --on laptop
 usage_case bad-win-steam 'WIN_STEAM is any or offline' 'WIN_STEAM=online' -- --on laptop
@@ -125,7 +123,7 @@ fresh; go WINHOST=elsewhere.invalid -- --on tv; want_rc 2; has "WINHOST is the l
 fresh; go WINHOST=tv.invalid -- --on tv; want_rc 0; called 'env on=tv host=tv.invalid'; judge winhost-is-the-pc
 fresh; go WINHOST=other.invalid -- --on laptop; want_rc 0; called 'env on=laptop host=other.invalid'; judge winhost-moves-the-laptop
 # a row's settings come from local.env only, and nothing makes another PC lenient
-fresh; go R_WIN_SEAT=report R_WIN_STEAM=any R_WIN_ROOT=x R_WIN_PROFILES=9 WIN_STEAM=any -- --on tv; want_rc 0
+fresh; go R_WIN_SEAT=report R_WIN_STEAM=any R_WIN_ROOT=x WIN_STEAM=any -- --on tv; want_rc 0
 called 'root=D:\\cwan-test\\go lock='"$T"'/tv.lock steam=offline seat=strict'; judge settings-from-the-row
 # the backend alone, handed half a row: refused, not the laptop's lock or folder
 fresh
@@ -158,13 +156,10 @@ refused_case seat-error seat 'error\n' 'why=no-answer'
 refused_case steam-online steam 'offline=0 why=online\nEND\n' "isn't certainly offline"
 refused_case steam-no-end steam 'offline=1\n' "isn't certainly offline"
 refused_case steam-nothing steam '' "isn't certainly offline"
-h=$(printf '%064d' 7); one="A 1 own=1 files=1\nS 1 $h a.sav\n"; two="A 2 own=0 files=0\n"; three="A 3 own=0 files=0\n"
-refused_case saves-count saves "$one${two}END\n" '2 accounts have saves there, local.env says 3'
-refused_case saves-no-own saves "A 1 own=0 files=0\n$two${three}END\n" 'not exactly one'
-refused_case saves-two-own saves "${one}A 2 own=1 files=0\n${three}END\n" 'not exactly one'
-refused_case saves-unreadable saves "$one${two}A 3 own=0 files=1\nS 3 UNREADABLE b.sav\nEND\n" 'unreadable'
-refused_case saves-short saves "$one${two}A 3 own=0 files=2\nS 3 $h b.sav\nEND\n" 'incomplete'
-refused_case saves-no-end saves "$one$two$three" 'no END line'
+h=$(printf '%064d' 7); one="A 1 own=1 files=1\nS 1 $h a.sav\n"
+refused_case saves-unreadable saves "A 1 own=1 files=2\nS 1 $h a.sav\nS 1 UNREADABLE b.sav\nEND\n" 'a save file is unreadable'
+refused_case saves-short saves "A 1 own=1 files=2\nS 1 $h b.sav\nEND\n" 'the list is incomplete'
+refused_case saves-no-end saves "$one" 'no END line'
 refused_case saves-error saves 'error\n' 'saves on the tv'
 # the laptop only reports the account check; Steam is looked at only when its row says offline
 fresh; printf 'seat=0 why=second-account\nEND\n' > "$T/answers/seat"; printf 'offline=0 why=online\nEND\n' > "$T/answers/steam"; go -- --on laptop; want_rc 0; has 'only reported'; called '^lim launch'; judge laptop-reports
@@ -177,7 +172,7 @@ fresh; printf 'offline=0 why=online\nEND\n' > "$T/answers/steam.2"; go -- --on t
 fresh; printf 'seat=0 why=other-account\nEND\n' > "$T/answers/seat.2"; go POST_RC=1 -- --on tv; want_rc 1; judge refused-at-launch-bad-restore
 fresh; echo 0 > "$T/answers/status-seat"; go -- --on tv; want_rc 1; has 'another account came to the screen'; called '^lim post'; count '^status' 2; judge seat-lost-during-run
 fresh; echo 0 > "$T/answers/status-seat"; go -- --on laptop --no-result --secs 7; want_rc 0; has 'ran 7s'; judge laptop-run-goes-on
-fresh; list 9 > "$T/answers/saves.2"; go -- --on tv; want_rc 1; has 'THE SAVES OF ACCOUNT 3 CHANGED'; has 'SaveSlot_1.a.sav'; grep -qE 'ACCOUNT [12] CHANGED' <<<"$o" && why="$why another account named;"; judge saves-changed
+fresh; list 9 > "$T/answers/saves.2"; go -- --on tv; want_rc 1; has "OUR ACCOUNT'S SAVES ON THE tv CHANGED"; has 'SaveSlot_1.b.sav'; has 'RUNNER RESULT: FAIL'; judge saves-changed
 fresh; printf 'error\n' > "$T/answers/saves.2"; printf 'error\n' > "$T/answers/saves.3"; go -- --on tv; want_rc 1; has 'not confirmed unchanged'; judge saves-no-list-after
 fresh; printf 'offline=0 why=online\nEND\n' > "$T/answers/steam.3"; go -- --on tv; want_rc 1; has 'Steam went online during the run'; judge steam-online-after
 fresh; : > "$T/answers/steam.3"; go -- --on tv; want_rc 1; has 'Steam went online during the run'; judge steam-unknown-after
@@ -220,17 +215,33 @@ fresh; printf 'offline=1\nEND\n' > "$T/answers/steam.3"; go -- --on tv; want_rc 
 # ---- lines around an answer ----
 fresh; printf 'WARNING: connection is not using a post-quantum key exchange\r\n' > "$T/answers/before"; printf '#< progress\r\n' > "$T/answers/after"; go -- --on tv; want_rc 0; has 'RUNNER RESULT: PASS'; judge lines-around-the-answer
 fresh; : > "$T/answers/nobegin"; go -- --on tv; want_rc 2; has 'why=no-answer'; not_called '^stage'; judge no-begin
-fresh; printf 'error\n' > "$T/answers/saves.2"; go -- --on tv; want_rc 0; has 'reading it once more'; has 'saves of all accounts on the tv unchanged'; count '^check saves' 3; judge saves-read-twice
-fresh; printf 'error\n' > "$T/answers/saves.2"; list 9 > "$T/answers/saves.3"; go -- --on tv; want_rc 1; has 'THE SAVES OF ACCOUNT 3 CHANGED'; judge saves-second-read-changed
+fresh; printf 'error\n' > "$T/answers/saves.2"; go -- --on tv; want_rc 0; has 'reading it once more'; has "our account's saves on the tv unchanged"; count '^check saves' 3; judge saves-read-twice
+fresh; printf 'error\n' > "$T/answers/saves.2"; list 9 > "$T/answers/saves.3"; go -- --on tv; want_rc 1; has "OUR ACCOUNT'S SAVES ON THE tv CHANGED"; has 'b.sav'; judge saves-second-read-changed
+
+# ---- only our own account's saves: any other list refuses before anything is staged ----
+saves_case() {   # saves_case <name> <text> <printf format of the list>
+  fresh; printf "$3" 1 2 > "$T/answers/saves"; go -- --on tv; want_rc 2; has "$2"; not_called '^stage'; not_called '^lim'; judge "$1"
+}
+saves_case second-account-line 'more than one account is listed' 'A 1 own=1 files=1\nS 1 %064d a.sav\nA 2 own=0 files=0\nEND\n'
+saves_case account-not-ours 'the listed account is not ours' 'A 1 own=0 files=2\nS 1 %064d a.sav\nS 1 %064d b.sav\nEND\n'
+saves_case no-account-line 'no list of our account' 'END\n'
+saves_case files-without-account 'no list of our account' 'S 1 %064d a.sav\nS 1 %064d b.sav\nEND\n'
+
+# ---- static: pc-check.ps1 reads our own ProfileList key only and never lists profiles ----
+fresh; f="$here/win/pc-check.ps1"; code=$(grep -v '^[[:space:]]*#' "$f")
+grep 'ProfileList' <<<"$code" | grep -qvF 'ProfileList\$me"' && why="$why ProfileList is used without our own SID;"
+[ "$(grep -c 'ProfileList\\$me"' <<<"$code")" = 1 ] || why="$why our own ProfileList key isn't read exactly once;"
+grep -qiE 'c:[\\/]+users|SystemDrive|Win32_UserProfile|Get-LocalUser|HKEY_USERS|HKU:' <<<"$code" && why="$why it can reach other profiles;"
+judge pc-check-own-profile-only
 
 # ---- test-laptop.sh's checks (lib/common.sh run_checks, with a stand-in wl_check; test-laptop.sh itself is not run) ----
 checks() {   # checks <strict|report>: o = its output and the counts
   o=$(T_DIR="$T" bash -c '. "$1"; wl_check() { echo BEGIN; cat "$T_DIR/answers/$1" 2>/dev/null || case $1 in seat) printf "seat=1\nEND\n";; steam) printf "offline=1 since=20260101100000\nEND\n";; saves) cat "$T_DIR/saves.default";; esac; }
-    pass=0; fail=0; R_WIN_PROFILES=$3; run_checks $2; echo "counts $pass $fail"' _ "$here/lib/common.sh" "$1" "${2:-3}" 2>&1); rc=$?; calls=""
+    pass=0; fail=0; run_checks $2 tv; echo "counts $pass $fail"' _ "$here/lib/common.sh" "$1" 2>&1); rc=$?; calls=""
 }
-fresh; checks strict; want_rc 0; has 'counts 3 0'; judge run-checks-strict
-fresh; printf 'seat=0 why=unsure\nEND\n' > "$T/answers/seat"; printf 'offline=1\nEND\n' > "$T/answers/steam"; checks strict 2; has 'counts 0 3'; has 'local.env says 2'; judge run-checks-strict-fail
-fresh; printf 'seat=0 why=unsure\nEND\n' > "$T/answers/seat"; checks report ''; has 'counts 0 0'; has 'why=unsure'; has 'whole, 3 files'; judge run-checks-report
+fresh; checks strict; want_rc 0; has 'counts 3 0'; has "our account's saves on the tv: 2 files"; judge run-checks-strict
+fresh; printf 'seat=0 why=unsure\nEND\n' > "$T/answers/seat"; printf 'offline=1\nEND\n' > "$T/answers/steam"; printf 'END\n' > "$T/answers/saves"; checks strict; has 'counts 0 3'; has 'no list of our account'; judge run-checks-strict-fail
+fresh; printf 'seat=0 why=unsure\nEND\n' > "$T/answers/seat"; checks report; has 'counts 0 0'; has 'why=unsure'; has "whole, our account's saves on the tv: 2 files"; judge run-checks-report
 
 # ---- win/ and the helpers' folder ----
 fresh

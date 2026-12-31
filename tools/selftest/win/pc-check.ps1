@@ -3,7 +3,7 @@
 # ID or a line of a Steam file. An action's answer is what stands between BEGIN and END; without END the caller refuses.
 #   seat   seat=1, or seat=0 why=<nobody|unsure|other-account|second-account|steam-owner>; then locked=<0|1|?>
 #   steam  offline=1 since=<yyyyMMddHHmmss, steam.exe's start>, or offline=0 why=<word>
-#   saves  per Windows account with a Save folder: "A <n> own=<0|1> files=<count>", then "S <n> <sha256> <path>" each
+#   saves  the ssh account's own Save folder only: "A 1 own=1 files=<count>", then "S 1 <sha256> <path>" each
 # Without an action it only defines its functions (the parameters' names are its own, so that dot-sourcing it leaves the
 # caller's $Action and $Edition alone).
 param([string]$PcAction = '', [string]$PcEdition = 'steam')
@@ -140,24 +140,20 @@ function Pc-Steam {
   } catch { 'offline=0 why=unreadable' }
 }
 
-# every real Windows account's save folder, hashed. Accounts are numbers: their place among the profiles ordered by SID.
+# The ssh account's own save folder, hashed. Only that account's: its one ProfileList key is read by its SID, and no other
+# account's profile is listed, looked into or read (the owner's rule). No Save folder: no line, and the caller refuses.
 function Pc-Saves {
   $ErrorActionPreference = 'Stop'
-  $me = Pc-Me; $n = 0
-  $keys = @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' |
-    Where-Object { $_.PSChildName -match '^S-1-(5-21|12-1)-[0-9-]+$' } | Sort-Object PSChildName)
-  foreach ($k in $keys) {
-    $n++
-    $profileDir = (Get-ItemProperty -LiteralPath $k.PSPath).ProfileImagePath
-    $save = "$profileDir\AppData\LocalLow\RubberBandGames\Wobbly Life\Save"
-    if (-not (Test-Path -LiteralPath $save)) { continue }
-    $base = (Resolve-Path -LiteralPath $save).Path.TrimEnd('\')
-    $files = @(Get-ChildItem -LiteralPath $save -Recurse -File -Force | Sort-Object FullName)
-    "A $n own=$([int]($k.PSChildName -eq $me)) files=$($files.Count)"
-    foreach ($f in $files) {
-      $h = try { (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLower() } catch { 'UNREADABLE' }
-      "S $n $h $($f.FullName.Substring($base.Length + 1))"
-    }
+  $me = Pc-Me
+  $profileDir = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$me").ProfileImagePath
+  $save = "$profileDir\AppData\LocalLow\RubberBandGames\Wobbly Life\Save"
+  if (-not (Test-Path -LiteralPath $save)) { return }
+  $base = (Resolve-Path -LiteralPath $save).Path.TrimEnd('\')
+  $files = @(Get-ChildItem -LiteralPath $save -Recurse -File -Force | Sort-Object FullName)
+  "A 1 own=1 files=$($files.Count)"
+  foreach ($f in $files) {
+    $h = try { (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLower() } catch { 'UNREADABLE' }
+    "S 1 $h $($f.FullName.Substring($base.Length + 1))"
   }
 }
 

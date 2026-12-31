@@ -42,39 +42,41 @@ pc_check() { WL_TIMEOUT=${2:-120} wl_check "$1" | tr -d '\r' | sed -n '/^BEGIN$/
 answer() { if [ "$(tail -n1 <<<"$1")" = END ]; then grep -a "^$2=" <<<"$1" || echo "$2=0 why=no-answer"; else echo "$2=0 why=no-answer"; fi; }
 # offline_answer <answer>: Steam is offline, with the start time of the steam.exe that was looked at
 offline_answer() { [[ "$1" =~ ^offline=1\ since=[0-9]{14}$ ]]; }
-# saves_problem <list>: prints what is wrong with it, nothing when it is whole and as local.env (R_WIN_PROFILES) expects
+# saves_problem <list>: prints what is wrong with it, nothing when it is the whole list of our own account's saves
 saves_problem() {
-  awk -v want="${R_WIN_PROFILES:-0}" '
+  awk '
     ended { bad = "lines after END"; next }
     /^END$/ { ended = 1; next }
     /^S [0-9]+ UNREADABLE / { bad = "a save file is unreadable"; next }
-    /^A [0-9]+ own=[01] files=[0-9]+$/ { split($3, o, "="); split($4, f, "="); if ($2 in n) bad = "an account is listed twice"; n[$2] = f[2]; acc++; own += o[2]; next }
-    /^S [0-9]+ [0-9a-f]{64} ./ { got[$2]++; next }
+    /^A [0-9]+ own=[01] files=[0-9]+$/ {
+      if (++acc > 1) bad = "more than one account is listed"
+      else if ($2 != "1" || $3 != "own=1") bad = "the listed account is not ours"
+      split($4, f, "="); want = f[2]; next }
+    /^S 1 [0-9a-f]{64} ./ { got++; next }
     { bad = "no list" }
     END {
       if (!ended) bad = "no END line"
       else if (bad == "") {
-        for (a in n) if (got[a] + 0 != n[a] + 0) bad = "the list is incomplete"
-        for (a in got) if (!(a in n)) bad = "the list is incomplete"
-        if (own != 1) bad = "the ssh account is not exactly one of the accounts with saves"
-        if (acc != want + 0) bad = sprintf("%d accounts have saves there, local.env says %d", acc, want)
+        if (acc != 1) bad = "no list of our account saves (no Save folder there?)"
+        else if (got + 0 != want + 0) bad = "the list is incomplete"
       }
       if (bad != "") print bad
     }' "$1"
 }
-# run_checks <strict|report>: the three checks a run makes, for test-laptop.sh. strict: prints ok or FAIL for each and
+# run_checks <strict|report> <pc>: the three checks a run makes, for test-laptop.sh. strict: prints ok or FAIL for each and
 # counts it in pass and fail; report: only prints the answers.
 run_checks() {
-  local mode=$1 s f why
+  local mode=$1 pcname=$2 s f why
   _judged() { if [ "$mode" != strict ]; then echo "     $1: $3"; elif [ "$2" = 1 ]; then pass=$((pass+1)); echo "ok   $1: $3"; else fail=$((fail+1)); echo "FAIL $1: $3"; fi; }
   s=$(answer "$(pc_check seat)" seat); _judged "account check" "$([ "$s" = seat=1 ] && echo 1)" "$s"
   s=$(answer "$(pc_check steam)" offline); _judged "Steam check" "$(offline_answer "$s" && echo 1)" "$s"
   f=$(mktemp); pc_check saves 600 > "$f"
   if [ "$mode" = strict ]; then
     why=$(saves_problem "$f") || why="the list couldn't be read"
-    _judged "save list" "$([ -z "$why" ] && echo 1)" "${why:-$(grep -c '^A ' "$f") accounts, $(grep -c '^S ' "$f") files}"
+    [ -n "$why" ] && s=$why || s="our account's saves on the $pcname: $(grep -c '^S ' "$f") files"
+    _judged "save list" "$([ -z "$why" ] && echo 1)" "$s"
   else
-    _judged "save list" "" "$([ "$(tail -n1 "$f")" = END ] && echo whole || echo 'NOT whole'), $(grep -c '^S ' "$f") files, accounts: $(grep -a '^A ' "$f" | tr '\n' ';')"
+    _judged "save list" "" "$([ "$(tail -n1 "$f")" = END ] && echo whole || echo 'NOT whole'), our account's saves on the $pcname: $(grep -c '^S ' "$f") files"
   fi
   rm -f "$f"; unset -f _judged
 }

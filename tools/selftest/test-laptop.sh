@@ -18,7 +18,7 @@ pc=${1:-laptop}
 is_win "$pc" || { echo "test-laptop: '$pc' is neither laptop nor a PC named in WIN_PCS" >&2; exit 2; }
 pcs_check "$pc" || exit 2
 pc_row "$pc"
-WINHOST=${pc_host:?set WIN_HOST in local.env}; WIN_SSH=$pc_ssh; WIN_KEY_ALIAS=$pc_alias; R_WIN_ROOT=$pc_root; R_WIN_SEAT=$pc_seat; R_WIN_PROFILES=$pc_profiles
+WINHOST=${pc_host:?set WIN_HOST in local.env}; WIN_SSH=$pc_ssh; WIN_KEY_ALIAS=$pc_alias; R_WIN_ROOT=$pc_root; R_WIN_SEAT=$pc_seat
 lock=$pc_lock
 if ! held "$pc"; then
   declare -a says=("CWAN_LOCKS_HELD=${CWAN_LOCKS_HELD:-} $pc"); [ "$pc" != laptop ] || says+=(CWAN_WIN_LOCK_HELD=1)
@@ -81,7 +81,7 @@ echo "$pc $WINHOST"
 wl_push || { echo "FAIL push/parse"; exit 1; }
 echo "ok   parse (cwan-run.ps1 has no parse errors on the laptop)"; pass=$((pass+1))
 # the account, Steam and save checks (read only): a PC other than the laptop must pass them
-run_checks "$([ "$pc_seat" = strict ] && echo strict || echo report)"
+run_checks "$([ "$pc_seat" = strict ] && echo strict || echo report)" "$pc"
 before=$(snapshot)
 grep -q 'state steam False' <<< "$before" && grep -q 'state gp False' <<< "$before" || { echo "a run's state file exists on the laptop: not testing (another run in progress or left over)"; echo "$before"; exit 1; }
 echo "$before" | sed 's/^/  before: /'
