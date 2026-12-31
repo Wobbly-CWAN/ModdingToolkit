@@ -532,7 +532,7 @@ namespace ModdingToolkit
                 }
                 var rotation = m.Land && PlayerMovesGame.Limp(pc) ? Upright(pc, m.Rotation) : m.Rotation ?? PlayerMovesGame.CurrentRotation(pc);
                 LastNoDelayAge = Time.realtimeSinceStartup - skipped;
-                if (m.Land) PlayerMovesGame.MoveAndLand(pc, at, rotation);
+                if (m.Land) PlayerMovesGame.MoveAndLand(pc, at, rotation, m.ExitAsked);   // ExitAsked: this move took them out of a seat
                 else PlayerMovesGame.Move(pc, at, rotation);
                 return;
             }

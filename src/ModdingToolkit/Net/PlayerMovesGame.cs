@@ -471,10 +471,11 @@ namespace ModdingToolkit
 
         /// <summary>
         /// <see cref="Move"/> for someone who is to stand: woken first, legs put straight under the hip, then moved again, because the
-        /// game measures hip to feet before it turns the hip upright.
+        /// game measures hip to feet before it turns the hip upright. Out of a seat the legs are still stretched as in the seat: they're
+        /// put straight too, or the player ends up beside the place.
         /// </summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static void MoveAndLand(object controller, Vector3 position, Quaternion rotation)
+        internal static void MoveAndLand(object controller, Vector3 position, Quaternion rotation, bool fromSeat)
         {
             var ch = Character(controller);
             var movement = ch.GetPlayerCharacterMovement();
@@ -484,9 +485,10 @@ namespace ModdingToolkit
             {
                 var ragdoll = ch.GetRagdollController();
                 bool wake = ragdoll && !ragdoll.IsActiveRagdoll() && !StateLocked(ch);
+                bool straighten = wake || (fromSeat && ragdoll && ragdoll.IsActiveRagdoll());
                 if (wake) ragdoll.Wakeup(true);
                 ch.SetPlayerPositionAndRotation(position, rotation, true);
-                if (wake) ch.GetPlayerBody().ResetBodyPose();
+                if (straighten) ch.GetPlayerBody().ResetBodyPose();
                 ch.SetPlayerPositionAndRotation(position, rotation, true);
                 if (movement) movement.SetRotation(rotation.eulerAngles.y, 0f);
             }

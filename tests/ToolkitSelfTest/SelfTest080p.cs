@@ -63,7 +63,37 @@ namespace ToolkitSelfTest
                     var move = Lt8Land(p, at, Quaternion.Euler(0f, 180f, 0f));
                     yield return Pm6Answer(move, 8f);
                     yield return Wait(1f);
-                    Lt8Stands(p, "landing: seated", move, at, 180f);
+                    Lt8Stands(p, "landing: seated", move, at, 180f, 0.1f);
+
+                    // ---- held right after ----
+                    yield return Pm6Ready(p);
+                    if (action) StGame.RequestEnter(pc.GetPlayerControllerInteractor(), action);
+                    yield return WaitFor(() => p.IsSeated == true, 5f);
+                    Check("landing: seated before the held move", p.IsSeated == true);
+                    var body = Pm6Character(p).GetRagdollController();
+                    var keys = pc.GetPlayerControllerInputManager();
+                    var spot = ground[1] + Vector3.up * 0.05f;
+                    var holding = new Pm6Move();
+                    bool locked = false;
+                    try
+                    {
+                        // Taken in done, the same frame as the answer, as a mod that holds someone does.
+                        p.Teleport(this, spot, Quaternion.Euler(0f, 180f, 0f), true, r =>
+                        {
+                            holding.Done(r);
+                            keys.DisablePlayerTransformInput(gameObject);
+                            body.LockRagdollState();
+                            locked = true;
+                        });
+                        yield return Pm6Answer(holding, 8f);
+                        yield return Wait(1f);
+                        Lt8Stands(p, "landing: seated, held right after", holding, spot, 180f, 0.1f);
+                    }
+                    finally
+                    {
+                        if (locked) body.UnlockRagdollState();
+                        keys.EnablePlayerTransformInput(gameObject);
+                    }
                 }
 
                 // ---- held down ----
@@ -106,8 +136,8 @@ namespace ToolkitSelfTest
             return m;
         }
 
-        // Hip over the feet, feet on the ground, within 0.3 m of the spot, and facing that way.
-        private static void Lt8Stands(ModPlayer p, string what, Pm6Move move, Vector3 at, float? yaw)
+        // Hip over the feet, feet on the ground, within "within" metres of the spot, and facing that way.
+        private static void Lt8Stands(ModPlayer p, string what, Pm6Move move, Vector3 at, float? yaw, float within = 0.3f)
         {
             var ch = Pm6Character(p);
             var feet = ch.GetPlayerCharacterMovement().GetCenterFeetPosition();
@@ -115,7 +145,7 @@ namespace ToolkitSelfTest
             float off = new Vector2(feet.x - at.x, feet.z - at.z).magnitude;
             bool turned = !yaw.HasValue || Mathf.Abs(Mathf.DeltaAngle(Pm6Yaw(p), yaw.Value)) <= 10f;
             Check(what, move.Is(ModMoveStatus.Done) && move.Calls == 1 && ch.GetRagdollController().IsActiveRagdoll() && hip >= 0.35f
-                && feet.y >= at.y - 0.1f && feet.y <= at.y + 0.1f && off <= 0.3f && turned,
+                && feet.y >= at.y - 0.1f && feet.y <= at.y + 0.1f && off <= within && turned,
                 $"{move.Show}, hip {hip:0.00} m over the feet, feet {feet.y - at.y + 0.05f:0.00} m over the ground, {off:0.00} m off, yaw {Pm6Yaw(p):0} want {yaw:0}");
         }
 
