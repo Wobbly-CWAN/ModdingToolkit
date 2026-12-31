@@ -70,13 +70,15 @@ namespace ModdingToolkit
         /// <summary>
         /// The name of the loaded map square at this place, or null. Outside the map's grid (more than 1500 m out) there are no
         /// squares: on the island it's the active scene's name there, and nothing the game unloads takes what's put there.
+        /// Only the host's game keeps the list of loaded squares: on a guest's PC this is null inside the grid, also where
+        /// the player stands.
         /// </summary>
         public static string AreaAt(Vector3 position) =>
             WorldObjectsFeature.Safe("ModWorld.AreaAt", () => WorldObjectsFeature.AreaAt(position), (string)null);
 
         /// <summary>
         /// Adds the grid's loaded squares to <paramref name="into"/>. Square (x, y) spans x * 100 to (x + 1) * 100 metres along
-        /// X, and y the same along Z.
+        /// X, and y the same along Z. Only the host's game keeps this list: on a guest's PC nothing is added.
         /// </summary>
         public static void LoadedSquares(ICollection<Vector2Int> into) =>
             WorldObjectsFeature.Safe("ModWorld.LoadedSquares", () => { WorldObjectsFeature.LoadedSquares(into); return true; }, false);
