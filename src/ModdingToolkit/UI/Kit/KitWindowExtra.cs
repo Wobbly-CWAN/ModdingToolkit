@@ -14,6 +14,7 @@ namespace ModdingToolkit
     {
         private KitExtra metrics = KitExtra.Of(false, false);
         private float nameLeft;   // where the name starts when it's beside the tabs
+        private float freeH;      // left free under the window (ModWindowOptions.FreeBottom)
         private Button xButton;
         private KitHintPill pill;
         private static Sprite plateSprite;
@@ -108,7 +109,8 @@ namespace ModdingToolkit
             metrics = next;
             if (changed && shown != null) Dirty = true;   // chips, texts and badges are drawn for one view's size
 
-            float w = metrics.PlateWidth(view.x), h = metrics.PlateHeight(view.y);
+            freeH = metrics.Free(view.y, Window.Options.FreeBottom);
+            float w = metrics.PlateWidth(view.x), h = metrics.PlateHeight(view.y - freeH);
             var f = new Rect(-w / 2f, view.y / 2f - metrics.Edge - h, w, h);
             var p = new Rect(f.xMin + metrics.Rim, f.yMin + metrics.Rim, f.width - 2f * metrics.Rim, f.height - 2f * metrics.Rim);
             KitLayoutMath.Place(frame, f);
@@ -131,7 +133,7 @@ namespace ModdingToolkit
                 bar.anchoredPosition = new Vector2(0f, -(metrics.Header + metrics.Gap + tab / 2f));
             }
             svMax0 = new Vector2(0f, -(metrics.Header + metrics.Gap + (tab > 0f ? tab + metrics.Gap : 0f)));
-            pill?.Place(-view.y / 2f + metrics.Edge, metrics.Hint, metrics.HintText, w);
+            pill?.Place(-view.y / 2f + metrics.Edge + freeH, metrics.Hint, metrics.HintText, w);
         }
 
         /// <summary>Where the icon tabs are: in the middle, or at the left edge with the name beside them.</summary>

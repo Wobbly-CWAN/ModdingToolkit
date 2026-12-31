@@ -76,6 +76,9 @@ namespace ModdingToolkit
             dim.anchorMin = dim.anchorMax = dim.pivot = new Vector2(0.5f, 0.5f);
             dim.sizeDelta = new Vector2(20000f, 20000f);
             dim.anchoredPosition = anchor.rect.center;
+            // It ends over the strip a window leaves free: nothing of the window's takes a click there.
+            if (freeH > 0f && anchor.localScale.y > 0f)
+                dim.anchoredPosition = new Vector2(anchor.rect.center.x, -laidOutFor.y / anchor.localScale.y / 2f + freeH + dim.sizeDelta.y / 2f);
             var dimImg = askRoot.AddComponent<Image>();
             dimImg.color = new Color(0f, 0f, 0f, 0.6f);
             dimImg.raycastTarget = true;   // the window's rows, tabs and Close take no clicks under it
@@ -83,7 +86,7 @@ namespace ModdingToolkit
             var panel = KitText.NewUI("Panel", dim);
             panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(0.5f, 0.5f);
             var fr = KitLayoutMath.InAncestor(frame, anchor);
-            panel.anchoredPosition = fr.center - anchor.rect.center;
+            panel.anchoredPosition = fr.center - dim.anchoredPosition;
             var pimg = panel.gameObject.AddComponent<Image>();
             Vector4 pad = new Vector4(36f, 30f, 36f, 30f);   // left, bottom, right, top
             if (art)

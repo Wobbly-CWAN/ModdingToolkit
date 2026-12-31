@@ -68,6 +68,16 @@ namespace ModdingToolkit
         /// <summary>The plate's height: from the view's top edge down to the hint pill.</summary>
         internal float PlateHeight(float viewH) => viewH - 2f * Edge - Hint - Gap;
 
+        /// <summary>The plate is never lower than this for <see cref="Free"/>.</summary>
+        internal const float PlateLeast = 560f;
+
+        /// <summary>The height left free at the view's bottom for this share of it (ModWindowOptions.FreeBottom).</summary>
+        internal float Free(float viewH, float share)
+        {
+            if (!(share > 0f)) return 0f;   // NaN too
+            return Math.Max(0f, Math.Min(Math.Min(share, 0.35f) * viewH, PlateHeight(viewH) - PlateLeast));
+        }
+
         /// <summary>The width the tabs and their two keys have.</summary>
         internal float TabsRoom(float plateW) => plateW - 2f * Rim - 12f;
 
