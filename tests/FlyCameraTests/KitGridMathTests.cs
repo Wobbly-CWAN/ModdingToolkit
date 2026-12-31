@@ -88,4 +88,24 @@ public class KitGridMathTests
     [InlineData(4, 5, 3, 2, 0)]     // all fit
     public void TabRowSlides(int count, int visible, int chosen, int first, int shown) =>
         Assert.Equal(shown, KitGridMath.Slide(count, visible, chosen, first));
+
+    // Eight cells in lines of three: the lines' ends lead into the side panel, the short last line's too.
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(2, true)]
+    [InlineData(5, true)]
+    [InlineData(6, false)]
+    [InlineData(7, true)]
+    [InlineData(8, false)]
+    [InlineData(-1, false)]
+    public void Right_crosses_into_the_panel_from_a_lines_end(int p, bool crosses) =>
+        Assert.Equal(crosses, KitGridMath.Crosses(p, 8, 3));
+
+    [Theory]
+    [InlineData(5, 32, 5)]
+    [InlineData(31, 8, 7)]   // the grid got shorter: its last
+    [InlineData(-1, 8, 0)]
+    [InlineData(3, 0, KitGridMath.Out)]
+    public void Back_from_the_panel_finds_the_cell_in_the_same_place(int place, int count, int want) =>
+        Assert.Equal(want, KitGridMath.Same(place, count));
 }

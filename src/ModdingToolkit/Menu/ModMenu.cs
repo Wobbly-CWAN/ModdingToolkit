@@ -352,7 +352,7 @@ namespace ModdingToolkit
 
         /// <summary>
         /// Rows that go with the page's grid, built by <paramref name="build"/>. In an <see cref="ModWindowSize.ExtraWide"/> window
-        /// with the whole screen or half of its height or width to itself they're in a panel right of the grid,
+        /// with the whole screen to itself they're in a panel right of the grid,
         /// <see cref="MenuSideOptions.Width"/> wide; elsewhere (split screen, other windows, the Tab menu) a row labelled
         /// <see cref="MenuSideOptions.Label"/> opens them on a page of their own, and Back returns. Buttons, sub-menu rows,
         /// headers, notes, swatches, chips and custom blocks can be there; any other row becomes a note saying it can't.
