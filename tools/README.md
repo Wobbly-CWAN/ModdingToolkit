@@ -57,10 +57,11 @@ The same check for a mod: `<repo dir> <project name>`. It builds a temporary cop
 
 ## selftest/run (one runner for every mod, both editions, both machines)
 
-    tools/selftest/run <test.dll | test project> [--on desktop|laptop] [--edition steam|gp|both] [options]
+    tools/selftest/run <test.dll | test project> [--on desktop|laptop|<pc>] [--edition steam|gp|both] [options]
     tools/selftest/test-run.sh        # offline, no game: one scenario per guard
     tools/selftest/test-twopc.sh      # offline: twopc.sh's locks, with stand-in runners
-    tools/selftest/test-laptop.sh     # the laptop's refusals, on the real slot, no game
+    tools/selftest/test-laptop.sh     # a Windows PC's refusals, on the real slot, no game (default the laptop; or a PC's name)
+    tools/selftest/test-pcs.sh        # offline: the Windows PC list, locks, and the account, Steam and save checks
 
 `run` replaces `run.sh`, `matrix.sh` and `twopc.sh` below, the mods' own `run.sh` scripts and the laptop runners that lived
 outside git. `--help` lists every option; the old variables (`TK`, `KIT`, `PLUGINS`, `CFG`, `GUEST_CFG`, `EXPECT`, `REJECT`,
@@ -97,6 +98,20 @@ Each safety guard of the old scripts is kept; `lib/desktop.sh` and `lib/laptop.s
 | Plugins | every plugin but the toolkit parked and put back | the deployed ones removed, the toolkit folder put back | same |
 | Save redirect | ends the game without "saves go to" or when a plugin fails to load | same | the same (also on Game Pass); Game Pass also fails, and ends the game at once, on an Xbox save container line in Player.log (`Container ... obtained or created`, `Loading/Saving X. Container:` ...); a `--no-result` probe keeps going on a fail line its own `--expect` matches (run 6's message box) |
 | Other | NVRM lines in the kernel log end the run | the prefs key imported back when the run changed it; the newest 10 backup sets kept | the copy's loader and interop put back after `--gp-loader`; keys only after "sign-in guard on" |
+
+### Windows PCs
+
+The laptop has its own variables (`WIN_HOST`, `WIN_SSH`, `WIN_KEY_ALIAS`). More Windows PCs are rows of `local.env`: a name in `WIN_PCS` and its `WIN_<NAME>_*` settings (see `local.env.example`). `run --on <name>` then works like `--on laptop` for single-player Steam runs; Game Pass and `--partner` stay with the laptop. Each PC has its own lock (`/tmp/wobbly-life-selftest-<name>.lock`). A caller that holds locks names them in `CWAN_LOCKS_HELD="laptop <name>"`; `CWAN_WIN_LOCK_HELD=1` still means the laptop only. A run never waits for a PC other than the laptop while its caller holds another PC's lock. A missing setting, or two PCs sharing a host, key alias or lock, is a usage error.
+
+On every PC but the laptop, `win/pc-check.ps1` (read only) refuses a run unless all of this holds, before anything is staged and again right before the launch:
+
+| Check | Refused when |
+|---|---|
+| account | the ssh account isn't the one at the screen, another account is signed in (even in the background), Steam isn't that account's, or any of this can't be told |
+| Steam | the automatic account's `WantsOfflineMode` isn't 1, or the connection log shows a logon or connect attempt since Steam's last start, or has no start line, or Steam started under a minute ago or was restarted since the run's first look |
+| saves | the ssh account has no Wobbly Life save folder there, its list isn't whole, or a file can't be read |
+
+While the game runs, two polls in a row with another account at the screen end it. After the run our account's saves are hashed again: a difference fails the run and nothing is put back (the backup from before stays). Tests and checks use only the ssh account's own profile: no other account's profile is listed, read or compared. Steam no longer offline, or restarted, fails it too. `--tk none` is refused on these PCs. The host key must already be in `known_hosts`. The laptop only reports the account check, and checks Steam only with `WIN_STEAM=offline`.
 
 ### Two-machine runs take both locks first
 
