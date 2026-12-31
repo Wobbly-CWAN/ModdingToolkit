@@ -5,7 +5,7 @@ namespace ModdingToolkit
 {
     /// <summary>
     /// A command run by the toolkit's own parser (quotes, commas kept, no argument limit) with gates. Add it with
-    /// <see cref="ModConsole.Add(BepInEx.PluginBase, ModCommand)"/> or <see cref="ModConsole.AddOthers"/>.
+    /// <see cref="ModConsole.Add(PluginBase, ModCommand)"/> or <see cref="ModConsole.AddOthers"/>.
     /// </summary>
     public sealed class ModCommand
     {

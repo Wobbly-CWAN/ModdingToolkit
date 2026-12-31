@@ -114,11 +114,29 @@ namespace ModdingToolkit
             }
         }
 
-        /// <summary>
-        /// Handles messages of one type: from other machines and ones that ran here. One handler per type; another replaces
-        /// it (with a log line), and null removes it. Handlers run on the main thread. A message that came over the network
-        /// also reaches <see cref="Received"/>, which sees every message on the channel: use one style per channel.
-        /// </summary>
+        /// <summary>Sets the code that handles one type of message on this channel.</summary>
+        /// <remarks>
+        /// <para>
+        /// Call it in <c>Awake</c>, on every PC that can receive the type. It handles messages from other PCs and ones this PC sent to itself.
+        /// Handlers run on the main thread; an exception from one is logged.
+        /// </para>
+        /// <para>
+        /// On the host, a message can come from any client, so check what it asks before acting. <see cref="ModMessage.ReadOwnPlayer"/>
+        /// reads a player only if the sender owns it.
+        /// </para>
+        /// <para>A message from the network also raises <see cref="Received"/>, which sees every message on the channel: use one style per channel.</para>
+        /// </remarks>
+        /// <param name="type">A number you choose for this kind of message.</param>
+        /// <param name="handler">Gets the message; read its <see cref="ModMessage.Reader"/> inside the handler. It replaces an earlier handler of the type. Null removes it.</param>
+        /// <example><code>
+        /// var channel = Net.Channel(this);
+        /// channel.On(1, message =&gt;
+        /// {
+        ///     var player = message.ReadOwnPlayer();
+        ///     if (player == null) return;
+        ///     Logger.LogInfo(player.Name + " asks for " + message.Reader.ReadString());
+        /// });
+        /// </code></example>
         public void On(byte type, Action<ModMessage> handler)
         {
             lock (handlers)
@@ -129,16 +147,57 @@ namespace ModdingToolkit
             }
         }
 
-        /// <summary>
-        /// To the session's host; runs here on the authority. <paramref name="write"/> runs at once, on this thread; an
-        /// exception from it reaches you, and nothing is sent. From another thread the call waits for the main thread.
-        /// </summary>
+        /// <summary>Sends a message to the PC that decides. On the host and offline, your handler for it runs on this PC.</summary>
+        /// <remarks>
+        /// <para>
+        /// Use it from a client to ask the host for something; the same line then works for the host and in offline play.
+        /// <paramref name="write"/> runs at once, on the calling thread; an exception from it reaches you, and nothing is sent.
+        /// Called from another thread, the method waits for the main thread.
+        /// </para>
+        /// <para>
+        /// Keep a message, with its type byte, to 1000 bytes. Over that, the default setup refuses it with <see cref="ModSendResult.PeerTooOld"/>.
+        /// </para>
+        /// </remarks>
+        /// <param name="type">The message type, as given to <see cref="On"/> on the host.</param>
+        /// <param name="write">Writes the content. Null sends the type alone.</param>
+        /// <returns>
+        /// <see cref="ModSendResult.Queued"/> when it is on its way, which doesn't prove it arrived; <see cref="ModSendResult.RanHere"/> on the host and offline.
+        /// Otherwise the reason nothing was sent, for example <see cref="ModSendResult.NoSession"/> on the main menu, <see cref="ModSendResult.NotReadyYet"/> just after joining,
+        /// <see cref="ModSendResult.NoToolkit"/> or <see cref="ModSendResult.NoChannel"/> when the host lacks the toolkit or your mod.
+        /// </returns>
+        /// <example><code>
+        /// var channel = Net.Channel(this);
+        /// var result = channel.ToHost(1, writer =&gt; writer.Write("a boat"));
+        /// if (result != ModSendResult.Queued &amp;&amp; result != ModSendResult.RanHere) Logger.LogWarning("Not sent: " + result);
+        /// </code></example>
         public ModSendResult ToHost(byte type, Action<BinaryWriter> write) => NetFeature.TypedToHost(this, Build(type, write));
 
         /// <summary>To one machine. A null or departed peer is <see cref="ModSendResult.NoPeer"/>, never this machine.</summary>
         public ModSendResult To(ModPeer peer, byte type, Action<BinaryWriter> write) => NetFeature.TypedTo(this, peer, Build(type, write));
 
-        /// <summary>To every client that has this channel (authority only). Returns how many machines it was queued to.</summary>
+        /// <summary>Sends a message from the host to every client that has this channel.</summary>
+        /// <remarks>
+        /// <para>
+        /// It does not run your handler on the host, also not for the host's own players: apply the change there yourself.
+        /// A client who joins later doesn't get it; send your current state to them from <see cref="PeerJoined"/>.
+        /// </para>
+        /// <para>
+        /// <paramref name="write"/> runs at once, on the calling thread. Keep a message, with its type byte, to 1000 bytes.
+        /// </para>
+        /// </remarks>
+        /// <param name="type">The message type, as given to <see cref="On"/> on the clients.</param>
+        /// <param name="write">Writes the content. Null sends the type alone.</param>
+        /// <returns>
+        /// The number of PCs it was queued for. 0 on a client, offline, on the main menu, when no client has the channel, or when the message is too large.
+        /// </returns>
+        /// <example><code>
+        /// var channel = Net.Channel(this);
+        /// if (Net.IsAuthority)
+        /// {
+        ///     int reached = channel.ToClients(2, writer =&gt; writer.Write(true));
+        ///     Logger.LogInfo("Told " + reached + " PCs");
+        /// }
+        /// </code></example>
         public int ToClients(byte type, Action<BinaryWriter> write) => NetFeature.TypedToClients(this, Build(type, write));
 
         /// <summary>

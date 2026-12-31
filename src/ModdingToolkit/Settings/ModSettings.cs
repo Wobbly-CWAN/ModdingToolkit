@@ -14,7 +14,31 @@ namespace ModdingToolkit
     /// </summary>
     public static class ModSettings
     {
-        /// <summary>A page built by code. <paramref name="build"/> runs each time the page is shown.</summary>
+        /// <summary>Adds a settings page for your mod to the Mods window, where <paramref name="build"/> creates the rows.</summary>
+        /// <remarks>
+        /// <para>
+        /// Call it in <c>Awake</c>. The page is under "All worlds" and holds settings for this PC, so each player changes their own.
+        /// For settings that belong to a world and to its host, use <see cref="AddWorldPage"/>.
+        /// </para>
+        /// <para>
+        /// <paramref name="build"/> runs on the main thread each time the page is shown, so the rows can depend on the current state.
+        /// If it throws, the error is logged and the rows added before it stay.
+        /// Changes are saved when the player presses Apply; leaving with Cancel drops them.
+        /// </para>
+        /// </remarks>
+        /// <param name="mod">Your plugin.</param>
+        /// <param name="title">The name in the window's mod list. Null or empty uses your plugin's name. Adding the same title again replaces the page.</param>
+        /// <param name="build">Adds the rows to the page it gets.</param>
+        /// <exception cref="System.ArgumentNullException"><paramref name="mod"/> or <paramref name="build"/> is null.</exception>
+        /// <example><code>
+        /// var sounds = BindConfig("General", "Sounds", true, "Plays the mod's sounds.");
+        /// var volume = BindConfig("General", "Volume", 0.8f, "How loud the sounds are, 0 to 1.");
+        /// ModSettings.AddPage(this, "My Mod", page =&gt;
+        /// {
+        ///     page.Toggle("Sounds", sounds);
+        ///     page.Slider("Volume", volume, 0f, 1f);
+        /// });
+        /// </code></example>
         public static void AddPage(PluginBase mod, string title, Action<SettingsPage> build) => SettingsFeature.AddPage(mod, title, build);
 
         /// <summary>A page built from the mod's BepInEx config: bool, enum, and int/float entries with an AcceptableValueRange or AcceptableValueList.</summary>
@@ -47,36 +71,95 @@ namespace ModdingToolkit
         /// </summary>
         public void Note(string text) => Rows.Add(new SettingsRow(SettingsRowKind.Note, text, null, null, 0, 0));
 
-        /// <summary>On/off row.</summary>
+        /// <summary>Adds an on/off row for a config entry.</summary>
+        /// <remarks>
+        /// The entry gets the new value, and saves it to the config file, when the player presses Apply.
+        /// React to it with the entry's <c>SettingChanged</c> event, or read <c>Value</c> when you need it.
+        /// </remarks>
+        /// <param name="label">The row's text. Null shows an empty label.</param>
+        /// <param name="entry">The setting to edit. A row with a null entry isn't shown.</param>
+        /// <example><code>
+        /// var sounds = BindConfig("General", "Sounds", true, "Plays the mod's sounds.");
+        /// ModSettings.AddPage(this, "My Mod", page =&gt; page.Toggle("Sounds", sounds));
+        /// </code></example>
         public void Toggle(string label, ConfigEntry<bool> entry) => Rows.Add(new SettingsRow(SettingsRowKind.Toggle, label, entry, null, 0, 0));
 
-        /// <summary>A row that cycles through values (shown with <paramref name="format"/>, or ToString).</summary>
+        /// <summary>Adds a row that steps through a list of values for a config entry.</summary>
+        /// <remarks>
+        /// The entry is changed and saved when the player presses Apply.
+        /// A current value that isn't in the list, for example one typed into the config file, is shown as an extra choice.
+        /// </remarks>
+        /// <param name="label">The row's text.</param>
+        /// <param name="entry">The setting to edit. A row with a null entry isn't shown.</param>
+        /// <param name="values">The choices, in the order shown. They are copied. Don't pass null.</param>
+        /// <param name="format">The text shown for a value. Null shows the value itself; numbers use a dot as the decimal mark.</param>
+        /// <example><code>
+        /// var size = BindConfig("General", "Size", 2, "Size of the marker, 1 to 3.");
+        /// ModSettings.AddPage(this, "My Mod", page =&gt;
+        ///     page.Choice("Marker size", size, new[] { 1, 2, 3 }, v =&gt; v == 1 ? "Small" : v == 2 ? "Medium" : "Large"));
+        /// </code></example>
         public void Choice<T>(string label, ConfigEntry<T> entry, IList<T> values, Func<T, string> format = null)
         {
             var boxed = new List<object>(); foreach (var v in values) boxed.Add(v);
             Rows.Add(new SettingsRow(SettingsRowKind.Choice, label, entry, boxed, 0, 0) { Format = format == null ? null : (Func<object, string>)(o => format((T)o)) });
         }
 
-        /// <summary>A slider for a float between min and max.</summary>
+        /// <summary>Adds a slider for a decimal number setting.</summary>
+        /// <remarks>
+        /// The entry is changed and saved when the player presses Apply. A value range declared on the entry still applies,
+        /// so give the slider limits inside that range.
+        /// </remarks>
+        /// <param name="label">The row's text. The current value is shown with it.</param>
+        /// <param name="entry">The setting to edit. A row with a null entry isn't shown.</param>
+        /// <param name="min">The lowest value of the slider.</param>
+        /// <param name="max">The highest value of the slider.</param>
+        /// <example><code>
+        /// var volume = BindConfig("General", "Volume", 0.8f, "How loud the sounds are, 0 to 1.");
+        /// ModSettings.AddPage(this, "My Mod", page =&gt; page.Slider("Volume", volume, 0f, 1f));
+        /// </code></example>
         public void Slider(string label, ConfigEntry<float> entry, float min, float max) => Rows.Add(new SettingsRow(SettingsRowKind.Slider, label, entry, null, min, max));
 
-        /// <summary>A slider for a whole number between min and max.</summary>
+        /// <summary>Adds a slider for a whole number setting.</summary>
+        /// <remarks>Works like the decimal slider: the entry is changed and saved when the player presses Apply.</remarks>
+        /// <param name="label">The row's text. The current value is shown with it.</param>
+        /// <param name="entry">The setting to edit. A row with a null entry isn't shown.</param>
+        /// <param name="min">The lowest value of the slider.</param>
+        /// <param name="max">The highest value of the slider.</param>
+        /// <example><code>
+        /// var count = BindConfig("General", "Count", 5, "How many markers to show.");
+        /// ModSettings.AddPage(this, "My Mod", page =&gt; page.Slider("Markers", count, 1, 20));
+        /// </code></example>
         public void Slider(string label, ConfigEntry<int> entry, int min, int max) => Rows.Add(new SettingsRow(SettingsRowKind.Slider, label, entry, null, min, max));
 
-        /// <summary>On/off row for a per-world setting.</summary>
+        /// <summary>Adds an on/off row for a per-world setting. Use it on a page added with <see cref="ModSettings.AddWorldPage"/>.</summary>
+        /// <remarks>The setting is changed and saved in the world when the player presses Apply. The row is greyed out when the value can't be changed here.</remarks>
+        /// <param name="label">The row's text.</param>
+        /// <param name="setting">From <see cref="WorldConfigFile.Bind{T}(string, string, T, string)"/>.</param>
         public void Toggle(string label, WorldSetting<bool> setting) => Rows.Add(new SettingsRow(SettingsRowKind.Toggle, label, null, null, 0, 0) { World = setting });
 
-        /// <summary>A row that cycles through values of a per-world setting.</summary>
+        /// <summary>Adds a row that steps through a list of values for a per-world setting.</summary>
+        /// <param name="label">The row's text.</param>
+        /// <param name="setting">From <see cref="WorldConfigFile.Bind{T}(string, string, T, string)"/>. Changed when the player presses Apply.</param>
+        /// <param name="values">The choices, in the order shown. They are copied. Don't pass null.</param>
+        /// <param name="format">The text shown for a value. Null shows the value itself.</param>
         public void Choice<T>(string label, WorldSetting<T> setting, IList<T> values, Func<T, string> format = null)
         {
             var boxed = new List<object>(); foreach (var v in values) boxed.Add(v);
             Rows.Add(new SettingsRow(SettingsRowKind.Choice, label, null, boxed, 0, 0) { World = setting, Format = format == null ? null : (Func<object, string>)(o => format((T)o)) });
         }
 
-        /// <summary>A slider for a per-world float between min and max.</summary>
+        /// <summary>Adds a slider for a per-world decimal number. It is saved in the world when the player presses Apply.</summary>
+        /// <param name="label">The row's text. The current value is shown with it.</param>
+        /// <param name="setting">From <see cref="WorldConfigFile.Bind{T}(string, string, T, string)"/>.</param>
+        /// <param name="min">The lowest value of the slider.</param>
+        /// <param name="max">The highest value of the slider.</param>
         public void Slider(string label, WorldSetting<float> setting, float min, float max) => Rows.Add(new SettingsRow(SettingsRowKind.Slider, label, null, null, min, max) { World = setting });
 
-        /// <summary>A slider for a per-world whole number between min and max.</summary>
+        /// <summary>Adds a slider for a per-world whole number. It is saved in the world when the player presses Apply.</summary>
+        /// <param name="label">The row's text. The current value is shown with it.</param>
+        /// <param name="setting">From <see cref="WorldConfigFile.Bind{T}(string, string, T, string)"/>.</param>
+        /// <param name="min">The lowest value of the slider.</param>
+        /// <param name="max">The highest value of the slider.</param>
         public void Slider(string label, WorldSetting<int> setting, int min, int max) => Rows.Add(new SettingsRow(SettingsRowKind.Slider, label, null, null, min, max) { World = setting });
     }
 

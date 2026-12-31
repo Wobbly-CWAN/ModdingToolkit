@@ -31,16 +31,37 @@ namespace ModdingToolkit
         /// <summary>The default inner line: the dark brown rim of the game's buttons.</summary>
         public static Color DefaultHighlightRimColor => new Color32(77, 38, 0, 255);
 
-        /// <summary>
-        /// Makes <paramref name="target"/> usable with the interact key. <paramref name="name"/> only goes to the log. The
-        /// player sees <see cref="ModInteractOptions.Prompt"/>; without it, the game's word Interact. The game finds the
-        /// target through any enabled collider at or under it (a trigger is fine) on a layer its scan sees, and measures
-        /// the distance to the target's own transform.
-        /// The outline covers the target's mesh renderers and skips TextMeshPro labels.
-        /// <paramref name="onUse"/> gets the local player who pressed the key. The options are copied: change
-        /// <see cref="ModInteractable.Highlight"/> and its colours on the handle. Dispose the handle to remove it, or tie it to
-        /// a <see cref="ModScope"/>: <c>scope.OnEnd(handle.Dispose)</c>. It also ends when the target is destroyed.
-        /// </summary>
+        /// <summary>Lets players use an object with their interact key, with the game's own prompt and an outline.</summary>
+        /// <remarks>
+        /// <para>
+        /// Call it on the main thread once the object exists, for example after <see cref="ModWorld.Loaded"/>.
+        /// <paramref name="onUse"/> runs only on the PC of the player who pressed the key; with split screen it gets the right player.
+        /// Send anything the others must see in a channel message.
+        /// </para>
+        /// <para>
+        /// The game finds the target through an enabled collider on it or under it (a trigger is fine) on a layer its interact scan sees,
+        /// and measures the distance to the target's own transform. The outline covers the target's mesh renderers and skips TextMeshPro labels.
+        /// </para>
+        /// <para>It ends when you dispose the handle or the target is destroyed. With a <see cref="ModScope"/>: <c>scope.OnEnd(handle.Dispose)</c>.</para>
+        /// </remarks>
+        /// <param name="mod">Your plugin.</param>
+        /// <param name="name">A name for log lines. Players don't see it; for their text set <see cref="ModInteractOptions.Prompt"/>.</param>
+        /// <param name="target">The object to use.</param>
+        /// <param name="onUse">Gets the local player who pressed the key. An exception from it is logged.</param>
+        /// <param name="options">Prompt, rules and outline; copied here. Null uses the defaults, with the game's word "Interact".</param>
+        /// <returns>
+        /// A handle, never null. When the object couldn't be added, <see cref="ModInteractable.Active"/> is false and <see cref="ModInteractable.Error"/> says why.
+        /// A handle can also be active with an <see cref="ModInteractable.Error"/>: no collider on a layer the game sees.
+        /// </returns>
+        /// <example><code>
+        /// public void AddDoorbell(GameObject button)
+        /// {
+        ///     var handle = ModInteract.Add(this, "doorbell", button,
+        ///         player =&gt; Logger.LogInfo(player.Name + " rang the bell"),
+        ///         new ModInteractOptions { Prompt = player =&gt; "Ring" });
+        ///     if (handle.Error != null) Logger.LogWarning(handle.Error);
+        /// }
+        /// </code></example>
         public static ModInteractable Add(PluginBase mod, string name, GameObject target, Action<ModPlayer> onUse, ModInteractOptions options = null) =>
             InteractFeature.Add(mod, name, target, onUse, options);
     }

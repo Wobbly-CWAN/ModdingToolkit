@@ -26,7 +26,26 @@ namespace ModdingToolkit
             KitIcons.Made(this);
         }
 
-        /// <summary>A sprite the game has loaded, by its name (the names can differ between game versions).</summary>
+        /// <summary>An icon that uses one of the game's own sprites, found by name.</summary>
+        /// <remarks>
+        /// <para>
+        /// Make it once, in a field. The sprite is looked up when the icon is first drawn or <see cref="Sprite"/> is first read, so this call works in <c>Awake</c> too.
+        /// Names are case-sensitive and can differ between game versions. To see the names the game has loaded, log them from inside a world, as in the example.
+        /// </para>
+        /// <para>
+        /// While no loaded sprite has the name, the icon's slot stays empty, <see cref="Error"/> says why. For a menu row, the log also gets one line.
+        /// The game loads more sprites with each world, and the toolkit looks again after a scene change.
+        /// </para>
+        /// </remarks>
+        /// <param name="spriteName">The sprite's name. Null or empty never matches.</param>
+        /// <returns>The icon. Never null.</returns>
+        /// <example><code>
+        /// foreach (var sprite in UnityEngine.Resources.FindObjectsOfTypeAll&lt;UnityEngine.Sprite&gt;())
+        ///     Logger.LogInfo(sprite.name);
+        /// </code></example>
+        /// <example><code>
+        /// private static readonly ModIcon Star = ModIcon.Game("name from your log");
+        /// </code></example>
         public static ModIcon Game(string spriteName) => new ModIcon(Source.Game, spriteName ?? "", null, null, null);
 
         /// <summary>A PNG (or JPG) file's bytes.</summary>
