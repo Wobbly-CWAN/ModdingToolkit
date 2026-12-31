@@ -528,6 +528,32 @@ void SettingChanged() => filter.Refresh();          // ask the rule again
 - `EntryAdded` and `EntryRemoved` say when icons come and go.
 - **Both maps at once:** a filter hides an icon on the minimap and the full map together; there's no minimap-only hide. The to-do list's "View on map" can still move the full map to a hidden mission's spot.
 
+## Shaders
+
+`ModAssets` (0.8.0) loads shaders that are built into your mod's DLL. Put the `.shader` and `.compute` files in a folder,
+`Shaders/` here, and build them with the toolkit's script and the Unity 2022.3.62f2 editor (the free Personal licence is
+enough):
+
+    path/to/ModdingToolkit/tools/shaders/build-shaders.sh Shaders Shaders/Built
+
+It writes `shaders.2022.3.bundle` and `sources.sha256`. Commit both; `--check` as a third argument tells whether the
+sources changed since. Embed the bundle from your project file:
+
+    <EmbeddedResource Include="Shaders/Built/*.bundle" LogicalName="%(Filename)%(Extension)" />
+
+Then load by the name in the shader's first line, or a compute shader by its file name:
+
+    var goo = ModAssets.LoadShader(this, "MyMod/Goo");
+    if (goo == null) return;   // the log says why
+    var material = new Material(goo);
+    var flow = ModAssets.LoadComputeShader(this, "GooFlow");
+    int kernel = flow != null ? flow.FindKernel("Step") : -1;
+
+A bundle loads only on the Unity version that made it. The one above covers games 1.1 and 1.2 and Game Pass. Games
+0.9.6.5 and 1.0.0.3 run Unity 2020.3: there you get null, unless you also ship `shaders.2020.3.bundle`, built with that
+editor (`UNITY=<its path>`). A file named `shaders.bundle` is tried on every version, for shaders you know load anywhere.
+Shaders are built for Direct3D 11, as the game's own are.
+
 ## Building this repo
 
 ```

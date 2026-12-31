@@ -55,6 +55,14 @@ member that the GameLibs build compiles but that crashes at JIT time in the game
 
 The same check for a mod: `<repo dir> <project name>`. It builds a temporary copy, so the repo is untouched.
 
+## shaders/build-shaders.sh
+
+    tools/shaders/build-shaders.sh <folder with shaders> <output folder> [--check]
+
+Builds a mod's shaders into `shaders.<major.minor>.bundle` for `ModAssets` (README, "Shaders"), in a temporary Unity
+project that is removed afterwards. `UNITY=` picks the editor. `--check` compares the sources with `sources.sha256` and
+builds nothing.
+
 ## selftest/run (one runner for every mod, both editions, both machines)
 
     tools/selftest/run <test.dll | test project> [--on desktop|laptop] [--edition steam|gp|both] [options]

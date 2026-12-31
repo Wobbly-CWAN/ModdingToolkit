@@ -26,6 +26,8 @@
   <ItemGroup>
     <!-- A small icon for ModIcon.FromResource's self-test. -->
     <EmbeddedResource Include="st-icon.png" LogicalName="ToolkitSelfTest.st-icon.png" />
+    <!-- ModAssets' self-test: Shaders/, built with tools/shaders/build-shaders.sh Shaders Shaders/Built. -->
+    <EmbeddedResource Include="Shaders/Built/*.bundle" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

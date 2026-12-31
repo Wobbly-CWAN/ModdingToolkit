@@ -13,6 +13,13 @@ namespace ToolkitSelfTest
 {
     internal static partial class StGame
     {
+        internal static int[] ReadInts(UnityEngine.ComputeBuffer buffer, int count)
+        {
+            var values = new int[count];
+            buffer.GetData(values);
+            return values;
+        }
+
         /// <summary>This build is the Game Pass one.</summary>
         internal static bool GamePass => false;
 

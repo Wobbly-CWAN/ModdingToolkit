@@ -17,6 +17,7 @@ namespace ToolkitSelfTest
             var me = Net.LocalPlayers.FirstOrDefault();
             if (me == null) { Check("0.8.0: a local player", false); yield break; }
             yield return HintKeys080(me);
+            yield return Shaders080();
             ConfigTypes080();
         }
 
@@ -90,6 +91,71 @@ namespace ToolkitSelfTest
                 ModHints.Clear(this, me);
                 KitProbe.ForcePad(null);
             }
+        }
+
+        private IEnumerator Shaders080()
+        {
+            const string Name = "CwanSelfTest/Flat";
+            L.LogInfo($"{Prefix}0.8.0 shaders: Unity {Application.unityVersion}, {SystemInfo.graphicsDeviceName}");
+            var first = ModAssets.LoadShader(this, Name);
+            Check("0.8.0 shaders: Flat loads, and is the same object on a second call", first && ReferenceEquals(first, ModAssets.LoadShader(this, Name)));
+            var compute = ModAssets.LoadComputeShader(this, "CwanFill");
+            Check("0.8.0 shaders: the compute shader loads", compute);
+            if (!first || !compute) yield break;
+
+            var log = new LogCapture(true);
+            try
+            {
+                var none = ModAssets.LoadShader(this, "CwanSelfTest/NoSuch");
+                var again = ModAssets.LoadShader(this, "CwanSelfTest/NoSuch");
+                var said = log.Lines.Where(l => l.Contains("CwanSelfTest/NoSuch")).ToArray();
+                Check("0.8.0 shaders: a wrong name gives null and one log line for two calls", !none && !again && said.Length == 1, string.Join(" | ", said));
+            }
+            finally { log.Dispose(); }
+
+            var result = new Outcome();
+            yield return ReloadWorld(result);
+            Check("0.8.0 shaders: the world loads again", result.Ok);
+            yield return SkipDialogs();
+            var after = ModAssets.LoadShader(this, Name);
+            Check("0.8.0 shaders: after a world reload the same shader is still there", first && ReferenceEquals(first, after));
+            if (!first) yield break;
+
+            var asked = new Color(0.2f, 0.6f, 0.8f, 1f);
+            var material = new Material(first);
+            material.SetColor("_Color", asked);
+            var target = RenderTexture.GetTemporary(16, 16, 0, RenderTextureFormat.ARGB32);
+            var read = new Texture2D(16, 16, TextureFormat.RGBA32, false);
+            var before = RenderTexture.active;
+            try
+            {
+                Graphics.Blit(Texture2D.whiteTexture, target, material);
+                RenderTexture.active = target;
+                read.ReadPixels(new Rect(0f, 0f, 16f, 16f), 0, 0);
+                var got = read.GetPixel(8, 8);
+                Check("0.8.0 shaders: a quad drawn with it has the asked colour",
+                    Mathf.Abs(got.r - asked.r) < 0.02f && Mathf.Abs(got.g - asked.g) < 0.02f && Mathf.Abs(got.b - asked.b) < 0.02f, $"{got}, asked {asked}");
+            }
+            finally
+            {
+                RenderTexture.active = before;
+                RenderTexture.ReleaseTemporary(target);
+                UnityEngine.Object.Destroy(material);
+                UnityEngine.Object.Destroy(read);
+            }
+
+            var same = ModAssets.LoadComputeShader(this, "CwanFill");
+            var buffer = new ComputeBuffer(64, 4);
+            try
+            {
+                int kernel = same.FindKernel("Fill");
+                same.SetBuffer(kernel, "Result", buffer);
+                same.Dispatch(kernel, 4, 1, 1);
+                var values = StGame.ReadInts(buffer, 64);
+                int wrong = Enumerable.Range(0, 64).Count(i => values[i] != i * 3 + 1);
+                Check("0.8.0 shaders: the compute shader fills its buffer", wrong == 0, $"{wrong} of 64 wrong, the last {values[63]}");
+            }
+            finally { buffer.Release(); }
         }
 
         // Which types a world setting takes: only logged, it settles what the doc comments may say.

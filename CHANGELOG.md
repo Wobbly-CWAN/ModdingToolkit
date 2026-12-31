@@ -4,6 +4,7 @@
 
 - **Fixed:** a click or key tap shorter than one frame was lost in the fly camera.
 - **New:** hints for any key: `ModHint(KeyCode, text)` shows the game's picture of the key or a square with its name, and can name a pad button.
+- **New:** `ModAssets.LoadShader` and `LoadComputeShader` load shaders built into a mod's DLL, with a build script in `tools/shaders`.
 - **Changed:** a banner's 200 characters no longer count colour and other text tags (with tags at most 1,000 bytes), and a cut closes the tags it left open.
 - "modded copy" is now "modded instance" in the log and the docs.
 

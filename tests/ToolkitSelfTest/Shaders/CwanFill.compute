@@ -1,0 +1,9 @@
+// The self-test's compute shader: every place of the buffer gets its number times three, plus one.
+#pragma kernel Fill
+RWStructuredBuffer<uint> Result;
+
+[numthreads(16, 1, 1)]
+void Fill(uint3 id : SV_DispatchThreadID)
+{
+    Result[id.x] = id.x * 3 + 1;
+}
