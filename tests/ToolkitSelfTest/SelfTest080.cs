@@ -283,7 +283,7 @@ namespace ToolkitSelfTest
             var list = KitProbe.List(me);
             Check("0.8.0 pattern: eight columns beside the panel", w.Active && list != null && list.Columns == 8, list?.ToString() ?? "no grid");
             Check("0.8.0 pattern: the panel's rows are there, without a row that opens them",
-                KitProbe.CustomBlock(me, "cols") && !KitProbe.Labels(me).Contains("Its colours"), string.Join(", ", KitProbe.Labels(me).Take(12)));
+                KitProbe.CustomBlock(me, "swatches:cols") && !KitProbe.Labels(me).Contains("Its colours"), string.Join(", ", KitProbe.Labels(me).Take(12)));
             var strip = Strip080(me);
             Check("0.8.0 pattern: the bottom fifth stays free", strip.Length == 0, strip);
             yield return Shot("080-pattern-whole");
@@ -311,7 +311,7 @@ namespace ToolkitSelfTest
 
             KitProbe.SwitchTab(me, 1);
             yield return Frames(5);
-            Check("0.8.0 pattern: the other tab from the panel has no panel", !Beside080(me) && On080(me) == "Elsewhere" && !KitProbe.CustomBlock(me, "cols"), On080(me));
+            Check("0.8.0 pattern: the other tab from the panel has no panel", !Beside080(me) && On080(me) == "Elsewhere" && !KitProbe.CustomBlock(me, "swatches:cols"), On080(me));
             yield return Shot("080-pattern-other-tab");
             w.Close();
             yield return Frames(3);
@@ -334,7 +334,7 @@ namespace ToolkitSelfTest
                 yield return Wait(1f);
                 string view = count + " players";
                 Check($"0.8.0 pattern, {view}: a row above the grid opens the colours",
-                    KitProbe.Labels(me).Contains("Its colours") && !KitProbe.CustomBlock(me, "cols"), string.Join(", ", KitProbe.Labels(me).Take(6)));
+                    KitProbe.Labels(me).Contains("Its colours") && !KitProbe.CustomBlock(me, "swatches:cols"), string.Join(", ", KitProbe.Labels(me).Take(6)));
                 strip = Strip080(me);
                 Info($"0.8.0 pattern, {view}: {(strip.Length == 0 ? "the window stays over the bottom fifth of the screen" : strip)}");
                 yield return Shot("080-pattern-split-" + count);
@@ -342,7 +342,7 @@ namespace ToolkitSelfTest
                 yield return Frames(4);
                 KitProbe.Press(me, "Its colours");
                 yield return Frames(5);
-                Check($"0.8.0 pattern, {view}: the row opens the panel's rows", KitProbe.Depth(me) == 2 && KitProbe.CustomBlock(me, "cols"), "depth " + KitProbe.Depth(me));
+                Check($"0.8.0 pattern, {view}: the row opens the panel's rows", KitProbe.Depth(me) == 2 && KitProbe.CustomBlock(me, "swatches:cols"), "depth " + KitProbe.Depth(me));
                 yield return Shot("080-pattern-split-" + count + "-page");
                 KitProbe.Back(me);
                 yield return Frames(5);
