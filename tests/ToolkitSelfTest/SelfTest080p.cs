@@ -309,31 +309,82 @@ namespace ToolkitSelfTest
         private static int Lt8AllLocks(GameObject v) =>
             StGame.Items(v.GetComponentInChildren<PlayerVehicleMovement>(true).lockMovementHandles).Count(h => h != null);
 
-        // A flat, clear lane: 60 m long and 14 m wide, from back towards yaw. Cars spawned at a fixed place may stand before something.
-        private static bool Lt8Lane(Vector3 home, out Vector3 back, out float yaw)
+        private sealed class Lt8Found
         {
-            for (int distance = 0; distance <= 200; distance += 20)
+            internal bool Ok;
+            internal Vector3 Back;
+            internal float Yaw;
+        }
+
+        // A flat, clear lane: 60 m long and 14 m wide, from Back towards Yaw. Cars spawned at a fixed place may stand before something.
+        // Probe V2's site first, then round home. A lane over 100 m away is only taken after a look with the player there.
+        private IEnumerator Lt8Lane(ModPlayer p, Vector3 home, Lt8Found found)
+        {
+            var proven = new Vector3(588.858f, 6.995f, 135.149f);
+            yield return Lt8Look(p, home, proven, 67.5f, "V2's site", found);
+            if (found.Ok) yield break;
+            int noGround = 0, uneven = 0, blocked = 0;
+            for (int distance = 0; distance <= 400; distance += 20)
+            {
+                yield return null;
                 for (int i = 0; i < 16; i++)
                 {
-                    yaw = i * 22.5f;
-                    var turn = Quaternion.Euler(0f, yaw, 0f);
-                    Vector3 f = turn * Vector3.forward, right = turn * Vector3.right, place = home + f * distance;
-                    if (!Lt8Ground(new Vector3(place.x, home.y + 60f, place.z), 200f, out var b)) continue;
-                    bool flat = true;
-                    for (int along = 0; along <= 60 && flat; along++)
-                        for (int across = -7; across <= 7 && flat; across++)
-                        {
-                            var p = b.point + f * along + right * across;
-                            flat = Lt8Ground(new Vector3(p.x, b.point.y + 40f, p.z), 60f, out var hit)
-                                && Mathf.Abs(hit.point.y - b.point.y) <= 0.3f && hit.normal.y >= 0.95f;
-                        }
-                    if (!flat || !Lt8Free(b.point + f * 30f + Vector3.up * 2.6f, turn)) continue;
-                    back = b.point;
-                    return true;
+                    float yaw = i * 22.5f;
+                    var place = home + Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * distance;
+                    var why = Lt8LaneAt(new Vector3(place.x, home.y, place.z), yaw, out var back);
+                    if (why == null)
+                    {
+                        yield return Lt8Look(p, home, back, yaw, $"{distance} m round home", found);
+                        if (found.Ok) yield break;
+                    }
+                    else if (why == "no ground") noGround++;
+                    else if (why.StartsWith("uneven")) uneven++;
+                    else blocked++;
                 }
+            }
+            Info($"speed: no lane round home: {noGround} without ground, {uneven} uneven, {blocked} blocked");
+        }
+
+        private IEnumerator Lt8Look(ModPlayer p, Vector3 home, Vector3 at, float yaw, string what, Lt8Found found)
+        {
+            bool far = Vector3.Distance(home, at) > 100f;
+            var turn = Quaternion.Euler(0f, yaw, 0f);
+            if (far)
+            {
+                // The player goes first, so that the area is loaded; beside the lane's start.
+                yield return Pm6Answer(Pm6Teleport(p, at - turn * Vector3.right * 6f + Vector3.up * 0.3f), 20f);
+                yield return Wait(4f);
+            }
+            var why = Lt8LaneAt(at, yaw, out var back);
+            if (why == null) { found.Ok = true; found.Back = back; found.Yaw = yaw; yield break; }
+            Info($"speed: {what} ({at.x:0.0}, {at.y:0.0}, {at.z:0.0}), yaw {yaw:0.0}: {why}");
+            if (far)
+            {
+                yield return Pm6Answer(Pm6Teleport(p, home), 20f);
+                yield return Wait(3f);
+            }
+        }
+
+        // Null when the lane whose back middle is under "at" is flat (within 0.6 m) and nothing stands at a car's height on it.
+        private static string Lt8LaneAt(Vector3 at, float yaw, out Vector3 back)
+        {
             back = default;
-            yaw = 0f;
-            return false;
+            var turn = Quaternion.Euler(0f, yaw, 0f);
+            Vector3 f = turn * Vector3.forward, right = turn * Vector3.right;
+            if (!Lt8Ground(at + Vector3.up * 60f, 200f, out var b)) return "no ground";
+            for (int along = 0; along <= 60; along += 2)
+                for (int across = -7; across <= 7; across += 2)
+                {
+                    var p = b.point + f * along + right * across;
+                    if (!Lt8Ground(new Vector3(p.x, b.point.y + 40f, p.z), 60f, out var hit)
+                        || Mathf.Abs(hit.point.y - b.point.y) > 0.6f || hit.normal.y < 0.95f)
+                        return $"uneven at {along} m, {across} m across ({(hit.collider ? hit.collider.name : "nothing")}, "
+                            + $"{(hit.collider ? hit.point.y - b.point.y : 0f):0.00} m, normal {hit.normal.y:0.00})";
+                }
+            var there = Lt8InWay(b.point + f * 30f + Vector3.up * 2.6f, turn);
+            if (there != null) return "blocked by " + there;
+            back = b.point;
+            return null;
         }
 
         // The first thing under a point that isn't a trigger or a player.
@@ -341,16 +392,16 @@ namespace ToolkitSelfTest
         {
             first = default;
             float near = float.MaxValue;
-            foreach (var h in Physics.RaycastAll(from, Vector3.down, length, ~0, QueryTriggerInteraction.Ignore))
+            foreach (var h in Physics.RaycastAll(from, Vector3.down, length, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                 if (h.distance < near && !h.collider.GetComponentInParent<PlayerCharacter>()) { near = h.distance; first = h; }
             return near < float.MaxValue;
         }
 
-        private static bool Lt8Free(Vector3 centre, Quaternion turn)
+        private static string Lt8InWay(Vector3 centre, Quaternion turn)
         {
             foreach (var c in Physics.OverlapBox(centre, new Vector3(7f, 2f, 30f), turn, ~0, QueryTriggerInteraction.Collide))
-                if (c.isTrigger ? c.GetComponentInParent<Water>() : !c.GetComponentInParent<PlayerCharacter>()) return false;
-            return true;
+                if (c.isTrigger ? c.GetComponentInParent<Water>() : !c.GetComponentInParent<PlayerCharacter>()) return c.name;
+            return null;
         }
 
         private sealed class Lt8Rolled
@@ -405,7 +456,13 @@ namespace ToolkitSelfTest
             yield return Wait(1f);
             yield return Pm6Ready(one);
             GameObject start = null, car = null, landing = null, plane = null;
-            if (!Lt8Lane(home, out var back, out var lane)) { Check("speed: a flat, clear lane near the start", false); yield break; }
+            var found = new Lt8Found();
+            yield return Lt8Lane(one, home, found);
+            if (!found.Ok) { Check("speed: a flat, clear lane near the start", false); yield break; }
+            var back = found.Back;
+            float lane = found.Yaw;
+            // With a lane far off, the planes go over it, where the area is loaded.
+            var over = Vector3.Distance(home, back) > 100f ? back : home;
             var turn = Quaternion.Euler(0f, lane, 0f);
             var middle = back + turn * Vector3.forward * 6f + Vector3.up;
             var right = turn * Vector3.right * 4f;
@@ -425,7 +482,7 @@ namespace ToolkitSelfTest
             Check("speed: the refused calls changed nothing", bad.Calls == 0 && one.IsSeated == true && Lt8Drives(start, one));
 
             float want = Mathf.Repeat(car.transform.eulerAngles.y + 180f, 360f);
-            yield return Lt8SpawnPlane(home + Vector3.up * 200f, want, spawned, x => plane = x);
+            yield return Lt8SpawnPlane(over + Vector3.up * 200f, want, spawned, x => plane = x);
             if (!plane) { Check("speed: the plane spawns", false); yield break; }
 
             // ---- a car at 25 m/s ----
@@ -472,7 +529,7 @@ namespace ToolkitSelfTest
 
             // ---- a vehicle deleted while it is held ----
             GameObject doomed = null;
-            yield return Lt8SpawnPlane(home + new Vector3(30f, 200f, 0f), 0f, spawned, x => doomed = x);
+            yield return Lt8SpawnPlane(over + new Vector3(30f, 200f, 0f), 0f, spawned, x => doomed = x);
             if (!doomed) { Check("speed: a second plane spawns", false); yield break; }
             var gone = new Lt8Swap();
             ModVehicles.MovePlayers(this, landing, doomed, 50f, gone.Done);
