@@ -7,12 +7,22 @@ namespace ModdingToolkit
     /// <summary>Who decides, and how mods talk across machines. Read the properties when you need them; never cache them in Awake.</summary>
     public static class Net
     {
-        /// <summary>
-        /// True on the host and in offline play while a session exists: this machine simulates the world and decides.
-        /// False on an online client and on the main menu before any session. It can stay true for a moment on the main
-        /// menu while the game leaves a session: accepting a Steam invite inside a world loads the menu and runs slot
-        /// selection before the old session ends.
-        /// </summary>
+        /// <summary>True on the PC that decides: the host, or offline play, while a world session exists.</summary>
+        /// <remarks>
+        /// <para>
+        /// Check it before changing things that everyone in the session should see. Read it at that moment; it is false in <c>Awake</c>.
+        /// It is also true with split-screen players, who share this PC.
+        /// </para>
+        /// <para>
+        /// False on an online client, on the main menu before any session, and when the game's network state can't be read.
+        /// It can stay true for a moment on the main menu while the game leaves a session: accepting a Steam invite inside a world
+        /// loads the menu and runs slot selection before the old session ends.
+        /// </para>
+        /// </remarks>
+        /// <example><code>
+        /// ModConsole.Add(this, "role", "Says whether this PC decides", call =&gt;
+        ///     call.Reply(Net.IsAuthority ? "This PC decides." : "The host decides."));
+        /// </code></example>
         public static bool IsAuthority => Safe(() => NetFeature.IsAuthority(), false);
 
         /// <summary>
@@ -30,7 +40,20 @@ namespace ModdingToolkit
         /// <summary>True while a world session exists (offline, hosting or joined).</summary>
         public static bool InSession => Safe(() => NetFeature.InSession(), false);
 
-        /// <summary>The players on this PC, in local order (index 0 first).</summary>
+        /// <summary>The players on this PC, player 1 first. One entry, or more with split screen.</summary>
+        /// <remarks>
+        /// <para>
+        /// Read it on the main thread when you need it. Each read builds a new list, so don't keep it.
+        /// It is the same call on the host and on a client, and lists only this PC's players.
+        /// </para>
+        /// <para>
+        /// Empty, never null, outside a session (the main menu), before the game has spawned the players, and when they can't be read.
+        /// </para>
+        /// </remarks>
+        /// <example><code>
+        /// foreach (var player in Net.LocalPlayers)
+        ///     Logger.LogInfo((player.LocalIndex + 1) + ": " + player.Name);
+        /// </code></example>
         public static IReadOnlyList<ModPlayer> LocalPlayers => Safe(() => NetFeature.LocalPlayers(), NoPlayers);
 
         /// <summary>Every player this machine knows about: its own and, online, the remote ones the game has spawned here. On the authority that is everyone in the session.</summary>
@@ -42,14 +65,51 @@ namespace ModdingToolkit
         /// <summary>On a client: whether the host has ModdingToolkit (Unknown until the hello or its timeout). On the authority: Present.</summary>
         public static PeerState HostToolkit => Safe(() => NetFeature.HostToolkit(), PeerState.Unknown);
 
-        /// <summary>The channel for a mod. Its name defaults to the mod's GUID; one mod can open several by name.</summary>
+        /// <summary>Gets your mod's channel for messages between PCs.</summary>
+        /// <remarks>
+        /// <para>
+        /// Call it in <c>Awake</c> on every PC, and add the handlers with <see cref="ModChannel.On"/> there.
+        /// Then send with <see cref="ModChannel.ToHost"/>, <see cref="ModChannel.ToClients"/> or <see cref="ModChannel.ToPlayer"/>.
+        /// <see cref="ModChannel.SendToHost"/> and the other <c>Send</c> methods send bytes you built yourself, and are read with <see cref="ModChannel.Received"/>.
+        /// </para>
+        /// <para>The other PC needs ModdingToolkit and a mod that opened the same channel. Offline nothing is sent over a network.</para>
+        /// </remarks>
+        /// <param name="mod">Your plugin.</param>
+        /// <param name="name">The channel's name. Null or empty uses your plugin's GUID. To open several, start each name with the GUID, so that no other mod uses it.</param>
+        /// <returns>The channel. The same name gives the same channel.</returns>
+        /// <exception cref="System.ArgumentNullException"><paramref name="mod"/> is null.</exception>
+        /// <exception cref="System.InvalidOperationException">The name clashes with another channel's internal number; choose another.</exception>
+        /// <example><code>
+        /// private const byte Ping = 1;
+        /// private ModChannel channel;
+        ///
+        /// private void Awake()
+        /// {
+        ///     channel = Net.Channel(this);
+        ///     channel.On(Ping, message =&gt;
+        ///     {
+        ///         int number = message.Reader.ReadInt32();
+        ///         Logger.LogInfo("Ping " + number + (message.IsFromThisMachine ? " from this PC" : " from " + message.From.Name));
+        ///     });
+        /// }
+        /// </code></example>
         public static ModChannel Channel(PluginBase mod, string name = null) => NetFeature.Channel(mod, name);
 
-        /// <summary>
-        /// The player of a game PlayerController (passed as object, so no game type is in the toolkit's API), as listed in
-        /// <see cref="Players"/>. Null for null, a destroyed controller, one not on the network yet, and on any failure.
-        /// Use it in patches that get a controller from the game.
-        /// </summary>
+        /// <summary>The <see cref="ModPlayer"/> of a game <c>PlayerController</c>.</summary>
+        /// <remarks>
+        /// Use it in patches that get a controller from the game. It works for this PC's players and for remote players the game has spawned here.
+        /// Call it on the main thread.
+        /// </remarks>
+        /// <param name="controller">The game's <c>PlayerController</c>. It is typed <c>object</c> so that mods without the game DLLs can pass it on.</param>
+        /// <returns>The player, or null for null, another kind of object, a destroyed controller, one not on the network yet, and on any failure.</returns>
+        /// <example><code>
+        /// static void Postfix(PlayerController __instance)
+        /// {
+        ///     var player = Net.PlayerFor(__instance);
+        ///     if (player == null || !player.IsLocal) return;
+        ///     UnityEngine.Debug.Log(player.Name);
+        /// }
+        /// </code></example>
         public static ModPlayer PlayerFor(object controller) => Safe(() => ModdingToolkit.Players.For(controller), null);
 
         /// <summary>The player with that <see cref="ModPlayer.NetworkId"/> (the same on every machine), or null.</summary>

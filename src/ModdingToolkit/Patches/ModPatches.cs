@@ -17,14 +17,39 @@ namespace ModdingToolkit
     {
         private static readonly Dictionary<PluginBase, List<PatchGroup>> ByMod = new Dictionary<PluginBase, List<PatchGroup>>();
 
-        /// <summary>
-        /// Runs <paramref name="apply"/> with a new group whose Harmony instance is "&lt;mod GUID&gt;.&lt;name&gt;". Patch with
-        /// <see cref="PatchGroup.Harmony"/> and look members up with <see cref="PatchGroup.Method(Type, string, Type[])"/> and
-        /// friends, which throw a clear error when the member is gone. If anything throws, the group's patches (and its
-        /// <see cref="PatchGroup.Optional"/> children's) are removed and the group is off. If another mod's patches already use
-        /// that Harmony id, the group is off without running. Throws <see cref="ArgumentException"/> only for a missing name or one
-        /// this mod already used (any case); otherwise never throws.
-        /// </summary>
+        /// <summary>Applies some of your Harmony patches as one named group: if one fails, the group is removed and the rest of your mod keeps working.</summary>
+        /// <remarks>
+        /// <para>
+        /// Call it in <c>Awake</c>, once for each feature. <paramref name="apply"/> runs right away with the new <see cref="PatchGroup"/>.
+        /// Look members up with <see cref="PatchGroup.Method(Type, string, Type[])"/> and friends, which throw a clear error when the member is gone,
+        /// and patch with <see cref="PatchGroup.Patch"/>.
+        /// </para>
+        /// <para>
+        /// If anything in <paramref name="apply"/> throws, the patches of the group and of its <see cref="PatchGroup.Optional"/> children are removed,
+        /// <see cref="PatchGroup.Active"/> is false and <see cref="PatchGroup.Error"/> says why. The mod's settings pages and the console's <c>mods</c> command show the group as off.
+        /// The group is also off, without running, if other patches already use its Harmony id, "&lt;mod GUID&gt;.&lt;name&gt;".
+        /// Patches change only the PC they run on.
+        /// </para>
+        /// <para>
+        /// <see cref="ToolkitMod"/> also applies classes marked <c>[HarmonyPatch]</c> by itself. To apply those only inside a group,
+        /// return false from <c>AutoPatch</c>.
+        /// </para>
+        /// </remarks>
+        /// <param name="mod">Your plugin.</param>
+        /// <param name="name">The feature's name, shown to players, such as "Teleport". Each group of your mod needs its own.</param>
+        /// <param name="apply">Makes the group's patches. Null gives a group that is on and patches nothing.</param>
+        /// <returns>The group, on or off. Never null.</returns>
+        /// <exception cref="System.ArgumentNullException"><paramref name="mod"/> is null.</exception>
+        /// <exception cref="System.ArgumentException">The name is null or empty, or this mod already has a group with it (letter case is ignored).</exception>
+        /// <example><code>
+        /// // Counter.Count is a static method of yours.
+        /// var interact = ModPatches.Group(this, "Interact counter", g =&gt;
+        /// {
+        ///     var enter = g.Method(typeof(ActionInteract), "RequestEnter");
+        ///     g.Patch(enter, postfix: new HarmonyMethod(typeof(Counter), nameof(Counter.Count)));
+        /// });
+        /// if (!interact.Active) Logger.LogWarning(interact.Error);
+        /// </code></example>
         public static PatchGroup Group(PluginBase mod, string name, Action<PatchGroup> apply)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
@@ -158,27 +183,74 @@ namespace ModdingToolkit
             return g;
         }
 
-        /// <summary>The member, or a clear <see cref="MissingMemberException"/> naming <paramref name="what"/> if it's null.</summary>
+        /// <summary>Returns <paramref name="member"/>, or throws a clear error when it is null.</summary>
+        /// <remarks>Use it in a group's setup around your own lookups, so that a member a game update removed turns the group off with a readable reason.</remarks>
+        /// <param name="member">The result of your lookup.</param>
+        /// <param name="what">What you looked for. It appears in the error.</param>
+        /// <returns><paramref name="member"/>.</returns>
+        /// <exception cref="System.MissingMemberException"><paramref name="member"/> is null.</exception>
+        /// <example><code>
+        /// ModPatches.Group(this, "Deaths", g =&gt;
+        /// {
+        ///     var kill = g.Need(AccessTools.Method(typeof(PlayerCharacter), "Kill"), "PlayerCharacter.Kill");
+        ///     Logger.LogInfo(kill.Name);
+        /// });
+        /// </code></example>
         public T Need<T>(T member, string what) where T : class =>
             member ?? throw new MissingMemberException("not found on this game version: " + what);
 
         /// <summary>A loaded type by name ("Namespace.Type", or just "Type" for the game's global types), or a clear error.</summary>
         public Type Type(string typeName) => Need(GameTypes.ByName(typeName), "type " + typeName);
 
-        /// <summary>
-        /// A method declared on <paramref name="type"/> or a base type, any visibility. With <paramref name="args"/> it must match
-        /// those parameter types exactly; with none given, the name must be unique. Throws a clear error when it's gone. On Game
-        /// Pass the types are written as on Steam (typeof(Vector3?), typeof(Action&lt;T&gt;), typeof(Guid), typeof(T[]),
-        /// typeof(object)) and matched to the interop's, as <see cref="ModInterop.Method"/> does.
-        /// </summary>
+        /// <summary>Finds a method, public or not, on a type or its base types, and throws a clear error when it is gone.</summary>
+        /// <remarks>
+        /// <para>
+        /// Use it in a group's setup to get the target of a patch.
+        /// On Game Pass, write the parameter types as on Steam (<c>typeof(Vector3?)</c>, <c>typeof(Action&lt;T&gt;)</c>, <c>typeof(Guid)</c>,
+        /// <c>typeof(T[])</c>, <c>typeof(object)</c>); they are matched to the Game Pass ones, as <see cref="ModInterop.Method"/> does.
+        /// </para>
+        /// </remarks>
+        /// <param name="type">The type that has the method.</param>
+        /// <param name="name">The method's name.</param>
+        /// <param name="args">
+        /// The parameter types, to pick one overload. Give none when there is only one method of that name. With none given and several methods,
+        /// you get the one without parameters, and an error when there is no such one.
+        /// </param>
+        /// <returns>The method.</returns>
+        /// <exception cref="System.MissingMemberException">No method matches.</exception>
+        /// <exception cref="System.Reflection.AmbiguousMatchException">No types were given and the name fits several methods.</exception>
+        /// <example><code>
+        /// ModPatches.Group(this, "Interact", g =&gt;
+        /// {
+        ///     var enter = g.Method(typeof(ActionInteract), "RequestEnter", typeof(PlayerController));
+        ///     Logger.LogInfo(enter.Name);
+        /// });
+        /// </code></example>
         public MethodInfo Method(Type type, string name, params Type[] args) =>
             Need(args == null || args.Length == 0 ? AccessTools.Method(type, name) : GameMethodMatch.ForPatch(type, name, args), Describe(type, name, args));
 
-        /// <summary>
-        /// Patches <paramref name="original"/> with this group's Harmony instance, after <see cref="Check"/>. Use it in place of
-        /// Harmony.Patch inside the group's setup: on Game Pass a target whose native code other methods share then throws, so
-        /// the group is off with a clear reason instead of patching thousands of methods. Returns what Harmony.Patch returns.
-        /// </summary>
+        /// <summary>Adds a prefix, postfix or finalizer to a method, as part of this group.</summary>
+        /// <remarks>
+        /// <para>
+        /// Use it instead of <c>Harmony.Patch</c> in the group's setup. It calls <see cref="Check"/> first: on Game Pass, a method that shares its
+        /// compiled code with other methods can't be patched on its own, and the group goes off with that reason instead.
+        /// Steam has no such limit.
+        /// </para>
+        /// <para>For a transpiler use <see cref="Harmony"/>. Transpilers can't change the game's methods on Game Pass.</para>
+        /// </remarks>
+        /// <param name="original">The method to patch, for example from <see cref="Method(Type, string, Type[])"/>.</param>
+        /// <param name="prefix">Runs before the method. Null for none.</param>
+        /// <param name="postfix">Runs after the method. Null for none.</param>
+        /// <param name="finalizer">Runs after the method, also when it threw. Null for none.</param>
+        /// <returns>What <c>Harmony.Patch</c> returns: the new method.</returns>
+        /// <exception cref="System.ArgumentNullException"><paramref name="original"/> is null.</exception>
+        /// <exception cref="System.NotSupportedException">Game Pass: patching it would also patch other methods.</exception>
+        /// <example><code>
+        /// // Counter.Count is a static method of yours.
+        /// ModPatches.Group(this, "Interact counter", g =&gt; g.Patch(
+        ///     g.Method(typeof(ActionInteract), "RequestEnter"),
+        ///     postfix: new HarmonyMethod(typeof(Counter), nameof(Counter.Count))));
+        /// </code></example>
         public MethodInfo Patch(MethodBase original, HarmonyMethod prefix = null, HarmonyMethod postfix = null, HarmonyMethod finalizer = null)
         {
             Check(original);
@@ -200,10 +272,33 @@ namespace ModdingToolkit
             return original;
         }
 
-        /// <summary>As <see cref="Method(Type, string, Type[])"/>, finding the type by name first.</summary>
+        /// <summary>Like <see cref="Method(Type, string, Type[])"/>, finding the type by its name first.</summary>
+        /// <remarks>Use it when your mod has no reference to the type at build time.</remarks>
+        /// <param name="typeName">"Namespace.Type", or only "Type" for the game's types without a namespace.</param>
+        /// <param name="name">The method's name.</param>
+        /// <param name="args">The parameter types, to pick one overload, or none.</param>
+        /// <returns>The method.</returns>
+        /// <exception cref="System.MissingMemberException">The type or the method isn't found.</exception>
+        /// <exception cref="System.Reflection.AmbiguousMatchException">No types were given and the name fits several methods.</exception>
+        /// <example><code>
+        /// ModPatches.Group(this, "Interact", g =&gt; Logger.LogInfo(g.Method("ActionInteract", "RequestEnter").Name));
+        /// </code></example>
         public MethodInfo Method(string typeName, string name, params Type[] args) => Method(Type(typeName), name, args);
 
-        /// <summary>A method that takes no parameters (where <see cref="Method(Type, string, Type[])"/> with none means "any").</summary>
+        /// <summary>Finds the method of that name that takes no parameters.</summary>
+        /// <remarks>
+        /// Use it when a type has overloads and you want the one without parameters: <see cref="Method(Type, string, Type[])"/> with no types
+        /// also accepts a single method that does take parameters.
+        /// </remarks>
+        /// <param name="type">The type that has the method, or a type derived from it.</param>
+        /// <param name="name">The method's name.</param>
+        /// <returns>The method.</returns>
+        /// <exception cref="System.MissingMemberException">There is none without parameters.</exception>
+        /// <example><code>
+        /// // The game has two of these; the other one takes the data to send.
+        /// ModPatches.Group(this, "Saved data", g =&gt;
+        ///     Logger.LogInfo(g.MethodNoArgs(typeof(PlayerController), "ClientSendPersistentData").Name));
+        /// </code></example>
         public MethodInfo MethodNoArgs(Type type, string name) => Need(AccessTools.Method(type, name, System.Type.EmptyTypes), type.Name + "." + name + "()");
 
         /// <summary>
@@ -212,7 +307,22 @@ namespace ModdingToolkit
         /// </summary>
         public FieldInfo Field(Type type, string name) => Need(GameMembers.Field(type, name), type.Name + "." + name);
 
-        /// <summary>A property getter or setter's owner, any visibility, or a clear error.</summary>
+        /// <summary>Finds a property, public or not, on a type or its base types, and throws a clear error when it is gone.</summary>
+        /// <remarks>
+        /// To patch a property, pass <c>GetGetMethod(true)</c> or <c>GetSetMethod(true)</c> of the result to <see cref="Patch"/>.
+        /// On Game Pass the fields of game types are properties too; see <see cref="Field"/>.
+        /// </remarks>
+        /// <param name="type">The type that has the property.</param>
+        /// <param name="name">The property's name.</param>
+        /// <returns>The property.</returns>
+        /// <exception cref="System.MissingMemberException">The property isn't found.</exception>
+        /// <example><code>
+        /// ModPatches.Group(this, "Presents", g =&gt;
+        /// {
+        ///     var getter = g.Property(typeof(WizardPresent), "PresentAdjustedPosition").GetGetMethod(true);
+        ///     Logger.LogInfo(getter.Name);
+        /// });
+        /// </code></example>
         public PropertyInfo Property(Type type, string name) => Need(AccessTools.Property(type, name), type.Name + "." + name);
 
         private static string Describe(Type type, string name, Type[] args) =>

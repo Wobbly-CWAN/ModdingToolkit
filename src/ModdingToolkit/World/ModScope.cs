@@ -13,8 +13,9 @@ namespace ModdingToolkit
     /// Main thread only.
     /// </summary>
     /// <example><code>
-    /// var storm = ModScope.Begin(Config, "storm");
-    /// storm.Add(Object.Instantiate(cloudPrefab));
+    /// // In your plugin; cloudPrefab is a GameObject of yours.
+    /// var storm = ModScope.Begin(this, "storm");
+    /// storm.Add(UnityEngine.Object.Instantiate(cloudPrefab));
     /// var old = RenderSettings.fogDensity; RenderSettings.fogDensity = 0.05f; storm.OnEnd(() => RenderSettings.fogDensity = old);
     /// // later, or automatically on unload:
     /// storm.End();
