@@ -245,6 +245,16 @@ namespace ModdingToolkit
             => PlayerMoves.Teleport(this, mod, position, rotation, done, landOnFeet);
 
         /// <summary>
+        /// Puts this player into a seat of a vehicle. From the host, or you when playing alone; the player's PC needs no mod. Someone in
+        /// another seat gets out first, without being knocked out. When the vehicle is over 100 m away, its surroundings load first (up to
+        /// 12 s). <paramref name="done"/> runs exactly once on the main thread: before this returns when it's refused at once, otherwise
+        /// when the host sees them sit. Done also when they already sit in it. The game may swap a parked vehicle for a copy when someone
+        /// gets in: go on with <see cref="ModMoveResult.Vehicle"/>. Throws when mod or vehicle is null. Doesn't check ModPermissions. (0.8.0)
+        /// </summary>
+        public void EnterVehicle(PluginBase mod, UnityEngine.GameObject vehicle, ModVehicleSeat seat, Action<ModMoveResult> done = null)
+            => PlayerMoves.EnterVehicle(this, mod, vehicle, seat, done);
+
+        /// <summary>
         /// The game's own respawn (as from the pause menu: the respawn point the game picks), with a fresh character. Same rules as
         /// <see cref="Teleport"/>, plus the game's: RespawnNotAllowed while a job or mission holds the player, while they sleep, or in a
         /// game mode without respawns. Done when the new character is there (up to 10 s).

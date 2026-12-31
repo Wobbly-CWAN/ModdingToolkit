@@ -5,6 +5,7 @@
 - **`ModPlayer.Teleport` with `landOnFeet`:** someone who is lying or knocked out stands up at the new place. New status `ModMoveStatus.StillLying`.
 - **`ModPlayer.TakeMoney`:** takes the whole amount or nothing, checked by the player's own PC. New status `ModMoneyStatus.NotEnough`. A player on another PC needs this version there.
 - **ModdingToolkit.Testing:** `KitProbe.MoneyForceNoTake`.
+- **Seats and vehicle changes:** `ModPlayer.EnterVehicle` puts a player into a vehicle, and `ModVehicles.MovePlayers` moves everyone from one vehicle into another; those for whom there is no seat get out. Friends without mods can be moved. `ModVehicles.Available`, `ModVehicleSeat`, `ModVehicleMoveResult`, `ModMoveResult.Vehicle`, and new statuses `VehicleGone`, `SeatTaken`, `SeatRefused` and `NotAVehicle`.
 
 ## 0.7.2 (2026-12-31)
 

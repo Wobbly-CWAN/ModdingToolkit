@@ -40,6 +40,8 @@
     <Compile Include="../../src/ModdingToolkit/Net/ModMove.cs" Link="Engine/ModMove.cs" />
     <Compile Include="../../src/ModdingToolkit/Net/MoveRules.cs" Link="Engine/MoveRules.cs" />
     <Compile Include="../../src/ModdingToolkit/Console/ModCommandResult.cs" Link="Engine/ModCommandResult.cs" />
+    <!-- Who gets a seat in MovePlayers (VehicleRulesTests.cs). -->
+    <Compile Include="../../src/ModdingToolkit/Net/VehicleRules.cs" Link="Engine/VehicleRules.cs" />
     <!-- TakeMoney's arithmetic (MoneyRulesTests.cs). -->
     <Compile Include="../../src/ModdingToolkit/Net/MoneyRules.cs" Link="Engine/MoneyRules.cs" />
     <!-- Command cooldowns (CooldownBookTests.cs). -->

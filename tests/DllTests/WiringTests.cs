@@ -67,6 +67,17 @@ public class WiringTests
 
     [Theory]
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void AVehicleChangeAsksForClaimsAndLetsTheExtrasOutFirst(string edition)
+    {
+        var uses = Toolkit.Uses(edition, "VehicleMoves", "Move");
+        Assert.Contains("ModPhysics::IsClaimed", Toolkit.Uses(edition, "VehicleMoves", "ClaimedBy"));
+        Assert.Contains("VehicleMoves::ClaimedBy", uses);
+        Assert.Contains("VehicleRules::Fit", uses);
+        Assert.InRange(uses.IndexOf("PlayerMovesGame::ExitSeat"), 0, uses.IndexOf("PlayerMovesGame::Transfer") - 1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
     public void BothRespawnsMakeTheirSpawnPointInOnePlace(string edition)
     {
         Assert.Contains("SpawnPoints::Make", Toolkit.Uses(edition, "RespawnFeature", "Point"));

@@ -9,7 +9,10 @@ namespace ModdingToolkit
         // Seconds. The load budget is shared by the chunk and terrain waits. Exit + load + the longest verify stays under
         // the cap, so the cap only fires when something stalls.
         internal const float ExitSeconds = 1f, LoadSeconds = 12f, VerifyTeleportSeconds = 2f, VerifyRespawnSeconds = 10f,
-            MoveSeconds = 25f, HoldSeconds = 25f;
+            MoveSeconds = 25f, HoldSeconds = 25f, NetworkSeconds = 2f, SeatGapSeconds = 0.5f;
+
+        /// <summary>A vehicle farther off has its place loaded before someone is put in it.</summary>
+        internal const float FarMetres = 100f;
 
         /// <summary>Within 2 m across and 5 m up or down (the kit's rule).</summary>
         internal static bool Near(V3? position, V3 target)
@@ -69,6 +72,26 @@ namespace ModdingToolkit
         internal const string WorldChanged = "The world changed before the move finished.";
         internal const string TooLong = "That took too long, so it stopped.";
 
+        internal const string SeatsUnavailable = "Seating players doesn't work on this game version (see the log).";
+        internal const string UnknownRider = "Someone aboard couldn't be identified.";
+
+        /// <summary>A vehicle that can't be used at all.</summary>
+        internal static string Vehicle(ModMoveStatus status) =>
+            status == ModMoveStatus.NotAVehicle ? "That isn't a vehicle with seats." : "That vehicle is gone, or not ready yet.";
+        internal static string VehicleHeld(string holder) => holder + " is holding one of the vehicles.";
+        internal static string SeatTaken(bool one) => one ? "That seat is taken." : "Every seat is taken.";
+
+        /// <summary>Why a player doesn't get the seat.</summary>
+        internal static string Seat(ModMoveStatus status, string name, ModVehicleSeat seat)
+        {
+            if (status == ModMoveStatus.SeatTaken) return SeatTaken(seat == ModVehicleSeat.Driver);
+            if (status != ModMoveStatus.SeatRefused) return Vehicle(status);
+            return seat == ModVehicleSeat.Passenger
+                ? name + " can't get in as a passenger: the vehicle is locked, doesn't let them in, or nobody is driving."
+                : name + " can't get into that vehicle (it's locked, or doesn't let them in).";
+        }
+
+        internal static string NotSeated(string name) => name + " didn't get in: the host doesn't see them sitting in the vehicle.";
         internal static string Name(string name, string id) => string.IsNullOrEmpty(name) ? "Player " + id : name;
         internal static string Busy(string name, string holder) => name + " is already being moved by " + holder + ".";
         internal static string Dead(string name) => name + " is dead; the game respawns them by itself.";

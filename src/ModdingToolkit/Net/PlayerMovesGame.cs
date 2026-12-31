@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using HawkNetworking;
 using UnityEngine;
@@ -13,6 +15,8 @@ namespace ModdingToolkit
     {
         private static bool noLoadingDelayMissing, knockoutGuardMissing, stateLockMissing;
         private static GameField<ActionEnterExitInteract, bool> knockout;
+        // protected on 0.9.6.5, public from 1.0.0.3
+        private static MethodInfo availableNoInteract;
 
         // ---- the probe ----
 
@@ -24,6 +28,16 @@ namespace ModdingToolkit
             bool respawnAt = ModInterop.Method(typeof(BaseGamemode), "RespawnPlayerCharacter", typeof(PlayerController), typeof(PlayerCharacterSpawnPoint), typeof(bool), typeof(Action<PlayerCharacter>)) != null;
             bool exit = ModInterop.Method(typeof(PlayerControllerInteractor), "ForceRequestExit") != null;
             return move && respawn && respawnAt && exit;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool ProbeSeats()
+        {
+            availableNoInteract = ModInterop.Method(typeof(ActionEnterExitInteract), "IsAvaliableToEnter_NoInteract", typeof(PlayerController));
+            return ModInterop.Method(typeof(PlayerVehicle), "GetActionEnterExitInteract") != null
+                && ModInterop.Method(typeof(PlayerVehicle), "ServerSetGameObjectActive", typeof(bool)) != null
+                && ModInterop.Method(typeof(ActionEnterExitInteract), "Transfer", typeof(ActionEnterExitInteract), typeof(ActionEnterExitInteract)) != null
+                && ModInterop.Method(typeof(ActionEnterExitInteract), "GetSeats") != null;
         }
 
         // ---- reads ----
@@ -125,6 +139,153 @@ namespace ModdingToolkit
                 ModdingToolkitPlugin.LogSource?.LogInfo("[players] the vehicle-exit knockout guard is off on this game version");
             }
             return knockout;
+        }
+
+        // ---- vehicles ----
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static Component VehicleOf(GameObject go)
+        {
+            var v = go.GetComponentInParent<PlayerVehicle>();
+            if (!v) v = go.GetComponentInChildren<PlayerVehicle>(true);
+            return v ? v : null;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ActionEnterExitInteract Door(Component vehicle)
+        {
+            var door = ((PlayerVehicle)vehicle).GetActionEnterExitInteract();
+            return door ? door : null;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool OnNetwork(Component vehicle)
+        {
+            var door = Door(vehicle);
+            return ((PlayerVehicle)vehicle).networkObject != null && (door == null || door.networkObject != null);
+        }
+
+        /// <summary>The game is making a copy of it, and will destroy this one.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool Replaced(Component vehicle)
+        {
+            var dynamic = ((PlayerVehicle)vehicle).GetWorldDynamicObject();
+            return dynamic && dynamic.IsReplaced();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool IsOriginal(Component vehicle)
+        {
+            var dynamic = ((PlayerVehicle)vehicle).GetWorldDynamicObject();
+            return dynamic && dynamic.IsOrignalObject();
+        }
+
+        /// <summary>VehicleGone or NotAVehicle; null for a vehicle with seats that's there for everyone.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static ModMoveStatus? VehicleProblem(Component vehicle)
+        {
+            var door = Door(vehicle);
+            if (door == null || door.GetSeatCount() == 0) return ModMoveStatus.NotAVehicle;
+            if (!OnNetwork(vehicle) || Replaced(vehicle)) return ModMoveStatus.VehicleGone;
+            return null;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static int FreeSeats(Component vehicle)
+        {
+            var door = Door(vehicle);
+            return door.GetSeatCount() - door.GetControllersInVehicleCount();
+        }
+
+        /// <summary>Why this player doesn't get that seat now; null when they do.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static ModMoveStatus? SeatProblem(object controller, Component vehicle, ModVehicleSeat seat)
+        {
+            var problem = VehicleProblem(vehicle);
+            if (problem.HasValue) return problem;
+            var door = Door(vehicle);
+            bool driven = door.GetDriverController();
+            if (seat == ModVehicleSeat.Driver && driven) return ModMoveStatus.SeatTaken;
+            if (door.GetControllersInVehicleCount() >= door.GetSeatCount()) return ModMoveStatus.SeatTaken;
+            if (seat == ModVehicleSeat.Passenger && !driven) return ModMoveStatus.SeatRefused;
+            var pc = (PlayerController)controller;
+            if (door.IsLocked(pc) || !LetsIn(door, pc)) return ModMoveStatus.SeatRefused;
+            return null;
+        }
+
+        private static bool LetsIn(ActionEnterExitInteract door, PlayerController pc) => availableNoInteract != null
+            ? (bool)ModInterop.Call(availableNoInteract, door, pc)
+            : door.IsAvaliableToEnter(pc);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool Locked(object controller, Component vehicle) => Door(vehicle).IsLocked((PlayerController)controller);
+
+        /// <summary>The controllers in the vehicle's seats, in seat order.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static List<object> Riders(Component vehicle)
+        {
+            var riders = new List<object>();
+            var seats = Door(vehicle).GetSeats();
+            for (int i = 0; i < seats.Length; i++)
+            {
+                var occupier = seats[i].GetOccupier();
+                if (occupier) riders.Add(occupier);
+            }
+            return riders;
+        }
+
+        /// <summary>Whether one of the vehicle's seats holds this player.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool SitsAmong(object controller, Component vehicle)
+        {
+            int id = ((PlayerController)controller).GetInstanceID();
+            foreach (var rider in Riders(vehicle))
+                if (((PlayerController)rider).GetInstanceID() == id) return true;
+            return false;
+        }
+
+        /// <summary>The vehicle the host's copy of this player's interactor says they're in; null on foot or in something else.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static Component SitsIn(object controller)
+        {
+            var interactor = ((PlayerController)controller).GetPlayerControllerInteractor();
+            if (interactor == null || !interactor.HasEnteredAction()) return null;
+            var door = EnteredVehicle(interactor);
+            if (door == null) return null;
+            var v = door.GetComponentInParent<PlayerVehicle>();
+            return v ? v : null;
+        }
+
+        /// <summary>The game's own request; on the host it runs at once.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void Enter(object controller, Component vehicle) => Door(vehicle).RequestEnter((PlayerController)controller);
+
+        /// <summary>Everyone across, seat order kept. A vehicle's knockout for leaving at speed is off for the call.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void Transfer(Component from, Component to)
+        {
+            var old = Door(from);
+            var guard = Guard();
+            if (guard == null) { ActionEnterExitInteract.Transfer(old, Door(to)); return; }
+            bool was = guard[old];
+            try
+            {
+                old.SetShouldKnockoutbPlayerIfGoingFast(false);
+                ActionEnterExitInteract.Transfer(old, Door(to));
+            }
+            finally { old.SetShouldKnockoutbPlayerIfGoingFast(was); }
+        }
+
+        /// <summary>Gives a player's keys back when the game moved them out without saying so.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void TellExited(object controller, Component vehicle) => Door(vehicle).ServerSuccessfullyExited((PlayerController)controller);
+
+        /// <summary>Unhitched, switched off and hidden on every PC.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void PutAway(Component vehicle)
+        {
+            WorldObjectsFeature.Unhitch(vehicle.gameObject);
+            ((PlayerVehicle)vehicle).ServerSetGameObjectActive(false);
         }
 
         // ---- loading the destination ----

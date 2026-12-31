@@ -41,12 +41,20 @@ namespace NetLayerTests
         {
             Assert.Equal(new[] { 0, 1, 2, 3 }, Enum.GetValues(typeof(ModPlatform)).Cast<int>().ToArray());
             Assert.Equal(new[] { "Unknown", "Steam", "Epic", "DirectIp" }, Enum.GetNames(typeof(ModPlatform)));
-            Assert.Equal(Enumerable.Range(0, 13).Append(17).ToArray(), Enum.GetValues(typeof(ModMoveStatus)).Cast<int>().ToArray());
+            Assert.Equal(Enumerable.Range(0, 18).ToArray(), Enum.GetValues(typeof(ModMoveStatus)).Cast<int>().ToArray());
             Assert.Equal(new[]
             {
                 "Done", "NotAuthority", "NoCharacter", "Dead", "InCutscene", "RespawnNotAllowed", "StillSeated", "Busy",
-                "TargetLeft", "NotInWorld", "Unavailable", "Failed", "NotArrived", "StillLying"
+                "TargetLeft", "NotInWorld", "Unavailable", "Failed", "NotArrived", "VehicleGone",
+                "SeatTaken", "SeatRefused", "NotAVehicle", "StillLying"
             }, Enum.GetNames(typeof(ModMoveStatus)));
+        }
+
+        [Fact]
+        public void SeatsKeepTheirNumbers()
+        {
+            Assert.Equal(new[] { 0, 1, 2 }, Enum.GetValues(typeof(ModVehicleSeat)).Cast<int>().ToArray());
+            Assert.Equal(new[] { "Any", "Driver", "Passenger" }, Enum.GetNames(typeof(ModVehicleSeat)));
         }
 
         [Fact]

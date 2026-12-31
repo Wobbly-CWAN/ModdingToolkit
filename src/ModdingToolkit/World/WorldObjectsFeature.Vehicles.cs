@@ -227,7 +227,7 @@ namespace ModdingToolkit
         // ------------------------------------------------------------------ hitched trailers
 
         /// <summary>Both ways, before a real one goes: the other vehicle would hang on a joint to nothing.</summary>
-        private static void Unhitch(GameObject real)
+        internal static void Unhitch(GameObject real)
         {
             try
             {

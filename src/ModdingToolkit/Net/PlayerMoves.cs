@@ -8,7 +8,8 @@ namespace ModdingToolkit
 {
     /// <summary>
     /// The host's (and offline) moves and respawns behind <see cref="ModPlayer.Teleport"/> and Respawn: the checks that answer
-    /// at once, then one step per frame (out of the seat, load the destination, check again, move, verify).
+    /// at once, then one step per frame (out of the seat, load the destination, check again, move, verify). Getting into a vehicle
+    /// (<see cref="ModPlayer.EnterVehicle"/>, and the end of <see cref="ModVehicles.MovePlayers"/>) is a third kind in the same table.
     /// </summary>
     internal static class PlayerMoves
     {
@@ -25,6 +26,14 @@ namespace ModdingToolkit
             internal bool Respawn;
             internal bool Land;           // Teleport with landOnFeet: Done means there and standing
             internal Vector3? Target;
+            internal Vector3? LoadPlace;  // what the Load step loads: Target, or a far vehicle's place
+
+            internal bool Seating;        // getting into Vehicle
+            internal Component Vehicle;
+            internal ModVehicleSeat Seat;
+            internal bool WasOriginal;    // a map or spawned vehicle the game may replace when someone gets in
+            internal float SeatAfter, NetworkWait;
+            internal GameObject SatIn;
             internal Vector3? Expected;   // where they should end up: Target, unless the toolkit moved them clear of a piece since
             internal Quaternion? Rotation;
             internal float Started;
@@ -58,6 +67,9 @@ namespace ModdingToolkit
 
         internal static int PendingCount => Pending.Count;
 
+        private static bool seatsAvailable;
+        internal static bool SeatsAvailable => available && seatsAvailable;
+
         internal static int ChunkHolders
         {
             get { Holders.RemoveAll(h => !h); return Holders.Count; }
@@ -75,9 +87,12 @@ namespace ModdingToolkit
             try { available = PlayerMovesGame.Probe(); }
             catch (Exception e) { Warn("moving players is off on this game version: " + e.GetType().Name + ": " + e.Message); return; }
             if (!available) Warn("moving players is off on this game version: a game method it needs is missing.");
+            try { seatsAvailable = PlayerMovesGame.ProbeSeats(); }
+            catch (Exception e) { Warn("seating players is off on this game version: " + e.GetType().Name + ": " + e.Message); return; }
+            if (!seatsAvailable) Warn("seating players is off on this game version: a game method it needs is missing.");
         }
 
-        private static string NameOf(ModPlayer p) => MoveRules.Name(p.Name, p.Id);
+        internal static string NameOf(ModPlayer p) => MoveRules.Name(p.Name, p.Id);
 
         private static Quaternion Unit(Quaternion q, out bool ok)
         {
@@ -149,13 +164,156 @@ namespace ModdingToolkit
             Pending[p.NetworkId] = new Move
             {
                 Player = p, Mod = mod, Done = done, Key = p.NetworkId, ConnectionId = p.ConnectionId, Respawn = respawn, Land = land,
-                Target = position, Expected = position, Rotation = clean, Started = Time.unscaledTime, Step = Step.Exit,
+                Target = position, Expected = position, LoadPlace = position, Rotation = clean, Started = Time.unscaledTime, Step = Step.Exit,
                 Release = ConsoleFeature.HoldCurrent(MoveRules.HoldSeconds),
             };
         }
 
+        // ------------------------------------------------------------------ getting into a vehicle
+
+        internal static void EnterVehicle(ModPlayer p, PluginBase mod, GameObject vehicle, ModVehicleSeat seat, Action<ModMoveResult> done)
+        {
+            // (object): Unity's == off the main thread can crash Game Pass.
+            if ((object)mod == null) throw new ArgumentNullException(nameof(mod));
+            if ((object)vehicle == null) throw new ArgumentNullException(nameof(vehicle));
+            if (!NetFeature.OnMain)
+            {
+                var off = new ModMoveResult(p, ModMoveStatus.Failed, null, MoveRules.OffThread);
+                Callbacks.Guard(mod, "move result", () => done?.Invoke(off));
+                return;
+            }
+            try { CheckSeat(p, mod, vehicle, seat, done); }
+            catch (Exception e)
+            {
+                Warn("getting into a vehicle couldn't be started: " + e.GetType().Name + ": " + e.Message);
+                Answer(p, mod, done, ModMoveStatus.Failed, MoveRules.Broke);
+            }
+        }
+
+        /// <summary>The vehicle behind an object; otherwise null and the status that says why.</summary>
+        internal static (ModMoveStatus, Component) Vehicle(GameObject go)
+        {
+            if (!go || !go.activeInHierarchy) return (ModMoveStatus.VehicleGone, null);
+            var vehicle = PlayerMovesGame.VehicleOf(go);
+            if (!vehicle) return (ModMoveStatus.NotAVehicle, null);
+            return vehicle.gameObject.activeInHierarchy ? (ModMoveStatus.Done, vehicle) : (ModMoveStatus.VehicleGone, (Component)null);
+        }
+
+        private static void CheckSeat(ModPlayer p, PluginBase mod, GameObject go, ModVehicleSeat seat, Action<ModMoveResult> done)
+        {
+            if (!SeatsAvailable) { Answer(p, mod, done, ModMoveStatus.Unavailable, MoveRules.SeatsUnavailable); return; }
+            if (p == null || !p.IsValid) { Answer(p, mod, done, ModMoveStatus.TargetLeft, MoveRules.Left); return; }
+            if (Net.IsOnlineClient) { Answer(p, mod, done, ModMoveStatus.NotAuthority, MoveRules.NotAuthority); return; }
+            if (!Net.InSession || !ModWorld.IsFreeRoam) { Answer(p, mod, done, ModMoveStatus.NotInWorld, MoveRules.NotInWorld); return; }
+            if (seat != ModVehicleSeat.Any && seat != ModVehicleSeat.Driver && seat != ModVehicleSeat.Passenger)
+            {
+                Answer(p, mod, done, ModMoveStatus.Failed, MoveRules.Broke);
+                return;
+            }
+            var (found, vehicle) = Vehicle(go);
+            if (vehicle == null) { Answer(p, mod, done, found, MoveRules.Vehicle(found)); return; }
+            var other = Mover(p);
+            if (other != null) { Answer(p, mod, done, ModMoveStatus.Busy, MoveRules.Busy(NameOf(p), Callbacks.Name(other))); return; }
+            var (status, reason) = Blocked(p, false);
+            if (reason != null) { Answer(p, mod, done, status, reason); return; }
+            var sits = PlayerMovesGame.SitsIn(p.GameController);
+            if (sits == vehicle) { Answer(p, mod, done, ModMoveStatus.Done, null, vehicle.gameObject); return; }
+            // A vehicle that isn't on the network yet is waited for, and checked then.
+            if (PlayerMovesGame.OnNetwork(vehicle))
+            {
+                var refused = PlayerMovesGame.SeatProblem(p.GameController, vehicle, seat);
+                if (refused.HasValue) { Answer(p, mod, done, refused.Value, MoveRules.Seat(refused.Value, NameOf(p), seat)); return; }
+            }
+
+            var at = vehicle.transform.position;
+            var here = p.Position;
+            Pending[p.NetworkId] = new Move
+            {
+                Player = p, Mod = mod, Done = done, Key = p.NetworkId, ConnectionId = p.ConnectionId, Started = Time.unscaledTime, Step = Step.Exit,
+                Seating = true, Vehicle = vehicle, Seat = seat,
+                LoadPlace = here.HasValue && Vector3.Distance(here.Value, at) > MoveRules.FarMetres ? at : (Vector3?)null,
+                Release = ConsoleFeature.HoldCurrent(MoveRules.HoldSeconds),
+            };
+        }
+
+        /// <summary>The mod that's moving this player right now, or null.</summary>
+        internal static PluginBase Mover(ModPlayer p) => Pending.TryGetValue(p.NetworkId, out var m) ? m.Mod : null;
+
+        /// <summary>For a rider the game has just been asked to move across: only the wait until the host sees them sit.</summary>
+        internal static void WatchSeat(ModPlayer p, PluginBase mod, Component vehicle, bool original, Action<ModMoveResult> done)
+        {
+            Pending[p.NetworkId] = new Move
+            {
+                Player = p, Mod = mod, Done = done, Key = p.NetworkId, ConnectionId = p.ConnectionId, Started = Time.unscaledTime,
+                Step = Step.Verify, Seating = true, Vehicle = vehicle, Seat = ModVehicleSeat.Any, WasOriginal = original,
+                Acted = true, ActAt = Time.unscaledTime, ActFrame = Time.frameCount,
+            };
+        }
+
+        private static void SitDown(Move m)
+        {
+            float now = Time.unscaledTime;
+            if (now < m.SeatAfter) return;
+            var p = m.Player;
+            var pc = p.GameController;
+            if (!m.Vehicle || !m.Vehicle.gameObject.activeInHierarchy)
+            {
+                End(m, ModMoveStatus.VehicleGone, MoveRules.Vehicle(ModMoveStatus.VehicleGone));
+                return;
+            }
+            if (!PlayerMovesGame.OnNetwork(m.Vehicle))
+            {
+                if (m.NetworkWait == 0f) m.NetworkWait = now;
+                if (now - m.NetworkWait > MoveRules.NetworkSeconds) End(m, ModMoveStatus.VehicleGone, MoveRules.Vehicle(ModMoveStatus.VehicleGone));
+                return;
+            }
+            var refused = PlayerMovesGame.SeatProblem(pc, m.Vehicle, m.Seat);
+            if (refused.HasValue) { End(m, refused.Value, MoveRules.Seat(refused.Value, NameOf(p), m.Seat)); return; }
+
+            m.Acted = true;
+            m.Step = Step.Verify;
+            m.ActAt = now;
+            m.ActFrame = Time.frameCount;
+            m.WasOriginal = PlayerMovesGame.IsOriginal(m.Vehicle);
+            if (m.LoadPlace.HasValue)
+            {
+                PlayerMovesGame.NoLoadingDelay();
+                SendPrep(p);
+            }
+            PlayerMovesGame.Enter(pc, m.Vehicle);
+        }
+
+        private static void SendPrep(ModPlayer p)
+        {
+            var peer = p.Peer;
+            if (!MoveRules.ShouldSendPrep(p.IsLocal, peer != null, peer?.HasChannel(MoveNet.ChannelName) == true)) return;
+            MoveNet.SendPrep(p);
+            PrepsSent++;
+        }
+
+        private static void VerifySeat(Move m)
+        {
+            float since = Time.unscaledTime - m.ActAt;
+            if (Time.frameCount >= m.ActFrame + 3 && since >= 0.1f)
+            {
+                var sits = PlayerMovesGame.SitsIn(m.Player.GameController);
+                if (sits)
+                {
+                    bool asked = sits == m.Vehicle;
+                    // A vehicle being replaced lets everyone out and asks them into the copy: wait for that.
+                    if (asked ? !PlayerMovesGame.Replaced(m.Vehicle) : m.WasOriginal && !PlayerMovesGame.IsOriginal(sits))
+                    {
+                        m.SatIn = sits.gameObject;
+                        End(m, ModMoveStatus.Done, null);
+                        return;
+                    }
+                }
+            }
+            if (since > MoveRules.VerifyTeleportSeconds) End(m, ModMoveStatus.NotArrived, MoveRules.NotSeated(NameOf(m.Player)));
+        }
+
         // Dead, no character, a cutscene, and for a respawn the game's own rules. A null reason: go ahead.
-        private static (ModMoveStatus, string) Blocked(ModPlayer p, bool respawn)
+        internal static (ModMoveStatus, string) Blocked(ModPlayer p, bool respawn)
         {
             if (p.IsDead == true) return (ModMoveStatus.Dead, MoveRules.Dead(NameOf(p)));
             if (!PlayerMovesGame.HasCharacter(p.GameController)) return (ModMoveStatus.NoCharacter, MoveRules.NoCharacter(NameOf(p)));
@@ -166,9 +324,9 @@ namespace ModdingToolkit
         }
 
         // An answer known at once: done before the call returns, and Ran gets the outcome. Main thread.
-        private static void Answer(ModPlayer p, PluginBase mod, Action<ModMoveResult> done, ModMoveStatus status, string reason)
+        private static void Answer(ModPlayer p, PluginBase mod, Action<ModMoveResult> done, ModMoveStatus status, string reason, GameObject vehicle = null)
         {
-            var result = new ModMoveResult(p, status, null, reason);
+            var result = new ModMoveResult(p, status, null, reason, vehicle);
             var release = ConsoleFeature.HoldCurrent(0f);
             if (done != null) Callbacks.Guard(mod, "move result", () => done(result));
             release?.Invoke(MoveRules.KindOf(status), reason);
@@ -214,7 +372,8 @@ namespace ModdingToolkit
             if (!Net.IsAuthority || !ModWorld.IsFreeRoam) { End(m, ModMoveStatus.NotInWorld, MoveRules.WorldChanged); return; }
             if (Time.unscaledTime - m.Started > MoveRules.MoveSeconds)
             {
-                if (m.Acted) NotArrived(m, NewCharacter(m));
+                if (m.Acted && m.Seating) End(m, ModMoveStatus.NotArrived, MoveRules.NotSeated(NameOf(p)));
+                else if (m.Acted) NotArrived(m, NewCharacter(m));
                 else End(m, ModMoveStatus.Failed, MoveRules.TooLong);
                 return;
             }
@@ -227,8 +386,15 @@ namespace ModdingToolkit
                 if (reason != null) { End(m, status, reason); return; }
                 m.Step = Step.Act;
             }
-            if (m.Step == Step.Act) { Act(m); return; }
-            if (m.Step == Step.Verify) Verify(m);
+            if (m.Step == Step.Act)
+            {
+                if (m.Seating) SitDown(m);
+                else Act(m);
+                return;
+            }
+            if (m.Step != Step.Verify) return;
+            if (m.Seating) VerifySeat(m);
+            else Verify(m);
         }
 
         // True once the player is on foot (the next step runs this same frame).
@@ -242,6 +408,8 @@ namespace ModdingToolkit
                     m.ExitAsked = true;
                     m.ExitAt = Time.unscaledTime;
                     LastKnockoutGuard = PlayerMovesGame.ExitSeat(pc);
+                    // "Out" and "in" are two messages to their PC, and Crossplay doesn't promise their order.
+                    if (m.Seating && !m.Player.IsLocal) m.SeatAfter = Time.unscaledTime + MoveRules.SeatGapSeconds;
                 }
             }
             if (PlayerMovesGame.Seated(pc))
@@ -255,14 +423,14 @@ namespace ModdingToolkit
                 End(m, ModMoveStatus.NoCharacter, MoveRules.NoCharacter(NameOf(m.Player)));
                 return false;
             }
-            m.Step = m.Target.HasValue ? Step.Load : Step.Recheck;
+            m.Step = m.LoadPlace.HasValue ? Step.Load : Step.Recheck;
             return true;
         }
 
         // The destination's chunk, then its terrain, on this machine. One budget for both; running out goes on, as Cheats does.
         private static bool Load(Move m)
         {
-            var at = m.Target.Value;
+            var at = m.LoadPlace.Value;
             if (!m.LoadStarted)
             {
                 m.LoadStarted = true;
@@ -413,7 +581,7 @@ namespace ModdingToolkit
                 if (m.SpawnPoint) UnityEngine.Object.Destroy(m.SpawnPoint.gameObject);
             }
             catch (Exception e) { Warn("cleaning up after a move failed: " + e.GetType().Name + ": " + e.Message); }
-            var result = new ModMoveResult(m.Player, status, seen, reason);
+            var result = new ModMoveResult(m.Player, status, seen, reason, m.SatIn);
             if (m.Done != null) Callbacks.Guard(m.Mod, "move result", () => m.Done(result));
             m.Release?.Invoke(MoveRules.KindOf(status), reason);
             LogEnd(m, status, seen);
@@ -421,9 +589,10 @@ namespace ModdingToolkit
 
         private static void LogEnd(Move m, ModMoveStatus status, Vector3? seen)
         {
-            string line = (m.Mod.Info?.Metadata?.GUID ?? Callbacks.Name(m.Mod)) + " " + (m.Respawn ? "respawned " : "teleported ")
+            string line = (m.Mod.Info?.Metadata?.GUID ?? Callbacks.Name(m.Mod)) + " " + (m.Seating ? "seated " : m.Respawn ? "respawned " : "teleported ")
                 + m.Player.Name + " (" + m.Player.Id + ")";
             if (m.Target.HasValue) line += " to " + ModMoveResult.F(m.Target.Value);
+            if (m.Seating && m.Vehicle) line += " in " + m.Vehicle.name;
             line += ": " + status;
             if (m.Target.HasValue && seen.HasValue)
                 line += ", " + Vector3.Distance(seen.Value, m.Target.Value).ToString("0.0", CultureInfo.InvariantCulture) + " m off";

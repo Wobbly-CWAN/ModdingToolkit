@@ -129,6 +129,7 @@ namespace TwoPcTest
                 yield return Wait(3f);
 
                 yield return PlSeated(client, near.Value);
+                yield return PlSeats(client, me, near.Value);
                 yield return PlRespawns(client, near.Value);
             }
 
@@ -190,6 +191,80 @@ namespace TwoPcTest
             var veh = car.GetComponentInChildren<PlayerVehicle>(true);
             try { if (veh) veh.DestroyGameObject(); else UnityEngine.Object.Destroy(car.gameObject); }
             catch (Exception) { UnityEngine.Object.Destroy(car.gameObject); }
+            yield return Wait(1f);
+        }
+
+        // 0.8.0: the toolkit seats the client's player, changes their seat, swaps the vehicle with the host riding along, and
+        // stands them up where they're teleported.
+        private IEnumerator PlSeats(ModPlayer client, ModPlayer me, Vector3 near)
+        {
+            var vm = UnitySingleton<VehicleManager>.GetRawInstance();
+            var prefab = !vm ? null : ModInterop.Items<AllVehiclesAssetReferences>(vm.allVehiclesAssetReferences).Where(x => x)
+                .SelectMany(x => ModInterop.Items<VehicleAssetReference>(x.vehicleAssetReferences))
+                .FirstOrDefault(x => x != null && x.prefab != null && PlCars.Contains(x.guidStr))?.prefab;
+            var spawn = ModInterop.Method(typeof(NetworkPrefab), nameof(NetworkPrefab.SpawnNetworkPrefab),
+                typeof(AssetReference), typeof(Action<HawkNetworkBehaviour>), typeof(Vector3?), typeof(Quaternion?));
+            if (prefab == null || spawn == null) { Skip("players seats", "no car to spawn"); yield break; }
+            var cars = new HawkNetworkBehaviour[2];
+            for (int i = 0; i < cars.Length; i++)
+            {
+                int n = i;
+                ModInterop.Call(spawn, null, prefab, (Action<HawkNetworkBehaviour>)(nb => cars[n] = nb), near + new Vector3(7f * i, 2f, 8f), Quaternion.identity, null, false);
+                yield return Until(() => cars[n], 20f);
+            }
+            if (!cars[0] || !cars[1]) { Check("players seats: two cars spawn", false); yield break; }
+            yield return Wait(3f);
+
+            ModMoveResult r = null;
+            client.EnterVehicle(this, cars[0].gameObject, ModVehicleSeat.Driver, x => r = x);
+            yield return Until(() => r != null, 30f);
+            Check("players seats: the client's player gets the driver's seat", r?.Status == ModMoveStatus.Done && r.Vehicle, $"{r}");
+            var first = r?.Vehicle;
+            if (!first) yield break;
+            yield return Step("pl-seated");
+
+            r = null;
+            client.EnterVehicle(this, cars[1].gameObject, ModVehicleSeat.Driver, x => r = x);
+            yield return Until(() => r != null, 30f);
+            Check("players seats: seated from another seat", r?.Status == ModMoveStatus.Done && r.Vehicle && r.Vehicle != first, $"{r}");
+            var from = r?.Vehicle;
+            if (!from) yield break;
+            yield return Step("pl-seated");
+
+            r = null;
+            me.EnterVehicle(this, from, ModVehicleSeat.Passenger, x => r = x);
+            yield return Until(() => r != null, 30f);
+            Check("players seats: the host gets in as passenger", r?.Status == ModMoveStatus.Done, $"{r}");
+            ModVehicleMoveResult swap = null;
+            ModVehicles.MovePlayers(this, from, first, x => swap = x);
+            yield return Until(() => swap != null, 30f);
+            Check("players seats: a swap takes the client and the host along", swap?.Status == ModMoveStatus.Done && swap.Moved.Count == 2
+                && swap.LeftOut.Count == 0 && swap.Moved[0].Equals(client), $"{swap}");
+            yield return Step("pl-seated");
+
+            var spot = PlGround(near + new Vector3(0f, 0f, -8f)) ?? near;
+            var out1 = PlTeleport(me, spot + new Vector3(4f, 0f, 0f));
+            yield return PlAnswer(out1);
+            var out2 = PlTeleport(client, spot);
+            yield return PlAnswer(out2);
+            yield return Wait(1f);
+            var ch = ((PlayerController)client.GameController).GetPlayerCharacter();
+            ch.GetRagdollController().Knockout();
+            yield return Wait(1.5f);
+            var land = new PlMove();
+            client.Teleport(this, spot, Quaternion.Euler(0f, 90f, 0f), true, land.Done);
+            yield return PlAnswer(land);
+            Check("players seats: a knocked-out player lands on their feet", land.Ok, land.Show);
+            yield return Wait(1f);
+            yield return Step("pl-standing", PlText(spot.x, spot.y, spot.z));
+
+            foreach (var car in cars.Concat(new[] { first ? first.GetComponent<HawkNetworkBehaviour>() : null, from ? from.GetComponent<HawkNetworkBehaviour>() : null }))
+            {
+                if (!car) continue;
+                var veh = car.GetComponentInChildren<PlayerVehicle>(true);
+                if (veh) veh.DestroyGameObject();
+                else UnityEngine.Object.Destroy(car.gameObject);
+            }
             yield return Wait(1f);
         }
 
@@ -317,6 +392,16 @@ namespace TwoPcTest
                     yield return Until(() => me.IsSeated == false && PlNear(me.Position, at, 2f), 5f);
                     Check("client players P7: out of the seat and at the spot", me.IsSeated == false && PlNear(me.Position, at, 2f),
                         $"seated {me.IsSeated}, {me.Position}");
+                    break;
+                }
+                case "pl-standing":
+                {
+                    var at = PlVector(parts);
+                    var ch = LocalPc(0).GetPlayerCharacter();
+                    Func<bool> stands = () => ch && ch.GetRagdollController().IsActiveRagdoll() && PlNear(me.Position, at, 1f)
+                        && ch.GetHipRigidbody().position.y - ch.GetPlayerPosition().y >= 0.35f;
+                    yield return Until(stands, 5f);
+                    Check("client players seats: it stands at the spot", stands(), $"{me.Position}");
                     break;
                 }
                 case "pl-char":

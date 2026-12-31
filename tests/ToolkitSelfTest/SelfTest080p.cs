@@ -2,6 +2,7 @@
 // both editions; this PC is the host or plays alone.
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using ModdingToolkit;
 using UnityEngine;
@@ -116,6 +117,179 @@ namespace ToolkitSelfTest
             Check(what, move.Is(ModMoveStatus.Done) && move.Calls == 1 && ch.GetRagdollController().IsActiveRagdoll() && hip >= 0.35f
                 && feet.y >= at.y - 0.1f && off <= 0.3f && turned,
                 $"{move.Show}, hip {hip:0.00} m over the feet, feet {feet.y - at.y:0.00} m over the spot, {off:0.00} m off, yaw {Pm6Yaw(p):0} want {yaw:0}");
+        }
+
+        // ================================================================== seats
+
+        private sealed class Lt8Swap
+        {
+            internal ModVehicleMoveResult Result;
+            internal int Calls;
+            internal Action<ModVehicleMoveResult> Done => r => { Result = r; Calls++; };
+            internal string Show => Result == null ? "no answer" : Result.ToString();
+        }
+
+        private Pm6Move Lt8Enter(ModPlayer p, GameObject vehicle, ModVehicleSeat seat)
+        {
+            var m = new Pm6Move();
+            p.EnterVehicle(this, vehicle, seat, m.Done);
+            return m;
+        }
+
+        private static ActionEnterExitInteract Lt8Door(GameObject v) =>
+            v ? v.GetComponentInChildren<PlayerVehicle>(true)?.GetActionEnterExitInteract() : null;
+
+        private static void Lt8Remove(GameObject go)
+        {
+            if (!go) return;
+            var veh = go.GetComponentInChildren<PlayerVehicle>(true);
+            if (veh) veh.DestroyGameObject();
+            else UnityEngine.Object.Destroy(go);
+        }
+
+        private IEnumerator Lt8Spawn(object prefab, Vector3 at, List<GameObject> spawned, Action<GameObject> got)
+        {
+            HawkNetworking.HawkNetworkBehaviour nb = null;
+            yield return P5Spawn(prefab, at, x => nb = x);
+            yield return Wait(2f);
+            if (nb) { spawned.Add(nb.gameObject); got(nb.gameObject); }
+        }
+
+        private IEnumerator SeatChecks080()
+        {
+            var p = Net.LocalPlayers.FirstOrDefault();
+            if (p == null || !Net.IsAuthority || !p.Position.HasValue) { Check("seats: a local player on the authority", false); yield break; }
+            Check("seats: ModVehicles is available", ModVehicles.Available);
+            yield return Pm6Ready(p);
+            var joined = new Outcome();
+            yield return JoinLocalPlayer(joined);
+            var spawned = new List<GameObject>();
+            if (!joined.Ok) Skip("seats: every check", "no second local player");
+            else yield return Lt8Seats(p, Net.LocalPlayers.First(x => !x.Equals(p)), spawned);
+            foreach (var x in Net.LocalPlayers)
+            {
+                var pc = (PlayerController)x.GameController;
+                LeaveSeat(pc);
+            }
+            yield return Wait(1f);
+            foreach (var go in spawned) Lt8Remove(go);
+            yield return DropJoinedPlayers();
+        }
+
+        private IEnumerator Lt8Seats(ModPlayer one, ModPlayer two, List<GameObject> spawned)
+        {
+            yield return Pm6Ready(two);
+            var prefab = St5Cars.Select(P5Prefab).FirstOrDefault(x => x != null);
+            if (prefab == null) { Skip("seats: every check", "no car prefab"); yield break; }
+            var home = one.Position.Value;
+            GameObject a = null, b = null, single = null;
+            yield return Lt8Spawn(prefab, home + new Vector3(0f, 2f, 7f), spawned, x => a = x);
+            yield return Lt8Spawn(prefab, home + new Vector3(7f, 2f, 7f), spawned, x => b = x);
+            if (!a || !b || !Lt8Door(a)) { Check("seats: two cars spawn", false); yield break; }
+
+            // ---- bad arguments ----
+            Check("seats: EnterVehicle without a mod throws", Lt8Throws(() => one.EnterVehicle(null, a, ModVehicleSeat.Any)));
+            Check("seats: EnterVehicle without a vehicle throws", Lt8Throws(() => one.EnterVehicle(this, null, ModVehicleSeat.Any)));
+            Check("seats: MovePlayers without a mod throws", Lt8Throws(() => ModVehicles.MovePlayers(null, a, b)));
+            Check("seats: MovePlayers without a vehicle throws",
+                Lt8Throws(() => ModVehicles.MovePlayers(this, a, null)) && Lt8Throws(() => ModVehicles.MovePlayers(this, null, b)));
+            Check("seats: MovePlayers into itself throws", Lt8Throws(() => ModVehicles.MovePlayers(this, a, a)));
+
+            // ---- refusals, answered before the call returns ----
+            var cube = new GameObject("selftest not a vehicle");
+            var none = Lt8Enter(one, cube, ModVehicleSeat.Any);
+            Check("seats: not a vehicle is NotAVehicle", none.Is(ModMoveStatus.NotAVehicle) && none.Calls == 1, none.Show);
+            UnityEngine.Object.Destroy(cube);
+            yield return Frames(2);
+            var gone = Lt8Enter(one, cube, ModVehicleSeat.Any);
+            Check("seats: a destroyed object is VehicleGone", gone.Is(ModMoveStatus.VehicleGone), gone.Show);
+            var first = Lt8Enter(one, a, ModVehicleSeat.Passenger);
+            Check("seats: passenger with nobody driving is SeatRefused", first.Is(ModMoveStatus.SeatRefused) && one.IsSeated == false, first.Show);
+            Lt8Door(a).SetLocked(true);
+            var locked = Lt8Enter(one, a, ModVehicleSeat.Any);
+            Lt8Door(a).SetLocked(false);
+            Check("seats: a locked vehicle is SeatRefused", locked.Is(ModMoveStatus.SeatRefused) && one.IsSeated == false, locked.Show);
+
+            // ---- driver, taken, passenger, already in it ----
+            var drive = Lt8Enter(one, a, ModVehicleSeat.Driver);
+            yield return Pm6Answer(drive, 10f);
+            Check("seats: the driver's seat is Done, with the vehicle", drive.Is(ModMoveStatus.Done) && drive.Calls == 1 && drive.Result.Vehicle
+                && one.IsSeated == true, drive.Show);
+            if (!drive.Is(ModMoveStatus.Done)) yield break;
+            a = drive.Result.Vehicle;   // the game may have made a copy
+            if (!spawned.Contains(a)) spawned.Add(a);
+            yield return Wait(1f);
+            var taken = Lt8Enter(two, a, ModVehicleSeat.Driver);
+            Check("seats: the driver's seat again is SeatTaken", taken.Is(ModMoveStatus.SeatTaken), taken.Show);
+            var ride = Lt8Enter(two, a, ModVehicleSeat.Passenger);
+            var busy = Pm6Teleport(two, home);
+            Check("seats: a Teleport meanwhile is Busy", ride.Result != null || busy.Is(ModMoveStatus.Busy), busy.Show);
+            yield return Pm6Answer(ride, 10f);
+            Check("seats: a passenger is Done", ride.Is(ModMoveStatus.Done) && two.IsSeated == true && ride.Result.Vehicle == a, ride.Show);
+            var again = Lt8Enter(one, a, ModVehicleSeat.Any);
+            Check("seats: already in it is Done at once", again.Is(ModMoveStatus.Done) && again.Calls == 1 && again.Result.Vehicle == a, again.Show);
+            yield return Wait(1f);
+
+            // ---- both across ----
+            var swap = new Lt8Swap();
+            var old = a;
+            ModVehicles.MovePlayers(this, a, b, swap.Done);
+            yield return WaitFor(() => swap.Result != null, 10f);
+            var now = swap.Result?.Vehicle;
+            Check("seats: a swap takes both along", swap.Result?.Status == ModMoveStatus.Done && swap.Calls == 1 && swap.Result.Moved.Count == 2
+                && swap.Result.LeftOut.Count == 0 && now && one.IsSeated == true && two.IsSeated == true, swap.Show);
+            if (!now) yield break;
+            if (!spawned.Contains(now)) spawned.Add(now);
+            Check("seats: the driver still drives", Lt8Door(now).GetDriverController() == (PlayerController)one.GameController);
+            Check("seats: the old vehicle is hidden", !old || !old.activeInHierarchy);
+            yield return Wait(1.5f);
+            Lt8Remove(old);
+            yield return Wait(1f);
+            Check("seats: they still sit after the old one is deleted", one.IsSeated == true && two.IsSeated == true);
+
+            // ---- into a one-seater ----
+            var vm = UnitySingleton<VehicleManager>.GetRawInstance();
+            var all = ModInterop.Items<AllVehiclesAssetReferences>(vm.allVehiclesAssetReferences).Where(x => x)
+                .SelectMany(x => ModInterop.Items<VehicleAssetReference>(x.vehicleAssetReferences)).Where(x => x != null && x.prefab != null).ToList();
+            for (int i = 0; i < all.Count && i < 25 && !single; i++)
+            {
+                GameObject made = null;
+                yield return Lt8Spawn(all[i].prefab, home + new Vector3(-10f, 3f, 10f), spawned, x => made = x);
+                if (Lt8Door(made) && Lt8Door(made).GetSeatCount() == 1) single = made;
+                else { Lt8Remove(made); yield return Wait(0.5f); }
+            }
+            if (!single) Skip("seats: into a one-seater", "no vehicle with one seat found");
+            else
+            {
+                var few = new Lt8Swap();
+                var from = now;
+                ModVehicles.MovePlayers(this, from, single, few.Done);
+                yield return WaitFor(() => few.Result != null, 10f);
+                now = few.Result?.Vehicle;
+                if (now && !spawned.Contains(now)) spawned.Add(now);
+                Check("seats: into a one-seater the other gets out", few.Result?.Status == ModMoveStatus.Done && few.Result.Moved.Count == 1
+                    && few.Result.Moved[0].Equals(one) && few.Result.LeftOut.Count == 1 && few.Result.LeftOut[0].Equals(two)
+                    && two.IsSeated == false && two.IsKnockedOut == false && one.IsSeated == true, few.Show);
+            }
+
+            LeaveSeat((PlayerController)one.GameController);
+            yield return WaitFor(() => one.IsSeated == false, 5f);
+            Check("seats: getting out works after a swap", one.IsSeated == false);
+
+            // ---- a parked vehicle of the map ----
+            var parked = UnityEngine.Object.FindObjectsOfType<PlayerVehicle>()
+                .Where(v => !spawned.Contains(v.gameObject) && v.GetWorldDynamicObject() && v.GetWorldDynamicObject().IsOrignalObject()
+                    && v.GetActionEnterExitInteract() && v.GetActionEnterExitInteract().GetControllersInVehicleCount() == 0)
+                .OrderBy(v => Vector3.Distance(v.transform.position, home)).FirstOrDefault();
+            if (!parked) { Skip("seats: a parked vehicle of the map", "none loaded"); yield break; }
+            Info("seats: the parked vehicle is " + parked.name + ", " + Vector3.Distance(parked.transform.position, home).ToString("0") + " m off");
+            yield return Pm6Ready(one);
+            var map = Lt8Enter(one, parked.gameObject, ModVehicleSeat.Any);
+            yield return Pm6Answer(map, 25f);
+            yield return Wait(1f);
+            Check("seats: a parked vehicle of the map", map.Is(ModMoveStatus.Done) && one.IsSeated == true && map.Result.Vehicle, map.Show);
+            LeaveSeat((PlayerController)one.GameController);
+            yield return WaitFor(() => one.IsSeated == false, 5f);
         }
 
         // ================================================================== take
