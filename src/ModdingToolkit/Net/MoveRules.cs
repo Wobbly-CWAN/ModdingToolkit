@@ -50,7 +50,8 @@ namespace ModdingToolkit
                 case ModMoveStatus.Done: return ModCommandResult.Ran;
                 case ModMoveStatus.Failed:
                 case ModMoveStatus.Unavailable:
-                case ModMoveStatus.NotArrived: return ModCommandResult.Failed;
+                case ModMoveStatus.NotArrived:
+                case ModMoveStatus.StillLying: return ModCommandResult.Failed;
                 default: return ModCommandResult.Refused;
             }
         }
@@ -78,6 +79,7 @@ namespace ModdingToolkit
         internal static string LeftDuring(string name) => name + " left before the move finished.";
         internal static string NotThere(string name, float metres) =>
             name + " didn't arrive: the host sees them " + metres.ToString("0", CultureInfo.InvariantCulture) + " m from the spot.";
+        internal static string StillLying(string name) => name + " was moved but is still lying down: something holds them there.";
         internal static string NoNewCharacter(string name) => name + " has no new character after 10 s.";
     }
 }

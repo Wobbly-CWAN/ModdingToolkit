@@ -41,11 +41,11 @@ namespace NetLayerTests
         {
             Assert.Equal(new[] { 0, 1, 2, 3 }, Enum.GetValues(typeof(ModPlatform)).Cast<int>().ToArray());
             Assert.Equal(new[] { "Unknown", "Steam", "Epic", "DirectIp" }, Enum.GetNames(typeof(ModPlatform)));
-            Assert.Equal(Enumerable.Range(0, 13).ToArray(), Enum.GetValues(typeof(ModMoveStatus)).Cast<int>().ToArray());
+            Assert.Equal(Enumerable.Range(0, 13).Append(17).ToArray(), Enum.GetValues(typeof(ModMoveStatus)).Cast<int>().ToArray());
             Assert.Equal(new[]
             {
                 "Done", "NotAuthority", "NoCharacter", "Dead", "InCutscene", "RespawnNotAllowed", "StillSeated", "Busy",
-                "TargetLeft", "NotInWorld", "Unavailable", "Failed", "NotArrived"
+                "TargetLeft", "NotInWorld", "Unavailable", "Failed", "NotArrived", "StillLying"
             }, Enum.GetNames(typeof(ModMoveStatus)));
         }
 
@@ -265,7 +265,7 @@ namespace NetLayerTests
             foreach (ModMoveStatus s in Enum.GetValues(typeof(ModMoveStatus)))
             {
                 var want = s == ModMoveStatus.Done ? ModCommandResult.Ran
-                    : s == ModMoveStatus.Failed || s == ModMoveStatus.Unavailable || s == ModMoveStatus.NotArrived ? ModCommandResult.Failed
+                    : s == ModMoveStatus.Failed || s == ModMoveStatus.Unavailable || s == ModMoveStatus.NotArrived || s == ModMoveStatus.StillLying ? ModCommandResult.Failed
                     : ModCommandResult.Refused;
                 Assert.Equal(want, MoveRules.KindOf(s));
             }

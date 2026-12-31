@@ -11,7 +11,7 @@ namespace ModdingToolkit
     /// </summary>
     internal static class PlayerMovesGame
     {
-        private static bool noLoadingDelayMissing, knockoutGuardMissing;
+        private static bool noLoadingDelayMissing, knockoutGuardMissing, stateLockMissing;
         private static GameField<ActionEnterExitInteract, bool> knockout;
 
         // ---- the probe ----
@@ -213,6 +213,58 @@ namespace ModdingToolkit
             bool noclip = movement && movement.IsNoClipEnabled();
             if (noclip) movement.SetNoClipEnabled(false);
             try { ch.SetPlayerPositionAndRotation(position, rotation, true); }
+            finally { if (noclip) movement.SetNoClipEnabled(true); }
+        }
+
+        // ---- landing on the feet ----
+
+        /// <summary>Lying or knocked out: the body's ragdoll is let go.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool Limp(object controller)
+        {
+            var ch = Character(controller);
+            if (ch == null) return false;
+            var ragdoll = ch.GetRagdollController();
+            return ragdoll && !ragdoll.IsActiveRagdoll();
+        }
+
+        /// <summary>A mod's (or the game's) lock on the ragdoll. 0.9.6.5 has none to ask.</summary>
+        private static bool StateLocked(PlayerCharacter ch)
+        {
+            if (stateLockMissing) return false;
+            try { return StateLockedDirect(ch); }
+            catch (MissingMethodException)
+            {
+                stateLockMissing = true;
+                ModdingToolkitPlugin.LogSource?.LogInfo("[players] this game version can't say whether a ragdoll is locked (before 1.0).");
+                return false;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool StateLockedDirect(PlayerCharacter ch) => ch.GetRagdollController().IsRagdollStateLocked();
+
+        /// <summary>
+        /// <see cref="Move"/> for someone who is to stand: woken first, legs put straight under the hip, then moved again, because the
+        /// game measures hip to feet before it turns the hip upright.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void MoveAndLand(object controller, Vector3 position, Quaternion rotation)
+        {
+            var ch = Character(controller);
+            var movement = ch.GetPlayerCharacterMovement();
+            bool noclip = movement && movement.IsNoClipEnabled();
+            if (noclip) movement.SetNoClipEnabled(false);
+            try
+            {
+                var ragdoll = ch.GetRagdollController();
+                bool wake = ragdoll && !ragdoll.IsActiveRagdoll() && !StateLocked(ch);
+                if (wake) ragdoll.Wakeup(true);
+                ch.SetPlayerPositionAndRotation(position, rotation, true);
+                if (wake) ch.GetPlayerBody().ResetBodyPose();
+                ch.SetPlayerPositionAndRotation(position, rotation, true);
+                if (movement) movement.SetRotation(rotation.eulerAngles.y, 0f);
+            }
             finally { if (noclip) movement.SetNoClipEnabled(true); }
         }
 

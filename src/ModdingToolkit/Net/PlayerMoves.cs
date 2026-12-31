@@ -23,6 +23,7 @@ namespace ModdingToolkit
             internal Action<ModCommandResult, string> Release;
             internal uint Key, ConnectionId;
             internal bool Respawn;
+            internal bool Land;           // Teleport with landOnFeet: Done means there and standing
             internal Vector3? Target;
             internal Vector3? Expected;   // where they should end up: Target, unless the toolkit moved them clear of a piece since
             internal Quaternion? Rotation;
@@ -88,13 +89,13 @@ namespace ModdingToolkit
 
         // ------------------------------------------------------------------ asking
 
-        internal static void Teleport(ModPlayer p, PluginBase mod, Vector3 position, Quaternion? rotation, Action<ModMoveResult> done)
-            => Ask(p, mod, false, position, rotation, done);
+        internal static void Teleport(ModPlayer p, PluginBase mod, Vector3 position, Quaternion? rotation, Action<ModMoveResult> done, bool land = false)
+            => Ask(p, mod, false, position, rotation, done, land);
 
         internal static void Respawn(ModPlayer p, PluginBase mod, Vector3? position, Quaternion? rotation, Action<ModMoveResult> done)
             => Ask(p, mod, true, position, rotation, done);
 
-        private static void Ask(ModPlayer p, PluginBase mod, bool respawn, Vector3? position, Quaternion? rotation, Action<ModMoveResult> done)
+        private static void Ask(ModPlayer p, PluginBase mod, bool respawn, Vector3? position, Quaternion? rotation, Action<ModMoveResult> done, bool land = false)
         {
             // First, before any Unity object: an unattached thread touching one crashes Game Pass.
             if (!NetFeature.OnMain)
@@ -103,7 +104,7 @@ namespace ModdingToolkit
                 Callbacks.Guard(mod, "move result", () => done?.Invoke(off));
                 return;
             }
-            try { Check(p, mod, respawn, position, rotation, done); }
+            try { Check(p, mod, respawn, position, rotation, done, land); }
             catch (Exception e)
             {
                 Warn("a move couldn't be started: " + e.GetType().Name + ": " + e.Message);
@@ -111,7 +112,7 @@ namespace ModdingToolkit
             }
         }
 
-        private static void Check(ModPlayer p, PluginBase mod, bool respawn, Vector3? position, Quaternion? rotation, Action<ModMoveResult> done)
+        private static void Check(ModPlayer p, PluginBase mod, bool respawn, Vector3? position, Quaternion? rotation, Action<ModMoveResult> done, bool land)
         {
             if (mod == null)
             {
@@ -147,7 +148,7 @@ namespace ModdingToolkit
 
             Pending[p.NetworkId] = new Move
             {
-                Player = p, Mod = mod, Done = done, Key = p.NetworkId, ConnectionId = p.ConnectionId, Respawn = respawn,
+                Player = p, Mod = mod, Done = done, Key = p.NetworkId, ConnectionId = p.ConnectionId, Respawn = respawn, Land = land,
                 Target = position, Expected = position, Rotation = clean, Started = Time.unscaledTime, Step = Step.Exit,
                 Release = ConsoleFeature.HoldCurrent(MoveRules.HoldSeconds),
             };
@@ -322,9 +323,10 @@ namespace ModdingToolkit
                     MoveNet.SendPrep(p);
                     PrepsSent++;
                 }
-                var rotation = m.Rotation ?? PlayerMovesGame.CurrentRotation(pc);
+                var rotation = m.Land && PlayerMovesGame.Limp(pc) ? Upright(pc, m.Rotation) : m.Rotation ?? PlayerMovesGame.CurrentRotation(pc);
                 LastNoDelayAge = Time.realtimeSinceStartup - skipped;
-                PlayerMovesGame.Move(pc, at, rotation);
+                if (m.Land) PlayerMovesGame.MoveAndLand(pc, at, rotation);
+                else PlayerMovesGame.Move(pc, at, rotation);
                 return;
             }
 
@@ -339,6 +341,14 @@ namespace ModdingToolkit
             }
             m.SpawnPoint = PlayerMovesGame.SpawnPoint(m.Target.Value, facing);
             PlayerMovesGame.RespawnAt(pc, m.SpawnPoint);
+        }
+
+        // Around the up axis only, or a lying body is set down with its tilt: the asked way, else the way they face.
+        private static Quaternion Upright(object controller, Quaternion? asked)
+        {
+            float yaw = asked.HasValue ? asked.Value.eulerAngles.y
+                : PlayerMovesGame.GameYaw(controller) ?? PlayerMovesGame.CurrentRotation(controller).eulerAngles.y;
+            return Quaternion.Euler(0f, yaw, 0f);
         }
 
         private static bool NewCharacter(Move m)
@@ -366,8 +376,14 @@ namespace ModdingToolkit
             float since = Time.unscaledTime - m.ActAt;
             if (!m.Respawn)
             {
-                if (Time.frameCount >= m.ActFrame + 3 && since >= 0.1f && Near(m.Player.Position, m.Expected.Value)) End(m, ModMoveStatus.Done, null);
-                else if (since > MoveRules.VerifyTeleportSeconds) NotArrived(m, false);
+                bool there = Time.frameCount >= m.ActFrame + 3 && since >= 0.1f && Near(m.Player.Position, m.Expected.Value);
+                bool lying = there && m.Land && PlayerMovesGame.Limp(m.Player.GameController);
+                if (there && !lying) End(m, ModMoveStatus.Done, null);
+                else if (since > MoveRules.VerifyTeleportSeconds)
+                {
+                    if (lying) End(m, ModMoveStatus.StillLying, MoveRules.StillLying(NameOf(m.Player)));
+                    else NotArrived(m, false);
+                }
                 return;
             }
             bool fresh = NewCharacter(m);

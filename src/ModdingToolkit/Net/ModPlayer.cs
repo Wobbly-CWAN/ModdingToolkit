@@ -224,6 +224,14 @@ namespace ModdingToolkit
             => PlayerMoves.Teleport(this, mod, position, rotation, done);
 
         /// <summary>
+        /// Moves this player as the other Teleport does. With <paramref name="landOnFeet"/> someone who is lying or knocked out stands up
+        /// at the place, and Done means there and standing. Without a rotation they keep the way they face, also when lying. If something
+        /// holds them down (a mod's lock), they are moved and the answer is StillLying. (0.8.0)
+        /// </summary>
+        public void Teleport(PluginBase mod, UnityEngine.Vector3 position, UnityEngine.Quaternion? rotation, bool landOnFeet, Action<ModMoveResult> done = null)
+            => PlayerMoves.Teleport(this, mod, position, rotation, done, landOnFeet);
+
+        /// <summary>
         /// The game's own respawn (as from the pause menu: the respawn point the game picks), with a fresh character. Same rules as
         /// <see cref="Teleport"/>, plus the game's: RespawnNotAllowed while a job or mission holds the player, while they sleep, or in a
         /// game mode without respawns. Done when the new character is there (up to 10 s).

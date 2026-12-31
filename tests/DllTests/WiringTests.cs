@@ -39,6 +39,16 @@ public class WiringTests
 
     [Theory]
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void LandingWakesStraightensAndTurns(string edition)
+    {
+        var uses = Toolkit.Uses(edition, "PlayerMovesGame", "MoveAndLand");
+        foreach (var call in new[] { "Wakeup", "ResetBodyPose", "SetRotation" })
+            Assert.Contains(uses, u => u.EndsWith("::" + call));
+        Assert.Contains("PlayerMovesGame::MoveAndLand", Toolkit.Uses(edition, "PlayerMoves", "Act"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
     public void BothRespawnsMakeTheirSpawnPointInOnePlace(string edition)
     {
         Assert.Contains("SpawnPoints::Make", Toolkit.Uses(edition, "RespawnFeature", "Point"));

@@ -35,6 +35,9 @@ namespace ModdingToolkit
         /// The move or respawn was made, but the host doesn't see the player at the spot, or with a new character, in time.
         /// May work if asked again.
         /// </summary>
-        NotArrived = 12
+        NotArrived = 12,
+        /// <summary><see cref="ModPlayer.Teleport(PluginBase, UnityEngine.Vector3, UnityEngine.Quaternion?, bool, System.Action{ModMoveResult})"/>
+        /// with landOnFeet only: they are at the place, but something holds them down. (0.8.0)</summary>
+        StillLying = 17
     }
 }
