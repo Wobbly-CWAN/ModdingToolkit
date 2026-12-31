@@ -276,6 +276,92 @@ namespace ToolkitSelfTest
             yield return Frames(3);
         }
 
+        // A rect on the screen, in pixels.
+        private static Rect Pixels080(RectTransform r)
+        {
+            var canvas = r.GetComponentInParent<Canvas>().rootCanvas;
+            var camera = canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+            Vector2 a = RectTransformUtility.WorldToScreenPoint(camera, r.TransformPoint(new Vector3(r.rect.xMin, r.rect.yMin))),
+                    b = RectTransformUtility.WorldToScreenPoint(camera, r.TransformPoint(new Vector3(r.rect.xMax, r.rect.yMax)));
+            return Rect.MinMaxRect(a.x, a.y, b.x, b.y);
+        }
+
+        private static RectTransform Part080(ModPlayer p, string name)
+        {
+            var root = WindowRoot047b(p);
+            return root ? root.GetComponentsInChildren<RectTransform>(false).FirstOrDefault(t => t.name.StartsWith(name, StringComparison.Ordinal)) : null;
+        }
+
+        // Every tab shows its whole name, large enough to read, beside the others.
+        private static string Tabs080(ModPlayer p, params string[] names)
+        {
+            var wrong = new List<string>();
+            float after = float.MinValue;
+            for (int i = 0; i < names.Length; i++)
+            {
+                var tab = Part080(p, "Tab " + (i + 1));
+                var text = tab ? tab.GetComponentInChildren<TMPro.TMP_Text>(false) : null;
+                if (!text) { wrong.Add(names[i] + ": no tab"); continue; }
+                text.ForceMeshUpdate();
+                var at = Pixels080(tab);
+                float letters = text.fontSize * at.height / Mathf.Max(1f, tab.rect.height);
+                int seen = 0;
+                for (int c = 0; c < text.textInfo.characterCount; c++) if (text.textInfo.characterInfo[c].isVisible) seen++;
+                if (text.text != names[i] || seen != names[i].Length || at.width < 40f || at.height < 20f || letters < 9f || at.xMin < after - 1f)
+                    wrong.Add($"{names[i]}: '{text.text}', {seen} letters {letters:0.0} high seen, at {at}");
+                after = at.xMax;
+            }
+            return string.Join("; ", wrong);
+        }
+
+        // The grid's scrollbar shows and ends before the panel; the panel's own shows when it has more rows than fit.
+        private static string Bars080(ModPlayer p)
+        {
+            var grid = GridScroll080(p);
+            var side = SideScroll080(p);
+            var panel = Part080(p, "Kit side panel");
+            if (!grid || !side || !panel) return "no grid or no panel";
+            var bar = grid.verticalScrollbar;
+            if (!bar || !bar.gameObject.activeInHierarchy) return "the grid's scrollbar doesn't show";
+            Rect b = Pixels080((RectTransform)bar.transform), at = Pixels080(panel);
+            if (b.xMax > at.xMin) return $"the scrollbar {b} is over the panel {at}";
+            bool more = side.content.rect.height > side.viewport.rect.height + 0.5f;
+            bool shows = side.verticalScrollbar && side.verticalScrollbar.gameObject.activeInHierarchy;
+            if (more != shows) return $"the panel has more rows than fit: {more}, its scrollbar shows: {shows}";
+            if (!shows) return "";
+            Rect own = Pixels080((RectTransform)side.verticalScrollbar.transform);
+            float rows = side.content.GetComponentsInChildren<Button>(false).Select(x => Pixels080((RectTransform)x.transform).xMax).DefaultIfEmpty(0f).Max();
+            return own.width >= 4f && own.xMin >= rows && own.xMax <= Screen.width ? "" : $"the panel's scrollbar {own} is over its rows, which end at {rows:0}";
+        }
+
+        // The drawn cell with this name lies whole in the grid's view.
+        private static string InView080(ModPlayer p, string name)
+        {
+            var scroll = GridScroll080(p);
+            var cell = Part080(p, "Kit grid cell: " + name + " ");
+            if (!scroll || !cell) return name + " isn't drawn";
+            Rect c = Pixels080(cell), v = Pixels080(scroll.viewport);
+            return c.yMin >= v.yMin - 1f && c.yMax <= v.yMax + 1f && c.xMin >= v.xMin - 1f && c.xMax <= v.xMax + 1f ? "" : $"{name} at {c}, the view is {v}";
+        }
+
+        // The cells that look like the cursor's, and those marked as the one it goes back to.
+        private static string Marks080(ModPlayer p)
+        {
+            var root = WindowRoot047b(p);
+            var said = new List<string>();
+            if (root)
+                foreach (var t in root.GetComponentsInChildren<RectTransform>(false))
+                {
+                    if (!t.name.StartsWith("Kit grid cell: ", StringComparison.Ordinal)) continue;
+                    var name = t.name.Substring(15).Split(' ')[0];
+                    var button = t.GetComponent<Button>();
+                    if (button && button.image && button.spriteState.selectedSprite && button.image.overrideSprite == button.spriteState.selectedSprite) said.Add("cursor " + name);
+                    var kept = t.Find("Kept");
+                    if (kept && kept.gameObject.activeSelf) said.Add("kept " + name);
+                }
+            return string.Join(", ", said);
+        }
+
         private IEnumerator Pattern080(ModPlayer me)
         {
             var w = Open080(me);
@@ -286,6 +372,12 @@ namespace ToolkitSelfTest
                 KitProbe.CustomBlock(me, "swatches:cols") && !KitProbe.Labels(me).Contains("Its colours"), string.Join(", ", KitProbe.Labels(me).Take(12)));
             var strip = Strip080(me);
             Check("0.8.0 pattern: the bottom fifth stays free", strip.Length == 0, strip);
+            var tabs = Tabs080(me, "Patterns", "Other");
+            Check("0.8.0 pattern: the tabs show their names", tabs.Length == 0, tabs);
+            var bars = Bars080(me);
+            Check("0.8.0 pattern: the grid's scrollbar is clear of the panel, and the panel shows when there's more", bars.Length == 0, bars);
+            var view = InView080(me, "p0");
+            Check("0.8.0 pattern: opens with the first picture in view", On080(me) == "p0" && view.Length == 0, $"on '{On080(me)}'; {view}");
             yield return Shot("080-pattern-whole");
 
             yield return Cross080(me, "", "p7", "p15", "p23", "p31");
@@ -303,8 +395,15 @@ namespace ToolkitSelfTest
             yield return IgKey(KeyCode.LeftArrow);
             for (int i = 0; i < 6 && Beside080(me); i++) yield return IgKey(KeyCode.LeftArrow);
             KitProbe.Focus(me, "p15");
-            yield return Frames(4);
+            yield return Wait(0.3f);
+            var marks = Marks080(me);
+            view = InView080(me, "p15");
+            Check("0.8.0 pattern: the cursor's cell is in view and looks chosen", marks == "cursor p15" && view.Length == 0, $"{marks}; {view}");
+            yield return Shot("080-pattern-cell");
             yield return IgKey(KeyCode.RightArrow);
+            yield return Wait(0.3f);
+            marks = Marks080(me);
+            Check("0.8.0 pattern: from the panel, the cell it goes back to is marked", marks == "kept p15", marks);
             Check("0.8.0 pattern: right goes to the panel's control used last", used && KitProbe.Selected(me) == used,
                 $"on '{On080(me)}', used {(used ? used.name : "nothing")}");
             yield return Shot("080-pattern-panel");
@@ -332,21 +431,25 @@ namespace ToolkitSelfTest
                 if (!joined) { Check($"0.8.0 pattern split: {count} local players join ({LocalPcs().Count})", false); break; }
                 var split = Open080(me);
                 yield return Wait(1f);
-                string view = count + " players";
-                Check($"0.8.0 pattern, {view}: a row above the grid opens the colours",
+                string players = count + " players";
+                tabs = Tabs080(me, "Patterns", "Other");
+                Check($"0.8.0 pattern, {players}: the tabs show their names", tabs.Length == 0, tabs);
+                view = InView080(me, "p0");
+                Check($"0.8.0 pattern, {players}: opens with the first picture in view", On080(me) == "p0" && view.Length == 0, $"on '{On080(me)}'; {view}");
+                Check($"0.8.0 pattern, {players}: a row above the grid opens the colours",
                     KitProbe.Labels(me).Contains("Its colours") && !KitProbe.CustomBlock(me, "swatches:cols"), string.Join(", ", KitProbe.Labels(me).Take(6)));
                 strip = Strip080(me);
-                Info($"0.8.0 pattern, {view}: {(strip.Length == 0 ? "the window stays over the bottom fifth of the screen" : strip)}");
+                Info($"0.8.0 pattern, {players}: {(strip.Length == 0 ? "the window stays over the bottom fifth of the screen" : strip)}");
                 yield return Shot("080-pattern-split-" + count);
                 KitProbe.Focus(me, "p9");
                 yield return Frames(4);
                 KitProbe.Press(me, "Its colours");
                 yield return Frames(5);
-                Check($"0.8.0 pattern, {view}: the row opens the panel's rows", KitProbe.Depth(me) == 2 && KitProbe.CustomBlock(me, "swatches:cols"), "depth " + KitProbe.Depth(me));
+                Check($"0.8.0 pattern, {players}: the row opens the panel's rows", KitProbe.Depth(me) == 2 && KitProbe.CustomBlock(me, "swatches:cols"), "depth " + KitProbe.Depth(me));
                 yield return Shot("080-pattern-split-" + count + "-page");
                 KitProbe.Back(me);
                 yield return Frames(5);
-                Check($"0.8.0 pattern, {view}: Back returns to the same cell", KitProbe.Depth(me) == 1 && On080(me) == "p9", "on " + On080(me));
+                Check($"0.8.0 pattern, {players}: Back returns to the same cell", KitProbe.Depth(me) == 1 && On080(me) == "p9", "on " + On080(me));
                 split.Close();
                 yield return Frames(3);
             }

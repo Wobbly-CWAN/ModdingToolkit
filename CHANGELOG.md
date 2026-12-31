@@ -8,6 +8,7 @@
 - **Changed:** a banner's 200 characters no longer count colour and other text tags (with tags at most 1,000 bytes), and a cut closes the tags it left open.
 - **New:** an ExtraWide window's grid can put more pictures on a line (`MenuIconGridOptions.MostColumns`), and `MenuPage.AddSide` adds rows that go with a grid: in a panel beside it, or in split screen on a page of their own.
 - **New:** `ModWindowOptions.FreeBottom` leaves a strip free under an ExtraWide window.
+- **Fixed:** an ExtraWide window's tabs without icons show their names (only the Q and E beside them did), and its grid opens at its first line with a row or chips pinned over it.
 - "modded copy" is now "modded instance" in the log and the docs.
 
 ## 0.7.2 (2026-12-31)

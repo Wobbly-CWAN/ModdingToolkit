@@ -217,7 +217,7 @@ namespace ModdingToolkit
                         int k = i;
                         b.onClick.AddListener(GameDelegate.Ui(() => ClickTab(k)));
                         var tt = b.GetComponentInChildren<TMP_Text>(true);
-                        if (tt) { tt.enableAutoSizing = true; tt.fontSizeMin = 14f; tt.fontSizeMax = Mathf.Max(tt.fontSize, 20f); tt.enableWordWrapping = false; tt.text = GameFont.Clean(Window.Tabs[i].Title); }
+                        if (tt) { tt.enableAutoSizing = true; tt.fontSizeMin = TabTextLeast; tt.fontSizeMax = tabText0 = i == 0 ? Mathf.Max(tt.fontSize, 20f) : tabText0; tt.enableWordWrapping = false; tt.text = GameFont.Clean(Window.Tabs[i].Title); }
                         tabButtons.Add(b);
                     }
                 }
@@ -817,7 +817,7 @@ namespace ModdingToolkit
             if (bar && tabName) SlideTabs();
             else if (bar && tabButtons.Count > 0)
             {
-                float each = Mathf.Min(tabWidth0 > 0f ? tabWidth0 : 157f, (p.width - 12f - TabKeysWidth) / tabButtons.Count - 6f);
+                float each = TextTabWidth(1f);
                 foreach (var b in tabButtons) { var r = (RectTransform)b.transform; r.sizeDelta = new Vector2(each, r.sizeDelta.y); }
             }
             LayoutRows();
@@ -888,6 +888,30 @@ namespace ModdingToolkit
 
         internal override int IconColumnsCap => iconCap;
         internal override bool SplitView => splitView;
+
+        private const float TabTextLeast = 14f;
+        private float tabText0;                    // the name tabs' largest text, as the game's
+
+        /// <summary>A name tab's width: the game's, <paramref name="grow"/> times as wide, or less where they don't all fit.</summary>
+        private float TextTabWidth(float grow) =>
+            Mathf.Min((tabWidth0 > 0f ? tabWidth0 : 157f) * grow, (tabsRoom - TabKeysWidth) / tabButtons.Count - 6f);
+
+        /// <summary>An ExtraWide window's name tabs, grown as its chips and texts are; returns the row's height. The game's own
+        /// layout group gives them their width, so without this they have none.</summary>
+        private float SizeTextTabs()
+        {
+            float k = metrics.K, high = Mathf.Min(KitTabMath.Most, barHeight * k), wide = Mathf.Max(1f, TextTabWidth(k));
+            foreach (var b in tabButtons)
+            {
+                if (!b) continue;
+                ((RectTransform)b.transform).sizeDelta = new Vector2(wide, high);
+                var t = b.GetComponentInChildren<TMP_Text>(true);
+                if (t) { t.fontSizeMin = TabTextLeast * k; t.fontSizeMax = tabText0 * k; }
+            }
+            SizeTabKeys(high);
+            bar.sizeDelta = new Vector2(0f, high);
+            return high;
+        }
 
         /// <summary>An ExtraWide window's tabs at the size the row and the view allow (<see cref="KitTabMath.Size"/>), under the header.</summary>
         private void SizeIconTabs(bool split, float scale)

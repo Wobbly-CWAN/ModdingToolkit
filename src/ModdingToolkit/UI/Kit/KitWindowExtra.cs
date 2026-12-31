@@ -129,7 +129,7 @@ namespace ModdingToolkit
             if (bar && tabName) { SizeIconTabs(split, scale); SlideTabs(); tab = iconTabSize; PlaceTabs(w); }
             else if (bar && bar.gameObject.activeSelf)
             {
-                tab = barHeight;
+                tab = SizeTextTabs();
                 bar.anchoredPosition = new Vector2(0f, -(metrics.Header + metrics.Gap + tab / 2f));
             }
             svMax0 = new Vector2(0f, -(metrics.Header + metrics.Gap + (tab > 0f ? tab + metrics.Gap : 0f)));

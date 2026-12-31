@@ -709,7 +709,7 @@ namespace ModdingToolkit
     internal sealed class GridCellView : KitRowView
     {
         private TextMeshProUGUI band;
-        private Image bandBack, tint;
+        private Image bandBack, tint, kept;
         private KitText.Badge badge;
         private Image cross;
         private UIButtonCheckbox box;
@@ -770,6 +770,25 @@ namespace ModdingToolkit
 
             v.Root.gameObject.AddComponent<KitRowHover>().View = v;
             return v;
+        }
+
+        /// <summary>The rim of the button's selected look, fainter: the cursor is in the side panel and comes back here.</summary>
+        internal void MarkKept(bool on)
+        {
+            if (!Root) return;
+            if (!kept)
+            {
+                var rim = on && Sel ? Sel.spriteState.selectedSprite : null;
+                if (!rim) return;
+                kept = Part(Root, "Kept").gameObject.AddComponent<Image>();
+                KitText.Stretch(kept.rectTransform, 0f, 0f, 0f, 0f);
+                kept.sprite = rim;
+                kept.type = Image.Type.Sliced;
+                kept.fillCenter = false;
+                kept.color = new Color(1f, 1f, 1f, 0.7f);
+                kept.raycastTarget = false;
+            }
+            kept.gameObject.SetActive(on);
         }
 
         /// <summary>The price band along the top.</summary>

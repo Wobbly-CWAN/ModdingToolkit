@@ -120,6 +120,19 @@ namespace ModdingToolkit
         /// <summary><see cref="BackCell"/> as the last <see cref="LinkSide"/> found it: for what runs every frame.</summary>
         protected KitRowView backCell;
 
+        private GridCellView marked;
+
+        /// <summary>Per frame: while the cursor is in the panel, the cell it goes back to has a quiet mark, where the cursor itself is drawn (a pad, the keys).</summary>
+        private void MarkKept()
+        {
+            if (!sideUsed && marked == null) return;
+            var want = (KeyboardNav || PadActive()) && OnSide(Selected) ? backCell as GridCellView : null;
+            if (want == marked) return;
+            marked?.MarkKept(false);
+            want?.MarkKept(true);
+            marked = want;
+        }
+
         /// <summary>The drawn cell the cursor goes back to, or null.</summary>
         protected KitRowView BackCell() => BackPlace(out var grid, out int place) ? grid.DrawnAt(place) : null;
 

@@ -11,6 +11,7 @@ namespace ModdingToolkit
 
         private RectTransform side, sideContent;   // made when a page first has side rows
         private ScrollRect sideScroll;
+        private Scrollbar sideBar;                 // a copy of the rows' one, at the window's edge as theirs is without a panel
         private float sideWidth;                   // the panel's width on the page showing, 0: none
 
         internal override bool SideRoom => extra && !metrics.Split;
@@ -21,7 +22,17 @@ namespace ModdingToolkit
         internal override float WidthOf(RowSpec s) => s != null && s.Side && sideWidth > 0f ? sideWidth - SidePad : ColumnWidth;
 
         /// <summary>How much earlier the rows end for the panel.</summary>
-        private float SideRoomTaken => sideWidth > 0f ? sideWidth + SideGaps : 0f;
+        private float SideRoomTaken => sideWidth > 0f ? sideWidth + SideGaps + BarOver : 0f;
+
+        /// <summary>How far the game's scrollbar stands out over the right edge of what it scrolls.</summary>
+        private float BarOver
+        {
+            get
+            {
+                var bar = rowsScroll ? rowsScroll.verticalScrollbar : null;
+                return bar ? Mathf.Max(0f, ((RectTransform)bar.transform).offsetMax.x) : 0f;
+            }
+        }
 
         protected override void ArrangeSide(float width)
         {
@@ -70,8 +81,25 @@ namespace ModdingToolkit
             sideScroll.horizontal = false;
             sideScroll.movementType = ScrollRect.MovementType.Clamped;
             sideScroll.scrollSensitivity = rowsScroll.scrollSensitivity;
+            MakeSideBar();
             side.gameObject.layer = scrollView.gameObject.layer;
             foreach (var t in side.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = scrollView.gameObject.layer;
+        }
+
+        /// <summary>The rows' scrollbar again for the panel: it shows only while the panel has more rows than fit.</summary>
+        private void MakeSideBar()
+        {
+            var from = rowsScroll.verticalScrollbar;
+            if (!from) return;
+            sideBar = UnityEngine.Object.Instantiate(from.gameObject, side, false).GetComponent<Scrollbar>();
+            sideBar.name = "Side scrollbar" + ButtonCloner.Suffix;
+            sideBar.navigation = new Navigation { mode = Navigation.Mode.None };
+            float right = SideGaps / 2f + BarOver, width = ((RectTransform)from.transform).rect.width;
+            var rt = (RectTransform)sideBar.transform;
+            rt.anchorMin = new Vector2(1f, 0f); rt.anchorMax = Vector2.one;
+            rt.offsetMin = new Vector2(right - width, 0f); rt.offsetMax = new Vector2(right, 0f);
+            sideScroll.verticalScrollbar = sideBar;
+            sideScroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
         }
 
         /// <summary>The panel beside the rows' view, between <paramref name="bottom"/> and <paramref name="top"/> as the rows' offsets are.</summary>

@@ -393,6 +393,7 @@ namespace ModdingToolkit
             if (target == null && cursor != null)
                 foreach (var b in Bodies()) { var v = b.Realize(cursor); if (v != null && v.Sel) { target = v; break; } }
             if (target == null && cursorIndex >= 0 && sels.Count > 0) target = sels[Mathf.Clamp(cursorIndex, 0, sels.Count - 1)];
+            var start = startCell;
             startCell = null;
             if (target == null && !onBack && !keep && Extra != null)
             {
@@ -407,6 +408,7 @@ namespace ModdingToolkit
             }
             if (target == null && !onBack && sels.Count > 0) target = sels[0];
             if (target == null && !onBack && sideUsed) target = SideRow(null);   // nothing beside the panel takes the cursor
+            if (keep && start && target != null && target.Go == start) startCell = start;   // still where the page opened, also with a row pinned over the grid
             var was = Selected;
             var control = number >= 0 && target != null && KeyOf(target) == cursor ? (target.Spec?.CustomState as KitBlockState)?.Control(number) : null;
             if (control) Select(control, !keep);
@@ -999,6 +1001,7 @@ namespace ModdingToolkit
             var sel = SelectedView;
             foreach (var v in views) if (v is InputRowView field) field.ChipFrames(Selected);
             FocusCells(sel);
+            MarkKept();
             if (onTop && !Modal && !KitField.Editing && Wheel == null)
             {
                 if (KitInput.PadX(Pc)) CellOptions(sel);
