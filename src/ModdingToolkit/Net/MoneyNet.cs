@@ -11,11 +11,14 @@ namespace ModdingToolkit
     /// Money for a player on another PC, on the cwan.moddingtoolkit.money channel. The host sends the change (Apply); her PC
     /// decides it, because only her PC knows whether her save is marked and what her balance is: a raise on an unmarked save is
     /// a gift she accepts or turns down, everything else applies at once. It answers with a Result. Readers ignore trailing bytes.
+    /// An all-or-nothing take has a channel of its own, so that a peer's having it says who can do it: an older toolkit, given a
+    /// take as an ordinary Apply, would take a part of it.
     /// </summary>
     internal static class MoneyNet
     {
         internal const string ChannelName = "cwan.moddingtoolkit.money";
-        private const byte TypeApply = 1, TypeResult = 2;
+        internal const string TakeChannelName = "cwan.moddingtoolkit.money.take";
+        private const byte TypeApply = 1, TypeResult = 2, TypeTake = 1;
         private const int DetailBytes = 200, MinPrompt = 5, MaxPrompt = 300;
         private const float TakeWait = 10f, LogEvery = 60f;
 
@@ -24,10 +27,11 @@ namespace ModdingToolkit
         /// <summary>How long a PC that turned a gift down refuses the next one.</summary>
         internal static float QuietSeconds = 30f;
         // KitProbe only.
-        internal static bool ForceGamePath, ForceUnmarked, DropNextApply;
+        internal static bool ForceGamePath, ForceUnmarked, DropNextApply, ForceNoTake;
 
-        private static ModChannel channel;
+        private static ModChannel channel, takes;
         private static ModdingToolkitPlugin toolkit;
+        internal static PluginBase Toolkit => toolkit;
 
         private static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo("[money] " + s);
         private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning("[money] " + s);
@@ -39,6 +43,10 @@ namespace ModdingToolkit
             channel.MaxMessageSize = 1000;
             channel.On(TypeApply, OnApply);
             channel.On(TypeResult, OnResult);
+            takes = NetFeature.Channel(plugin, TakeChannelName);
+            takes.MaxMessageSize = 1000;
+            takes.On(TypeTake, OnTake);
+            takes.On(TypeResult, OnResult);
             NetFeature.PeerLeft += OnPeerLeft;
             NetFeature.SessionChanged += OnSessionChanged;
             WorldEvents.UnloadingHandlers += _ => FailAll();
@@ -58,7 +66,11 @@ namespace ModdingToolkit
             internal Action<ModCommandResult, string> Release;
             internal float Deadline;
             internal int PromptSeconds;
+            internal int Take;   // the amount of an all-or-nothing take; 0 for a change
         }
+
+        // Takes that got TimedOut or TargetLeft: if the money went after all, the host's log says so.
+        private static readonly Dictionary<uint, Sent> Late = new Dictionary<uint, Sent>();
 
         private static readonly Dictionary<uint, Sent> Pending = new Dictionary<uint, Sent>();
         private static readonly Dictionary<uint, float> UnknownLogged = new Dictionary<uint, float>();   // by ConnectionId
@@ -97,6 +109,28 @@ namespace ModdingToolkit
             Complete(sent, ModMoneyStatus.Failed, ModMoneyOutcome.Failed, null, null, sent.Name + "'s PC couldn't be reached (" + result + ").");
         }
 
+        internal static void SendTake(ModPlayer player, PluginBase mod, int amount, string actorName, Action<ModMoneyResult> done)
+        {
+            uint id = ++nextId;
+            var sent = new Sent
+            {
+                Player = player, Name = player.Name, ConnectionId = player.ConnectionId, Mod = mod, Done = done, Take = amount,
+                Release = ConsoleFeature.HoldCurrent(TakeWait), Deadline = Time.unscaledTime + TakeWait,
+            };
+            Pending[id] = sent;
+            var result = takes.ToPlayer(player, TypeTake, w =>
+            {
+                w.Write(id);
+                w.Write(amount);
+                w.Write(CutBytes(actorName ?? "", 120));
+                w.Write(mod.Info.Metadata.GUID);
+                w.Write(CutBytes(mod.Info.Metadata.Name ?? "", 120));
+            });
+            if (result == ModSendResult.Queued) return;
+            Pending.Remove(id);
+            Complete(sent, ModMoneyStatus.Failed, ModMoneyOutcome.Failed, null, null, sent.Name + "'s PC couldn't be reached (" + result + ").");
+        }
+
         private static void Complete(Sent s, ModMoneyStatus status, ModMoneyOutcome outcome, int? before, int? after, string reason)
         {
             var result = new ModMoneyResult(s.Player, status, before, after, outcome, false, reason);
@@ -126,6 +160,17 @@ namespace ModdingToolkit
             uint from = msg.From.ConnectionId;
             if (!Pending.TryGetValue(id, out var s))
             {
+                if (Late.TryGetValue(id, out var late) && late.ConnectionId == from)
+                {
+                    Late.Remove(id);
+                    bool fell = before.HasValue && after.HasValue && after.Value < before.Value;
+                    if (status == (byte)ModMoneyStatus.Done || fell)
+                    {
+                        Log(string.Format(CultureInfo.InvariantCulture, "{0} took {1:N0} from {2} (player {3}) after the answer had been given up: the money is gone ({4} -> {5})",
+                            late.Mod.Info.Metadata.GUID, fell ? (long)before.Value - after.Value : late.Take, late.Name, late.Player.Id, before, after));
+                        return;
+                    }
+                }
                 float now = Time.realtimeSinceStartup;
                 if (!UnknownLogged.TryGetValue(from, out var at) || now - at >= LogEvery)
                 {
@@ -150,11 +195,13 @@ namespace ModdingToolkit
             }
             detail = CutBytes((detail ?? "").Replace('\r', ' ').Replace('\n', ' '), DetailBytes);
             Pending.Remove(id);
-            Complete(s, st, what, before, after, ReasonFor(s, what, detail));
+            Complete(s, st, what, before, after, ReasonFor(s, st, what, detail));
         }
 
-        private static string ReasonFor(Sent s, ModMoneyOutcome outcome, string detail)
+        private static string ReasonFor(Sent s, ModMoneyStatus status, ModMoneyOutcome outcome, string detail)
         {
+            if (status == ModMoneyStatus.NotEnough) return PlayerMoney.NotEnough(s.Name);
+            if (s.Take > 0 && status == ModMoneyStatus.Unchanged) return PlayerMoney.Held(s.Name);
             switch (outcome)
             {
                 case ModMoneyOutcome.Applied:
@@ -176,15 +223,22 @@ namespace ModdingToolkit
             BadFrame.Remove(peer.ConnectionId);
             foreach (var kv in new List<KeyValuePair<uint, Sent>>(Pending))
                 if (kv.Value.ConnectionId == peer.ConnectionId && Pending.Remove(kv.Key))
-                    Complete(kv.Value, ModMoneyStatus.Failed, ModMoneyOutcome.TargetLeft, null, null, kv.Value.Name + " left before answering.");
+                    GiveUp(kv.Key, kv.Value, ModMoneyOutcome.TargetLeft, kv.Value.Name + " left before answering.");
         }
 
         private static void FailAll()
         {
             var all = new List<Sent>(Pending.Values);
+            var ids = new List<uint>(Pending.Keys);
             Pending.Clear();
-            foreach (var s in all)
-                Complete(s, ModMoneyStatus.NotInWorld, ModMoneyOutcome.Failed, null, null, "The world changed before " + s.Name + " answered.");
+            for (int i = 0; i < all.Count; i++)
+            {
+                var s = all[i];
+                // A take may still go through on their PC: a late answer is logged.
+                if (s.Take > 0) Late[ids[i]] = s;
+                Complete(s, ModMoneyStatus.NotInWorld, ModMoneyOutcome.Failed, null, null,
+                    "The world changed before " + s.Name + " answered" + (s.Take > 0 ? "; the money may still change." : "."));
+            }
         }
 
         internal static void Tick()
@@ -196,11 +250,17 @@ namespace ModdingToolkit
                 var s = kv.Value;
                 if (!s.Player.IsValid)
                 {
-                    if (Pending.Remove(kv.Key)) Complete(s, ModMoneyStatus.Failed, ModMoneyOutcome.TargetLeft, null, null, s.Name + " left before answering.");
+                    if (Pending.Remove(kv.Key)) GiveUp(kv.Key, s, ModMoneyOutcome.TargetLeft, s.Name + " left before answering.");
                 }
                 else if (now > s.Deadline && Pending.Remove(kv.Key))
-                    Complete(s, ModMoneyStatus.Failed, ModMoneyOutcome.TimedOut, null, null, "No answer from " + s.Name + "'s PC; the money may still change.");
+                    GiveUp(kv.Key, s, ModMoneyOutcome.TimedOut, "No answer from " + s.Name + "'s PC; the money may still change.");
             }
+        }
+
+        private static void GiveUp(uint id, Sent s, ModMoneyOutcome outcome, string reason)
+        {
+            if (s.Take > 0) Late[id] = s;
+            Complete(s, ModMoneyStatus.Failed, outcome, null, null, reason);
         }
 
         // ---- the receiver's PC ----
@@ -229,6 +289,7 @@ namespace ModdingToolkit
         {
             FailAll();
             UnknownLogged.Clear();
+            Late.Clear();
             WrongSender.Clear();
             BadFrame.Clear();
             notHostLogged = false;
@@ -291,6 +352,41 @@ namespace ModdingToolkit
             g.Prompt = shown;
             // Not shown: its NotShown answer comes on the next frame and replies.
             if (shown.Result == ModSendResult.RanHere) GiftPrompts[target.NetworkId] = g;
+        }
+
+        private static void OnTake(ModMessage msg)
+        {
+            if (!msg.IsFromHost)
+            {
+                if (!notHostLogged) { notHostLogged = true; Warn("a money change that isn't from the host was ignored (logged once a session)"); }
+                return;
+            }
+            var g = new Gift { Message = msg };
+            string guid;
+            try
+            {
+                var r = msg.Reader;
+                g.Id = r.ReadUInt32();
+                g.Amount = r.ReadInt32();
+                g.Actor = r.ReadString();
+                guid = r.ReadString();
+                r.ReadString();   // the mod's name, when this PC doesn't have it
+            }
+            catch (Exception e) { Warn("a money change from the host couldn't be read: " + e.Message); return; }
+
+            var target = msg.Target;
+            if (g.Amount < 1) { Reply(g, ModMoneyStatus.Failed, ModMoneyOutcome.Failed, null, null, "nothing to take"); return; }
+            if (target == null || !target.IsLocal) { Reply(g, ModMoneyStatus.Failed, ModMoneyOutcome.Failed, null, null, "that player isn't on this PC"); return; }
+            if (PluginTable.TryGet(guid, out var info)) g.Mod = PluginTable.Instance(info);
+            if (g.Mod == null) { g.Mod = toolkit; g.ModLabel = guid; }
+            if (!PlayerMoney.Available || !ModWorld.IsFreeRoam) { Reply(g, ModMoneyStatus.Unavailable, ModMoneyOutcome.Failed, null, null, "money can't be taken there now"); return; }
+
+            var result = PlayerMoney.TakeHere(target, g.Mod, g.Amount, g.ModLabel);
+            bool ok = result.Status == ModMoneyStatus.Done;
+            Reply(g, result.Status, ok ? ModMoneyOutcome.Applied : ModMoneyOutcome.Failed, result.Before, result.After,
+                result.Status == ModMoneyStatus.NoSave ? "their save hasn't loaded yet"
+                : result.Status == ModMoneyStatus.Unchanged ? PlayerMoney.Held(target.Name) : "");
+            if (result.Status == ModMoneyStatus.Done) PlayerMoney.Told(target, g.Actor, result);
         }
 
         private static void Answered(Gift g, ModPromptAnswer answer)

@@ -167,6 +167,9 @@ namespace ModdingToolkit
         /// Keep a message, with its type byte, to 1000 bytes. By default a larger one from a client is refused with <see cref="ModSendResult.PeerTooOld"/>.
         /// On the host and offline it still works, up to <see cref="MaxMessageSize"/>, so test with a real client.
         /// </para>
+        /// <para>
+        /// Messages can arrive in another order than they were sent, as with <see cref="To"/>.
+        /// </para>
         /// </remarks>
         /// <param name="type">The message type, as given to <see cref="On"/> on the host.</param>
         /// <param name="write">Writes the content. Null sends the type alone.</param>
@@ -187,6 +190,10 @@ namespace ModdingToolkit
         public ModSendResult ToHost(byte type, Action<BinaryWriter> write) => NetFeature.TypedToHost(this, Build(type, write));
 
         /// <summary>To one machine. A null or departed peer is <see cref="ModSendResult.NoPeer"/>, never this machine.</summary>
+        /// <remarks>
+        /// Messages between PCs can arrive in another order than they were sent: Crossplay, Game Pass and direct-IP games don't keep
+        /// the order. When it matters, send the whole state, or number your messages and drop the older ones.
+        /// </remarks>
         public ModSendResult To(ModPeer peer, byte type, Action<BinaryWriter> write) => NetFeature.TypedTo(this, peer, Build(type, write));
 
         /// <summary>Sends a message from the host to every client that has this channel.</summary>
@@ -194,6 +201,9 @@ namespace ModdingToolkit
         /// <para>
         /// It does not run your handler on the host, also not for the host's own players: apply the change there yourself.
         /// A client who joins later doesn't get it; send your current state to them from <see cref="PeerJoined"/>.
+        /// </para>
+        /// <para>
+        /// Messages can arrive in another order than they were sent, as with <see cref="To"/>.
         /// </para>
         /// <para>
         /// <paramref name="write"/> runs at once, on the calling thread. Keep a message, with its type byte, to 1000 bytes:
@@ -218,6 +228,7 @@ namespace ModdingToolkit
         /// <summary>
         /// To the machine one player plays on, marked for that player (<see cref="ModMessage.Target"/>): one machine can
         /// have two split-screen players. A local player's runs here. Authority only for another machine's player.
+        /// Messages can arrive in another order than they were sent, as with <see cref="To"/>.
         /// </summary>
         public ModSendResult ToPlayer(ModPlayer player, byte type, Action<BinaryWriter> write) => NetFeature.TypedToPlayer(this, player, Build(type, write));
 

@@ -10,6 +10,12 @@
 - **New:** `ModWindowOptions.FreeBottom` leaves a strip free under an ExtraWide window.
 - **Fixed:** an ExtraWide window's tabs without icons show their names (only the Q and E beside them did), and its grid opens at its first line with a row or chips pinned over it.
 - "modded copy" is now "modded instance" in the log and the docs.
+- **`ModPlayer.Teleport` with `landOnFeet`:** someone who is lying or knocked out stands up at the new place. New status `ModMoveStatus.StillLying`.
+- **`ModPlayer.TakeMoney`:** takes the whole amount or nothing, checked by the player's own PC. New status `ModMoneyStatus.NotEnough`. A player on another PC needs this version there; `ModPlayer.CanTakeMoney` says whether it can reach them.
+- **Out of a seat** with `landOnFeet`, a player's feet land on the spot instead of beside it.
+- **Log files:** in the toolkit's own log lines, save paths start after the account folder, without Steam ID or Windows user name. The line that says where saves go keeps the whole path, with `...` in place of the user name.
+- **ModdingToolkit.Testing:** `KitProbe.MoneyForceNoTake`.
+- **Seats and vehicle changes:** `ModPlayer.EnterVehicle` puts a player into a vehicle, and `ModVehicles.MovePlayers` moves everyone from one vehicle into another; those for whom there is no seat get out. With a speed, the new vehicle goes on that fast, planes included. Friends without mods can be moved. `ModVehicles.Available`, `ModVehicleSeat`, `ModVehicleMoveResult`, `ModMoveResult.Vehicle`, and new statuses `VehicleGone`, `SeatTaken`, `SeatRefused` and `NotAVehicle`.
 
 ## 0.7.2 (2026-12-31)
 

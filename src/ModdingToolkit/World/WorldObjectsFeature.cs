@@ -218,6 +218,13 @@ namespace ModdingToolkit
 
         private static void OnReplacementPostfix(WorldDynamicObject __instance, HawkNetworkObject __0)
         {
+            // Every replaced object, tracked here or not: someone may be waiting to get into it.
+            try
+            {
+                var copy = __0 == null ? null : __0.GetNetworkBehaviour();
+                if (copy != null && copy.gameObject != __instance.gameObject) PlayerMoves.VehicleReplaced(__instance.gameObject, copy.gameObject);
+            }
+            catch (Exception e) { Error("following a replaced vehicle failed: " + e); }
             try
             {
                 int key = __instance.GetInstanceID();

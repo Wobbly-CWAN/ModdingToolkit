@@ -40,3 +40,5 @@ Mesh::GetVertexBuffer(
 Mesh::GetIndexBuffer()
 Mesh::GetVertexBufferStride(
 Mesh::GetVertexAttributeOffset(
+# 1.0 and later. PlayerMovesGame.StateLocked: a landing on 0.9.6.5 wakes a player without asking whether their ragdoll is locked (0.8.0).
+RagdollController::IsRagdollStateLocked()

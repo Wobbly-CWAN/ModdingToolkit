@@ -55,7 +55,8 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void TellSavesUnsafe(string reason)
         {
-            // The box gets one line; the log keeps the whole exception.
+            // The box gets one line; the log keeps the whole exception. Both without account folders and user names.
+            reason = LogPaths.Short(reason);
             string brief = reason == null ? "" : reason.Split('\n')[0].Trim();
             if (LocalSaves.Required)
             {

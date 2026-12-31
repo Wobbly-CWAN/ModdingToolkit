@@ -41,8 +41,8 @@ namespace ModdingToolkit
         /// <summary>How many saves the game has started since the toolkit loaded (onPreSave). Only meaningful while <see cref="Ready"/>.</summary>
         internal static int SaveCount => saves;
 
-        private static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo("[saves] " + s);
-        private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning("[saves] " + s);
+        private static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo(LogPaths.Short("[saves] " + s));
+        private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning(LogPaths.Short("[saves] " + s));
 
         internal static void Init(ModdingToolkitPlugin p)
         {
@@ -111,7 +111,7 @@ namespace ModdingToolkit
                 catch (Exception e)
                 {
                     // Never leave a request hanging: everything waiting reports false.
-                    ModdingToolkitPlugin.LogSource?.LogError("[saves] SaveNow failed, reporting false to every waiting mod: " + e);
+                    ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short("[saves] SaveNow failed, reporting false to every waiting mod: " + e));
                     finished = new List<KeyValuePair<Request, bool>>();
                     foreach (var r in Pending) finished.Add(new KeyValuePair<Request, bool>(r, false));
                     Pending.Clear();

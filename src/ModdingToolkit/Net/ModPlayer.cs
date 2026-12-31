@@ -145,6 +145,7 @@ namespace ModdingToolkit
         /// player's own world (backed up first; if that world can't be marked, nothing changes and the result is Failed). Taking never
         /// does. Another machine's player: Unavailable (ExchangeMoney handles them). <paramref name="done"/> runs exactly once,
         /// before this returns. Never throws. Doesn't check <see cref="ModPermissions"/>: that is the caller's job.
+        /// Taking more than there is empties the balance; <see cref="TakeMoney"/> takes all or nothing.
         /// </summary>
         public void AddMoney(PluginBase mod, int amount, Action<ModMoneyResult> done = null) => PlayerMoney.Change(this, mod, false, amount, done);
 
@@ -163,8 +164,35 @@ namespace ModdingToolkit
         /// host's don't change. It adds, takes or sets this player's balance as the host allows. No money leaves anyone: it's a
         /// change the host grants, not a transfer. After she says "No thanks" or a gift times out, her PC refuses new gifts for
         /// 30 s (<see cref="ModMoneyOutcome.RecentlyRefused"/>).
+        /// Taking more than there is empties the balance; <see cref="TakeMoney"/> takes all or nothing.
+        /// A minus amount is a host's correction, not a payment: it takes without asking and can take less than was asked, so a shop
+        /// uses <see cref="TakeMoney"/>.
         /// </summary>
         public void ExchangeMoney(PluginBase mod, bool set, int amount, Action<ModMoneyResult> done) => PlayerMoney.ExchangeMoney(this, mod, set, amount, done);
+
+        /// <summary>
+        /// Takes exactly <paramref name="amount"/> from this player's money, or nothing. The player's own PC checks the balance, so two
+        /// takes at the same moment can't both succeed on money for one. Status Done: all of it was taken. NotEnough: nothing was.
+        /// Only Done means paid. When the balance doesn't fall by exactly the amount (another mod may hold it), what moved is put back:
+        /// Unchanged when the balance is as before, else Failed, with Before and After as they are.
+        /// From the host for anyone, on a guest's PC for its own players. A player on another PC needs ModdingToolkit 0.8.0 or later there;
+        /// without it, so also with the plain game, nothing is taken and the outcome is NoToolkit: ask <see cref="CanTakeMoney"/> before
+        /// you offer something for money. The player isn't asked, but sees a line saying who took what.
+        /// <paramref name="done"/> runs exactly once: before this returns for this PC's players, otherwise when the other PC answers.
+        /// With outcome TimedOut (no answer in 10 s) or TargetLeft, and with status NotInWorld for another PC's player, it isn't known
+        /// whether the money went.
+        /// Throws when mod or done is null or amount is below 1. Doesn't check <see cref="ModPermissions"/> or whether cheats are on. (0.8.0)
+        /// </summary>
+        public void TakeMoney(PluginBase mod, int amount, Action<ModMoneyResult> done) => PlayerMoney.TakeMoney(this, mod, amount, done);
+
+        /// <summary>
+        /// Whether <see cref="TakeMoney"/> can reach the PC that keeps this player's money: true for this PC's players, and on the host
+        /// for a player whose PC has ModdingToolkit 0.8.0 or later. False for another PC's player when this PC isn't the host, for a
+        /// player who has gone, and off the main thread. Right after someone joins it can be false until the two PCs have greeted each
+        /// other. It says nothing about their balance, about cheats or about permission, so a true can still end in NotEnough,
+        /// NotInWorld or NoSave. (0.8.0)
+        /// </summary>
+        public bool CanTakeMoney => PlayerMoney.CanTake(this);
 
         /// <summary>
         /// Host only: sends this player's PC (everyone on it) out of the session, or only this split-screen guest when asked
@@ -222,6 +250,25 @@ namespace ModdingToolkit
         /// </summary>
         public void Teleport(PluginBase mod, UnityEngine.Vector3 position, UnityEngine.Quaternion? rotation = null, Action<ModMoveResult> done = null)
             => PlayerMoves.Teleport(this, mod, position, rotation, done);
+
+        /// <summary>
+        /// Moves this player as the other Teleport does. With <paramref name="landOnFeet"/> someone who is lying or knocked out stands up
+        /// at the place, and Done means there and standing. Without a rotation they keep the way they face, also when lying. If something
+        /// holds them down (a mod's lock), they are moved and the answer is StillLying. (0.8.0)
+        /// </summary>
+        public void Teleport(PluginBase mod, UnityEngine.Vector3 position, UnityEngine.Quaternion? rotation, bool landOnFeet, Action<ModMoveResult> done = null)
+            => PlayerMoves.Teleport(this, mod, position, rotation, done, landOnFeet);
+
+        /// <summary>
+        /// Puts this player into a seat of a vehicle. From the host, or you when playing alone; the player's PC needs no mod. Someone in
+        /// another seat gets out first, without being knocked out. When the vehicle is over 100 m away, its surroundings load first (up to
+        /// 12 s). <paramref name="done"/> runs exactly once on the main thread: before this returns when it's refused at once, otherwise
+        /// when the host sees them sit. Done also when they already sit in it, in whichever seat. Passenger is checked at the call: seat the
+        /// driver first and wait for Done. The game may swap a parked vehicle for a copy when someone gets in: go on with
+        /// <see cref="ModMoveResult.Vehicle"/>. Throws when mod or vehicle is null, or the seat isn't a known one. Doesn't check ModPermissions. (0.8.0)
+        /// </summary>
+        public void EnterVehicle(PluginBase mod, UnityEngine.GameObject vehicle, ModVehicleSeat seat, Action<ModMoveResult> done = null)
+            => PlayerMoves.EnterVehicle(this, mod, vehicle, seat, done);
 
         /// <summary>
         /// The game's own respawn (as from the pause menu: the respawn point the game picks), with a fresh character. Same rules as

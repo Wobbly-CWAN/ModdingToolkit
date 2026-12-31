@@ -186,3 +186,5 @@ Game|GameplayCamera|field|bInputAllowed|
 #
 # Fixes/FriendsOnlyFix.cs: GameField<HawkNetworkManager, HawkPublicType>(name)
 HawkNetworking|HawkNetworking.HawkNetworkManager|field|publicType|
+# Net/PlayerMovesGame.cs, ProbeSeats: protected on 0.9.6.5, public from 1.0.0.3 (0.8.0)
+Game|ActionEnterExitInteract|method|IsAvaliableToEnter_NoInteract|PlayerController

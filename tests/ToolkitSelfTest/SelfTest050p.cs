@@ -329,12 +329,12 @@ namespace ToolkitSelfTest
                 .FirstOrDefault(x => x != null && x.prefab != null && x.guidStr == guid)?.prefab;
         }
 
-        private IEnumerator P5Spawn(object prefab, Vector3 at, Action<HawkNetworkBehaviour> got)
+        private IEnumerator P5Spawn(object prefab, Vector3 at, Action<HawkNetworkBehaviour> got, float yaw = 0f)
         {
             var spawn = ModInterop.Method(typeof(NetworkPrefab), nameof(NetworkPrefab.SpawnNetworkPrefab),
                 typeof(AssetReference), typeof(Action<HawkNetworkBehaviour>), typeof(Vector3?), typeof(Quaternion?));
             bool done = false;
-            ModInterop.Call(spawn, null, prefab, (Action<HawkNetworkBehaviour>)(nb => { done = true; got(nb); }), at, Quaternion.identity, null, false);
+            ModInterop.Call(spawn, null, prefab, (Action<HawkNetworkBehaviour>)(nb => { done = true; got(nb); }), at, Quaternion.Euler(0f, yaw, 0f), null, false);
             yield return WaitFor(() => done, 20f);
         }
 
