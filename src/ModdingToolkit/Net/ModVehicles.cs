@@ -29,11 +29,14 @@ namespace ModdingToolkit
         /// <summary>
         /// As the other MovePlayers, and the new vehicle goes on at <paramref name="speed"/> metres a second, the way its nose points. It is
         /// held still until everyone sits and, for a plane, until the pilot's camera looks its way: about 0.1 s, at most 1 s for the camera.
-        /// Then <paramref name="done"/> runs. Spawn the new vehicle at least 0.5 s earlier, clear of players, nose the way it should go, and
-        /// don't lock it yourself. Planes: 50 is their top speed, under 20 they fall. A plane first dives about 14 m each second, so start
-        /// 150 m over the highest ground ahead. A hard hit destroys a plane and throws everyone out, unless you make it indestructible with
-        /// the game's own call. Keys stay down across the change; to have a car stand still, use the call without a speed and hold it
-        /// yourself. With nobody aboard the speed is ignored. Throws also when speed is negative or not a number. (0.8.0)
+        /// Then <paramref name="done"/> runs. The speed is given once, not kept. A car or boat rolls on from there: without the pedal it
+        /// slows down by itself, the brake, the hand brake or the pedal the other way stops it, and so does anything in front of it. For a
+        /// steady speed, set the velocity yourself every physics step. Spawn the new vehicle at least 0.5 s earlier, clear of players and
+        /// with a free way ahead, nose the way it should go, and don't lock it yourself. Planes: 50 is their top speed, under 20 they fall.
+        /// A plane first dives about 14 m each second, so start 150 m over the highest ground ahead. A hard hit destroys a plane and throws
+        /// everyone out, unless you make it indestructible with the game's own call. Keys stay down across the change; to have a car stand
+        /// still, use the call without a speed and hold it yourself. With nobody aboard the speed is ignored. Throws also when speed is
+        /// negative or not a number. (0.8.0)
         /// </summary>
         public static void MovePlayers(PluginBase mod, GameObject from, GameObject to, float speed, Action<ModVehicleMoveResult> done = null)
             => VehicleMoves.MovePlayers(mod, from, to, speed, done);

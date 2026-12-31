@@ -36,14 +36,14 @@ namespace ToolkitSelfTest
                         yield return Wait(1.5f);
                         if (state != "standing") Check("landing: " + state + " before the move", !ragdoll.IsActiveRagdoll());
                         int spot = turn++ % 2;
-                        float facing = rotated ? 90f : Pm6Yaw(p);
-                        // Flat on the ground the body has no yaw of its own to compare with.
-                        bool compare = rotated || state == "standing";
                         var at = ground[spot] + Vector3.up * 0.05f;
+                        // As they face: the yaw the call promises to keep. None when lying exactly upright or head down.
+                        float? facing = rotated ? 90f : p.Yaw;
                         var move = Lt8Land(p, at, rotated ? Quaternion.Euler(0f, 90f, 0f) : (Quaternion?)null);
                         yield return Pm6Answer(move, 8f);
                         yield return Wait(1f);
-                        Lt8Stands(p, "landing: " + state + (rotated ? ", rotated" : ", as they face"), move, at, compare ? facing : (float?)null);
+                        Lt8Stands(p, "landing: " + state + (rotated ? ", rotated" : ", as they face") + (facing.HasValue ? "" : " (no yaw before, facing not checked)"),
+                            move, at, facing);
                     }
 
                 // ---- out of a seat ----
@@ -110,13 +110,13 @@ namespace ToolkitSelfTest
         private static void Lt8Stands(ModPlayer p, string what, Pm6Move move, Vector3 at, float? yaw)
         {
             var ch = Pm6Character(p);
-            var feet = ch.GetPlayerPosition();
+            var feet = ch.GetPlayerCharacterMovement().GetCenterFeetPosition();
             float hip = ch.GetHipRigidbody().position.y - feet.y;
             float off = new Vector2(feet.x - at.x, feet.z - at.z).magnitude;
             bool turned = !yaw.HasValue || Mathf.Abs(Mathf.DeltaAngle(Pm6Yaw(p), yaw.Value)) <= 10f;
             Check(what, move.Is(ModMoveStatus.Done) && move.Calls == 1 && ch.GetRagdollController().IsActiveRagdoll() && hip >= 0.35f
-                && feet.y >= at.y - 0.1f && feet.y <= at.y + 0.3f && off <= 0.3f && turned,
-                $"{move.Show}, hip {hip:0.00} m over the feet, feet {feet.y - at.y:0.00} m over the spot, {off:0.00} m off, yaw {Pm6Yaw(p):0} want {yaw:0}");
+                && feet.y >= at.y - 0.1f && feet.y <= at.y + 0.1f && off <= 0.3f && turned,
+                $"{move.Show}, hip {hip:0.00} m over the feet, feet {feet.y - at.y + 0.05f:0.00} m over the ground, {off:0.00} m off, yaw {Pm6Yaw(p):0} want {yaw:0}");
         }
 
         // ================================================================== seats
@@ -147,10 +147,10 @@ namespace ToolkitSelfTest
             else UnityEngine.Object.Destroy(go);
         }
 
-        private IEnumerator Lt8Spawn(object prefab, Vector3 at, List<GameObject> spawned, Action<GameObject> got)
+        private IEnumerator Lt8Spawn(object prefab, Vector3 at, List<GameObject> spawned, Action<GameObject> got, float yaw = 0f)
         {
             HawkNetworking.HawkNetworkBehaviour nb = null;
-            yield return P5Spawn(prefab, at, x => nb = x);
+            yield return P5Spawn(prefab, at, x => nb = x, yaw);
             yield return Wait(2f);
             if (nb) { spawned.Add(nb.gameObject); got(nb.gameObject); }
         }
@@ -306,15 +306,113 @@ namespace ToolkitSelfTest
         private static Vector3 Lt8Velocity(GameObject v) => v.GetComponentInChildren<PlayerVehicleMovement>(true).GetRigidbody().velocity;
         private static bool Lt8Awoke(ModPlayer p) => p.IsSeated == true && p.IsKnockedOut == false;
 
+        private static int Lt8AllLocks(GameObject v) =>
+            StGame.Items(v.GetComponentInChildren<PlayerVehicleMovement>(true).lockMovementHandles).Count(h => h != null);
+
+        // A flat, clear lane: 60 m long and 14 m wide, from back towards yaw. Cars spawned at a fixed place may stand before something.
+        private static bool Lt8Lane(Vector3 home, out Vector3 back, out float yaw)
+        {
+            for (int distance = 0; distance <= 200; distance += 20)
+                for (int i = 0; i < 16; i++)
+                {
+                    yaw = i * 22.5f;
+                    var turn = Quaternion.Euler(0f, yaw, 0f);
+                    Vector3 f = turn * Vector3.forward, right = turn * Vector3.right, place = home + f * distance;
+                    if (!Lt8Ground(new Vector3(place.x, home.y + 60f, place.z), 200f, out var b)) continue;
+                    bool flat = true;
+                    for (int along = 0; along <= 60 && flat; along++)
+                        for (int across = -7; across <= 7 && flat; across++)
+                        {
+                            var p = b.point + f * along + right * across;
+                            flat = Lt8Ground(new Vector3(p.x, b.point.y + 40f, p.z), 60f, out var hit)
+                                && Mathf.Abs(hit.point.y - b.point.y) <= 0.3f && hit.normal.y >= 0.95f;
+                        }
+                    if (!flat || !Lt8Free(b.point + f * 30f + Vector3.up * 2.6f, turn)) continue;
+                    back = b.point;
+                    return true;
+                }
+            back = default;
+            yaw = 0f;
+            return false;
+        }
+
+        // The first thing under a point that isn't a trigger or a player.
+        private static bool Lt8Ground(Vector3 from, float length, out RaycastHit first)
+        {
+            first = default;
+            float near = float.MaxValue;
+            foreach (var h in Physics.RaycastAll(from, Vector3.down, length, ~0, QueryTriggerInteraction.Ignore))
+                if (h.distance < near && !h.collider.GetComponentInParent<PlayerCharacter>()) { near = h.distance; first = h; }
+            return near < float.MaxValue;
+        }
+
+        private static bool Lt8Free(Vector3 centre, Quaternion turn)
+        {
+            foreach (var c in Physics.OverlapBox(centre, new Vector3(7f, 2f, 30f), turn, ~0, QueryTriggerInteraction.Collide))
+                if (c.isTrigger ? c.GetComponentInParent<Water>() : !c.GetComponentInParent<PlayerCharacter>()) return false;
+            return true;
+        }
+
+        private sealed class Lt8Rolled
+        {
+            internal float Speed0, Speed01, Speed05, Speed1, Half, Full, Brake, PedalLow, PedalHigh;
+            internal bool Pedal, Handbrake;
+            internal int Locks;
+            internal string Near = "";
+            internal string Show => $"speed {Speed0:0.0} at first, {Speed01:0.0} at 0.1 s, {Speed05:0.0} at 0.5 s, {Speed1:0.0} at 1 s; "
+                + $"{Half:0.0} m at 0.5 s, {Full:0.0} m at 1 s; highest brake {Brake:0}, pedal "
+                + (Pedal ? $"{PedalLow:0.00} to {PedalHigh:0.00}" : "not read") + $", hand brake {Handbrake}, most locks {Locks}{Near}";
+        }
+
+        // Watches a car roll every frame: what tells a wall, a lock, a brake and a pedal apart.
+        private IEnumerator Lt8Roll(GameObject v, float seconds, Lt8Rolled r)
+        {
+            var from = v.transform.position;
+            var input = v.GetComponentInChildren<PlayerVehicleRoadInput>(true);
+            float began = Time.time;
+            bool first = true, at01 = false, at05 = false;
+            while (true)
+            {
+                float t = Time.time - began, metres = Vector3.Distance(v.transform.position, from), speed = Lt8Velocity(v).magnitude;
+                if (first) { r.Speed0 = speed; first = false; }
+                if (!at01 && t >= 0.1f) { r.Speed01 = speed; at01 = true; }
+                if (!at05 && t >= 0.5f) { r.Speed05 = speed; r.Half = metres; at05 = true; }
+                if (t > 0.1f && speed > 1f)
+                    foreach (var wheel in v.GetComponentsInChildren<WheelCollider>()) r.Brake = Mathf.Max(r.Brake, wheel.brakeTorque);
+                if (input)
+                {
+                    var latest = input.GetLatestInput();
+                    r.PedalLow = r.Pedal ? Mathf.Min(r.PedalLow, latest.acceleration) : latest.acceleration;
+                    r.PedalHigh = r.Pedal ? Mathf.Max(r.PedalHigh, latest.acceleration) : latest.acceleration;
+                    r.Pedal = true;
+                    r.Handbrake |= latest.bHandbrake;
+                }
+                r.Locks = Mathf.Max(r.Locks, Lt8AllLocks(v));
+                if (t >= seconds) { r.Speed1 = speed; r.Full = metres; break; }
+                yield return null;
+            }
+            if (r.Speed1 >= 1f) yield break;
+            var names = new List<string>();
+            foreach (var c in Physics.OverlapBox(v.transform.position + Vector3.up, new Vector3(1.8f, 1f, 3.2f), v.transform.rotation, ~0,
+                QueryTriggerInteraction.Ignore))
+                if (names.Count < 5 && !c.transform.IsChildOf(v.transform) && !c.GetComponentInParent<PlayerCharacter>()) names.Add(c.name);
+            r.Near = "; stopped, next to it: " + (names.Count == 0 ? "nothing" : string.Join(", ", names.ToArray()));
+        }
+
         private IEnumerator Lt8Fly(ModPlayer one, ModPlayer two, List<GameObject> spawned, object prefab, Vector3 home)
         {
             foreach (var x in new[] { one, two }) LeaveSeat((PlayerController)x.GameController);
             yield return Wait(1f);
             yield return Pm6Ready(one);
             GameObject start = null, car = null, landing = null, plane = null;
-            yield return Lt8Spawn(prefab, home + new Vector3(-20f, 2f, 0f), spawned, x => start = x);
-            yield return Lt8Spawn(prefab, home + new Vector3(-28f, 2f, 0f), spawned, x => car = x);
-            yield return Lt8Spawn(prefab, home + new Vector3(20f, 2f, 0f), spawned, x => landing = x);
+            if (!Lt8Lane(home, out var back, out var lane)) { Check("speed: a flat, clear lane near the start", false); yield break; }
+            var turn = Quaternion.Euler(0f, lane, 0f);
+            var middle = back + turn * Vector3.forward * 6f + Vector3.up;
+            var right = turn * Vector3.right * 4f;
+            Info($"speed: lane from ({back.x:0.0}, {back.y:0.0}, {back.z:0.0}), yaw {lane:0.0}, {Vector3.Distance(home, back):0} m from the start");
+            yield return Lt8Spawn(prefab, middle - right, spawned, x => start = x, lane);
+            yield return Lt8Spawn(prefab, middle, spawned, x => car = x, lane);
+            yield return Lt8Spawn(prefab, middle + right, spawned, x => landing = x, lane);
             if (!start || !car || !landing) { Check("speed: three cars spawn", false); yield break; }
             var inside = Lt8Enter(one, start, ModVehicleSeat.Driver);
             yield return Pm6Answer(inside, 10f);
@@ -332,14 +430,14 @@ namespace ToolkitSelfTest
 
             // ---- a car at 25 m/s ----
             var drive = new Lt8Swap();
-            var from = car.transform.position;
             ModVehicles.MovePlayers(this, start, car, 25f, drive.Done);
             yield return WaitFor(() => drive.Result != null, 5f);
-            yield return Wait(0.5f);
-            float rolled = Vector3.Distance(car.transform.position, from);
+            var rolled = new Lt8Rolled();
+            yield return Lt8Roll(car, 1f, rolled);
+            Info("speed: car at 25 m/s: " + rolled.Show);
             Check("speed: a car given 25 m/s goes on with the driver in it",
-                drive.Result?.Status == ModMoveStatus.Done && drive.Calls == 1 && rolled > 5f && Lt8Awoke(one) && Lt8Drives(car, one),
-                $"{drive.Show}, {rolled:0.0} m in 0.5 s");
+                drive.Result?.Status == ModMoveStatus.Done && drive.Calls == 1 && rolled.Half > 8f && rolled.Brake == 0f && Lt8Awoke(one)
+                && Lt8Drives(car, one), $"{drive.Show}, {rolled.Half:0.0} m in 0.5 s, highest brake {rolled.Brake:0}");
 
             // ---- into a plane, its nose turned round ----
             bool mono = Type.GetType("Mono.Runtime") != null;
@@ -359,18 +457,18 @@ namespace ToolkitSelfTest
             Check("speed: the plane flies on with no key pressed", fly.Result?.Status == ModMoveStatus.Done && fly.Calls == 1 && answered - called <= 1.2f
                 && flown > 100f && off <= 15f && Lt8Awoke(one) && Lt8Drives(plane, one), fly.Show + ", " + numbers);
             Check("speed: nothing of the toolkit's is left on the plane", Lt8Locks(plane) == 0 && Lt8Awake(plane) == 0,
-                $"locks {Lt8Locks(plane)}, awake {Lt8Awake(plane)}");
+                $"locks {Lt8Locks(plane)}, awake {Lt8Awake(plane)}, all locks {Lt8AllLocks(plane)}");
 
             // ---- out of the flying plane into a car ----
             var land = new Lt8Swap();
             ModVehicles.MovePlayers(this, plane, landing, 15f, land.Done);
             yield return WaitFor(() => land.Result != null, 5f);
-            from = landing.transform.position;
-            yield return Wait(1f);
-            float drove = Vector3.Distance(landing.transform.position, from);
+            var drove = new Lt8Rolled();
+            yield return Lt8Roll(landing, 1f, drove);
+            Info("speed: car at 15 m/s after the plane: " + drove.Show);
             Check("speed: from the flying plane into a car at 15 m/s",
-                land.Result?.Status == ModMoveStatus.Done && land.Calls == 1 && drove > 5f && Lt8Awoke(one) && Lt8Drives(landing, one),
-                $"{land.Show}, {drove:0.0} m in 1 s");
+                land.Result?.Status == ModMoveStatus.Done && land.Calls == 1 && drove.Full > 10f && drove.Brake == 0f && Lt8Awoke(one)
+                && Lt8Drives(landing, one), $"{land.Show}, {drove.Full:0.0} m in 1 s, highest brake {drove.Brake:0}");
 
             // ---- a vehicle deleted while it is held ----
             GameObject doomed = null;
