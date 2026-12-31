@@ -20,7 +20,9 @@ namespace ToolkitSelfTest
             if (me == null) { Check("0.8.0: a local player", false); yield break; }
             yield return HintKeys080(me);
             yield return Shaders080();
-            yield return Pattern080(me);
+            me = Net.LocalPlayers.FirstOrDefault();   // the world was reloaded: the old player is gone
+            if (me == null) Check("0.8.0: a local player after the reload", false);
+            else yield return Pattern080(me);
             ConfigTypes080();
         }
 
@@ -209,7 +211,7 @@ namespace ToolkitSelfTest
             foreach (float off in new[] { -0.012f, -0.006f, 0.006f, 0.012f })
                 yield return Steady080(me, count, Mathf.Clamp(best + off, 0f, 0.35f), unsteady);
             Info($"0.8.0 fit: {count} pictures, the grid and its view differ by {nearest:0.0} at the nearest, {best:0.000} left free");
-            Check("0.8.0 fit: columns and cell size hold still where the lines just fit", unsteady.Count == 0, string.Join("; ", unsteady));
+            Check("0.8.0 fit: columns and cell size hold still where the lines just fit", unsteady.Count == 0 && nearest < float.MaxValue, nearest < float.MaxValue ? string.Join("; ", unsteady) : "no grid to measure");
         }
 
         // A long panel on each of two tabs: the second one opens at its top however far the first was scrolled.
