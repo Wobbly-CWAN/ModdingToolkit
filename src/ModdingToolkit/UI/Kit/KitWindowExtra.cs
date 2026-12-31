@@ -107,7 +107,7 @@ namespace ModdingToolkit
             var next = KitExtra.Of(split, quarter, low);
             bool changed = next.DrawnUnlike(metrics);
             metrics = next;
-            if (changed && shown != null) Dirty = true;   // chips, texts and badges are drawn for one view's size
+            if (changed && shown != null) Dirty = true;   // chips, texts, badges and the side panel are drawn for one view's size
 
             freeH = metrics.Free(view.y, Window.Options.FreeBottom);
             float w = metrics.PlateWidth(view.x), h = metrics.PlateHeight(view.y - freeH);

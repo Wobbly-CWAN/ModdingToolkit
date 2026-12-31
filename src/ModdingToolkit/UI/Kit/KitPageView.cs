@@ -209,7 +209,7 @@ namespace ModdingToolkit
 
         internal static bool FirstRowIsHeader(List<KitRowView> rows)
         {
-            foreach (var v in rows) if (v.Root && v.Root.gameObject.activeSelf) return v is HeaderView;
+            foreach (var v in rows) if (v.Root && v.Root.gameObject.activeSelf && v.Spec?.Side != true) return v is HeaderView;
             return false;
         }
 
