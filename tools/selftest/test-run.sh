@@ -441,7 +441,7 @@ stop_waiting stop-waiting "$T/lock" "^flock -w 61 9\$" --wait 61
 # the laptop backend with stand-ins for its ssh helpers: each call is logged, post takes 6 s
 cat > "$T/repo/tools/selftest/lib/winssh.sh" <<'EOS'
 wl_push() { :; }; wl_stage() { :; }; wl_get() { :; }; wl_psc() { :; }
-wl_check() { printf 'seat=1\nlocked=0\nEND\n'; }
+wl_check() { printf 'BEGIN\nseat=1\nlocked=0\nEND\n'; }
 wl_lim() { echo "$1" >> "$T_DIR/lap.calls"; case $1 in pre) sleep ${PRE_SECS:-1}; WL_RC=${PRE_RC:-0};; post) sleep 6; echo "real saves unchanged"; echo "post done"; WL_RC=0; echo post-done >> "$T_DIR/lap.calls";; *) WL_RC=0;; esac; }
 wl_ro() { echo "running=1 saves=1 chain=1 loaded=1 task=Running ready=0"; }
 EOS

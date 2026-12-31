@@ -12,7 +12,7 @@
 #   lock       /tmp/wobbly-life-selftest-win.lock, waited on (plain flock, no -o: the run keeps it until its cleanup ends,
 #              even if the flock wrapper is killed; ssh closes extra fds, so ControlPersist masters don't inherit it). Callers that
 #              already hold it set CWAN_WIN_LOCK_HELD=1. Graphics runs never queue behind it (their own rule).
-#   strict     refuse a toolkit or kit DLL with IgnoresAccessChecksTo
+#   strict     refuse a toolkit or kit DLL with IgnoresAccessChecksTo; on PCs other than the laptop also --tk none
 #   state      refuse while go\tmp\state.json or go\gp\tmp\state.json exists (an earlier run of this runner, go.ps1,
 #              go-tk.ps1 or gp.ps1 didn't put things back)
 #   game       refuse while any Wobbly Life process runs on the laptop
@@ -22,7 +22,8 @@
 #              is the one at the screen, no other account is signed in, and (Steam edition) Steam is that account's. On the
 #              laptop it is only reported; on every other PC it refuses, and two polls in a row without it end the run
 #   offline    a PC whose Steam must be offline (WIN_STEAM=offline; always on PCs other than the laptop): refused unless
-#              the account's settings and Steam's connection log both say so; checked again after the run (a change fails it)
+#              the account's settings and Steam's connection log both say so and steam.exe is a minute old or more; checked
+#              again before the launch and after the run (going online or a restart of Steam refuses or fails the run)
 #   all saves  PCs other than the laptop: the save folders of every Windows account are hashed before and after, read
 #              only; the count of accounts must match local.env and a difference fails the run (nothing is put back)
 #   leftovers  refuse when the copy has plugins other than ModdingToolkit (Game Pass: any patchers too)
@@ -84,10 +85,8 @@ fi
 . "$here/winssh.sh" || die "bad test folder for the $R_ON"
 
 # ---- the PC's account, Steam and save checks (win/pc-check.ps1, read only). No whole answer means no. ----
-pc_check() { WL_TIMEOUT=${2:-120} wl_check "$1" | tr -d '\r' | grep -a -v '^[[:space:]]*$'; }
-# answer <text> <key>: the answer's "<key>=..." line(s), or "<key>=0 why=no-answer" when the END line is missing
-answer() { if [ "$(tail -n1 <<<"$1")" = END ]; then grep -a "^$2=" <<<"$1" || echo "$2=0 why=no-answer"; else echo "$2=0 why=no-answer"; fi; }
 # seat_gate: says what it found; returns 1 when the run must not go on
+steam_since=""
 seat_gate() {
   local o s
   o=$(pc_check seat); s=$(answer "$o" seat)
@@ -96,28 +95,11 @@ seat_gate() {
   else echo "REFUSED: the account check on the $R_ON: $s"; return 1; fi
   [ "$pcsteam" = offline ] && [ "$edition" = steam ] || return 0
   s=$(answer "$(pc_check steam)" offline)
-  [ "$s" = offline=1 ] || { echo "REFUSED: Steam on the $R_ON isn't certainly offline: $s"; return 1; }
+  offline_answer "$s" || { echo "REFUSED: Steam on the $R_ON isn't certainly offline: $s"; return 1; }
+  # another steam.exe than at the first look: its log starts over, so it says nothing about the time before
+  [ -z "$steam_since" ] || [ "${s#* since=}" = "$steam_since" ] || { echo "REFUSED: Steam was restarted during the run (on the $R_ON)"; return 1; }
+  steam_since=${s#* since=}
   echo "Steam on the $R_ON is offline"
-}
-# saves_problem <list>: prints what is wrong with it, nothing when it is whole and as local.env expects
-saves_problem() {
-  awk -v want="${R_WIN_PROFILES:-0}" '
-    ended { bad = "lines after END"; next }
-    /^END$/ { ended = 1; next }
-    /^S [0-9]+ UNREADABLE / { bad = "a save file is unreadable"; next }
-    /^A [0-9]+ own=[01] files=[0-9]+$/ { split($3, o, "="); split($4, f, "="); if ($2 in n) bad = "an account is listed twice"; n[$2] = f[2]; acc++; own += o[2]; next }
-    /^S [0-9]+ [0-9a-f]{64} ./ { got[$2]++; next }
-    { bad = "no list" }
-    END {
-      if (!ended) bad = "no END line"
-      else if (bad == "") {
-        for (a in n) if (got[a] + 0 != n[a] + 0) bad = "the list is incomplete"
-        for (a in got) if (!(a in n)) bad = "the list is incomplete"
-        if (own != 1) bad = "the ssh account is not exactly one of the accounts with saves"
-        if (acc != want + 0) bad = sprintf("%d accounts have saves there, local.env says %d", acc, want)
-      }
-      if (bad != "") print bad
-    }' "$1"
 }
 saves_before() {
   local f="$out/saves-before.txt" why
@@ -130,6 +112,7 @@ saves_before() {
 saves_after() {
   local b="$out/saves-before.txt" a="$out/saves-after.txt" d n left=20 paths
   pc_check saves 600 > "$a"
+  [ "$(tail -n1 "$a")" = END ] || { echo "no whole save list after the run; reading it once more"; pc_check saves 600 > "$a"; }
   [ "$(tail -n1 "$a")" = END ] || { echo "!!! the saves on the $R_ON were not confirmed unchanged: no whole list after the run"; return 1; }
   if cmp -s <(LC_ALL=C sort "$b") <(LC_ALL=C sort "$a"); then echo "saves of all accounts on the $R_ON unchanged"; return 0; fi
   d=$(diff <(LC_ALL=C sort "$b") <(LC_ALL=C sort "$a") | sed -n 's/^[<>] //p')
@@ -146,6 +129,7 @@ saves_after() {
 tk=${R_TK:-}; kit=${R_KIT:-}; exe=${R_EXE:-Wobbly Life.exe}
 [ -n "$tk" ] || die "the $R_ON needs --tk (a ModdingToolkit.dll, or none)"
 notk=0; [ "$tk" = none ] && { notk=1; tk=""; }
+[ $notk = 0 ] || [ "$pcseat" != strict ] || die "--tk none is refused on the $R_ON: without the toolkit the game uses the real saves"
 [ "$kit" = none ] && kit=""
 for f in ${tk:+"$tk"} ${kit:+"$kit"} "$DLL"; do [ -f "$f" ] || die "missing $f"; done
 for f in ${tk:+"$tk"} ${kit:+"$kit"}; do flagged "$f" && die "$f carries IgnoresAccessChecksTo (a WobblyLifeDir build)"; done
@@ -203,6 +187,7 @@ undo() {
     if [ "$post_rc" != 0 ] && ! grep -a -q 'post done' "$out/.post.txt"; then
       echo "post exit $post_rc before it finished; trying once more"; LIMWAIT=900 wl_lim post > "$out/.post2.txt" 2>&1; cat "$out/.post2.txt"; post_rc=$WL_RC
       cat "$out/.post2.txt" >> "$out/.post.txt"
+      grep -a -q 'post done' "$out/.post.txt" || echo "!!! no whole answer from post on the $R_ON, twice. The game, its task and the test plugins may still be there, and $winroot\\$([ "$edition" = gp ] && echo 'gp\\')tmp\\state.json makes the next run refuse: run post when it answers."
     fi
     local t; t=$(mktemp -d); wl_get "out/$N" "$t" 2>&1 | tail -3
     if [ -d "$t/$N" ]; then cp -a "$t/$N/." "$out/" && echo "fetched the run's output into $out" && wl_drop_fetched "out/$N" "$out"; else echo "nothing to fetch"; fi
@@ -220,7 +205,8 @@ undo() {
     echo "account check after the run: $(answer "$(pc_check seat)" seat)"
     if [ "$pcsteam" = offline ] && [ "$edition" = steam ]; then
       local s; s=$(answer "$(pc_check steam)" offline)
-      [ "$s" = offline=1 ] || { echo "!!! Steam went online during the run, a cloud sync may follow ($s)"; [[ $rc = 0 || $rc = 2 ]] && rc=1; }
+      if ! offline_answer "$s"; then echo "!!! Steam went online during the run, a cloud sync may follow ($s)"; [[ $rc = 0 || $rc = 2 ]] && rc=1
+      elif [ "${s#* since=}" != "$steam_since" ]; then echo "!!! Steam was restarted during the run, it may have been online in between"; [[ $rc = 0 || $rc = 2 ]] && rc=1; fi
     fi
   fi
   if [ $loader_prep = 1 ]; then
@@ -279,10 +265,11 @@ LIMWAIT=120 wl_lim launch; [ "$WL_RC" = 0 ] || { echo "launch failed ($WL_RC)"; 
 if [ "$edition" = gp ] && [ "${R_GP_SIGNIN:-0}" = 1 ]; then
   LIMWAIT=60 wl_lim signin "${R_GP_SIGNIN_SECS:-900}" | tail -2; [ "$WL_RC" = 0 ] || echo "!!! the sign-in watcher didn't start ($WL_RC): the owner signs in by hand"
 fi
+seat_opt=""; [ "$pcseat" != strict ] || seat_opt=-Seat   # only a strict PC reads the answer; asking costs the PC time
 start=$(date +%s); seat_lost=0; empties=0; ready_done=0; done_s=""; done_k=""; fail_seen=""; fail_shot=""; box_closed=""
 while true; do
   sleep 3; el=$(( $(date +%s) - start ))
-  st=$(WL_TIMEOUT=60 wl_ro status)
+  st=$(WL_TIMEOUT=60 wl_ro status $seat_opt)
   if ! grep -q '^running=' <<<"$st"; then empties=$((empties+1)); [ $empties -ge 8 ] && { result="ABORTED: the $R_ON stopped answering"; break; }; continue; fi
   empties=0
   if [ "$pcseat" = strict ]; then   # two polls in a row without the ssh account alone at the screen end the run
@@ -324,7 +311,7 @@ while true; do
 done
 echo "$result"
 case "$result" in RESULT*)   # the self-test quits by itself a few seconds after RESULT
-  for i in $(seq 1 14); do st=$(WL_TIMEOUT=60 wl_ro status); grep -q '^running=0' <<<"$st" && break; sleep 2; done;; esac
+  for i in $(seq 1 14); do st=$(WL_TIMEOUT=60 wl_ro status $seat_opt); grep -q '^running=0' <<<"$st" && break; sleep 2; done;; esac
 echo "watched ${el}s"
 case "$result" in ABORTED*) finished=1; exit 1;; esac
 finished=1

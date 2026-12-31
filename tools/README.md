@@ -108,10 +108,10 @@ On every PC but the laptop, `win/pc-check.ps1` (read only) refuses a run unless 
 | Check | Refused when |
 |---|---|
 | account | the ssh account isn't the one at the screen, another account is signed in (even in the background), Steam isn't that account's, or any of this can't be told |
-| Steam | the automatic account's `WantsOfflineMode` isn't 1, or the connection log shows a logon or connect attempt since Steam's last start, or has no start line |
+| Steam | the automatic account's `WantsOfflineMode` isn't 1, or the connection log shows a logon or connect attempt since Steam's last start, or has no start line, or Steam started under a minute ago or was restarted since the run's first look |
 | saves | the number of accounts with Wobbly Life saves isn't `WIN_<NAME>_PROFILES`, the ssh account isn't one of them, or a file can't be read |
 
-While the game runs, two polls in a row with another account at the screen end it. After the run all save folders are hashed again: a difference fails the run and nothing is put back (only the ssh account's folder has a backup). Steam no longer offline fails it too. The host key must already be in `known_hosts`. The laptop only reports the account check, and checks Steam only with `WIN_STEAM=offline`.
+While the game runs, two polls in a row with another account at the screen end it. After the run all save folders are hashed again: a difference fails the run and nothing is put back (only the ssh account's folder has a backup). Steam no longer offline, or restarted, fails it too. `--tk none` is refused on these PCs. The host key must already be in `known_hosts`. The laptop only reports the account check, and checks Steam only with `WIN_STEAM=offline`.
 
 ### Two-machine runs take both locks first
 

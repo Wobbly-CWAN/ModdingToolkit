@@ -1,8 +1,8 @@
 # Read-only checks of a Windows test PC, for lib/laptop.sh (run elevated) and for cwan-run.ps1's 'status'. It changes
 # nothing, and prints only numbers, yes/no words and save files' paths below their Save folder: never a name, SID, Steam
-# ID or a line of a Steam file. An action's whole answer ends with END; without that line the caller refuses.
+# ID or a line of a Steam file. An action's answer is what stands between BEGIN and END; without END the caller refuses.
 #   seat   seat=1, or seat=0 why=<nobody|unsure|other-account|second-account|steam-owner>; then locked=<0|1|?>
-#   steam  offline=1, or offline=0 why=<word>
+#   steam  offline=1 since=<yyyyMMddHHmmss, steam.exe's start>, or offline=0 why=<word>
 #   saves  per Windows account with a Save folder: "A <n> own=<0|1> files=<count>", then "S <n> <sha256> <path>" each
 # Without an action it only defines its functions (the parameters' names are its own, so that dot-sourcing it leaves the
 # caller's $Action and $Edition alone).
@@ -131,10 +131,12 @@ function Pc-Steam {
   try {
     $steam = @(Pc-Procs 'steam.exe')
     if ($steam.Count -ne 1 -or -not $steam[0].Path) { return 'offline=0 why=no-steam' }
+    # a fresh Steam hasn't tried to connect yet, so its log can't say anything
+    if (((Get-Date) - $steam[0].Started).TotalSeconds -lt 60) { return 'offline=0 why=just-started' }
     $dir = Split-Path -Parent $steam[0].Path
     $r = Pc-VdfOffline (Pc-ReadShared "$dir\config\loginusers.vdf")
     if ($r -eq 'ok') { $r = Pc-LogOffline ((Pc-ReadShared "$dir\logs\connection_log.txt") -split "`r?`n") $steam[0].Started }
-    if ($r -eq 'ok') { 'offline=1' } else { "offline=0 why=$r" }
+    if ($r -eq 'ok') { "offline=1 since=$($steam[0].Started.ToString('yyyyMMddHHmmss', [Globalization.CultureInfo]::InvariantCulture))" } else { "offline=0 why=$r" }
   } catch { 'offline=0 why=unreadable' }
 }
 
@@ -161,7 +163,9 @@ function Pc-Saves {
 
 if ($PcAction) {
   $ErrorActionPreference = 'Stop'
+  $ProgressPreference = 'SilentlyContinue'   # progress text would come over ssh and glue itself to a line
   try {
+    'BEGIN'
     switch ($PcAction) {
       'seat' { Pc-Seat $PcEdition; "locked=$(Pc-Locked)" }
       'steam' { Pc-Steam }

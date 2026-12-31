@@ -24,7 +24,7 @@ list 3 > "$T/saves.default"
 # (the n-th call of that check), else "all fine"
 cat > "$T/repo/tools/selftest/lib/winssh.sh" <<'STUB'
 log() { echo "$*" >> "$T_DIR/calls"; }
-winroot=$R_WIN_ROOT; winfwd=${R_WIN_ROOT//\\//}; WSSH=()
+winroot=${R_WIN_ROOT:-'D:\cwan-test\go'}; winfwd=${winroot//\\//}; WSSH=()
 log "env on=$R_ON host=$WINHOST ssh=$WIN_SSH alias=$WIN_KEY_ALIAS root=$winroot lock=$R_WIN_LOCK steam=$R_WIN_STEAM seat=$R_WIN_SEAT held=${CWAN_LOCKS_HELD:-} winheld=${CWAN_WIN_LOCK_HELD:-}"
 wl_push() { log push; }; wl_stage() { log stage; }; wl_psc() { :; }; wl_own() { :; }; wl_drop_fetched() { :; }
 wl_get() { mkdir -p "$2/${1#out/}"; echo "[selftest] RESULT PASS" > "$2/${1#out/}/LogOutput.log"; }
@@ -32,14 +32,20 @@ wl_check() {
   local n f
   echo x >> "$T_DIR/n.$1"; n=$(wc -l < "$T_DIR/n.$1"); log "check $1"
   f="$T_DIR/answers/$1.$n"; [ -f "$f" ] || f="$T_DIR/answers/$1"
-  if [ -f "$f" ]; then cat "$f"; else case $1 in seat) printf 'seat=1\r\nlocked=0\r\nEND\r\n';; steam) printf 'offline=1\nEND\n';; saves) cat "$T_DIR/saves.default";; esac; fi
+  [ ! -f "$T_DIR/answers/before" ] || cat "$T_DIR/answers/before"
+  [ -f "$T_DIR/answers/nobegin" ] || printf 'BEGIN\r\n'
+  if [ -f "$f" ]; then cat "$f"; else case $1 in seat) printf 'seat=1\r\nlocked=0\r\nEND\r\n';; steam) printf 'offline=1 since=20260101100000\nEND\n';; saves) cat "$T_DIR/saves.default";; esac; fi
+  [ ! -f "$T_DIR/answers/after" ] || cat "$T_DIR/answers/after"
 }
 wl_lim() {
   log "lim $1"; WL_RC=0
-  [ "$1" != post ] || { echo "real saves unchanged"; echo "post done"; WL_RC=${POST_RC:-0}; }
+  [ "$1" != post ] || { if [ -n "${POST_LOST:-}" ]; then WL_RC=98; else echo "real saves unchanged"; echo "post done"; WL_RC=${POST_RC:-0}; fi; }
 }
 wl_ro() {
-  log status
+  log "$*"
+  if [ -n "${STATUS_SEQ:-}" ]; then   # one line per poll, the last one repeating
+    echo x >> "$T_DIR/n.status"; sed -n "$(wc -l < "$T_DIR/n.status")p;\$p" "$T_DIR/answers/$STATUS_SEQ" | head -1; return
+  fi
   if [ -f "$T_DIR/answers/status-seat" ] || [ -n "${NO_RESULT_LINE:-}" ]; then
     echo "running=1 saves=1 chain=1 loaded=1 task=Running ready=0 seat=$(cat "$T_DIR/answers/status-seat" 2>/dev/null || echo 1)"
   else printf 'running=0 saves=1 chain=1 loaded=1 task=Ready ready=0 seat=1\nresult=[selftest] RESULT PASS\n'; fi
@@ -172,10 +178,59 @@ fresh; printf 'seat=0 why=other-account\nEND\n' > "$T/answers/seat.2"; go POST_R
 fresh; echo 0 > "$T/answers/status-seat"; go -- --on tv; want_rc 1; has 'another account came to the screen'; called '^lim post'; count '^status' 2; judge seat-lost-during-run
 fresh; echo 0 > "$T/answers/status-seat"; go -- --on laptop --no-result --secs 7; want_rc 0; has 'ran 7s'; judge laptop-run-goes-on
 fresh; list 9 > "$T/answers/saves.2"; go -- --on tv; want_rc 1; has 'THE SAVES OF ACCOUNT 3 CHANGED'; has 'SaveSlot_1.a.sav'; grep -qE 'ACCOUNT [12] CHANGED' <<<"$o" && why="$why another account named;"; judge saves-changed
-fresh; printf 'error\n' > "$T/answers/saves.2"; go -- --on tv; want_rc 1; has 'not confirmed unchanged'; judge saves-no-list-after
+fresh; printf 'error\n' > "$T/answers/saves.2"; printf 'error\n' > "$T/answers/saves.3"; go -- --on tv; want_rc 1; has 'not confirmed unchanged'; judge saves-no-list-after
 fresh; printf 'offline=0 why=online\nEND\n' > "$T/answers/steam.3"; go -- --on tv; want_rc 1; has 'Steam went online during the run'; judge steam-online-after
 fresh; : > "$T/answers/steam.3"; go -- --on tv; want_rc 1; has 'Steam went online during the run'; judge steam-unknown-after
 fresh; printf 'seat=0 why=nobody\nEND\n' > "$T/answers/seat.3"; go -- --on tv; want_rc 0; has 'after the run: seat=0 why=nobody'; judge seat-after-is-evidence
+
+# ---- paused with a lock held ----
+paused_case() {   # paused_case <name> <VAR=value>: refused at once, no call
+  fresh; : > "$T/pause"; local t0=$SECONDS; go "$2" -- --on tv; rm -f "$T/pause"
+  want_rc 2; has 'not waiting with a lock held'; nothing_ran; [ $((SECONDS - t0)) -le 2 ] || why="$why it waited;"; judge "$1"
+}
+paused_case paused-locks-held CWAN_LOCKS_HELD=tv
+paused_case paused-thinkpad-held R_TP_LOCK="$T/tp.lock"
+paused_case paused-shared-desk-lock LOCK="$T/desk.lock"
+
+# ---- the status poll ----
+fresh; go -- --on tv; want_rc 0; called '^status -Seat$'; not_called '^status$'; judge strict-asks-for-the-seat
+fresh; go -- --on laptop; want_rc 0; called '^status$'; not_called 'Seat'; judge laptop-status-as-before
+busy_line='running=1 saves=1 chain=1 loaded=1 task=Running ready=0'
+for s in '' ' seat=na'; do
+  fresh; echo "$busy_line$s" > "$T/answers/lines"; go STATUS_SEQ=lines -- --on tv; want_rc 1; has 'another account came to the screen'; called '^lim post'; judge "status-without-seat${s// /-}"
+done
+# no answer in the middle of a strict run
+fresh; printf '%s seat=1\nTIMED OUT\n' "$busy_line" > "$T/answers/lines"; go STATUS_SEQ=lines -- --on tv; want_rc 1; has 'the tv stopped answering'; called '^lim post'; called '^check saves'; judge no-answer-mid-run
+fresh; go POST_LOST=1 -- --on tv; want_rc 1; count '^lim post' 2; has 'tmp.state.json makes the next run refuse: run post when it answers'; judge post-lost-says-what-to-do
+fresh; go -- --on tv; want_rc 0; grep -q 'run post when it answers' <<<"$o" && why="$why advice on a good run;"; judge no-advice-after-post
+
+# ---- no toolkit ----
+fresh; go -- --on tv --tk none; want_rc 2; has '--tk none is refused on the tv'; not_called '^push'; not_called '^check'; not_called '^stage'; not_called '^lim'; judge tv-without-toolkit
+fresh; go -- --on laptop --tk none; want_rc 0; called '^lim launch'; judge laptop-without-toolkit
+
+# ---- Steam restarted or just started ----
+later='offline=1 since=20260101100500\nEND\n'
+fresh; printf "$later" > "$T/answers/steam.2"; go -- --on tv; want_rc 2; has 'Steam was restarted during the run'; not_called '^lim launch'; called '^lim post'; judge steam-restarted-before-launch
+fresh; printf "$later" > "$T/answers/steam.3"; go -- --on tv; want_rc 1; has 'Steam was restarted during the run'; called '^lim launch'; judge steam-restarted-during-run
+refused_case steam-no-since steam 'offline=1\nEND\n' "isn't certainly offline"
+refused_case steam-bad-since steam 'offline=1 since=2026\nEND\n' "isn't certainly offline"
+refused_case steam-just-started steam 'offline=0 why=just-started\nEND\n' 'why=just-started'
+fresh; printf 'offline=1\nEND\n' > "$T/answers/steam.3"; go -- --on tv; want_rc 1; judge steam-no-since-after
+
+# ---- lines around an answer ----
+fresh; printf 'WARNING: connection is not using a post-quantum key exchange\r\n' > "$T/answers/before"; printf '#< progress\r\n' > "$T/answers/after"; go -- --on tv; want_rc 0; has 'RUNNER RESULT: PASS'; judge lines-around-the-answer
+fresh; : > "$T/answers/nobegin"; go -- --on tv; want_rc 2; has 'why=no-answer'; not_called '^stage'; judge no-begin
+fresh; printf 'error\n' > "$T/answers/saves.2"; go -- --on tv; want_rc 0; has 'reading it once more'; has 'saves of all accounts on the tv unchanged'; count '^check saves' 3; judge saves-read-twice
+fresh; printf 'error\n' > "$T/answers/saves.2"; list 9 > "$T/answers/saves.3"; go -- --on tv; want_rc 1; has 'THE SAVES OF ACCOUNT 3 CHANGED'; judge saves-second-read-changed
+
+# ---- test-laptop.sh's checks (lib/common.sh run_checks, with a stand-in wl_check; test-laptop.sh itself is not run) ----
+checks() {   # checks <strict|report>: o = its output and the counts
+  o=$(T_DIR="$T" bash -c '. "$1"; wl_check() { echo BEGIN; cat "$T_DIR/answers/$1" 2>/dev/null || case $1 in seat) printf "seat=1\nEND\n";; steam) printf "offline=1 since=20260101100000\nEND\n";; saves) cat "$T_DIR/saves.default";; esac; }
+    pass=0; fail=0; R_WIN_PROFILES=$3; run_checks $2; echo "counts $pass $fail"' _ "$here/lib/common.sh" "$1" "${2:-3}" 2>&1); rc=$?; calls=""
+}
+fresh; checks strict; want_rc 0; has 'counts 3 0'; judge run-checks-strict
+fresh; printf 'seat=0 why=unsure\nEND\n' > "$T/answers/seat"; printf 'offline=1\nEND\n' > "$T/answers/steam"; checks strict 2; has 'counts 0 3'; has 'local.env says 2'; judge run-checks-strict-fail
+fresh; printf 'seat=0 why=unsure\nEND\n' > "$T/answers/seat"; checks report ''; has 'counts 0 0'; has 'why=unsure'; has 'whole, 3 files'; judge run-checks-report
 
 # ---- win/ and the helpers' folder ----
 fresh

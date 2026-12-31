@@ -43,7 +43,8 @@
 #   --out <dir>                output folder (default $WORK/selftest-runs/<guid>/<time>-<machine>-<edition>[-<copy>])
 #   --dry-run                  print the resolved runs and stop
 # Pausing: while /tmp/wobbly-life-selftest.pause (PAUSE) exists no run starts. run waits for it before it takes a lock; a
-# caller that holds one (CWAN_WIN_LOCK_HELD, LOCK) is refused instead, since run can't give its lock back.
+# caller that holds one (CWAN_LOCKS_HELD, CWAN_WIN_LOCK_HELD, LOCK, R_TP_LOCK) is refused instead, since run can't give its
+# lock back.
 # Windows PCs only (the Game Pass ones: the laptop):
 #   --shots "<s> ..."          screenshots at these seconds after launch
 #   --gp-loader <stage>        Game Pass: run on the loader in gp\stage\<stage> (fork794 is our Il2CppInterop fork); the
@@ -312,7 +313,7 @@ pause=${PAUSE:-/tmp/wobbly-life-selftest.pause}
 # pause_gate <what is about to start>: returns once there is no pause file; never waits with a lock held
 pause_gate() {
   [ -e "$pause" ] || return 0
-  if [ -n "${CWAN_WIN_LOCK_HELD:-}${LOCK:-}" ]; then
+  if [ -n "${CWAN_WIN_LOCK_HELD:-}${LOCK:-}${CWAN_LOCKS_HELD:-}" ] || any_held; then
     echo "REFUSED: paused ($pause exists); not waiting with a lock held"; echo "RUNNER RESULT: REFUSED"; exit 2; fi
   echo "paused before $1: remove $pause to go on"; while [ -e "$pause" ]; do sleep 10; done; echo "resumed"
 }

@@ -28,5 +28,16 @@ foreach ($w in 'LogOn() called', '[Connecting, 1, 1]', '[Connected, 1, 1]', '[Lo
 Expect 'log no start line' (Pc-LogOffline @($off) $t) 'log-nostart'
 Expect 'log empty' (Pc-LogOffline @('') $t) 'log-nostart'
 Expect 'log of an earlier steam.exe' (Pc-LogOffline @($start, $off) ([datetime]'2026-01-03 10:00:00')) 'log-old'
+# Pc-Steam itself, on a made-up steam.exe and made-up files
+function Pc-Procs([string]$name) { [pscustomobject]@{ Session = 1; Sid = 'x'; Path = '/fake/steam.exe'; Started = $script:born } }
+function Pc-ReadShared([string]$p) { if ($p -like '*loginusers.vdf') { Vdf @(Acct 1 1 $script:wants) } else { "$start`n$off" } }
+$script:born = $t; $script:wants = 1
+Expect 'steam offline, with its start' (Pc-Steam) 'offline=1 since=20260102100000'
+$script:wants = 0
+Expect 'steam wants online' (Pc-Steam) 'offline=0 why=wants-online'
+$script:wants = 1; $script:born = (Get-Date).AddSeconds(-30)
+Expect 'steam just started' (Pc-Steam) 'offline=0 why=just-started'
+$script:born = $null
+Expect 'steam with no start time' ((Pc-Steam) -replace ' why=.*', '') 'offline=0'
 Write-Output "-- $($script:pass) passed, $($script:fail) failed"
 if ($script:fail) { exit 1 }

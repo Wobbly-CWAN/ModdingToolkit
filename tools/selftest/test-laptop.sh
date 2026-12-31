@@ -18,7 +18,7 @@ pc=${1:-laptop}
 is_win "$pc" || { echo "test-laptop: '$pc' is neither laptop nor a PC named in WIN_PCS" >&2; exit 2; }
 pcs_check "$pc" || exit 2
 pc_row "$pc"
-WINHOST=${pc_host:?set WIN_HOST in local.env}; WIN_SSH=$pc_ssh; WIN_KEY_ALIAS=$pc_alias; R_WIN_ROOT=$pc_root; R_WIN_SEAT=$pc_seat
+WINHOST=${pc_host:?set WIN_HOST in local.env}; WIN_SSH=$pc_ssh; WIN_KEY_ALIAS=$pc_alias; R_WIN_ROOT=$pc_root; R_WIN_SEAT=$pc_seat; R_WIN_PROFILES=$pc_profiles
 lock=$pc_lock
 if ! held "$pc"; then
   declare -a says=("CWAN_LOCKS_HELD=${CWAN_LOCKS_HELD:-} $pc"); [ "$pc" != laptop ] || says+=(CWAN_WIN_LOCK_HELD=1)
@@ -50,7 +50,11 @@ foreach (\$t in 'CWAN-RUN-selftest','CWAN-RUN-shot') { cmd /c \"schtasks /query 
 " | tr -d '\r'
 }
 # a staged run (DLL names only; nothing here is ever launched): stage <edition> [file to leave out]
-stage_dir=$(mktemp -d /tmp/test-laptop-stage.XXXX); trap 'rm -rf "$stage_dir"' EXIT
+stage_dir=$(mktemp -d /tmp/test-laptop-stage.XXXX)
+# on every exit: a fake state file left on the PC would make the next run refuse
+drop_fake_states() { wl_psc "foreach (\$p in '$G\\tmp\\state.json','$G\\gp\\tmp\\state.json') { if ((Test-Path \$p) -and ((Get-Content \$p -Raw) -match 'runnerTest')) { Remove-Item -LiteralPath \$p; 'removed a fake state file' } }"; }
+trap 'trap "" INT TERM HUP; drop_fake_states; rm -rf "$stage_dir"' EXIT
+trap 'exit 130' INT TERM HUP
 stage() {
   rm -rf "$stage_dir/runner"; mkdir "$stage_dir/runner"; local S=$stage_dir/runner
   printf 'MZ fake' > "$S/RunnerFake.dll"; printf 'MZ fake' > "$S/ModdingToolkit.dll"
@@ -76,6 +80,8 @@ ps_ok() { wl_psc "$1" | tr -d '\r'; }
 echo "$pc $WINHOST"
 wl_push || { echo "FAIL push/parse"; exit 1; }
 echo "ok   parse (cwan-run.ps1 has no parse errors on the laptop)"; pass=$((pass+1))
+# the account, Steam and save checks (read only): a PC other than the laptop must pass them
+run_checks "$([ "$pc_seat" = strict ] && echo strict || echo report)"
 before=$(snapshot)
 grep -q 'state steam False' <<< "$before" && grep -q 'state gp False' <<< "$before" || { echo "a run's state file exists on the laptop: not testing (another run in progress or left over)"; echo "$before"; exit 1; }
 echo "$before" | sed 's/^/  before: /'
