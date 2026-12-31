@@ -233,6 +233,7 @@ namespace ToolkitSelfTest
             var rose = heli.go != null ? heli.go.transform.position - heli.at : Vector3.zero;
             Check("worldobjects: the toy that was in its place now lies on the couch",
                 heli.go != null && rose.y >= 0.6f && rose.y <= 1f && new Vector2(rose.x, rose.z).magnitude <= 0.3f, $"moved {rose:F3}; {toy}");
+            Check("worldobjects: the respawned one is marked to send its position to joined players", SendsTransform(spawned));
             Check("worldobjects: Appeared fired once for the respawned one, before done", seenBefore && _wo6Appeared.Skip(mark).Count(a => a.o == spawned) == 1);
             done = false;
             var nowhere = Wo6Origin(Wo6Couch1, "NoSuchScene", Wo6At);

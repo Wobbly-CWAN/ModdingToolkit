@@ -5,7 +5,7 @@ using UnityEngine;
 namespace ModdingToolkit
 {
     /// <summary>
-    /// Makes any GameObject usable with the game's own interact key (F on a keyboard, Y on a pad) and its own prompt, and
+    /// Makes any GameObject usable with the player's own interact key (by default F, or Y on an Xbox pad) and the game's own prompt, and
     /// outlines it for the local player who would use it. The game's interact scan does the rest: it picks the nearest
     /// interactable within about a metre of the player's hips, shows the prompt with that player's key, routes split-screen
     /// players, and stays quiet in menus, the console, free cam and while dead. Not from a seat: while seated, the game's key
@@ -32,8 +32,10 @@ namespace ModdingToolkit
         public static Color DefaultHighlightRimColor => new Color32(77, 38, 0, 255);
 
         /// <summary>
-        /// Makes <paramref name="target"/> usable with the interact key. The game finds it through any enabled collider at or
-        /// under it (a trigger is fine) on a layer its scan sees, and measures the distance to the target's own transform.
+        /// Makes <paramref name="target"/> usable with the interact key. <paramref name="name"/> only goes to the log. The
+        /// player sees <see cref="ModInteractOptions.Prompt"/>; without it, the game's word Interact. The game finds the
+        /// target through any enabled collider at or under it (a trigger is fine) on a layer its scan sees, and measures
+        /// the distance to the target's own transform.
         /// The outline covers the target's mesh renderers and skips TextMeshPro labels.
         /// <paramref name="onUse"/> gets the local player who pressed the key. The options are copied: change
         /// <see cref="ModInteractable.Highlight"/> and its colours on the handle. Dispose the handle to remove it, or tie it to

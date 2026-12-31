@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2 (2026-12-31)
+
+- **Fixed:** things a mod spawned or put back (`ModWorldObjects.Spawn` and `Respawn`) could be missing for players who joined: their game didn't get the position, so a thing was in the wrong place until it moved on the host, and one the mod had fixed in place stayed there. `Respawn` did this since 0.4.10, `Spawn` since 0.7.0.
+- **Fixed:** `ModNotify.Input` showed no text box to a player who hadn't had any `ModNotify` text since the world loaded, while their controls stayed taken until Enter or Esc.
+- Clearer wording: what `bind` says about controller buttons, and what the documentation says about the interact key and a `ModInteract` thing's name.
+
 ## 0.7.1 (2026-12-30)
 
 - **Fixed in the game:** a crash when a host's connection to Epic drops: the game released the same lobby update several times (Crossplay and Game Pass). Can be switched off.

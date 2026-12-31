@@ -225,6 +225,8 @@ namespace ToolkitSelfTest
             yield return Guard("0.5.0 patchcheck, world", PatchCheckWorldChecks050());   // after 0.4 patch groups: a group that's off on Game Pass
             yield return Guard("claims: before a world load", ClaimsBeforeLoad050p());
             yield return Guard("0.4.1 time on a world load", TimeReloadChecks041(), 420f);   // last: it leaves the world and loads it again
+            // Right after the load: nothing may have shown this player any ModNotify text yet.
+            yield return Guard("0.7.2 input first after a world load", InputFirstChecks072(), 60f);
             yield return Guard("claims: after a world load", ClaimsAfterLoad050p());
             yield return Guard("0.4.3 map after a world load", MapReloadChecks043());
             yield return Guard("0.4.4 map filters after a world load", MapEntryReloadChecks044());

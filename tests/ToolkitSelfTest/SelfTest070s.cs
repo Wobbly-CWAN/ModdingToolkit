@@ -39,6 +39,7 @@ namespace ToolkitSelfTest
                 $"calls {calls}, result {result}, done before prepare {answeredFirst}");
             Check("spawnprepare: in prepare the object hasn't started, and later it has", !startedInPrepare && startedLater,
                 $"started in prepare {startedInPrepare}, later {startedLater}");
+            Check("spawnprepare: the spawned ball is marked to send its position to joined players", SendsTransform(made));
             if (made != null && made.IsValid) made.Delete();
             yield return Wait(1f);
 
@@ -57,6 +58,16 @@ namespace ToolkitSelfTest
             Check("spawnprepare: a prepare that throws answers Failed and leaves nothing behind",
                 calls == 1 && result == ModRespawnResult.Failed && made == null && (object)given != null && given == null && ModWorldObjects.All.Count == before,
                 $"calls {calls}, result {result}, object gone {given == null}, {before} then {ModWorldObjects.All.Count} world objects");
+        }
+
+        /// <summary>
+        /// The flag the game puts in the spawn message (HawkNetworkBehaviour.SetSendTransform): off, a guest's game makes the
+        /// object at (0, 0, 0) until it moves on the host.
+        /// </summary>
+        private static bool SendsTransform(ModWorldObject o)
+        {
+            var nb = o != null && o.IsValid ? o.GameObject.GetComponent<HawkNetworking.HawkNetworkBehaviour>() : null;
+            return nb != null && nb.GetSendTransform();
         }
 
         /// <summary>PropColour's private bHasSetColor: a field on Steam, a property on Game Pass.</summary>

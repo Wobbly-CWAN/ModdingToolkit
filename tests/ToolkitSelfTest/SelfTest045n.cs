@@ -90,6 +90,26 @@ namespace ToolkitSelfTest
 
         private static void TypeText(string s) { foreach (var c in s) Key(c); }
 
+        /// <summary>ModNotify.Input as the first ModNotify call for a player in a world draws its box (--only 0.7.2).</summary>
+        private IEnumerator InputFirstChecks072()
+        {
+            var p1 = Net.LocalPlayers.FirstOrDefault();
+            if (p1 == null) { Check("input first: a local player", false); yield break; }
+            if (!ModNotify.Available) { Skip("input first", "ModNotify is off on this game version"); yield break; }
+            var pc = (PlayerController)p1.GameController;
+            var states = (IDictionary)AccessTools.Field(NFeature, "States").GetValue(null);
+            Check("input first: nothing has used ModNotify for this player since the world loaded (else the next check tests nothing)",
+                !states.Contains(pc));
+            var line = ModNotify.Input(this, p1, "First> ", null);
+            yield return Frames(3);
+            var box = View(pc)?.Find("Input");
+            Check("input first: the input box is on screen", line.Active && box && box.gameObject.activeInHierarchy,
+                $"active {line.Active}, view {(View(pc) ? "found" : "missing")}, box {(box ? box.gameObject.activeInHierarchy.ToString() : "missing")}; {line.Error}");
+            yield return Shot("notify-input-first");
+            line.Close();
+            yield return Frames(2);
+        }
+
         private IEnumerator NotifyChecks045()
         {
             var p1 = Net.LocalPlayers.FirstOrDefault();
