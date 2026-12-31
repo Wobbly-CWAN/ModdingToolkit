@@ -109,7 +109,7 @@ namespace ModdingToolkit
 
         private static bool Fail(ManualLogSource log, string why)
         {
-            log.LogError(why);
+            log.LogError(LogPaths.Short(why));
             FailReason = why;
             InstanceId = null;
             SaveRoot = null;

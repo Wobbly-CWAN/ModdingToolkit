@@ -64,9 +64,9 @@ namespace ModdingToolkit
             "SaveWobblyRewiredUserDataStore",
         };
 
-        private static void Info(string s) => ModdingToolkitPlugin.LogSource?.LogInfo("[saves] " + s);
-        private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning("[saves] " + s);
-        private static void Error(string s) => ModdingToolkitPlugin.LogSource?.LogError("[saves] " + s);
+        private static void Info(string s) => ModdingToolkitPlugin.LogSource?.LogInfo(LogPaths.Short("[saves] " + s));
+        private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning(LogPaths.Short("[saves] " + s));
+        private static void Error(string s) => ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short("[saves] " + s));
 
         internal static string RefuseTarget(MethodBase m) => GameCode.Refuse(m);
 
@@ -421,7 +421,7 @@ namespace ModdingToolkit
         internal static void Tell(string text)
         {
             try { MessageBoxW(IntPtr.Zero, text, "Wobbly Life mods", 0x0u | 0x10u | 0x10000u | 0x40000u); }
-            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("Could not show the message box: " + e.Message); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning(LogPaths.Short("Could not show the message box: " + e.Message)); }
         }
     }
 }

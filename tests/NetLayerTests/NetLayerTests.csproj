@@ -44,6 +44,7 @@
     <Compile Include="../../src/ModdingToolkit/Net/VehicleRules.cs" Link="Engine/VehicleRules.cs" />
     <!-- TakeMoney's arithmetic (MoneyRulesTests.cs). -->
     <Compile Include="../../src/ModdingToolkit/Net/MoneyRules.cs" Link="Engine/MoneyRules.cs" />
+    <Compile Include="../../src/ModdingToolkit/LogPaths.cs" Link="Engine/LogPaths.cs" />
     <!-- Command cooldowns (CooldownBookTests.cs). -->
     <Compile Include="../../src/ModdingToolkit/Console/CooldownBook.cs" Link="Engine/CooldownBook.cs" />
     <!-- Where a menu window's page goes to show a row (KitScrollMathTests.cs). -->

@@ -41,8 +41,8 @@ namespace ModdingToolkit
             Log("the game is closing: achievements are held back until it exits");
         }
 
-        private static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo("[achievements] " + s);
-        private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning("[achievements] " + s);
+        private static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo(LogPaths.Short("[achievements] " + s));
+        private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning(LogPaths.Short("[achievements] " + s));
 
         internal static void Init(ModdingToolkitPlugin plugin)
         {
@@ -59,7 +59,7 @@ namespace ModdingToolkit
             try { Patch(); }
             catch (Exception e)
             {
-                ModdingToolkitPlugin.LogSource?.LogError("[achievements] Achievements CAN'T be blocked: " + e.GetType().Name + ": " + e.Message);
+                ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short("[achievements] Achievements CAN'T be blocked: " + e.GetType().Name + ": " + e.Message));
                 return;
             }
             available = true;

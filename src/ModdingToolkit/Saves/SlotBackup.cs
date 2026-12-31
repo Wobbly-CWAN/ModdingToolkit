@@ -35,12 +35,12 @@ namespace ModdingToolkit
                 catch { try { Directory.Delete(tmp, true); } catch { } throw; }
                 Directory.Move(tmp, dest);
                 LastBySlot[slot] = new Last { Path = dest, SaveCount = SavesFeature.SaveCount, Counted = SavesFeature.Ready };
-                ModdingToolkitPlugin.LogSource?.LogInfo("[" + tag + "] " + done + ": " + dest);
+                ModdingToolkitPlugin.LogSource?.LogInfo(LogPaths.Short("[" + tag + "] " + done + ": " + dest));
                 return dest;
             }
             catch (Exception e)
             {
-                ModdingToolkitPlugin.LogSource?.LogError("[" + tag + "] " + failed + ": " + e.GetType().Name + ": " + e.Message);
+                ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short("[" + tag + "] " + failed + ": " + e.GetType().Name + ": " + e.Message));
                 return null;
             }
         }

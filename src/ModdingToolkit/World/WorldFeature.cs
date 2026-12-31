@@ -42,8 +42,8 @@ namespace ModdingToolkit
         private static readonly float[] Backoff = { 1f, 2f, 5f, 10f };
         private static bool ready;
 
-        private static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo("[world] " + s);
-        private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning("[world] " + s);
+        private static void Log(string s) => ModdingToolkitPlugin.LogSource?.LogInfo(LogPaths.Short("[world] " + s));
+        private static void Warn(string s) => ModdingToolkitPlugin.LogSource?.LogWarning(LogPaths.Short("[world] " + s));
 
         internal static void Init(ModdingToolkitPlugin plugin)
         {
@@ -76,7 +76,7 @@ namespace ModdingToolkit
                     FlushAll(false);
                     SyncFlush();
                 }
-                catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] update failed: " + e); }
+                catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short("[world] update failed: " + e)); }
             }
         }
 
@@ -460,7 +460,7 @@ namespace ModdingToolkit
             catch (Exception e)
             {
                 st.Dirty = true;
-                if (st.Failures == 0) ModdingToolkitPlugin.LogSource?.LogError($"[world] could not save {st.Path}: {e.Message}; retrying");
+                if (st.Failures == 0) ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"[world] could not save {st.Path}: {e.Message}; retrying"));
                 st.RetryAt = Time.realtimeSinceStartup + Backoff[Math.Min(st.Failures, Backoff.Length - 1)];
                 st.Failures++;
                 try { if (tmp != null && File.Exists(tmp)) File.Delete(tmp); } catch (Exception) { }
