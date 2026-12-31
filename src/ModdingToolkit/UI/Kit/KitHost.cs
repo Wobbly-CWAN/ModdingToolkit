@@ -386,6 +386,7 @@ namespace ModdingToolkit
             var asked = FocusNext; FocusNext = null;
             if (asked != null && specs.Contains(asked) && asked.View is KitRowView av && av.Sel) target = av;
             var sels = Selectables();
+            if (target == null && cursor != null && sideUsed && cursor.Length > 0 && cursor[0] == KitCursorKey.Side) target = SideRow(cursor);
             if (target == null && cursor != null) foreach (var v in sels) if (KeyOf(v) == cursor) { target = v; break; }
             if (target == null && cursor != null)
                 foreach (var b in Bodies()) { var v = b.Realize(cursor); if (v != null && v.Sel) { target = v; break; } }
@@ -403,6 +404,7 @@ namespace ModdingToolkit
                 }
             }
             if (target == null && !onBack && sels.Count > 0) target = sels[0];
+            if (target == null && !onBack && sideUsed) target = SideRow(null);   // nothing beside the panel takes the cursor
             var was = Selected;
             var control = number >= 0 && target != null && KeyOf(target) == cursor ? (target.Spec?.CustomState as KitBlockState)?.Control(number) : null;
             if (control) Select(control, !keep);
@@ -581,6 +583,7 @@ namespace ModdingToolkit
                 back.navigation = nav;
             }
             foreach (var b in Bodies()) b.LinkGrid();
+            LinkSide();
         }
 
         internal List<KitRowView> Selectables()
@@ -603,7 +606,7 @@ namespace ModdingToolkit
 
         protected int SelectableIndex(KitRowView v) => Selectables().IndexOf(v);
 
-        protected static string KeyOf(KitRowView v) => v?.Spec == null ? null : v.Drawer + "\n" + (v.Spec.ReuseLabel ?? "");
+        protected static string KeyOf(KitRowView v) => v?.Spec == null ? null : (v.Spec.Side ? KitCursorKey.Side.ToString() : "") + v.Drawer + "\n" + (v.Spec.ReuseLabel ?? "");
 
         internal KitRowView ViewOf(GameObject go)
         {
@@ -638,6 +641,7 @@ namespace ModdingToolkit
                 ExecuteEvents.Execute(go, new BaseEventData(EventSystem.current), ExecuteEvents.selectHandler);
             ScrollIntoView(go.transform as RectTransform, centre);
             SyncLists(false);
+            TrackSide();
         }
 
         /// <summary>Shows the highlight on the cursor row for a keyboard player (the game draws it only for pads).</summary>
@@ -672,15 +676,19 @@ namespace ModdingToolkit
 
         protected void ScrollIntoView(RectTransform row, bool centre = true)
         {
-            if (!row || !rowsScroll || !rowsScroll.viewport || !row.IsChildOf(Content)) return;
-            float viewH = rowsScroll.viewport.rect.height, contentH = Content.rect.height;
+            // The row's own column: the rows, or the side panel.
+            bool beside = sideUsed && row && row.IsChildOf(SideContent);
+            var scroll = beside ? SideScroll : rowsScroll;
+            var content = beside ? SideContent : Content;
+            if (!row || !scroll || !scroll.viewport || !row.IsChildOf(content)) return;
+            float viewH = scroll.viewport.rect.height, contentH = content.rect.height;
             if (contentH <= viewH) return;
-            var mid = Content.InverseTransformPoint(row.TransformPoint(row.rect.center));
+            var mid = content.InverseTransformPoint(row.TransformPoint(row.rect.center));
             float y = -mid.y;   // from the content's top (its pivot is at the top)
-            float pos = Content.anchoredPosition.y;
+            float pos = content.anchoredPosition.y;
             float half = row.rect.height / 2f;
-            float target = KitScrollMath.Target(y, half, pos, viewH, contentH, centre, row.gameObject == FirstSelectable());
-            if (target != pos) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, target);
+            float target = KitScrollMath.Target(y, half, pos, viewH, contentH, centre, row.gameObject == (beside ? SideRow(null)?.Go : FirstSelectable()));
+            if (target != pos) content.anchoredPosition = new Vector2(content.anchoredPosition.x, target);
         }
 
         /// <summary>
@@ -699,7 +707,7 @@ namespace ModdingToolkit
                 var content = sr ? sr.content : null;
                 if (!content) return null;
                 var ks = content.GetComponent<KitScroll>();
-                if (!ks || ks.Host == null || ks.Host.Content != content) return null;
+                if (!ks || ks.Host == null || (ks.Host.Content != content && ks.Host.SideContent != content)) return null;
                 y = content.anchoredPosition.y;
                 return content;
             }
@@ -717,7 +725,7 @@ namespace ModdingToolkit
                 if (Mathf.Abs(content.anchoredPosition.y - y) > 0.01f)
                 {
                     content.anchoredPosition = new Vector2(content.anchoredPosition.x, y);
-                    var sr = host.rowsScroll;
+                    var sr = content == host.SideContent ? host.SideScroll : host.rowsScroll;
                     if (sr) sr.velocity = Vector2.zero;
                     MovesKept++;
                 }
@@ -745,7 +753,8 @@ namespace ModdingToolkit
                 var s = view?.Spec;
                 if (s == null || s.Expired || !s.Enabled || s.Asking || !HasPage) return;
                 bool action = Opens(s);
-                if (action) RememberCursor(KeyOf(view));   // the game selects its Back before the next page shows: remember the row now
+                // The side rows' own page: Back goes to the grid's cell, not to the row that opened it.
+                if (action) RememberCursor(s.SideDoor ? DoorCursor(view) : KeyOf(view));   // the game selects its Back before the next page shows: remember the row now
                 if (action && !string.IsNullOrEmpty(s.Confirm)) { Ask(s); return; }
                 Act(s, view);
             }
@@ -971,6 +980,7 @@ namespace ModdingToolkit
         /// <summary>Per frame while showing: the queued focus, slider commits, the help line and the hints line.</summary>
         protected void TickRows(bool onTop)
         {
+            TrackSide();
             SyncLists(false);
             if (onTop && !Modal && !KitField.Editing && Wheel == null && Time.frameCount - KitField.PadClosedFrame > 1 && KitInput.PadY(Pc)) FocusSearch();
             if (pendingFocus != null)

@@ -74,6 +74,12 @@ namespace ModdingToolkit
         /// <summary>The cell right of <paramref name="p"/> on its line, or <see cref="Out"/>.</summary>
         internal static int Right(int p, int count, int cols) => p % cols < cols - 1 && p + 1 < count ? p + 1 : Out;
 
+        /// <summary>Right from cell <paramref name="p"/> leads into the side panel: nothing of the grid is there (a short last line too).</summary>
+        internal static bool Crosses(int p, int count, int cols) => p >= 0 && p < count && Right(p, count, cols) == Out;
+
+        /// <summary>Back from the panel to a cell that is gone: the one in its place now, or <see cref="Out"/> for an empty grid.</summary>
+        internal static int Same(int place, int count) => count <= 0 ? Out : place < 0 ? 0 : place < count ? place : count - 1;
+
         /// <summary>
         /// The cell the cursor lands on coming into another grid in <paramref name="column"/>: on its first line from above,
         /// on its last line from below. A shorter line gives its last cell. <see cref="Out"/> for an empty grid.

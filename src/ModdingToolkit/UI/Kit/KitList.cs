@@ -355,6 +355,7 @@ namespace ModdingToolkit
             if (colsChanged) { Resize(); Host.Relayout(); }
             int count = shown.Count;
             need.Clear();
+            int kept = -1;
             int selPos = -1, seenFrom = 0, seenTo = int.MaxValue;
             foreach (var kv in realized) if (kv.Value.Go && kv.Value.Go == sel) { selPos = posOf[kv.Key]; break; }
             if (!Recycles)
@@ -397,6 +398,9 @@ namespace ModdingToolkit
                         for (int p = (count - 1) / cols * cols; p >= 0 && p < count; p++) need.Add(p);
                 }
                 Around(selPos, count);
+                // The cursor is in the side panel: the cell it goes back to.
+                kept = Host.KeptCell(this);
+                if (kept >= 0) { need.Add(kept); Around(kept, count); }
                 if (want >= 0 && want < posOf.Length && posOf[want] >= 0) { need.Add(posOf[want]); Around(posOf[want], count); }
             }
             bool changed = false;
@@ -416,7 +420,8 @@ namespace ModdingToolkit
             {
                 // A few a frame: the cursor's (and the one asked for) first, then the lines in view from the top, then the rest.
                 int wanted = want >= 0 && want < posOf.Length ? posOf[want] : -1, must = 0;
-                Func<int, int> rank = p => p == selPos || p == wanted ? 0 : p >= seenFrom && p <= seenTo ? 1 : 2;
+                int back = kept;
+                Func<int, int> rank = p => p == selPos || p == wanted || p == back ? 0 : p >= seenFrom && p <= seenTo ? 1 : 2;
                 missing.Sort((x, y) => rank(x) != rank(y) ? rank(x).CompareTo(rank(y)) : x.CompareTo(y));
                 while (must < now && rank(missing[must]) == 0) must++;
                 if (Time.frameCount != takenFrame) { takenFrame = Time.frameCount; taken = 0; }
@@ -610,6 +615,33 @@ namespace ModdingToolkit
             if (reuse.Length == 0 || reuse[0] != KitCursorKey.Item) return null;
             return keyIndex.TryGetValue(reuse.Substring(1), out int i) ? RealizeIndex(i) : null;
         }
+
+        /// <summary>The place among the items shown of the one with this cursor key, or -1.</summary>
+        internal int PlaceOf(string cursorKey)
+        {
+            string lead = (grid ? "cell\n" : "item\n") + KitCursorKey.Item;
+            if (cursorKey == null || !cursorKey.StartsWith(lead, StringComparison.Ordinal)) return -1;
+            return keyIndex.TryGetValue(cursorKey.Substring(lead.Length), out int i) && i < posOf.Length ? posOf[i] : -1;
+        }
+
+        /// <summary>The drawn row at this place among the items shown, or null.</summary>
+        internal KitRowView DrawnAt(int place) => place >= 0 && place < shown.Count && realized.TryGetValue(shown[place], out var v) ? v : null;
+
+        /// <summary>Right from the cells with nothing of the grid there leads to <paramref name="into"/> (after <see cref="LinkGrid"/>).</summary>
+        internal void LinkRight(Selectable into)
+        {
+            foreach (var v in ordered)
+            {
+                var s = v.Sel;
+                if (!s || !KitGridMath.Crosses(Pos(v), shown.Count, cols)) continue;
+                var nav = s.navigation;
+                nav.selectOnRight = into;
+                s.navigation = nav;
+            }
+        }
+
+        /// <summary>A drawn row's place among the items shown.</summary>
+        internal int PlaceOfRow(KitRowView v) => Pos(v);
 
         /// <summary>Draws the first item the search shows with this label and returns its row, or null (the test seam).</summary>
         internal KitRowView RealizeLabel(string label)

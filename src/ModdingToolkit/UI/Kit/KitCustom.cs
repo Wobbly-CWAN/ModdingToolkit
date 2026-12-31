@@ -148,6 +148,13 @@ namespace ModdingToolkit
         internal override Selectable NavTop => lines.Count > 0 ? lines[0][0] : Sel;
         internal override Selectable NavBottom => lines.Count > 0 ? lines[lines.Count - 1][0] : Sel;
 
+        /// <summary>A way out of the block, into the grid beside a side panel: a control the kit wired stays one it may wire again.</summary>
+        internal void Crossed(Selectable x, Navigation nav)
+        {
+            x.navigation = nav;
+            if (wired.ContainsKey(x)) wired[x] = nav;
+        }
+
         /// <summary>Wires the block into the page's chain: up from its first line to <paramref name="up"/>, down from its last to <paramref name="down"/>.</summary>
         internal override void Link(Selectable up, Selectable down)
         {
