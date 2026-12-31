@@ -180,6 +180,13 @@ namespace ModdingToolkit
         /// <summary>Tab closes it, except while the player types. (0.7.0)</summary>
         public bool TabCloses { get; set; }
 
+        /// <summary>
+        /// The share of the view's height left free under an <see cref="ModWindowSize.ExtraWide"/> window, 0 (the default) to
+        /// 0.35; the keys' pill stands above it and the window takes no clicks there. A view too low for it leaves less. Read
+        /// when the window lays out (it opens, or the view changes size). Other windows ignore it. (0.8.0)
+        /// </summary>
+        public float FreeBottom { get; set; }
+
         /// <summary>The window's main action, in the footer beside the close button (which then reads "Cancel"). Toolkit-only for now (the custom game's Start).</summary>
         internal KitFooterAction Footer;
     }

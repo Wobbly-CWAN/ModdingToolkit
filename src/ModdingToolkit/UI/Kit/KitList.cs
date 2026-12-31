@@ -102,6 +102,7 @@ namespace ModdingToolkit
         private int cols = 1;
         private float cell = KitList.CellSize;                          // a grid's cell size
         private float maxCell;                                          // the size asked for; a fitted cell is at most this
+        private float tall = KitList.CellSize;                          // the size by the view's height; MostColumns may make cell narrower
         private int fitLines;                                           // MenuIconGridOptions.FitLines
         private int spareStep;                                          // an icon grid's spare lines so far, both sides together
         private int stepFrame;                                          // the frame the last one came
@@ -165,7 +166,7 @@ namespace ModdingToolkit
             fitLines = icons?.FitLines ?? 0;
             if (grid != wasGrid || (icons != null) != wasIcons || maxCell != wasMax || fitLines != wasFit)
             {
-                cell = maxCell;   // else the fitted size stays: a rebuild keeps its cells
+                cell = tall = maxCell;   // else the fitted size stays: a rebuild keeps its cells
                 // A list's rows can't be a grid's cells, nor one kind or size of cell another's: they go.
                 foreach (var v in realized.Values) v.Destroy();
                 foreach (var v in free) v.Destroy();
@@ -247,12 +248,32 @@ namespace ModdingToolkit
 
         private float Width => Root && Root.rect.width > 10f ? Root.rect.width : Host.ColumnWidth;
 
+        private float Room => Width - KitLayout.LeftInset - KitLayout.RightMargin;
+
+        /// <summary>A cell's least width where MostColumns asks for more of them: 0 where it doesn't count.</summary>
+        private float LeastCell => icons != null && icons.MostColumns > 0 && Host.Extra != null ? KitGridMath.LeastCell * Host.Extra.Value.K : 0f;
+
         private int FitColumns()
         {
             if (!grid) return 1;
-            int fit = Mathf.Max(1, Mathf.FloorToInt((Width - KitLayout.LeftInset - KitLayout.RightMargin + KitList.CellGap) / (cell + KitList.CellGap)));
-            if (icons != null) fit = Mathf.Max(1, Mathf.Min(fit, Host.IconColumnsCap));
-            return list.GridColumns > 0 ? Mathf.Min(list.GridColumns, fit) : fit;
+            float least = LeastCell;
+            return KitGridMath.Columns(Room, list.GridColumns, icons != null ? Host.IconColumnsCap : int.MaxValue,
+                                       least > 0f ? icons.MostColumns : 0, tall, least, KitList.CellGap);
+        }
+
+        /// <summary>The cells' size with this many on a line: the height's, or narrower where MostColumns put more there.</summary>
+        private float CellFor(int columns)
+        {
+            float least = LeastCell;
+            return least <= 0f ? tall : Mathf.Max(Mathf.Min(tall, least), KitGridMath.CellWidth(Room, columns, tall, KitList.CellGap));
+        }
+
+        private void SizeCells(float size)
+        {
+            if (Mathf.Abs(size - cell) < 0.5f) return;
+            cell = size;
+            foreach (var v in realized.Values) (v as GridCellView)?.SetSize(cell);
+            foreach (var v in free) (v as GridCellView)?.SetSize(cell);
         }
 
         private float LineHeight => grid ? cell + KitList.CellGap : KitLayout.ItemHeight;
@@ -262,6 +283,7 @@ namespace ModdingToolkit
         private void Resize()
         {
             cols = FitColumns();
+            if (grid) SizeCells(CellFor(cols));
             int lines = Lines;
             float h = lines == 0 ? 0f : grid ? lines * LineHeight - KitList.CellGap + 2f * KitList.GridPad : lines * LineHeight;
             bool noneShows = shown.Count == 0 && Total > 0;
@@ -329,7 +351,7 @@ namespace ModdingToolkit
             }
             bool widthChanged = Mathf.Abs(width - lastWidth) >= 0.5f || narrow != lastNarrow;
             lastPos = pos; lastView = viewH; lastSel = sel; lastWidth = width; lastNarrow = narrow; lastTop = spacerTop;
-            bool colsChanged = grid && FitColumns() != cols;
+            bool colsChanged = grid && (FitColumns() != cols || Mathf.Abs(CellFor(cols) - cell) >= 0.5f);
             if (colsChanged) { Resize(); Host.Relayout(); }
             int count = shown.Count;
             need.Clear();
@@ -435,10 +457,8 @@ namespace ModdingToolkit
             float fitted = extra != null
                 ? KitGridMath.FitLoose(viewH, extra.Value.LeastRows, maxCell, KitList.CellGap, KitList.GridPad)
                 : KitGridMath.Fit(viewH, least, maxCell, KitList.CellGap, KitList.GridPad, out _);
-            if (Mathf.Abs(fitted - cell) < 1f) return false;
-            cell = fitted;
-            foreach (var v in realized.Values) (v as GridCellView)?.SetSize(cell);
-            foreach (var v in free) (v as GridCellView)?.SetSize(cell);
+            if (Mathf.Abs(fitted - tall) < 1f) return false;
+            tall = fitted;
             Resize();
             Host.Relayout();
             return true;

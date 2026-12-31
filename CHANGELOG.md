@@ -6,6 +6,7 @@
 - **New:** hints for any key: `ModHint(KeyCode, text)` shows the game's picture of the key or a square with its name, and can name a pad button.
 - **New:** `ModAssets.LoadShader` and `LoadComputeShader` load shaders built into a mod's DLL, with a build script in `tools/shaders`.
 - **Changed:** a banner's 200 characters no longer count colour and other text tags (with tags at most 1,000 bytes), and a cut closes the tags it left open.
+- **New:** an ExtraWide window's grid can put more pictures on a line (`MenuIconGridOptions.MostColumns`), and `MenuPage.AddSide` adds rows that go with a grid, on a page of their own.
 - "modded copy" is now "modded instance" in the log and the docs.
 
 ## 0.7.2 (2026-12-31)

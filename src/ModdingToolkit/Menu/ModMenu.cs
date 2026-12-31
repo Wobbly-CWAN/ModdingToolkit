@@ -349,6 +349,28 @@ namespace ModdingToolkit
             return row;
         }
 
+        /// <summary>
+        /// Rows that go with the page's grid, built by <paramref name="build"/>: a row labelled <see cref="MenuSideOptions.Label"/>
+        /// opens them on a page of their own, and Back returns. One call a page; a second one is ignored. (0.8.0)
+        /// </summary>
+        public void AddSide(MenuSideOptions options, Action<MenuPage> build)
+        {
+            if (sideAdded)
+            {
+                if (sideLogged.Add(Callbacks.Name(Owner) + "/" + Title))
+                    ModdingToolkitPlugin.LogSource?.LogWarning($"[{Callbacks.Name(Owner)}] the page '{Title}' called AddSide twice; the second call is ignored");
+                return;
+            }
+            if (build == null) return;
+            sideAdded = true;
+            var o = options ?? new MenuSideOptions();
+            var row = AddSubMenu(o.Label ?? "", o.Icon, build);
+            row.Value = o.Name;
+        }
+
+        private bool sideAdded;
+        private static readonly HashSet<string> sideLogged = new HashSet<string>();
+
         private MenuRow Add(RowSpec spec)
         {
             Rows.Add(spec);

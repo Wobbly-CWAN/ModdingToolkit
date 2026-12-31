@@ -83,6 +83,14 @@ namespace ModdingToolkit
         /// <summary>Cells on a line; 0 fits as many as the width takes, and a larger number is cut to what fits.</summary>
         public int Columns { get; set; }
 
+        /// <summary>
+        /// In an <see cref="ModWindowSize.ExtraWide"/> window: up to this many cells on a line, made smaller than
+        /// <see cref="CellSize"/> while they stay big enough to see, past the view's own limit of 6 (4 in a half of the screen).
+        /// Never fewer than without it, and never more than <see cref="Columns"/> where that is set. 0 (the default): the view's
+        /// own limit. Other windows ignore it. (0.8.0)
+        /// </summary>
+        public int MostColumns { get; set; }
+
         /// <summary>A cell's width and height, 60 to 300 (to 400 in an <see cref="ModWindowSize.ExtraWide"/> window, where each view has its own cap).</summary>
         public float CellSize { get; set; } = 150f;
 
@@ -113,6 +121,22 @@ namespace ModdingToolkit
 
         /// <summary>An item's picture, asked only when its cell is drawn and by <see cref="ModWindow.RedrawCells"/>. Null, or a null answer: the item's own <see cref="MenuListItem.Icon"/>.</summary>
         public Func<MenuListItem, ModIcon> Icon { get; set; }
+    }
+
+    /// <summary>What <see cref="MenuPage.AddSide"/> shows where its rows are on a page of their own. (0.8.0)</summary>
+    public sealed class MenuSideOptions
+    {
+        /// <summary>The text of the row that opens the page in split screen, for example "Its colours". (0.8.0)</summary>
+        public string Label { get; set; }
+
+        /// <summary>In that row's right slot, for example the chosen paint's name. (0.8.0)</summary>
+        public string Name { get; set; }
+
+        /// <summary>The row's small picture. (0.8.0)</summary>
+        public ModIcon Icon { get; set; }
+
+        /// <summary>The panel's width beside the grid, 300 to 560, in the window's units. (0.8.0)</summary>
+        public float Width { get; set; } = 420f;
     }
 
     /// <summary>One chip of <see cref="MenuPage.AddChips"/> or of a search line. (0.7.0)</summary>

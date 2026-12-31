@@ -27,6 +27,35 @@ public class KitGridMathTests
     public void EnteringTheNextGridKeepsTheColumn(int column, int count, bool fromBelow, int cell) =>
         Assert.Equal(cell, KitGridMath.Enter(column, count, 3, fromBelow));
 
+    // room: a line's width less its insets. 200 cells: 1406 in a whole view, 960 with a 420 panel.
+    [Theory]
+    [InlineData(1406, 0, 6, 0, 200, 6)]    // most 0: what fits, at the view's cap
+    [InlineData(960, 0, 6, 0, 200, 4)]
+    [InlineData(960, 3, 6, 0, 200, 3)]
+    [InlineData(1640, 0, 4, 0, 380, 4)]    // a half
+    [InlineData(1640, 0, 6, 0, 240, 6)]    // a quarter
+    [InlineData(3300, 0, 16, 0, 280, 11)]  // a low half
+    [InlineData(960, 0, 6, 8, 200, 8)]     // eight of about 110 beside the panel
+    [InlineData(960, 0, 6, 12, 200, 9)]    // the tenth would be under 96.6
+    [InlineData(960, 5, 6, 8, 200, 5)]     // never more than the mod's Columns
+    [InlineData(960, 0, 6, 3, 200, 4)]     // never fewer than without it
+    [InlineData(300, 0, 6, 8, 200, 2)]
+    [InlineData(100, 0, 6, 8, 200, 1)]     // not laid out yet
+    public void MoreColumns(float room, int wanted, int cap, int most, float cell, int columns) =>
+        Assert.Equal(columns, KitGridMath.Columns(room, wanted, cap, most, cell, KitGridMath.LeastCell * 1.15f, 10f));
+
+    [Fact]
+    public void MoreColumnsNeverNarrowACellPastTheLeast()
+    {
+        float least = KitGridMath.LeastCell * 2f;
+        for (int room = 200; room <= 3000; room += 7)
+        {
+            int plain = KitGridMath.Columns(room, 0, 4, 0, 380f, least, 10f), more = KitGridMath.Columns(room, 0, 4, 12, 380f, least, 10f);
+            Assert.True(more >= plain);
+            if (more > plain) Assert.True(KitGridMath.CellWidth(room, more, 380f, 10f) >= least, $"room {room}: {more} across");
+        }
+    }
+
     [Theory]
     [InlineData(356, 3, 106, 3)]
     [InlineData(486, 3, 150, 3)]
