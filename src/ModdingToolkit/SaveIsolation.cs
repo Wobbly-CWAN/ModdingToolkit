@@ -93,12 +93,12 @@ namespace ModdingToolkit
                 if (info == null || info.Postfixes.Count == 0) return Fail(log, "Save redirect patch did not register");
                 if (!LocalSaves.Required)
                 {
-                    log.LogInfo("CWAN copy " + id + ": saves go to " + root);
+                    log.LogInfo(LogPaths.NoUser("CWAN copy " + id + ": saves go to " + root));
                     return true;
                 }
                 var why = LocalSaves.Install(root);
                 if (why != null) return Fail(log, "Game Pass local saves failed: " + why);
-                log.LogInfo((id == null ? "" : "CWAN copy " + id + ", ") + "Game Pass: modded saves are local files kept apart from the Xbox cloud saves; saves go to " + root);
+                log.LogInfo(LogPaths.NoUser((id == null ? "" : "CWAN copy " + id + ", ") + "Game Pass: modded saves are local files kept apart from the Xbox cloud saves; saves go to " + root));
                 return true;
             }
             catch (Exception e)

@@ -7,7 +7,7 @@ namespace ModdingToolkit
     internal static class LogPaths
     {
         // Anywhere in the text, so also in an exception's message: the name of the user's own folder.
-        private static readonly Regex User = new Regex(@"(?<=[\\/](?:Users|home)[\\/])[^\\/\r\n""]+?(?=[\\/]|[""']|$)",
+        private static readonly Regex User = new Regex(@"(?<=[\\/](?:Users|home)[\\/])[^\\/\r\n""]+?(?=[\\/]|""|'(?![A-Za-z])|$)",
             RegexOptions.IgnoreCase | RegexOptions.Multiline);
 
         // An absolute path (drive, share or /) up to its "Save" folder, then the account folder under it. Beside the accounts the
@@ -15,8 +15,18 @@ namespace ModdingToolkit
         // ends in _Backups, which stays as "Backups".
         private static readonly Regex SavePath = new Regex(
             @"(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|(?<![^\s""'(=\[])/)[^\r\n"":*?<>|]*?(?<=[\\/])Save(?![\w.-])"
-            + @"(?:[\\/](?:(?!CWAN-)[A-Za-z0-9-]+?(?<backups>_Backups)?(?![\w.-]))?)?"
-            + @"(?<more>[\\/](?=[\w.]))?(?<beside>(?=CWAN-|\.cwan-))?");
+            + @"(?:[\\/]+(?:(?!CWAN-)[A-Za-z0-9-]+?(?<backups>_Backups)?(?![\w.-]))?)?"
+            + @"(?<more>[\\/]+(?=[\w.]))?(?<beside>(?=CWAN-|\.cwan-))?");
+
+        // A Steam ID as the account folder.
+        private static readonly Regex Account = new Regex(@"(?<=[\\/]Save[\\/]{1,4})[0-9]{17}(?!\w)", RegexOptions.IgnoreCase);
+
+        /// <summary>
+        /// The text with the user name and a Steam ID's folder replaced, the rest of every path kept: for the "saves go to" line,
+        /// which other tools and people read to see where the saves are. Never throws.
+        /// </summary>
+        internal static string NoUser(string text) =>
+            string.IsNullOrEmpty(text) ? text : Account.Replace(User.Replace(text, "..."), "...");
 
         /// <summary>
         /// The text with every save path in it cut to the part after the account folder ("GameSaves/SaveSlot_1/..."), and any other

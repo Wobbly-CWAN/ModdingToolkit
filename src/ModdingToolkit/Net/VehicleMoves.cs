@@ -143,6 +143,7 @@ namespace ModdingToolkit
                     // Transfer would put a rider without a seat out without telling their PC.
                     if (PlayerMovesGame.SitsAmong(riders[i].GameController, a))
                     {
+                        if (job != null) Free(job);
                         Answer(mod, done, ModMoveStatus.StillSeated, still, MoveRules.StillSeated(PlayerMoves.NameOf(riders[i])), leftOut);
                         return;
                     }
@@ -241,7 +242,8 @@ namespace ModdingToolkit
             if (job.Pushed)
             {
                 if (now - job.PushedAt < 0.3f) return;
-                if (job.Vehicle)
+                // Hidden: the caller has moved the riders on, and that says nothing about the speed.
+                if (job.Vehicle && job.Vehicle.gameObject.activeInHierarchy)
                 {
                     float metres = Vector3.Distance(job.Vehicle.transform.position, job.From);
                     if (metres < Math.Min(5f, job.Speed * 0.15f))
@@ -261,6 +263,7 @@ namespace ModdingToolkit
             if (!job.Vehicle || !job.Vehicle.gameObject.activeInHierarchy)
             {
                 Drop(job);
+                if (job.Result == null) PlayerMoves.EndWatch(job.Vehicle);
                 Answer(job, new ModVehicleMoveResult(ModMoveStatus.VehicleGone, null, null, job.LeftOut, MoveRules.Vehicle(ModMoveStatus.VehicleGone)));
                 return;
             }
@@ -324,7 +327,10 @@ namespace ModdingToolkit
                 try
                 {
                     Drop(job);
-                    Answer(job, job.Result ?? new ModVehicleMoveResult(ModMoveStatus.NotInWorld, null, null, job.LeftOut, MoveRules.WorldChanged));
+                    // Seats that went well say nothing now: the vehicle was still waiting to go.
+                    var seats = job.Result;
+                    Answer(job, seats != null && seats.Status != ModMoveStatus.Done ? seats
+                        : new ModVehicleMoveResult(ModMoveStatus.NotInWorld, null, null, job.LeftOut, MoveRules.WorldChanged));
                 }
                 catch (Exception e) { Warn("a vehicle change couldn't be ended: " + e.GetType().Name + ": " + e.Message); }
             }

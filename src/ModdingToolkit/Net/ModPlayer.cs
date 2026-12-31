@@ -189,7 +189,8 @@ namespace ModdingToolkit
         /// Whether <see cref="TakeMoney"/> can reach the PC that keeps this player's money: true for this PC's players, and on the host
         /// for a player whose PC has ModdingToolkit 0.8.0 or later. False for another PC's player when this PC isn't the host, for a
         /// player who has gone, and off the main thread. Right after someone joins it can be false until the two PCs have greeted each
-        /// other. It says nothing about their balance, about cheats or about permission, so a true can still end in NotEnough. (0.8.0)
+        /// other. It says nothing about their balance, about cheats or about permission, so a true can still end in NotEnough,
+        /// NotInWorld or NoSave. (0.8.0)
         /// </summary>
         public bool CanTakeMoney => PlayerMoney.CanTake(this);
 

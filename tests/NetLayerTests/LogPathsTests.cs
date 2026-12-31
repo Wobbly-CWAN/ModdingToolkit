@@ -24,6 +24,11 @@ public class LogPathsTests
     // The save folder itself.
     [InlineData(Copy + "00000000000000001", "(save folder)")]
     [InlineData(Copy, "(save folder)")]
+    // The game's user path starts with a slash of its own, so the real paths have two.
+    [InlineData(Copy + "/00000000000000001/GameSaves/SaveSlot_1/x", "GameSaves/SaveSlot_1/x")]
+    [InlineData(Copy + "/00000000000000001/", "(save folder)/")]
+    [InlineData(Copy + "/00000000000000001_Backups/x", "Backups/x")]
+    [InlineData("Access to the path '" + Copy + "/00000000000000001/GameSaves/SaveSlot_1/x' is denied.", "Access to the path 'GameSaves/SaveSlot_1/x' is denied.")]
     public void A_save_path_is_cut_to_what_follows_the_account_folder(string path, string want) => Assert.Equal(want, LogPaths.Short(path));
 
     [Fact]
@@ -51,6 +56,19 @@ public class LogPathsTests
         Assert.Equal("/home/.../Games/x", LogPaths.Short("/home/janedoe/Games/x"));
         Assert.Equal(@"C:\Users\...", LogPaths.Short(@"C:\Users\Jane Q. Doe"));
     }
+
+    [Fact]
+    public void The_saves_line_keeps_the_instance_id_and_the_path_without_the_user_name()
+    {
+        const string want = "CWAN copy 00000000-1111-2222-3333-444444444444: saves go to C:/Users/.../AppData/LocalLow/RubberBandGames/"
+            + "Wobbly Life/CWAN/00000000-1111-2222-3333-444444444444/Save/";
+        Assert.Equal(want, LogPaths.NoUser("CWAN copy 00000000-1111-2222-3333-444444444444: saves go to " + Copy));
+        Assert.Equal(want + "/.../GameSaves", LogPaths.NoUser("CWAN copy 00000000-1111-2222-3333-444444444444: saves go to " + Copy + "/00000000000000001/GameSaves"));
+    }
+
+    [Fact]
+    public void A_user_name_with_an_apostrophe_goes_whole() =>
+        Assert.Equal(@"'C:\Users\...\Games\x' and 'C:\Users\...'", LogPaths.Short(@"'C:\Users\O'Brien\Games\x' and 'C:\Users\Jane'"));
 
     [Theory]
     [InlineData("GameSaves/SaveSlot_1/SlotInfo.sav")]

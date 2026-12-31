@@ -45,6 +45,15 @@ namespace TwoPcTest
             return v && v.networkObject != null ? v.networkObject.GetNetworkID().ToString() : "";
         }
 
+        // Said on the host for a client without the kit, whose own log is read against it, then checked on a client with the kit.
+        private IEnumerator PlInVehicle(GameObject vehicle)
+        {
+            var id = PlVehicleId(vehicle);
+            Info($"rows: client should be in vehicle {id} {PlUtc}");
+            yield return Step("pl-seated", id);
+            yield return Wait(1f);
+        }
+
         // The vehicle this PC's own copy of the player's interactor is in.
         private static string PlEnteredId(ModPlayer p)
         {
@@ -236,7 +245,7 @@ namespace TwoPcTest
             Check("players seats: the client's player gets the driver's seat", r?.Status == ModMoveStatus.Done && r.Vehicle, $"{r}");
             var first = r?.Vehicle;
             if (!first) yield break;
-            yield return Step("pl-seated", PlVehicleId(first));
+            yield return PlInVehicle(first);
 
             r = null;
             client.EnterVehicle(this, cars[1].gameObject, ModVehicleSeat.Driver, x => r = x);
@@ -244,7 +253,7 @@ namespace TwoPcTest
             Check("players seats: seated from another seat", r?.Status == ModMoveStatus.Done && r.Vehicle && r.Vehicle != first, $"{r}");
             var from = r?.Vehicle;
             if (!from) yield break;
-            yield return Step("pl-seated", PlVehicleId(from));
+            yield return PlInVehicle(from);
 
             r = null;
             me.EnterVehicle(this, from, ModVehicleSeat.Passenger, x => r = x);
@@ -255,7 +264,7 @@ namespace TwoPcTest
             yield return Until(() => swap != null, 30f);
             Check("players seats: a swap takes the client and the host along", swap?.Status == ModMoveStatus.Done && swap.Moved.Count == 2
                 && swap.LeftOut.Count == 0 && swap.Moved[0].Equals(client), $"{swap}");
-            yield return Step("pl-seated", PlVehicleId(swap?.Vehicle));
+            yield return PlInVehicle(swap?.Vehicle);
 
             var spot = PlGround(near + new Vector3(0f, 0f, -8f)) ?? near;
             var out1 = PlTeleport(me, spot + new Vector3(4f, 0f, 0f));
@@ -492,26 +501,40 @@ namespace TwoPcTest
             ModVehicleMoveResult drive = null;
             ModVehicles.MovePlayers(this, start, car, 25f, x => drive = x);
             yield return Until(() => drive != null, 15f);
-            var from = car.transform.position;
+            var from = car ? car.transform.position : Vector3.zero;
             yield return Wait(0.5f);
-            float went = Vector3.Distance(car.transform.position, from);
-            Check("rows: a car given 25 m/s goes on with the client driving and the host riding", drive?.Status == ModMoveStatus.Done
-                && drive.Moved.Count == 2 && drive.LeftOut.Count == 0 && went > 8f && client.IsSeated == true && me.IsSeated == true,
-                $"{drive}, {went:0.0} m in 0.5 s, {PlUtc}");
+            if (!car) Check("rows: the car is still there", false);
+            else
+            {
+                float went = Vector3.Distance(car.transform.position, from);
+                Check("rows: a car given 25 m/s goes on with the client driving and the host riding", drive?.Status == ModMoveStatus.Done
+                    && drive.Moved.Count == 2 && drive.LeftOut.Count == 0 && went > 8f && client.IsSeated == true && me.IsSeated == true,
+                    $"{drive}, {went:0.0} m in 0.5 s, {PlUtc}");
+                yield return PlInVehicle(car);
+            }
 
-            // A plane has one seat: the host gets out, whatever the run of the car was.
-            ModVehicleMoveResult fly = null;
-            float nose = flyer.transform.eulerAngles.y;
-            ModVehicles.MovePlayers(this, car, flyer, 50f, x => fly = x);
-            yield return Until(() => fly != null, 15f);
-            var at = flyer.transform.position;
-            yield return Wait(3f);
-            var moved = flyer.transform.position - at;
-            float off = Mathf.Abs(Mathf.DeltaAngle(Mathf.Atan2(moved.x, moved.z) * Mathf.Rad2Deg, nose));
-            float speed = flyer.GetComponentInChildren<PlayerVehicleMovement>(true).GetRigidbody().velocity.magnitude;
-            Check("rows: the plane flies on with the client in it and no key pressed", fly?.Status == ModMoveStatus.Done
-                && moved.magnitude > 100f && off <= 15f && client.IsSeated == true && client.IsKnockedOut == false,
-                $"{fly}, {moved.magnitude:0} m in 3 s, {off:0.0} degrees off the nose, {-moved.y:0} m lower, {speed:0.0} m/s, {PlUtc}");
+            if (!car || !flyer) Check("rows: the plane is still there", false);
+            else
+            {
+                // A plane has one seat: the host gets out, whatever the run of the car was.
+                ModVehicleMoveResult fly = null;
+                float nose = flyer.transform.eulerAngles.y;
+                ModVehicles.MovePlayers(this, car, flyer, 50f, x => fly = x);
+                yield return Until(() => fly != null, 15f);
+                var at = flyer ? flyer.transform.position : Vector3.zero;
+                yield return Wait(3f);
+                if (!flyer) Check("rows: the plane is still there", false);
+                else
+                {
+                    var moved = flyer.transform.position - at;
+                    float off = Mathf.Abs(Mathf.DeltaAngle(Mathf.Atan2(moved.x, moved.z) * Mathf.Rad2Deg, nose));
+                    float speed = flyer.GetComponentInChildren<PlayerVehicleMovement>(true).GetRigidbody().velocity.magnitude;
+                    Check("rows: the plane flies on with the client in it and no key pressed", fly?.Status == ModMoveStatus.Done
+                        && moved.magnitude > 100f && off <= 15f && client.IsSeated == true && client.IsKnockedOut == false,
+                        $"{fly}, {moved.magnitude:0} m in 3 s, {off:0.0} degrees off the nose, {-moved.y:0} m lower, {speed:0.0} m/s, {PlUtc}");
+                    yield return PlInVehicle(flyer);
+                }
+            }
 
             yield return PlAnswer(PlTeleport(client, back + right * 7f + Vector3.up * 0.3f));
             yield return PlAnswer(PlTeleport(me, back - right * 7f + Vector3.up * 0.3f));

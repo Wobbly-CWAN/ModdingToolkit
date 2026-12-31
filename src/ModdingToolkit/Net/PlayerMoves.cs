@@ -404,6 +404,10 @@ namespace ModdingToolkit
             }
         }
 
+        /// <summary>Ends the waits for riders of a vehicle that is gone, so a move asked for right after isn't Busy.</summary>
+        internal static void EndWatch(Component vehicle) => EndAll(ModMoveStatus.VehicleGone, _ => MoveRules.Vehicle(ModMoveStatus.VehicleGone),
+            m => m.Seating && m.Acted && ReferenceEquals(m.Vehicle, vehicle));
+
         private static void Advance(Move m)
         {
             var p = m.Player;

@@ -5,7 +5,7 @@
 - **`ModPlayer.Teleport` with `landOnFeet`:** someone who is lying or knocked out stands up at the new place. New status `ModMoveStatus.StillLying`.
 - **`ModPlayer.TakeMoney`:** takes the whole amount or nothing, checked by the player's own PC. New status `ModMoneyStatus.NotEnough`. A player on another PC needs this version there; `ModPlayer.CanTakeMoney` says whether it can reach them.
 - **Out of a seat** with `landOnFeet`, a player's feet land on the spot instead of beside it.
-- **Log files:** save paths are written from the account folder on, so a posted log no longer holds your Steam ID or Windows user name in them. The line that says where saves go is as it was.
+- **Log files:** in the toolkit's own log lines, save paths start after the account folder, without Steam ID or Windows user name. The line that says where saves go keeps the whole path, with `...` in place of the user name.
 - **ModdingToolkit.Testing:** `KitProbe.MoneyForceNoTake`.
 - **Seats and vehicle changes:** `ModPlayer.EnterVehicle` puts a player into a vehicle, and `ModVehicles.MovePlayers` moves everyone from one vehicle into another; those for whom there is no seat get out. With a speed, the new vehicle goes on that fast, planes included. Friends without mods can be moved. `ModVehicles.Available`, `ModVehicleSeat`, `ModVehicleMoveResult`, `ModMoveResult.Vehicle`, and new statuses `VehicleGone`, `SeatTaken`, `SeatRefused` and `NotAVehicle`.
 

@@ -563,12 +563,20 @@ namespace ToolkitSelfTest
             yield return Lt8SpawnPlane(over + new Vector3(30f, 200f, 0f), 0f, spawned, x => doomed = x);
             if (!doomed) { Check("speed: a second plane spawns", false); yield break; }
             var gone = new Lt8Swap();
-            ModVehicles.MovePlayers(this, landing, doomed, 50f, gone.Done);
+            var again = false;
+            var busyThen = false;
+            ModVehicles.MovePlayers(this, landing, doomed, 50f, r =>
+            {
+                gone.Done(r);
+                busyThen = Pm6Teleport(one, home).Is(ModMoveStatus.Busy);   // Busy answers at once
+                again = true;
+            });
             yield return null;
             Lt8Remove(doomed);
             yield return Wait(4f);
             Check("speed: a plane deleted right after the change answers once, not Done",
                 gone.Calls == 1 && gone.Result.Status != ModMoveStatus.Done, $"{gone.Show}, {gone.Calls} answers");
+            Check("speed: a Teleport asked from that answer isn't Busy", again && !busyThen, $"answered {again}, Busy {busyThen}");
             LeaveSeat((PlayerController)one.GameController);
             yield return Wait(1f);
             yield return Pm6Ready(one);
