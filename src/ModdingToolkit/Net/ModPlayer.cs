@@ -145,6 +145,7 @@ namespace ModdingToolkit
         /// player's own world (backed up first; if that world can't be marked, nothing changes and the result is Failed). Taking never
         /// does. Another machine's player: Unavailable (ExchangeMoney handles them). <paramref name="done"/> runs exactly once,
         /// before this returns. Never throws. Doesn't check <see cref="ModPermissions"/>: that is the caller's job.
+        /// Taking more than there is empties the balance; <see cref="TakeMoney"/> takes all or nothing.
         /// </summary>
         public void AddMoney(PluginBase mod, int amount, Action<ModMoneyResult> done = null) => PlayerMoney.Change(this, mod, false, amount, done);
 
@@ -163,8 +164,20 @@ namespace ModdingToolkit
         /// host's don't change. It adds, takes or sets this player's balance as the host allows. No money leaves anyone: it's a
         /// change the host grants, not a transfer. After she says "No thanks" or a gift times out, her PC refuses new gifts for
         /// 30 s (<see cref="ModMoneyOutcome.RecentlyRefused"/>).
+        /// Taking more than there is empties the balance; <see cref="TakeMoney"/> takes all or nothing.
         /// </summary>
         public void ExchangeMoney(PluginBase mod, bool set, int amount, Action<ModMoneyResult> done) => PlayerMoney.ExchangeMoney(this, mod, set, amount, done);
+
+        /// <summary>
+        /// Takes exactly <paramref name="amount"/> from this player's money, or nothing. The player's own PC checks the balance, so two
+        /// takes at the same moment can't both succeed on money for one. Status Done: all of it was taken. NotEnough: nothing was.
+        /// From the host for anyone, on a guest's PC for its own players. A player on another PC needs ModdingToolkit 0.8.0 or later there;
+        /// without it nothing is taken and the outcome is NoToolkit. The player isn't asked, but sees a line saying who took what.
+        /// <paramref name="done"/> runs exactly once: before this returns for this PC's players, otherwise when the other PC answers.
+        /// With outcome TimedOut (no answer in 10 s) or TargetLeft it isn't known whether the money went.
+        /// Throws when mod or done is null or amount is below 1. Doesn't check <see cref="ModPermissions"/> or whether cheats are on. (0.8.0)
+        /// </summary>
+        public void TakeMoney(PluginBase mod, int amount, Action<ModMoneyResult> done) => PlayerMoney.TakeMoney(this, mod, amount, done);
 
         /// <summary>
         /// Host only: sends this player's PC (everyone on it) out of the session, or only this split-screen guest when asked

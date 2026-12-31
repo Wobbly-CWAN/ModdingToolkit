@@ -172,6 +172,105 @@ namespace ModdingToolkit
 
         private const string Broke = "That didn't work (see the log).";
 
+        // ---- all or nothing ----
+
+        internal static void TakeMoney(ModPlayer p, PluginBase mod, int amount, Action<ModMoneyResult> done)
+        {
+            // (object): Unity's == off the main thread can crash Game Pass.
+            if ((object)mod == null) throw new ArgumentNullException(nameof(mod));
+            if (done == null) throw new ArgumentNullException(nameof(done));
+            if (amount < 1) throw new ArgumentOutOfRangeException(nameof(amount), amount, "must be at least 1");
+            if (!NetFeature.OnMain)
+            {
+                var off = Outcome(p, ModMoneyStatus.Failed, ModMoneyOutcome.Failed, Broke);
+                Callbacks.Guard(mod, "money result", () => done(off));
+                return;
+            }
+            try
+            {
+                var actor = ConsoleFeature.CurrentCall?.Player?.Name ?? Callbacks.Name(mod);
+                Take(p, mod, amount, actor, done);
+            }
+            catch (Exception e)
+            {
+                Warn("taking money failed: " + e);
+                Answer(mod, done, Outcome(p, ModMoneyStatus.Failed, ModMoneyOutcome.Failed, Broke));
+            }
+        }
+
+        private static void Take(ModPlayer p, PluginBase mod, int amount, string actor, Action<ModMoneyResult> done)
+        {
+            ModMoneyStatus? bad = null;
+            if (!available) bad = ModMoneyStatus.Unavailable;
+            else if (p == null || !p.IsValid) bad = ModMoneyStatus.Failed;
+            else if (!Net.InSession || !ModWorld.IsFreeRoam) bad = ModMoneyStatus.NotInWorld;
+            if (bad != null)
+            {
+                Answer(mod, done, Outcome(p, bad.Value, ModMoneyOutcome.Failed, bad == ModMoneyStatus.NotInWorld ? "Not in a world." : Broke));
+                return;
+            }
+
+            if (p.IsLocal)
+            {
+                var r = TakeHere(p, mod, amount, null);
+                if (r.Status == ModMoneyStatus.Done) Told(p, actor, r);
+                bool ok = r.Status == ModMoneyStatus.Done || r.Status == ModMoneyStatus.Unchanged;
+                string why = ok ? null
+                    : r.Status == ModMoneyStatus.NotEnough ? NotEnough(p.Name)
+                    : r.Status == ModMoneyStatus.NoSave ? p.Name + "'s save hasn't loaded yet." : Broke;
+                Answer(mod, done, new ModMoneyResult(p, r.Status, r.Before, r.After, ok ? ModMoneyOutcome.Applied : ModMoneyOutcome.Failed, false, why));
+                return;
+            }
+
+            if (!Net.IsAuthority)
+            {
+                Answer(mod, done, Outcome(p, ModMoneyStatus.NotAuthority, ModMoneyOutcome.Failed, "Only the host can change money for another PC's player."));
+                return;
+            }
+
+            // Never the host's copy: that's an estimate, and an older toolkit would take a part.
+            var peer = p.Peer;
+            if (MoneyNet.ForceNoTake || peer == null || !peer.HasChannel(MoneyNet.TakeChannelName))
+                Answer(mod, done, Outcome(p, ModMoneyStatus.Unavailable, ModMoneyOutcome.NoToolkit,
+                    p.Name + " needs ModdingToolkit 0.8.0 or later to pay, so nothing was taken."));
+            else MoneyNet.SendTake(p, mod, amount, actor, done);
+        }
+
+        /// <summary>All of <paramref name="amount"/> from one of this PC's players, or nothing. Never throws.</summary>
+        internal static ModMoneyResult TakeHere(ModPlayer p, PluginBase mod, int amount, string modLabel)
+        {
+            try
+            {
+                var read = GameRead(p.GameController);
+                if (read == null) return Result(p, ModMoneyStatus.NoSave);
+                int before = read.Value;
+                if (!MoneyRules.Enough(before, amount)) return new ModMoneyResult(p, ModMoneyStatus.NotEnough, before, before);
+                var r = ApplyHere(p, mod, false, -amount, out _, modLabel);
+                if ((r.Status != ModMoneyStatus.Done && r.Status != ModMoneyStatus.Unchanged) || MoneyRules.TookAll(before, r.After, amount)) return r;
+                Warn("taking " + amount.ToString(CultureInfo.InvariantCulture) + " from " + p.Name + " changed the balance from "
+                    + before.ToString(CultureInfo.InvariantCulture) + " to " + (r.After?.ToString(CultureInfo.InvariantCulture) ?? "?")
+                    + " instead (another mod may hold it)");
+                // Nothing fell: another mod holds the balance, such as Infinite money.
+                return r.After.HasValue && r.After.Value >= before ? new ModMoneyResult(p, ModMoneyStatus.Unchanged, before, r.After) : r;
+            }
+            catch (Exception e)
+            {
+                Warn("taking money failed: " + e);
+                return Result(p, ModMoneyStatus.Failed);
+            }
+        }
+
+        internal static string NotEnough(string name) => name + " doesn't have enough money.";
+
+        /// <summary>The line the player sees about money that was taken.</summary>
+        internal static void Told(ModPlayer p, string actor, ModMoneyResult r)
+        {
+            if (r.Before == null || r.After == null || r.After.Value >= r.Before.Value) return;
+            var text = actor + " took " + ((long)r.Before.Value - r.After.Value).ToString("N0", CultureInfo.InvariantCulture) + " from you";
+            if (ModWorld.Kind == WorldKind.Space) text += " (Space money)";
+            ModNotify.Show(MoneyNet.Toolkit, p, ModNotifyPlace.Feed, text);
+        }
+
         private static void Exchange(ModPlayer p, PluginBase mod, bool set, int amount, string actor, Action<ModMoneyResult> done)
         {
             ModMoneyStatus? bad = null;
@@ -244,6 +343,7 @@ namespace ModdingToolkit
         /// <summary>What a command that waited on this result reports.</summary>
         internal static ModCommandResult KindOf(ModMoneyResult r)
         {
+            if (r.Status == ModMoneyStatus.NotEnough) return ModCommandResult.Refused;
             if (r.Outcome == ModMoneyOutcome.Applied || r.Outcome == ModMoneyOutcome.Accepted) return ModCommandResult.Ran;
             // No answer at all: the money may still change, so it isn't a refusal she gave.
             if (r.Outcome == ModMoneyOutcome.Failed || (r.Outcome == ModMoneyOutcome.TimedOut && r.Status == ModMoneyStatus.Failed)) return ModCommandResult.Failed;

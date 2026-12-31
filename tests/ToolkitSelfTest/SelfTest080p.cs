@@ -1,5 +1,6 @@
 // 0.8.0, players (--only landing,seats,take): Teleport with landOnFeet, EnterVehicle and MovePlayers, TakeMoney. One source for
 // both editions; this PC is the host or plays alone.
+using System;
 using System.Collections;
 using System.Linq;
 using ModdingToolkit;
@@ -115,6 +116,52 @@ namespace ToolkitSelfTest
             Check(what, move.Is(ModMoveStatus.Done) && move.Calls == 1 && ch.GetRagdollController().IsActiveRagdoll() && hip >= 0.35f
                 && feet.y >= at.y - 0.1f && off <= 0.3f && turned,
                 $"{move.Show}, hip {hip:0.00} m over the feet, feet {feet.y - at.y:0.00} m over the spot, {off:0.00} m off, yaw {Pm6Yaw(p):0} want {yaw:0}");
+        }
+
+        // ================================================================== take
+
+        private IEnumerator TakeChecks080()
+        {
+            var p = Net.LocalPlayers.FirstOrDefault();
+            if (p == null || !p.Money.HasValue) { Check("take: a local player with a balance", false); yield break; }
+            int was = p.Money.Value;
+            try
+            {
+                p.SetMoney(this, 50);
+                yield return Frames(2);
+                ModMoneyResult r = null;
+                int calls = 0;
+                Action<ModMoneyResult> done = x => { r = x; calls++; };
+
+                p.TakeMoney(this, 51, done);
+                Check("take: one too many takes nothing, answered before the call returns",
+                    calls == 1 && r.Status == ModMoneyStatus.NotEnough && r.Before == 50 && r.After == 50 && r.Reason != null && p.Money == 50,
+                    $"{r}, {p.Money}, {calls} calls");
+
+                p.TakeMoney(this, 50, done);
+                Check("take: the exact balance is taken", calls == 2 && r.Status == ModMoneyStatus.Done && r.Before == 50 && r.After == 0
+                    && r.Outcome == ModMoneyOutcome.Applied && r.Reason == null && p.Money == 0, $"{r}, {p.Money}");
+
+                p.SetMoney(this, 50);
+                ModMoneyResult first = null, second = null;
+                p.TakeMoney(this, 50, x => first = x);
+                p.TakeMoney(this, 50, x => second = x);
+                Check("take: of two at once on money for one, the second gets NotEnough",
+                    first?.Status == ModMoneyStatus.Done && second?.Status == ModMoneyStatus.NotEnough && p.Money == 0, $"{first}; {second}, {p.Money}");
+
+                Check("take: 0 throws", Lt8Throws(() => p.TakeMoney(this, 0, done)));
+                Check("take: a negative amount throws", Lt8Throws(() => p.TakeMoney(this, -5, done)));
+                Check("take: no mod throws", Lt8Throws(() => p.TakeMoney(null, 5, done)));
+                Check("take: no done throws", Lt8Throws(() => p.TakeMoney(this, 5, null)));
+                Check("take: the refused calls didn't answer", calls == 2, calls + " calls");
+            }
+            finally { p.SetMoney(this, was); }
+        }
+
+        private static bool Lt8Throws(Action call)
+        {
+            try { call(); return false; }
+            catch (ArgumentException) { return true; }
         }
     }
 }

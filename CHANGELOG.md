@@ -3,6 +3,8 @@
 ## 0.8.0
 
 - **`ModPlayer.Teleport` with `landOnFeet`:** someone who is lying or knocked out stands up at the new place. New status `ModMoveStatus.StillLying`.
+- **`ModPlayer.TakeMoney`:** takes the whole amount or nothing, checked by the player's own PC. New status `ModMoneyStatus.NotEnough`. A player on another PC needs this version there.
+- **ModdingToolkit.Testing:** `KitProbe.MoneyForceNoTake`.
 
 ## 0.7.2 (2026-12-31)
 

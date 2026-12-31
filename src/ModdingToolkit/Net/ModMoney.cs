@@ -18,7 +18,9 @@ namespace ModdingToolkit
         /// <summary>The game's money members weren't found, or another machine's player through AddMoney or SetMoney (use ExchangeMoney).</summary>
         Unavailable,
         /// <summary>A bad argument (null mod, negative set), the own world couldn't be marked, or an exception (logged).</summary>
-        Failed
+        Failed,
+        /// <summary>From <see cref="ModPlayer.TakeMoney"/>: the balance is smaller than the amount; nothing was taken. (0.8.0)</summary>
+        NotEnough = 7
     }
 
     /// <summary>What came of an ExchangeMoney. May gain values.</summary>
@@ -34,17 +36,17 @@ namespace ModdingToolkit
         TimedOut,
         /// <summary>She left, or the world unloaded, before an answer.</summary>
         TargetLeft,
-        /// <summary>A raise for a player without ModdingToolkit 0.4.10 or later; nothing was sent.</summary>
+        /// <summary>A raise for a player without ModdingToolkit 0.4.10 or later, or a TakeMoney for one without 0.8.0 or later; nothing was sent.</summary>
         NoToolkit,
         /// <summary>She already has a gift prompt open.</summary>
         GiftPending,
-        /// <summary>Something else; Status says what (NotAuthority, NotInWorld, NoSave, Unavailable, Failed).</summary>
+        /// <summary>Something else; Status says what (NotAuthority, NotInWorld, NoSave, Unavailable, Failed, NotEnough).</summary>
         Failed,
         /// <summary>She turned a gift down (or let it time out) in the last 30 s; she wasn't asked.</summary>
         RecentlyRefused
     }
 
-    /// <summary>The result of <see cref="ModPlayer.AddMoney"/>, <see cref="ModPlayer.SetMoney"/> or <see cref="ModPlayer.ExchangeMoney"/>.</summary>
+    /// <summary>The result of <see cref="ModPlayer.AddMoney"/>, <see cref="ModPlayer.SetMoney"/>, <see cref="ModPlayer.ExchangeMoney"/> or <see cref="ModPlayer.TakeMoney"/>.</summary>
     public sealed class ModMoneyResult
     {
         internal ModMoneyResult(ModPlayer player, ModMoneyStatus status, int? before, int? after)

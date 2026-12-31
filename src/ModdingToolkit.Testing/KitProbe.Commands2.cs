@@ -51,6 +51,8 @@ namespace ModdingToolkit.Testing
         public static IReadOnlyList<ModCommandRan> RanLog() => Rans.ToArray();
 
         public static void MoneyForceGamePath(bool on) => MoneyNet.ForceGamePath = on;
+        /// <summary>TakeMoney as if the player's PC had a toolkit without takes.</summary>
+        public static void MoneyForceNoTake(bool on) => MoneyNet.ForceNoTake = on;
         public static void MoneyForceUnmarked(bool on) => MoneyNet.ForceUnmarked = on;
         public static void MoneyDropNextApply() => MoneyNet.DropNextApply = true;
         public static void MoneyPromptSeconds(float seconds) => MoneyNet.PromptSeconds = seconds;
