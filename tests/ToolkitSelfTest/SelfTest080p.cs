@@ -279,6 +279,114 @@ namespace ToolkitSelfTest
             Check("seats: getting out works after a swap", one.IsSeated == false);
 
             yield return Lt8Map(one, two, spawned, prefab, home);
+            yield return Lt8Fly(one, two, spawned, prefab, home);
+        }
+
+        // ---- a vehicle that goes on: MovePlayers with a speed, no key pressed ----
+
+        private const string Lt8Plane = "401b180b1fd5d2244816f8c7f9c14c78";   // yellow_plane
+
+        private IEnumerator Lt8SpawnPlane(Vector3 at, float yaw, List<GameObject> spawned, Action<GameObject> got)
+        {
+            var spawn = ModInterop.Method(typeof(NetworkPrefab), nameof(NetworkPrefab.SpawnNetworkPrefab),
+                typeof(string), typeof(Action<HawkNetworking.HawkNetworkBehaviour>), typeof(Vector3?), typeof(Quaternion?));
+            HawkNetworking.HawkNetworkBehaviour made = null;
+            ModInterop.Call(spawn, null, Lt8Plane, (Action<HawkNetworking.HawkNetworkBehaviour>)(nb => made = nb), at, Quaternion.Euler(0f, yaw, 0f), null, false);
+            yield return WaitFor(() => made, 20f);
+            if (made) { spawned.Add(made.gameObject); got(made.gameObject); }
+            yield return Wait(0.6f);   // as the call's text asks
+        }
+
+        // Entries in a vehicle's lock and keep-awake lists that are the toolkit's own (Mono: the key is its own object).
+        private static int Lt8Ours(System.Collections.IEnumerable handles) =>
+            handles.Cast<object>().Count(h => h != null && h.GetType().Assembly == typeof(ModVehicles).Assembly);
+
+        private static int Lt8Locks(GameObject v) => Lt8Ours(StGame.Items(v.GetComponentInChildren<PlayerVehicleMovement>(true).lockMovementHandles));
+        private static int Lt8Awake(GameObject v) => Lt8Ours(StGame.Items(v.GetComponentInChildren<PlayerVehicle>(true).isNotAllowedOptimizationHandles));
+        private static Vector3 Lt8Velocity(GameObject v) => v.GetComponentInChildren<PlayerVehicleMovement>(true).GetRigidbody().velocity;
+        private static bool Lt8Awoke(ModPlayer p) => p.IsSeated == true && p.IsKnockedOut == false;
+
+        private IEnumerator Lt8Fly(ModPlayer one, ModPlayer two, List<GameObject> spawned, object prefab, Vector3 home)
+        {
+            foreach (var x in new[] { one, two }) LeaveSeat((PlayerController)x.GameController);
+            yield return Wait(1f);
+            yield return Pm6Ready(one);
+            GameObject start = null, car = null, landing = null, plane = null;
+            yield return Lt8Spawn(prefab, home + new Vector3(-20f, 2f, 0f), spawned, x => start = x);
+            yield return Lt8Spawn(prefab, home + new Vector3(-28f, 2f, 0f), spawned, x => car = x);
+            yield return Lt8Spawn(prefab, home + new Vector3(20f, 2f, 0f), spawned, x => landing = x);
+            if (!start || !car || !landing) { Check("speed: three cars spawn", false); yield break; }
+            var inside = Lt8Enter(one, start, ModVehicleSeat.Driver);
+            yield return Pm6Answer(inside, 10f);
+            if (!inside.Is(ModMoveStatus.Done)) { Check("speed: the driver gets in first", false, inside.Show); yield break; }
+            yield return Wait(1f);
+
+            var bad = new Lt8Swap();
+            Check("speed: a negative speed throws", Lt8Throws(() => ModVehicles.MovePlayers(this, start, car, -1f, bad.Done)));
+            Check("speed: a speed that isn't a number throws", Lt8Throws(() => ModVehicles.MovePlayers(this, start, car, float.NaN, bad.Done)));
+            Check("speed: the refused calls changed nothing", bad.Calls == 0 && one.IsSeated == true && Lt8Drives(start, one));
+
+            float want = Mathf.Repeat(car.transform.eulerAngles.y + 180f, 360f);
+            yield return Lt8SpawnPlane(home + Vector3.up * 200f, want, spawned, x => plane = x);
+            if (!plane) { Check("speed: the plane spawns", false); yield break; }
+
+            // ---- a car at 25 m/s ----
+            var drive = new Lt8Swap();
+            var from = car.transform.position;
+            ModVehicles.MovePlayers(this, start, car, 25f, drive.Done);
+            yield return WaitFor(() => drive.Result != null, 5f);
+            yield return Wait(0.5f);
+            float rolled = Vector3.Distance(car.transform.position, from);
+            Check("speed: a car given 25 m/s goes on with the driver in it",
+                drive.Result?.Status == ModMoveStatus.Done && drive.Calls == 1 && rolled > 5f && Lt8Awoke(one) && Lt8Drives(car, one),
+                $"{drive.Show}, {rolled:0.0} m in 0.5 s");
+
+            // ---- into a plane, its nose turned round ----
+            bool mono = Type.GetType("Mono.Runtime") != null;
+            var fly = new Lt8Swap();
+            float called = Time.unscaledTime, answered = 0f, nose = plane.transform.eulerAngles.y;
+            ModVehicles.MovePlayers(this, car, plane, 50f, r => { answered = Time.unscaledTime; fly.Done(r); });
+            if (mono) Check("speed: the plane is held once and kept awake once", Lt8Locks(plane) == 1 && Lt8Awake(plane) == 1,
+                $"locks {Lt8Locks(plane)}, awake {Lt8Awake(plane)}");
+            yield return WaitFor(() => fly.Result != null, 5f);
+            var at = plane.transform.position;
+            yield return Wait(3f);
+            var went = plane.transform.position - at;
+            float flown = went.magnitude, lost = -went.y, speed = Lt8Velocity(plane).magnitude;
+            float off = Mathf.Abs(Mathf.DeltaAngle(Mathf.Atan2(went.x, went.z) * Mathf.Rad2Deg, nose));
+            string numbers = $"answer after {answered - called:0.00} s, {flown:0} m in 3 s, {off:0.0} degrees off the nose, {lost:0} m lower, {speed:0.0} m/s";
+            Info("speed: plane: " + numbers);
+            Check("speed: the plane flies on with no key pressed", fly.Result?.Status == ModMoveStatus.Done && fly.Calls == 1 && answered - called <= 1.2f
+                && flown > 100f && off <= 15f && Lt8Awoke(one) && Lt8Drives(plane, one), fly.Show + ", " + numbers);
+            Check("speed: nothing of the toolkit's is left on the plane", Lt8Locks(plane) == 0 && Lt8Awake(plane) == 0,
+                $"locks {Lt8Locks(plane)}, awake {Lt8Awake(plane)}");
+
+            // ---- out of the flying plane into a car ----
+            var land = new Lt8Swap();
+            ModVehicles.MovePlayers(this, plane, landing, 15f, land.Done);
+            yield return WaitFor(() => land.Result != null, 5f);
+            from = landing.transform.position;
+            yield return Wait(1f);
+            float drove = Vector3.Distance(landing.transform.position, from);
+            Check("speed: from the flying plane into a car at 15 m/s",
+                land.Result?.Status == ModMoveStatus.Done && land.Calls == 1 && drove > 5f && Lt8Awoke(one) && Lt8Drives(landing, one),
+                $"{land.Show}, {drove:0.0} m in 1 s");
+
+            // ---- a vehicle deleted while it is held ----
+            GameObject doomed = null;
+            yield return Lt8SpawnPlane(home + new Vector3(30f, 200f, 0f), 0f, spawned, x => doomed = x);
+            if (!doomed) { Check("speed: a second plane spawns", false); yield break; }
+            var gone = new Lt8Swap();
+            ModVehicles.MovePlayers(this, landing, doomed, 50f, gone.Done);
+            yield return null;
+            Lt8Remove(doomed);
+            yield return Wait(4f);
+            Check("speed: a plane deleted right after the change answers once, not Done",
+                gone.Calls == 1 && gone.Result.Status != ModMoveStatus.Done, $"{gone.Show}, {gone.Calls} answers");
+            LeaveSeat((PlayerController)one.GameController);
+            yield return Wait(1f);
+            yield return Pm6Ready(one);
+            yield return Pm6Answer(Pm6Teleport(one, home), 10f);
         }
 
         // Vehicles of the map that the game replaces with a copy when someone gets in. Without one the run proves nothing here.

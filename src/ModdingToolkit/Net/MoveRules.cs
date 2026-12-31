@@ -75,6 +75,7 @@ namespace ModdingToolkit
 
         internal const string SeatsUnavailable = "Seating players doesn't work on this game version (see the log).";
         internal const string UnknownRider = "Someone aboard couldn't be identified.";
+        internal const string NoDriver = "Nobody drives the new vehicle.";
 
         /// <summary>A vehicle that can't be used at all.</summary>
         internal static string Vehicle(ModMoveStatus status) =>

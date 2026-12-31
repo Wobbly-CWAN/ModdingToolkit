@@ -288,6 +288,70 @@ namespace ModdingToolkit
             ((PlayerVehicle)vehicle).ServerSetGameObjectActive(false);
         }
 
+        // ---- a vehicle that goes on (MovePlayers with a speed) ----
+
+        // The game keeps both in lists: every call here is made once, under the owner's own key.
+
+        /// <summary>Kept awake and still until <see cref="LetGo"/>.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void Hold(Component vehicle, object owner)
+        {
+            var v = (PlayerVehicle)vehicle;
+            var key = GameTypes.Key(owner);
+            v.AddNotAllowedOptimizationHandle(key);
+            v.SetLockMovement(key, true);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void LetGo(Component vehicle, object owner) => ((PlayerVehicle)vehicle).SetLockMovement(GameTypes.Key(owner), false);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void AllowOptimization(Component vehicle, object owner) =>
+            ((PlayerVehicle)vehicle).RemoveNotAllowedOptimizationHandle(GameTypes.Key(owner));
+
+        /// <summary>Where the pilot's input points; null when it isn't a plane.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static float? PilotYaw(Component vehicle)
+        {
+            var input = vehicle.GetComponentInChildren<PlayerPlaneInput>();
+            return input ? input.GetLatestInput().yRotationAngle : (float?)null;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool HasDriver(Component vehicle) => Door(vehicle).GetDriverController();
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Rigidbody MainBody(Component vehicle)
+        {
+            var movement = vehicle.GetComponentInChildren<PlayerVehicleMovement>();
+            var body = movement ? movement.GetRigidbody() : null;
+            return body ? body : vehicle.GetComponentInChildren<Rigidbody>();
+        }
+
+        /// <summary>The way the nose points, around the up axis.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static float Heading(Component vehicle) => MainBody(vehicle).rotation.eulerAngles.y;
+
+        /// <summary>
+        /// The speed, the way the nose points. A plane takes its speed from the body only when it is switched on, so it is switched
+        /// off and on afterwards. Nothing else is: that turns a car's engine off.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void Push(Component vehicle, float speed)
+        {
+            var main = MainBody(vehicle);
+            bool plane = PilotYaw(vehicle).HasValue;
+            var velocity = main.rotation * Vector3.forward * speed;
+            if (!plane) velocity.y = 0f;
+            foreach (var body in vehicle.GetComponentsInChildren<Rigidbody>())
+                if (!body.isKinematic) body.velocity = velocity;
+            main.velocity = velocity;
+            if (!plane) return;
+            var v = (PlayerVehicle)vehicle;
+            v.SetVehicleEnabled(false);
+            v.SetVehicleEnabled(true);
+        }
+
         // ---- loading the destination ----
 
         [MethodImpl(MethodImplOptions.NoInlining)]

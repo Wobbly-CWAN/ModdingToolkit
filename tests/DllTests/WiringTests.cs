@@ -78,6 +78,18 @@ public class WiringTests
 
     [Theory]
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void AVehicleThatGoesOnGetsItsSpeedBeforeItIsSwitchedOffAndOn(string edition)
+    {
+        var push = Toolkit.Uses(edition, "PlayerMovesGame", "Push");
+        Assert.InRange(push.IndexOf("Rigidbody::set_velocity"), 0, push.IndexOf("PlayerVehicle::SetVehicleEnabled") - 1);
+        var hold = Toolkit.Uses(edition, "PlayerMovesGame", "Hold");
+        Assert.Single(hold, "PlayerVehicle::AddNotAllowedOptimizationHandle");
+        Assert.Single(hold, "PlayerVehicle::SetLockMovement");
+        Assert.DoesNotContain("PlayerVehicle::IsLockedMovement", Toolkit.Uses(edition, "VehicleMoves", "Move"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
     public void BothRespawnsMakeTheirSpawnPointInOnePlace(string edition)
     {
         Assert.Contains("SpawnPoints::Make", Toolkit.Uses(edition, "RespawnFeature", "Point"));

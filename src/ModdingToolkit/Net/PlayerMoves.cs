@@ -85,6 +85,7 @@ namespace ModdingToolkit
             MoveNet.Init(plugin);
             NetFeature.SessionChanged += () => EndAll(ModMoveStatus.NotInWorld, _ => MoveRules.WorldChanged);
             WorldEvents.UnloadingHandlers += _ => EndAll(ModMoveStatus.NotInWorld, m => MoveRules.WorldChanged);
+            VehicleMoves.Init();
             NetFeature.PeerLeft += peer => EndAll(ModMoveStatus.TargetLeft, m => MoveRules.LeftDuring(NameOf(m.Player)), m => m.ConnectionId == peer.ConnectionId);
             try { available = PlayerMovesGame.Probe(); }
             catch (Exception e) { Warn("moving players is off on this game version: " + e.GetType().Name + ": " + e.Message); return; }
