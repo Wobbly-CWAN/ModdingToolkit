@@ -28,7 +28,7 @@ namespace ModdingToolkit
                 return;
             }
             try { Move(mod, from, to, done); }
-            catch (ArgumentException) { throw; }
+            catch (ArgumentException e) when (e.ParamName == "to") { throw; }   // the two objects are one vehicle
             catch (Exception e)
             {
                 Warn("moving the players of a vehicle failed: " + e);
