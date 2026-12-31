@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace ModdingToolkit
 {
-    /// <summary>What happened to a money change. May gain values.</summary>
+    /// <summary>What happened to a money change. May gain values: treat one you don't know as failed.</summary>
     public enum ModMoneyStatus
     {
         /// <summary>The balance changed.</summary>

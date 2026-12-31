@@ -115,7 +115,7 @@ namespace ToolkitSelfTest
             float off = new Vector2(feet.x - at.x, feet.z - at.z).magnitude;
             bool turned = !yaw.HasValue || Mathf.Abs(Mathf.DeltaAngle(Pm6Yaw(p), yaw.Value)) <= 10f;
             Check(what, move.Is(ModMoveStatus.Done) && move.Calls == 1 && ch.GetRagdollController().IsActiveRagdoll() && hip >= 0.35f
-                && feet.y >= at.y - 0.1f && off <= 0.3f && turned,
+                && feet.y >= at.y - 0.1f && feet.y <= at.y + 0.3f && off <= 0.3f && turned,
                 $"{move.Show}, hip {hip:0.00} m over the feet, feet {feet.y - at.y:0.00} m over the spot, {off:0.00} m off, yaw {Pm6Yaw(p):0} want {yaw:0}");
         }
 
@@ -194,6 +194,7 @@ namespace ToolkitSelfTest
             Check("seats: MovePlayers without a vehicle throws",
                 Lt8Throws(() => ModVehicles.MovePlayers(this, a, null)) && Lt8Throws(() => ModVehicles.MovePlayers(this, null, b)));
             Check("seats: MovePlayers into itself throws", Lt8Throws(() => ModVehicles.MovePlayers(this, a, a)));
+            Check("seats: an unknown seat throws", Lt8Throws(() => one.EnterVehicle(this, a, (ModVehicleSeat)7)));
 
             // ---- refusals, answered before the call returns ----
             var cube = new GameObject("selftest not a vehicle");
@@ -223,7 +224,7 @@ namespace ToolkitSelfTest
             Check("seats: the driver's seat again is SeatTaken", taken.Is(ModMoveStatus.SeatTaken), taken.Show);
             var ride = Lt8Enter(two, a, ModVehicleSeat.Passenger);
             var busy = Pm6Teleport(two, home);
-            Check("seats: a Teleport meanwhile is Busy", ride.Result != null || busy.Is(ModMoveStatus.Busy), busy.Show);
+            Check("seats: a Teleport meanwhile is Busy", ride.Result == null && busy.Is(ModMoveStatus.Busy), busy.Show + "; " + ride.Show);
             yield return Pm6Answer(ride, 10f);
             Check("seats: a passenger is Done", ride.Is(ModMoveStatus.Done) && two.IsSeated == true && ride.Result.Vehicle == a, ride.Show);
             var again = Lt8Enter(one, a, ModVehicleSeat.Any);
@@ -244,8 +245,9 @@ namespace ToolkitSelfTest
             Check("seats: the old vehicle is hidden", !old || !old.activeInHierarchy);
             yield return Wait(1.5f);
             Lt8Remove(old);
-            yield return Wait(1f);
-            Check("seats: they still sit after the old one is deleted", one.IsSeated == true && two.IsSeated == true);
+            yield return WaitFor(() => !old, 8f);   // the game hides it and destroys it 5 s later
+            yield return Wait(0.5f);
+            Check("seats: they still sit after the old one is deleted", !old && one.IsSeated == true && two.IsSeated == true, $"old gone {!old}");
 
             // ---- into a one-seater ----
             var vm = UnitySingleton<VehicleManager>.GetRawInstance();
@@ -276,21 +278,74 @@ namespace ToolkitSelfTest
             yield return WaitFor(() => one.IsSeated == false, 5f);
             Check("seats: getting out works after a swap", one.IsSeated == false);
 
-            // ---- a parked vehicle of the map ----
+            yield return Lt8Map(one, two, spawned, prefab, home);
+        }
+
+        // Vehicles of the map that the game replaces with a copy when someone gets in. Without one the run proves nothing here.
+        private IEnumerator Lt8Map(ModPlayer one, ModPlayer two, List<GameObject> spawned, object prefab, Vector3 home)
+        {
             var parked = UnityEngine.Object.FindObjectsOfType<PlayerVehicle>()
-                .Where(v => !spawned.Contains(v.gameObject) && v.GetWorldDynamicObject() && v.GetWorldDynamicObject().IsOrignalObject()
-                    && v.GetActionEnterExitInteract() && v.GetActionEnterExitInteract().GetControllersInVehicleCount() == 0)
-                .OrderBy(v => Vector3.Distance(v.transform.position, home)).FirstOrDefault();
-            if (!parked) { Skip("seats: a parked vehicle of the map", "none loaded"); yield break; }
-            Info("seats: the parked vehicle is " + parked.name + ", " + Vector3.Distance(parked.transform.position, home).ToString("0") + " m off");
+                .Where(v => !spawned.Contains(v.gameObject) && v.GetWorldDynamicObject() && v.GetWorldDynamicObject().IsAllowedToBeReplaced()
+                    && v.GetActionEnterExitInteract() && v.GetActionEnterExitInteract().GetControllersInVehicleCount() == 0
+                    && v.GetActionEnterExitInteract().GetSeatCount() > 0)
+                .OrderBy(v => Vector3.Distance(v.transform.position, home)).ToList();
+            var first = parked.FirstOrDefault();
+            var second = parked.Skip(1).FirstOrDefault(v => v.GetActionEnterExitInteract().GetSeatCount() >= 2);
+            Check("seats: two parked vehicles of the map the game will replace are loaded", first && second,
+                parked.Count + " found: " + string.Join(", ", parked.Take(6).Select(v =>
+                    v.name + " " + Vector3.Distance(v.transform.position, home).ToString("0") + " m " + v.GetActionEnterExitInteract().GetSeatCount() + " seats").ToArray()));
+            if (!first) yield break;
+
             yield return Pm6Ready(one);
-            var map = Lt8Enter(one, parked.gameObject, ModVehicleSeat.Any);
+            var asked = first.gameObject;
+            var map = Lt8Enter(one, asked, ModVehicleSeat.Any);
             yield return Pm6Answer(map, 25f);
-            yield return Wait(1f);
-            Check("seats: a parked vehicle of the map", map.Is(ModMoveStatus.Done) && one.IsSeated == true && map.Result.Vehicle, map.Show);
+            var copy = map.Result?.Vehicle;
+            if (copy && !spawned.Contains(copy)) spawned.Add(copy);
+            Check("seats: a parked vehicle of the map is Done, with the game's copy of it",
+                map.Is(ModMoveStatus.Done) && copy && copy != asked && !Lt8Original(copy), $"{map.Show}; copy {(copy ? copy.name : "none")}, same object {copy == asked}");
+            yield return WaitFor(() => !asked || !asked.activeInHierarchy, 8f);
+            Check("seats: the vehicle that was asked for is gone or hidden", !asked || !asked.activeInHierarchy);
+            yield return Wait(2f);
+            Check("seats: they still drive the copy 2 s later", Lt8Drives(copy, one) && one.IsSeated == true, $"seated {one.IsSeated}");
             LeaveSeat((PlayerController)one.GameController);
             yield return WaitFor(() => one.IsSeated == false, 5f);
+
+            if (!second) yield break;
+            yield return Pm6Ready(one);
+            yield return Pm6Ready(two);
+            var both = second.gameObject;
+            var driver = Lt8Enter(one, both, ModVehicleSeat.Driver);
+            var rider = Lt8Enter(two, both, ModVehicleSeat.Any);
+            yield return Pm6Answer(driver, 25f);
+            yield return Pm6Answer(rider, 25f);
+            var shared = driver.Result?.Vehicle;
+            if (shared && !spawned.Contains(shared)) spawned.Add(shared);
+            yield return Wait(2f);
+            Check("seats: two into one parked vehicle in one frame are both in the copy, the first driving",
+                driver.Is(ModMoveStatus.Done) && rider.Is(ModMoveStatus.Done) && shared && shared != both && rider.Result.Vehicle == shared
+                && Lt8Drives(shared, one) && one.IsSeated == true && two.IsSeated == true, driver.Show + "; " + rider.Show);
+            if (!shared) yield break;
+
+            GameObject own = null;
+            yield return Lt8Spawn(prefab, home + new Vector3(14f, 2f, 7f), spawned, x => own = x);
+            if (!own) { Check("seats: a car of our own spawns", false); yield break; }
+            var away = new Lt8Swap();
+            ModVehicles.MovePlayers(this, shared, own, away.Done);
+            yield return WaitFor(() => away.Result != null, 10f);
+            yield return Wait(1f);
+            Check("seats: from the map's copy into a car of our own", away.Result?.Status == ModMoveStatus.Done && away.Result.Moved.Count == 2
+                && away.Result.Vehicle == own && Lt8Drives(own, one) && one.IsSeated == true && two.IsSeated == true, away.Show);
         }
+
+        private static bool Lt8Original(GameObject v)
+        {
+            var dynamic = v.GetComponentInChildren<PlayerVehicle>(true)?.GetWorldDynamicObject();
+            return dynamic && dynamic.IsOrignalObject();
+        }
+
+        private static bool Lt8Drives(GameObject v, ModPlayer p) =>
+            Lt8Door(v) && Lt8Door(v).GetDriverController() == (PlayerController)p.GameController;
 
         // ================================================================== take
 

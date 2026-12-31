@@ -171,10 +171,13 @@ namespace ModdingToolkit
         /// <summary>
         /// Takes exactly <paramref name="amount"/> from this player's money, or nothing. The player's own PC checks the balance, so two
         /// takes at the same moment can't both succeed on money for one. Status Done: all of it was taken. NotEnough: nothing was.
+        /// Only Done means paid. When the balance doesn't fall by exactly the amount (another mod may hold it), what moved is put back:
+        /// Unchanged when the balance is as before, else Failed, with Before and After as they are.
         /// From the host for anyone, on a guest's PC for its own players. A player on another PC needs ModdingToolkit 0.8.0 or later there;
         /// without it nothing is taken and the outcome is NoToolkit. The player isn't asked, but sees a line saying who took what.
         /// <paramref name="done"/> runs exactly once: before this returns for this PC's players, otherwise when the other PC answers.
-        /// With outcome TimedOut (no answer in 10 s) or TargetLeft it isn't known whether the money went.
+        /// With outcome TimedOut (no answer in 10 s) or TargetLeft, and with status NotInWorld for another PC's player, it isn't known
+        /// whether the money went.
         /// Throws when mod or done is null or amount is below 1. Doesn't check <see cref="ModPermissions"/> or whether cheats are on. (0.8.0)
         /// </summary>
         public void TakeMoney(PluginBase mod, int amount, Action<ModMoneyResult> done) => PlayerMoney.TakeMoney(this, mod, amount, done);
@@ -248,8 +251,9 @@ namespace ModdingToolkit
         /// Puts this player into a seat of a vehicle. From the host, or you when playing alone; the player's PC needs no mod. Someone in
         /// another seat gets out first, without being knocked out. When the vehicle is over 100 m away, its surroundings load first (up to
         /// 12 s). <paramref name="done"/> runs exactly once on the main thread: before this returns when it's refused at once, otherwise
-        /// when the host sees them sit. Done also when they already sit in it. The game may swap a parked vehicle for a copy when someone
-        /// gets in: go on with <see cref="ModMoveResult.Vehicle"/>. Throws when mod or vehicle is null. Doesn't check ModPermissions. (0.8.0)
+        /// when the host sees them sit. Done also when they already sit in it, in whichever seat. Passenger is checked at the call: seat the
+        /// driver first and wait for Done. The game may swap a parked vehicle for a copy when someone gets in: go on with
+        /// <see cref="ModMoveResult.Vehicle"/>. Throws when mod or vehicle is null, or the seat isn't a known one. Doesn't check ModPermissions. (0.8.0)
         /// </summary>
         public void EnterVehicle(PluginBase mod, UnityEngine.GameObject vehicle, ModVehicleSeat seat, Action<ModMoveResult> done = null)
             => PlayerMoves.EnterVehicle(this, mod, vehicle, seat, done);

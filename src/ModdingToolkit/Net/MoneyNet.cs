@@ -163,10 +163,11 @@ namespace ModdingToolkit
                 if (Late.TryGetValue(id, out var late) && late.ConnectionId == from)
                 {
                     Late.Remove(id);
-                    if (status == (byte)ModMoneyStatus.Done)
+                    bool fell = before.HasValue && after.HasValue && after.Value < before.Value;
+                    if (status == (byte)ModMoneyStatus.Done || fell)
                     {
                         Log(string.Format(CultureInfo.InvariantCulture, "{0} took {1:N0} from {2} (player {3}) after the answer had been given up: the money is gone ({4} -> {5})",
-                            late.Mod.Info.Metadata.GUID, late.Take, late.Name, late.Player.Id, before, after));
+                            late.Mod.Info.Metadata.GUID, fell ? (long)before.Value - after.Value : late.Take, late.Name, late.Player.Id, before, after));
                         return;
                     }
                 }
@@ -200,6 +201,7 @@ namespace ModdingToolkit
         private static string ReasonFor(Sent s, ModMoneyStatus status, ModMoneyOutcome outcome, string detail)
         {
             if (status == ModMoneyStatus.NotEnough) return PlayerMoney.NotEnough(s.Name);
+            if (s.Take > 0 && status == ModMoneyStatus.Unchanged) return PlayerMoney.Held(s.Name);
             switch (outcome)
             {
                 case ModMoneyOutcome.Applied:
@@ -227,9 +229,16 @@ namespace ModdingToolkit
         private static void FailAll()
         {
             var all = new List<Sent>(Pending.Values);
+            var ids = new List<uint>(Pending.Keys);
             Pending.Clear();
-            foreach (var s in all)
-                Complete(s, ModMoneyStatus.NotInWorld, ModMoneyOutcome.Failed, null, null, "The world changed before " + s.Name + " answered.");
+            for (int i = 0; i < all.Count; i++)
+            {
+                var s = all[i];
+                // A take may still go through on their PC: a late answer is logged.
+                if (s.Take > 0) Late[ids[i]] = s;
+                Complete(s, ModMoneyStatus.NotInWorld, ModMoneyOutcome.Failed, null, null,
+                    "The world changed before " + s.Name + " answered" + (s.Take > 0 ? "; the money may still change." : "."));
+            }
         }
 
         internal static void Tick()
@@ -373,9 +382,10 @@ namespace ModdingToolkit
             if (!PlayerMoney.Available || !ModWorld.IsFreeRoam) { Reply(g, ModMoneyStatus.Unavailable, ModMoneyOutcome.Failed, null, null, "money can't be taken there now"); return; }
 
             var result = PlayerMoney.TakeHere(target, g.Mod, g.Amount, g.ModLabel);
-            bool ok = result.Status == ModMoneyStatus.Done || result.Status == ModMoneyStatus.Unchanged;
+            bool ok = result.Status == ModMoneyStatus.Done;
             Reply(g, result.Status, ok ? ModMoneyOutcome.Applied : ModMoneyOutcome.Failed, result.Before, result.After,
-                result.Status == ModMoneyStatus.NoSave ? "their save hasn't loaded yet" : "");
+                result.Status == ModMoneyStatus.NoSave ? "their save hasn't loaded yet"
+                : result.Status == ModMoneyStatus.Unchanged ? PlayerMoney.Held(target.Name) : "");
             if (result.Status == ModMoneyStatus.Done) PlayerMoney.Told(target, g.Actor, result);
         }
 

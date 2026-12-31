@@ -114,8 +114,8 @@ namespace ModdingToolkit
             for (int i = 0; i < going; i++)
             {
                 var pc = riders[i].GameController;
-                // A vehicle the game is replacing may already have let them go, to ask them into the copy.
-                if (PlayerMovesGame.SitsAmong(pc, b) || PlayerMovesGame.Replaced(b)) { across.Add(riders[i]); continue; }
+                // A vehicle the game replaces does so later than this call, so everyone who got in still sits here.
+                if (PlayerMovesGame.SitsAmong(pc, b)) { across.Add(riders[i]); continue; }
                 PlayerMovesGame.TellExited(pc, a);
                 Warn(riders[i].Name + " got no seat in the new vehicle; they're out");
                 leftOut.Add(riders[i]);

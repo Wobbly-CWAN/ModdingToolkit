@@ -23,5 +23,24 @@ namespace NetLayerTests
             Assert.False(MoneyRules.TookAll(80, 50, 50));
             Assert.False(MoneyRules.TookAll(80, null, 50));
         }
+
+        [Fact]
+        public void A_take_that_moved_another_amount_is_put_back()
+        {
+            Assert.Equal(30, MoneyRules.PutBack(80, 50));     // only a part
+            Assert.Equal(70, MoneyRules.PutBack(80, 10));     // too much
+            Assert.Equal(-5, MoneyRules.PutBack(80, 85));     // it rose
+            Assert.Null(MoneyRules.PutBack(80, 80));          // nothing moved
+            Assert.Null(MoneyRules.PutBack(80, null));        // can't be read
+            Assert.Equal(int.MaxValue, MoneyRules.PutBack(int.MaxValue, 0));
+        }
+
+        [Fact]
+        public void Only_the_old_balance_counts_as_nothing_taken()
+        {
+            Assert.True(MoneyRules.AsBefore(80, 80));
+            Assert.False(MoneyRules.AsBefore(80, 50));
+            Assert.False(MoneyRules.AsBefore(80, null));
+        }
     }
 }

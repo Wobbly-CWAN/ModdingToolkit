@@ -39,6 +39,19 @@ namespace TwoPcTest
         private static IEnumerator PlAnswer(PlMove m) => Until(() => m.Result != null, 30f);
 
         private static string PlText(params float[] v) => string.Join("|", v.Select(f => f.ToString("R", CultureInfo.InvariantCulture)).ToArray());
+        private static string PlVehicleId(GameObject vehicle)
+        {
+            var v = vehicle ? vehicle.GetComponentInChildren<PlayerVehicle>(true) : null;
+            return v && v.networkObject != null ? v.networkObject.GetNetworkID().ToString() : "";
+        }
+
+        // The vehicle this PC's own copy of the player's interactor is in.
+        private static string PlEnteredId(ModPlayer p)
+        {
+            var action = ((PlayerController)p.GameController).GetPlayerControllerInteractor()?.GetEnteredAction() as Component;
+            return action ? PlVehicleId(action.GetComponentInParent<PlayerVehicle>()?.gameObject) : "";
+        }
+
         private static float PlFloat(string s) => float.Parse(s, CultureInfo.InvariantCulture);
         private static Vector3 PlVector(string[] parts) => new Vector3(PlFloat(parts[0]), PlFloat(parts[1]), PlFloat(parts[2]));
 
@@ -221,7 +234,7 @@ namespace TwoPcTest
             Check("players seats: the client's player gets the driver's seat", r?.Status == ModMoveStatus.Done && r.Vehicle, $"{r}");
             var first = r?.Vehicle;
             if (!first) yield break;
-            yield return Step("pl-seated");
+            yield return Step("pl-seated", PlVehicleId(first));
 
             r = null;
             client.EnterVehicle(this, cars[1].gameObject, ModVehicleSeat.Driver, x => r = x);
@@ -229,7 +242,7 @@ namespace TwoPcTest
             Check("players seats: seated from another seat", r?.Status == ModMoveStatus.Done && r.Vehicle && r.Vehicle != first, $"{r}");
             var from = r?.Vehicle;
             if (!from) yield break;
-            yield return Step("pl-seated");
+            yield return Step("pl-seated", PlVehicleId(from));
 
             r = null;
             me.EnterVehicle(this, from, ModVehicleSeat.Passenger, x => r = x);
@@ -240,7 +253,7 @@ namespace TwoPcTest
             yield return Until(() => swap != null, 30f);
             Check("players seats: a swap takes the client and the host along", swap?.Status == ModMoveStatus.Done && swap.Moved.Count == 2
                 && swap.LeftOut.Count == 0 && swap.Moved[0].Equals(client), $"{swap}");
-            yield return Step("pl-seated");
+            yield return Step("pl-seated", PlVehicleId(swap?.Vehicle));
 
             var spot = PlGround(near + new Vector3(0f, 0f, -8f)) ?? near;
             var out1 = PlTeleport(me, spot + new Vector3(4f, 0f, 0f));
@@ -383,9 +396,14 @@ namespace TwoPcTest
                     break;
                 }
                 case "pl-seated":
-                    yield return Until(() => me.IsSeated == true, 5f);
-                    Check("client players P7: it is seated", me.IsSeated == true, $"{me.IsSeated}");
+                {
+                    // With a network ID: in that vehicle, as IsSeated alone stays true when the change failed here.
+                    var id = parts.Length > 0 ? parts[0] : "";
+                    yield return Until(() => me.IsSeated == true && (id.Length == 0 || PlEnteredId(me) == id), 5f);
+                    Check("client players P7: it is seated" + (id.Length == 0 ? "" : " in that vehicle"),
+                        me.IsSeated == true && (id.Length == 0 || PlEnteredId(me) == id), $"{me.IsSeated}, in {PlEnteredId(me)}, want {id}");
                     break;
+                }
                 case "pl-unseated":
                 {
                     var at = PlVector(parts);

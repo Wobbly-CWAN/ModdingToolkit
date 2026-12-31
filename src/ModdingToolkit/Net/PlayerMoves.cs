@@ -18,6 +18,7 @@ namespace ModdingToolkit
 
         private sealed class Move
         {
+            internal readonly int Order = ++asked;   // moves advance in the order they were asked for
             internal ModPlayer Player;
             internal PluginBase Mod;
             internal Action<ModMoveResult> Done;
@@ -54,6 +55,7 @@ namespace ModdingToolkit
             internal Component SpawnPoint;
         }
 
+        private static int asked;
         private static readonly Dictionary<uint, Move> Pending = new Dictionary<uint, Move>();
         private static readonly HashSet<string> WarnedSteps = new HashSet<string>();
         private static readonly List<GameObject> Holders = new List<GameObject>();
@@ -176,6 +178,8 @@ namespace ModdingToolkit
             // (object): Unity's == off the main thread can crash Game Pass.
             if ((object)mod == null) throw new ArgumentNullException(nameof(mod));
             if ((object)vehicle == null) throw new ArgumentNullException(nameof(vehicle));
+            if (seat != ModVehicleSeat.Any && seat != ModVehicleSeat.Driver && seat != ModVehicleSeat.Passenger)
+                throw new ArgumentOutOfRangeException(nameof(seat), seat, "not a seat");
             if (!NetFeature.OnMain)
             {
                 var off = new ModMoveResult(p, ModMoveStatus.Failed, null, MoveRules.OffThread);
@@ -205,11 +209,6 @@ namespace ModdingToolkit
             if (p == null || !p.IsValid) { Answer(p, mod, done, ModMoveStatus.TargetLeft, MoveRules.Left); return; }
             if (Net.IsOnlineClient) { Answer(p, mod, done, ModMoveStatus.NotAuthority, MoveRules.NotAuthority); return; }
             if (!Net.InSession || !ModWorld.IsFreeRoam) { Answer(p, mod, done, ModMoveStatus.NotInWorld, MoveRules.NotInWorld); return; }
-            if (seat != ModVehicleSeat.Any && seat != ModVehicleSeat.Driver && seat != ModVehicleSeat.Passenger)
-            {
-                Answer(p, mod, done, ModMoveStatus.Failed, MoveRules.Broke);
-                return;
-            }
             var (found, vehicle) = Vehicle(go);
             if (vehicle == null) { Answer(p, mod, done, found, MoveRules.Vehicle(found)); return; }
             var other = Mover(p);
@@ -217,9 +216,11 @@ namespace ModdingToolkit
             var (status, reason) = Blocked(p, false);
             if (reason != null) { Answer(p, mod, done, status, reason); return; }
             var sits = PlayerMovesGame.SitsIn(p.GameController);
-            if (sits == vehicle) { Answer(p, mod, done, ModMoveStatus.Done, null, vehicle.gameObject); return; }
+            // One the game is copying right now is waited for.
+            bool replaced = PlayerMovesGame.Replaced(vehicle);
+            if (sits == vehicle && !replaced) { Answer(p, mod, done, ModMoveStatus.Done, null, vehicle.gameObject); return; }
             // A vehicle that isn't on the network yet is waited for, and checked then.
-            if (PlayerMovesGame.OnNetwork(vehicle))
+            if (!replaced && PlayerMovesGame.OnNetwork(vehicle))
             {
                 var refused = PlayerMovesGame.SeatProblem(p.GameController, vehicle, seat);
                 if (refused.HasValue) { Answer(p, mod, done, refused.Value, MoveRules.Seat(refused.Value, NameOf(p), seat)); return; }
@@ -234,6 +235,25 @@ namespace ModdingToolkit
                 LoadPlace = here.HasValue && Vector3.Distance(here.Value, at) > MoveRules.FarMetres ? at : (Vector3?)null,
                 Release = ConsoleFeature.HoldCurrent(MoveRules.HoldSeconds),
             };
+        }
+
+        /// <summary>
+        /// The game has made a copy of a vehicle: whoever still waits to get into it gets into the copy. A moment later, as the game
+        /// puts those who already sat in the old one back first, or a newcomer would become the driver.
+        /// </summary>
+        internal static void VehicleReplaced(GameObject old, GameObject copy)
+        {
+            if (Pending.Count == 0 || !old || !copy) return;
+            Component now = null;
+            foreach (var m in Pending.Values)
+            {
+                if (!m.Seating || m.Acted || !m.Vehicle || !m.Vehicle.transform.IsChildOf(old.transform)) continue;
+                if (!now) now = PlayerMovesGame.VehicleOf(copy);
+                if (!now) return;
+                m.Vehicle = now;
+                m.NetworkWait = 0f;
+                m.SeatAfter = Mathf.Max(m.SeatAfter, Time.unscaledTime + 0.1f);
+            }
         }
 
         /// <summary>The mod that's moving this player right now, or null.</summary>
@@ -259,6 +279,13 @@ namespace ModdingToolkit
             if (!m.Vehicle || !m.Vehicle.gameObject.activeInHierarchy)
             {
                 End(m, ModMoveStatus.VehicleGone, MoveRules.Vehicle(ModMoveStatus.VehicleGone));
+                return;
+            }
+            // The game is copying it: VehicleReplaced moves this on to the copy.
+            if (PlayerMovesGame.Replaced(m.Vehicle))
+            {
+                if (m.NetworkWait == 0f) m.NetworkWait = now;
+                if (now - m.NetworkWait > MoveRules.ReplaceSeconds) End(m, ModMoveStatus.VehicleGone, MoveRules.Vehicle(ModMoveStatus.VehicleGone));
                 return;
             }
             if (!PlayerMovesGame.OnNetwork(m.Vehicle))
@@ -309,7 +336,16 @@ namespace ModdingToolkit
                     }
                 }
             }
-            if (since > MoveRules.VerifyTeleportSeconds) End(m, ModMoveStatus.NotArrived, MoveRules.NotSeated(NameOf(m.Player)));
+            // A copy takes a while to load.
+            bool replacing = m.Vehicle && PlayerMovesGame.Replaced(m.Vehicle);
+            if (since <= (replacing ? MoveRules.ReplaceSeconds : MoveRules.VerifyTeleportSeconds)) return;
+            // No copy came (the game's mark stays): they sit in the one that was asked for.
+            if (replacing && m.Vehicle.gameObject.activeInHierarchy && PlayerMovesGame.SitsIn(m.Player.GameController) == m.Vehicle)
+            {
+                m.SatIn = m.Vehicle.gameObject;
+                End(m, ModMoveStatus.Done, null);
+            }
+            else End(m, ModMoveStatus.NotArrived, MoveRules.NotSeated(NameOf(m.Player)));
         }
 
         // Dead, no character, a cutscene, and for a respawn the game's own rules. A null reason: go ahead.
@@ -337,8 +373,10 @@ namespace ModdingToolkit
         internal static void Tick()
         {
             if (Pending.Count == 0) return;
-            // A snapshot: a done callback may ask again.
-            foreach (var m in new List<Move>(Pending.Values))
+            // A snapshot: a done callback may ask again. Sorted, as the table reuses freed places: of two who want one seat the first gets it.
+            var now = new List<Move>(Pending.Values);
+            now.Sort((x, y) => x.Order.CompareTo(y.Order));
+            foreach (var m in now)
             {
                 if (!Current(m)) continue;
                 try { Advance(m); }

@@ -14,7 +14,8 @@ namespace ModdingToolkit
         /// <summary>
         /// Moves everyone in one vehicle straight into another, in seat order, so the driver keeps driving; without a driver the first
         /// passenger becomes it. From the host, or you when playing alone; nobody else needs a mod. It happens before this returns: set the
-        /// new vehicle's speed right after. With fewer seats in <paramref name="to"/> than people, those for whom there's no seat get out
+        /// new vehicle's speed right after (a plane needs more: use the call with a speed). Keys stay down across the change: a standing
+        /// car drives off at once. Until <paramref name="done"/>, a Teleport of these players is Busy. With fewer seats in <paramref name="to"/> than people, those for whom there's no seat get out
         /// first, without being knocked out; the status is still Done and <see cref="ModVehicleMoveResult.LeftOut"/> holds them. When it's
         /// refused, everybody still sits in the old one. The old vehicle is emptied,
         /// unhitched, switched off and hidden on every PC. It stays yours: delete it after a second or more, because a camera still on it

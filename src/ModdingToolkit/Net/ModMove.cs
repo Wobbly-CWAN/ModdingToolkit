@@ -12,7 +12,7 @@ namespace ModdingToolkit
         Passenger = 2
     }
 
-    /// <summary>What came of a Teleport or Respawn, or of getting into a vehicle. May gain values; the numbers of these never change.</summary>
+    /// <summary>What came of a Teleport or Respawn, or of getting into a vehicle. May gain values (treat one you don't know as failed); the numbers of these never change.</summary>
     public enum ModMoveStatus
     {
         /// <summary>The player is there (Teleport), or has a new character (Respawn).</summary>

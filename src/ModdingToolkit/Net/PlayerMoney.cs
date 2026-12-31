@@ -214,9 +214,10 @@ namespace ModdingToolkit
             {
                 var r = TakeHere(p, mod, amount, null);
                 if (r.Status == ModMoneyStatus.Done) Told(p, actor, r);
-                bool ok = r.Status == ModMoneyStatus.Done || r.Status == ModMoneyStatus.Unchanged;
+                bool ok = r.Status == ModMoneyStatus.Done;
                 string why = ok ? null
                     : r.Status == ModMoneyStatus.NotEnough ? NotEnough(p.Name)
+                    : r.Status == ModMoneyStatus.Unchanged ? Held(p.Name)
                     : r.Status == ModMoneyStatus.NoSave ? p.Name + "'s save hasn't loaded yet." : Broke;
                 Answer(mod, done, new ModMoneyResult(p, r.Status, r.Before, r.After, ok ? ModMoneyOutcome.Applied : ModMoneyOutcome.Failed, false, why));
                 return;
@@ -246,12 +247,27 @@ namespace ModdingToolkit
                 int before = read.Value;
                 if (!MoneyRules.Enough(before, amount)) return new ModMoneyResult(p, ModMoneyStatus.NotEnough, before, before);
                 var r = ApplyHere(p, mod, false, -amount, out _, modLabel);
-                if ((r.Status != ModMoneyStatus.Done && r.Status != ModMoneyStatus.Unchanged) || MoneyRules.TookAll(before, r.After, amount)) return r;
-                Warn("taking " + amount.ToString(CultureInfo.InvariantCulture) + " from " + p.Name + " changed the balance from "
-                    + before.ToString(CultureInfo.InvariantCulture) + " to " + (r.After?.ToString(CultureInfo.InvariantCulture) ?? "?")
-                    + " instead (another mod may hold it)");
-                // Nothing fell: another mod holds the balance, such as Infinite money.
-                return r.After.HasValue && r.After.Value >= before ? new ModMoneyResult(p, ModMoneyStatus.Unchanged, before, r.After) : r;
+                bool applied = r.Status == ModMoneyStatus.Done || r.Status == ModMoneyStatus.Unchanged;
+                if (applied && MoneyRules.TookAll(before, r.After, amount)) return r;
+
+                // Not all of it, or not known: never Done. Whatever did move is put back, once. Not through ApplyHere: it's their own money.
+                int? first = r.After, after = first;
+                try
+                {
+                    if (!after.HasValue) after = GameRead(p.GameController);
+                    var back = MoneyRules.PutBack(before, after);
+                    if (back.HasValue)
+                    {
+                        GameUpdate(p.GameController, back.Value);
+                        after = GameRead(p.GameController);
+                    }
+                }
+                catch (Exception e) { Warn("putting money back failed: " + e); }
+                bool asBefore = MoneyRules.AsBefore(before, after);
+                Warn("taking " + amount.ToString(CultureInfo.InvariantCulture) + " from " + p.Name + " didn't take that amount (another mod may hold the balance): "
+                    + "the balance was " + before.ToString(CultureInfo.InvariantCulture) + ", then " + (first?.ToString(CultureInfo.InvariantCulture) ?? "?")
+                    + ", and is now " + (after?.ToString(CultureInfo.InvariantCulture) ?? "?") + (asBefore ? "" : "; not all of it could be put back"));
+                return new ModMoneyResult(p, asBefore && r.Status != ModMoneyStatus.Failed ? ModMoneyStatus.Unchanged : ModMoneyStatus.Failed, before, after);
             }
             catch (Exception e)
             {
@@ -261,6 +277,8 @@ namespace ModdingToolkit
         }
 
         internal static string NotEnough(string name) => name + " doesn't have enough money.";
+
+        internal static string Held(string name) => name + "'s balance didn't change (another mod may hold it).";
 
         /// <summary>The line the player sees about money that was taken.</summary>
         internal static void Told(ModPlayer p, string actor, ModMoneyResult r)

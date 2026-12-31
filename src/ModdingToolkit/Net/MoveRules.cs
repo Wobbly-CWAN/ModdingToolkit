@@ -9,7 +9,8 @@ namespace ModdingToolkit
         // Seconds. The load budget is shared by the chunk and terrain waits. Exit + load + the longest verify stays under
         // the cap, so the cap only fires when something stalls.
         internal const float ExitSeconds = 1f, LoadSeconds = 12f, VerifyTeleportSeconds = 2f, VerifyRespawnSeconds = 10f,
-            MoveSeconds = 25f, HoldSeconds = 25f, NetworkSeconds = 2f, SeatGapSeconds = 0.5f;
+            MoveSeconds = 25f, HoldSeconds = 25f, NetworkSeconds = 2f, SeatGapSeconds = 0.5f,
+            ReplaceSeconds = 10f;   // the game loads a copy of a vehicle it replaces
 
         /// <summary>A vehicle farther off has its place loaded before someone is put in it.</summary>
         internal const float FarMetres = 100f;
