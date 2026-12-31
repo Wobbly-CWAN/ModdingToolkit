@@ -889,7 +889,9 @@ namespace ModdingToolkit
                         typeof(string), typeof(Action<HawkNetworkBehaviour>), typeof(Vector3?), typeof(Quaternion?));
                 if (spawn == null) { ReportFailedLater(done); return; }
                 Spawns.Add(s);
-                ModInterop.Call(spawn, null, origin.PrefabId, (Action<HawkNetworkBehaviour>)(nb => Spawned(s, nb)), origin.Position, origin.Rotation);
+                // No owner, in the chunk system (the default), and the transform sent: else a guest's game makes it at (0, 0, 0).
+                ModInterop.Call(spawn, null, origin.PrefabId, (Action<HawkNetworkBehaviour>)(nb => Spawned(s, nb)), origin.Position, origin.Rotation,
+                    null, true, true);
             }
             catch (Exception e)
             {

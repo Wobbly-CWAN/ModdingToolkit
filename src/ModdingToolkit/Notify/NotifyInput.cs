@@ -69,6 +69,7 @@ namespace ModdingToolkit
                 line.OpenedFrame = Time.frameCount;
                 line.LastKey = Time.unscaledTime;
                 open = line;
+                NotifyFeature.StateOf(line.Controller);   // only players with a state are drawn, this one maybe for the first time
                 Hold(line);
                 return handle;
             }

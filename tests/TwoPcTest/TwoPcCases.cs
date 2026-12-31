@@ -88,7 +88,8 @@ namespace TwoPcTest
         {
             Check("guests: Net.HasGuests is false while the host is alone", !Net.HasGuests, $"players {Net.Players.Count}, peers {Net.Peers.Count}");
             StartCoroutine(WatchGuests());
-            yield break;
+            // For the spawnpos case's late joiner: made while nobody is in.
+            if (!OldPeer && _peerMode.Value != "oldclient" && Want("spawnpos")) yield return SpawnStill(-2f, o => _spawnedBefore = o);
         }
 
         private bool _guestEarly;
@@ -124,6 +125,9 @@ namespace TwoPcTest
             if (Want("notify")) yield return Guard("notify", HostNotify(), SectionLimit);
             if (Want("world")) yield return Guard("world", HostWorld(), SectionLimit);
             if (Want("camera")) yield return Guard("camera", HostCamera(), SectionLimit);
+#if !OLDCLIENT
+            if (Want("spawnpos")) yield return Guard("spawnpos", HostSpawnPos(), SectionLimit);
+#endif
             if (Want("big")) yield return Guard("big", BigRound(10, (1 << 20) - 64, "big"), SectionLimit);
             if (Want("cap")) yield return Guard("cap", HostCap(), SectionLimit);
             if (Want("drops")) yield return Guard("drops", HostDrops(), SectionLimit);
@@ -330,6 +334,57 @@ namespace TwoPcTest
             yield return Step("camera");
         }
 
+#if !OLDCLIENT
+        private const string StillPrefab = "69991e08243e93f47be0016526d08882";   // Bowling_Ball
+        private ModWorldObject _spawnedBefore;   // spawned before the client joined
+
+        // A spawned thing arrives held, so it never moves on the host: a joined player has only the spawn's position for it.
+        private IEnumerator SpawnStill(float side, Action<ModWorldObject> got)
+        {
+            var at = LocalPc(0).GetPlayerTransform().position + new Vector3(side, 1f, 2f);
+            ModWorldObject made = null;
+            ModRespawnResult? result = null;
+            ModWorldObjects.Spawn(StillPrefab, at, Quaternion.identity, (r, o) => { result = r; made = o; });
+            yield return WaitFor(() => result != null, 25f);
+            Check("spawnpos: the host spawns a ball", made != null && made.IsValid, $"{result} at {at:F2}");
+            got(made);
+        }
+
+        private IEnumerator HostSpawnPos()
+        {
+            ModWorldObject now = null;
+            yield return SpawnStill(2f, o => now = o);
+            yield return new WaitForSecondsRealtime(3f);
+            foreach (var (made, when) in new[] { (_spawnedBefore, "before the client joined"), (now, "with the client in") })
+            {
+                if (made == null || !made.IsValid) { Check($"spawnpos: the ball spawned {when} is still there on the host", false); continue; }
+                var at = made.GameObject.transform.position;
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                yield return Step("spawnpos", string.Join("|", at.x.ToString(inv), at.y.ToString(inv), at.z.ToString(inv), when));
+                made.Delete();
+            }
+        }
+
+        private IEnumerator ClientSpawnPos(string[] parts)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var at = new Vector3(float.Parse(parts[0], inv), float.Parse(parts[1], inv), float.Parse(parts[2], inv));
+            Vector3? nearest = null;
+            Func<bool> there = () =>
+            {
+                nearest = UnityEngine.Object.FindObjectsOfType<DynamicObject>()
+                    .Where(d => (d.GetAssetIdRaw() ?? "").Replace("-", "").ToLowerInvariant() == StillPrefab)
+                    .Select(d => (Vector3?)d.gameObject.transform.position)
+                    .OrderBy(p => Vector3.Distance(p.Value, at)).FirstOrDefault();
+                // Across within 1 m; more in height, as this machine's copy may drop to the ground.
+                return nearest != null && new Vector2(nearest.Value.x - at.x, nearest.Value.z - at.z).magnitude <= 1f && Mathf.Abs(nearest.Value.y - at.y) <= 2f;
+            };
+            yield return WaitFor(there, 15f);
+            Check($"client spawnpos: the ball the host spawned {parts[3]} and never moved is at the host's place", there(),
+                $"host {at:F2}, nearest ball here {(nearest != null ? nearest.Value.ToString("F2") : "none")}");
+        }
+#endif
+
         private IEnumerator HostLeave()
         {
             ModPromptAnswer ans = null;
@@ -486,6 +541,11 @@ namespace TwoPcTest
                         $"{string.Join(", ", all)}, added {_camAdded}");
                     break;
                 }
+#if !OLDCLIENT
+                case "spawnpos":
+                    yield return ClientSpawnPos(parts);
+                    break;
+#endif
                 case "cheats-off": case "allowed": case "refused": case "add-confirm": case "saved-set": case "saved-check": case "off-again":
                     yield return ClientCheats(name);
                     break;

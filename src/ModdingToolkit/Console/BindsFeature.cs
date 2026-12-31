@@ -79,7 +79,7 @@ namespace ModdingToolkit
             if (bind.Code == KeyCode.F8 && !uses.Any(u => u.Replace(" ", "").IndexOf("HostTools", StringComparison.OrdinalIgnoreCase) >= 0))
                 c.Reply("F8 also opens HostTools' window.");
             if (bind.Code.ToString().StartsWith("Joystick", StringComparison.Ordinal))
-                c.Reply("Controller buttons aren't really supported: any controller's button runs this, as player 1.");
+                c.Reply("Controller buttons have limited support: any controller's button runs this, as player 1.");
         }
 
         private static void Unbind(ConsoleCall c)

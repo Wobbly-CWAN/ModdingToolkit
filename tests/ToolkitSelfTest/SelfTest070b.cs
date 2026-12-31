@@ -21,7 +21,7 @@ namespace ToolkitSelfTest
             var pm = UnitySingleton<UIPauseMenuCanvas>.Instance;
             var path = KitProbe.BindsPath();
             var file0 = File.Exists(path) ? File.ReadAllBytes(path) : null;
-            const string Saved = "Controller buttons aren't really supported";
+            const string Saved = "Controller buttons have limited support";
             ConfigDefinition setting = null;
             Hook410();
             Commands410();
