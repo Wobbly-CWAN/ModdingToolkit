@@ -106,8 +106,8 @@ namespace ModdingToolkit
 
         /// <summary>Adds a slider for a decimal number setting.</summary>
         /// <remarks>
-        /// The entry is changed and saved when the player presses Apply. A value range declared on the entry still applies,
-        /// so give the slider limits inside that range.
+        /// The entry is changed and saved when the player presses Apply. The chosen value is rounded to about a hundredth of the slider's range:
+        /// two decimals for 0 to 1, whole numbers for 0 to 1000. A value range declared on the entry still applies, so give the slider limits inside that range.
         /// </remarks>
         /// <param name="label">The row's text. The current value is shown with it.</param>
         /// <param name="entry">The setting to edit. A row with a null entry isn't shown.</param>

@@ -35,6 +35,7 @@ namespace ModdingToolkit
         /// <remarks>
         /// <para>
         /// Call it on the main thread once the object exists, for example after <see cref="ModWorld.Loaded"/>.
+        /// It works for the players of this PC only, so in an online game every PC whose players should use the object has to add it.
         /// <paramref name="onUse"/> runs only on the PC of the player who pressed the key; with split screen it gets the right player.
         /// Send anything the others must see in a channel message.
         /// </para>

@@ -21,9 +21,15 @@ namespace ModdingToolkit
         /// An exception from it is logged, and the console shows that the command failed.
         /// </para>
         /// <para>
-        /// The line can have at most four words after the command name; a quoted group counts as one, and so does <c>p1</c> to <c>p4</c>.
-        /// For longer lines, a host check, cheats or permissions, use the <see cref="ModConsole.Add(PluginBase, ModCommand)"/> overload.
+        /// The other overload, <see cref="ModConsole.Add(PluginBase, ModCommand)"/>, can check cheats and permissions, run on the host and limit how often a command is used.
+        /// Commands added here also differ from those in these ways:
         /// </para>
+        /// <list type="bullet">
+        /// <item><description>The line can have at most four words after the command name. A quoted group counts as one, and so does <c>p1</c> to <c>p4</c>.</description></item>
+        /// <item><description><see cref="ConsoleCall.Player"/> can be null, and <see cref="ModConsole.Execute"/> can't choose the player.</description></item>
+        /// <item><description>A final <c>confirm</c> is an ordinary word, and <see cref="ConsoleCall.Confirmed"/> is always false.</description></item>
+        /// <item><description><see cref="ConsoleCall.Refuse"/> shows its text, but <see cref="ModConsole.Ran"/> reports the line as run.</description></item>
+        /// </list>
         /// </remarks>
         /// <param name="mod">Your plugin.</param>
         /// <param name="name">What the player types. No spaces; upper and lower case are the same.</param>
@@ -44,9 +50,12 @@ namespace ModdingToolkit
 
         /// <summary>Adds a command that the toolkit reads and checks itself: quotes, any number of words, cheats, permissions, a cooldown and running on the host.</summary>
         /// <remarks>
-        /// <para>Call it in <c>Awake</c>. Set up <paramref name="command"/> first: its values are copied here, and later changes are ignored.</para>
+        /// <para>
+        /// Call it in <c>Awake</c>. Set up <paramref name="command"/> first: its values are copied here, and later changes are ignored.
+        /// For a short command that needs no checks, or one for the main menu, use the overload that takes a name, a help text and a handler.
+        /// </para>
         /// <list type="bullet">
-        /// <item><description>It needs a player in a world. Elsewhere the player reads "No player." or "Not in a world.", and your handler isn't called.</description></item>
+        /// <item><description>It needs a player in a world. Elsewhere the line is refused with an error, and your handler isn't called.</description></item>
         /// <item><description><see cref="ModCommand.NeedsCheats"/>, <see cref="ModCommand.Audience"/> and permission policies are checked before your handler. <see cref="ModCommand.Cooldown"/> applies on the host and offline.</description></item>
         /// <item><description>With <see cref="ModCommandRuns.Here"/> the handler runs on the PC where the line is typed. On a client, the host answers the permission, so the host needs your mod too.</description></item>
         /// <item><description>With <see cref="ModCommandRuns.OnHost"/> a client's line is sent to the host. The handler runs there, <see cref="ConsoleCall.Player"/> is the client's player, and replies go back to the client. The host needs your mod, and a sent line has at most 300 characters.</description></item>
@@ -65,7 +74,6 @@ namespace ModdingToolkit
         ///     call.Reply("Sent");
         /// })
         /// {
-        ///     Audience = ModAudience.HostOnly,
         ///     Runs = ModCommandRuns.OnHost,
         ///     Cooldown = 5f,
         /// });
@@ -117,7 +125,7 @@ namespace ModdingToolkit
         /// <summary>The player the command acts for: player 1 on this PC, unless the line ends with <c>p1</c> to <c>p4</c>.</summary>
         /// <remarks>
         /// <para>
-        /// For a command added as a <see cref="ModCommand"/> it is never null in the handler. A line that <see cref="ModConsole.Execute"/> runs acts for the player given there.
+        /// For a command added as a <see cref="ModCommand"/> it is never null in the handler. A line that <see cref="ModConsole.Execute"/> runs acts for the player given there, unless it ends with <c>p1</c> to <c>p4</c>.
         /// On the host, for a line sent by a client, it is the client's player.
         /// </para>
         /// <para>
@@ -246,7 +254,7 @@ namespace ModdingToolkit
         /// The line goes to the same place as a <see cref="Reply"/>, marked as an error. For a command run by a bound key, the player sees it as a message on screen.
         /// </para>
         /// <para>
-        /// <see cref="ModConsole.Ran"/> still reports the line as run. To report it as refused, use <see cref="Refuse"/>.
+        /// <see cref="ModConsole.Ran"/> still reports the line as run. To have a <see cref="ModCommand"/> reported as refused, use <see cref="Refuse"/>.
         /// </para>
         /// </remarks>
         /// <param name="text">What went wrong and what to type instead.</param>

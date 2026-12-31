@@ -190,10 +190,10 @@ namespace ModdingToolkit
         /// <returns><paramref name="member"/>.</returns>
         /// <exception cref="System.MissingMemberException"><paramref name="member"/> is null.</exception>
         /// <example><code>
-        /// ModPatches.Group(this, "Names", g =&gt;
+        /// ModPatches.Group(this, "Deaths", g =&gt;
         /// {
-        ///     var getName = g.Need(AccessTools.Method(typeof(PlayerController), "GetPlayerName"), "PlayerController.GetPlayerName");
-        ///     Logger.LogInfo(getName.Name);
+        ///     var kill = g.Need(AccessTools.Method(typeof(PlayerCharacter), "Kill"), "PlayerCharacter.Kill");
+        ///     Logger.LogInfo(kill.Name);
         /// });
         /// </code></example>
         public T Need<T>(T member, string what) where T : class =>
@@ -220,7 +220,7 @@ namespace ModdingToolkit
         /// <exception cref="System.MissingMemberException">No method matches.</exception>
         /// <exception cref="System.Reflection.AmbiguousMatchException">No types were given and the name fits several methods.</exception>
         /// <example><code>
-        /// ModPatches.Group(this, "Doors", g =&gt;
+        /// ModPatches.Group(this, "Interact", g =&gt;
         /// {
         ///     var enter = g.Method(typeof(ActionInteract), "RequestEnter", typeof(PlayerController));
         ///     Logger.LogInfo(enter.Name);
@@ -236,7 +236,7 @@ namespace ModdingToolkit
         /// compiled code with other methods can't be patched on its own, and the group goes off with that reason instead.
         /// Steam has no such limit.
         /// </para>
-        /// <para>For a transpiler use <see cref="Harmony"/>.</para>
+        /// <para>For a transpiler use <see cref="Harmony"/>. Transpilers can't change the game's methods on Game Pass.</para>
         /// </remarks>
         /// <param name="original">The method to patch, for example from <see cref="Method(Type, string, Type[])"/>.</param>
         /// <param name="prefix">Runs before the method. Null for none.</param>
@@ -281,7 +281,7 @@ namespace ModdingToolkit
         /// <exception cref="System.MissingMemberException">The type or the method isn't found.</exception>
         /// <exception cref="System.Reflection.AmbiguousMatchException">No types were given and the name fits several methods.</exception>
         /// <example><code>
-        /// ModPatches.Group(this, "Doors", g =&gt; Logger.LogInfo(g.Method("ActionInteract", "RequestEnter").Name));
+        /// ModPatches.Group(this, "Interact", g =&gt; Logger.LogInfo(g.Method("ActionInteract", "RequestEnter").Name));
         /// </code></example>
         public MethodInfo Method(string typeName, string name, params Type[] args) => Method(Type(typeName), name, args);
 
@@ -295,7 +295,9 @@ namespace ModdingToolkit
         /// <returns>The method.</returns>
         /// <exception cref="System.MissingMemberException">There is none without parameters.</exception>
         /// <example><code>
-        /// ModPatches.Group(this, "Names", g =&gt; Logger.LogInfo(g.MethodNoArgs(typeof(PlayerController), "GetPlayerName").Name));
+        /// // The game has two of these; the other one takes the data to send.
+        /// ModPatches.Group(this, "Saved data", g =&gt;
+        ///     Logger.LogInfo(g.MethodNoArgs(typeof(PlayerController), "ClientSendPersistentData").Name));
         /// </code></example>
         public MethodInfo MethodNoArgs(Type type, string name) => Need(AccessTools.Method(type, name, System.Type.EmptyTypes), type.Name + "." + name + "()");
 
@@ -315,9 +317,9 @@ namespace ModdingToolkit
         /// <returns>The property.</returns>
         /// <exception cref="System.MissingMemberException">The property isn't found.</exception>
         /// <example><code>
-        /// ModPatches.Group(this, "Platform", g =&gt;
+        /// ModPatches.Group(this, "Presents", g =&gt;
         /// {
-        ///     var getter = g.Property(typeof(PlayerController), "PlatformUserId").GetGetMethod(true);
+        ///     var getter = g.Property(typeof(WizardPresent), "PresentAdjustedPosition").GetGetMethod(true);
         ///     Logger.LogInfo(getter.Name);
         /// });
         /// </code></example>

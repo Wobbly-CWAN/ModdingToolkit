@@ -27,12 +27,15 @@ namespace ModdingToolkit
         /// <remarks>
         /// <para>
         /// Call it in <c>Awake</c>, on every PC: the same calls let a client receive the host's values.
-        /// The host and offline play read the world's file, about a second after the world is entered. A client gets the host's value and can't change it.
+        /// The host and offline play read the world's file, within about a second of entering the world. A client gets the host's value and can't change it.
         /// If the host sends none, for example because it doesn't have your mod, the client reads the default.
         /// </para>
         /// <para>
         /// The file only holds values that were changed. A world with no stored value uses the default each time it is loaded,
         /// and setting a value equal to the current one stores nothing.
+        /// </para>
+        /// <para>
+        /// The file is in the world's save folder on the host's PC. On Game Pass, worlds played with mods are local files that never go to the Xbox cloud, and the same is true of this file.
         /// </para>
         /// <para>Binding the same section and key again returns the same setting; the first default and description stay.</para>
         /// </remarks>
@@ -54,7 +57,7 @@ namespace ModdingToolkit
         /// <para>
         /// Use it so the host can choose once what new worlds start with. A world with no stored value follows <paramref name="defaultsFrom"/>:
         /// the entry is read when the world loads, and each time <see cref="WorldSetting{T}.Value"/> is read outside a world.
-        /// Changing the entry later therefore also changes worlds where the value was never changed.
+        /// Changing the entry later therefore also changes worlds where the value was never changed, the next time they load.
         /// </para>
         /// <para>Everything else is as for <see cref="Bind{T}(string, string, T, string)"/>.</para>
         /// </remarks>

@@ -31,11 +31,12 @@ namespace ModdingToolkit
         /// <summary>The other machine has the toolkit but not this channel (the mod isn't installed there).</summary>
         NoChannel,
         /// <summary>
-        /// The other machine's toolkit can't take this: over 1000 bytes needs ordered delivery on both, or a toolkit feature it
-        /// predates (<see cref="ModNotify"/> needs 0.4.5 there).
+        /// The message is over 1000 bytes and ordered delivery isn't on at both PCs. It is off by default, so this is what a larger
+        /// message gets even when both PCs have the newest toolkit. Also returned when the other PC's toolkit is too old for a feature
+        /// (<see cref="ModNotify"/> needs 0.4.5 there).
         /// </summary>
         PeerTooOld,
-        /// <summary>Over what the other machine takes, or over 1 MB.</summary>
+        /// <summary>Over this channel's <see cref="ModChannel.MaxMessageSize"/>, or over what the other machine takes.</summary>
         TooLarge,
         /// <summary>Too much is already waiting to go to that machine (2 MB). Send less, or later.</summary>
         QueueFull,
@@ -98,10 +99,18 @@ namespace ModdingToolkit
     {
         private readonly Dictionary<byte, Action<ModMessage>> handlers = new Dictionary<byte, Action<ModMessage>>();
 
-        /// <summary>
-        /// The largest message this channel takes from another machine, 1000 bytes to 1 MB (64 KB by default). Larger ones
-        /// are skipped, with one log line. Raise it only for channels that need it: it's what any client may send the host.
-        /// </summary>
+        /// <summary>The upper limit for a typed message on this channel, sent or received: 1000 bytes to 1 MB, 64 KB by default.</summary>
+        /// <remarks>
+        /// <para>
+        /// Between PCs the real limit is 1000 bytes unless ordered delivery is on at both. It is off by default, and raising this value doesn't change that:
+        /// a larger message is refused with <see cref="ModSendResult.PeerTooOld"/>. Split large data into messages of at most 1000 bytes.
+        /// A message that a PC sends to itself has only the limit set here.
+        /// </para>
+        /// <para>
+        /// Sending more than this value gives <see cref="ModSendResult.TooLarge"/>. A larger message from another PC is skipped, with one log line.
+        /// Raise it only for channels that need it: it's what any client may send the host.
+        /// </para>
+        /// </remarks>
         public int MaxMessageSize
         {
             get => ReceiveCap;
@@ -155,7 +164,8 @@ namespace ModdingToolkit
         /// Called from another thread, the method waits for the main thread.
         /// </para>
         /// <para>
-        /// Keep a message, with its type byte, to 1000 bytes. Over that, the default setup refuses it with <see cref="ModSendResult.PeerTooOld"/>.
+        /// Keep a message, with its type byte, to 1000 bytes. By default a larger one from a client is refused with <see cref="ModSendResult.PeerTooOld"/>.
+        /// On the host and offline it still works, up to <see cref="MaxMessageSize"/>, so test with a real client.
         /// </para>
         /// </remarks>
         /// <param name="type">The message type, as given to <see cref="On"/> on the host.</param>
@@ -167,8 +177,12 @@ namespace ModdingToolkit
         /// </returns>
         /// <example><code>
         /// var channel = Net.Channel(this);
-        /// var result = channel.ToHost(1, writer =&gt; writer.Write("a boat"));
-        /// if (result != ModSendResult.Queued &amp;&amp; result != ModSendResult.RanHere) Logger.LogWarning("Not sent: " + result);
+        /// foreach (var player in Net.LocalPlayers)
+        /// {
+        ///     // The handler reads the same values in the same order: the example at On.
+        ///     var result = channel.ToHost(1, writer =&gt; { writer.Write(player.NetworkId); writer.Write("a boat"); });
+        ///     if (result != ModSendResult.Queued &amp;&amp; result != ModSendResult.RanHere) Logger.LogWarning("Not sent: " + result);
+        /// }
         /// </code></example>
         public ModSendResult ToHost(byte type, Action<BinaryWriter> write) => NetFeature.TypedToHost(this, Build(type, write));
 
@@ -182,7 +196,8 @@ namespace ModdingToolkit
         /// A client who joins later doesn't get it; send your current state to them from <see cref="PeerJoined"/>.
         /// </para>
         /// <para>
-        /// <paramref name="write"/> runs at once, on the calling thread. Keep a message, with its type byte, to 1000 bytes.
+        /// <paramref name="write"/> runs at once, on the calling thread. Keep a message, with its type byte, to 1000 bytes:
+        /// by default a larger one reaches no client, and the result is 0. See <see cref="MaxMessageSize"/>.
         /// </para>
         /// </remarks>
         /// <param name="type">The message type, as given to <see cref="On"/> on the clients.</param>

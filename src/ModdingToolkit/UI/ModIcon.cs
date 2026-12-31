@@ -33,7 +33,7 @@ namespace ModdingToolkit
         /// Names are case-sensitive and can differ between game versions. To see the names the game has loaded, log them from inside a world, as in the example.
         /// </para>
         /// <para>
-        /// While no loaded sprite has the name, the icon's slot stays empty, <see cref="Error"/> says why. For a menu row, the log also gets one line.
+        /// While no loaded sprite has the name, the icon's slot stays empty and <see cref="Error"/> says why. For a menu row, the log also gets one line.
         /// The game loads more sprites with each world, and the toolkit looks again after a scene change.
         /// </para>
         /// </remarks>

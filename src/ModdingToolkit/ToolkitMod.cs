@@ -92,7 +92,10 @@ namespace ModdingToolkit
             => Config.Bind(section, key, defaultValue, description);
 
         /// <summary>Like the other <c>BindConfig</c>, with the range or list of values the setting accepts.</summary>
-        /// <remarks>A number outside the range is moved to the nearest limit, both when the file is read and when code sets it.</remarks>
+        /// <remarks>
+        /// A number outside a range is moved to the nearest limit, and a value that isn't in a list becomes the first one in the list.
+        /// This happens both when the file is read and when code sets the value.
+        /// </remarks>
         /// <param name="section">The group in the file.</param>
         /// <param name="key">The setting's name in that group.</param>
         /// <param name="defaultValue">The value when the file has none.</param>
