@@ -383,6 +383,8 @@ namespace ModdingToolkit
         {
             KitRowView target = null;
             cursor = KitCursorKey.Split(cursor, out int number);
+            // The view split with the cursor in the panel: its rows are on a page of their own now, so back to the cell.
+            if (cursor != null && cursor.Length > 0 && cursor[0] == KitCursorKey.Side && !sideUsed) { cursor = SideState.CellKey; number = -1; }
             var asked = FocusNext; FocusNext = null;
             if (asked != null && specs.Contains(asked) && asked.View is KitRowView av && av.Sel) target = av;
             var sels = Selectables();

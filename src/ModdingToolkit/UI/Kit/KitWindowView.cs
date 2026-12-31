@@ -531,6 +531,12 @@ namespace ModdingToolkit
             AskDim();
             if (!keepCursor && Content) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
             UpdateFooter();
+            // The panel is one for every page, so a new page starts at its top, before the cursor scrolls to a remembered row.
+            if (!keepCursor && SideContent)
+            {
+                SideContent.anchoredPosition = new Vector2(SideContent.anchoredPosition.x, 0f);
+                SideScroll.velocity = Vector2.zero;
+            }
             PlaceCursor(cursor, cursorIndex, false, keepCursor && samePage);
             // Opened on its first row: from the very top. The view may not have its size yet, so scrolling to the row can't be trusted.
             if (!keepCursor && Content && CursorAtStart()) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
@@ -1111,7 +1117,14 @@ namespace ModdingToolkit
             if (v is ButtonRowView b && (k == RowKind.Button || k == RowKind.SubMenu || k == RowKind.GamePage || k == RowKind.Root))
             {
                 float most = Mathf.Max(KitLayout.WindowButtonMin, Mathf.Min(KitLayout.WindowButtonMax, WidthOf(v.Spec) - KitLayout.RightMargin));
-                le.preferredWidth = Mathf.Clamp(b.NaturalWidth(), KitLayout.WindowButtonMin, most);
+                float least = KitLayout.WindowButtonMin;
+                if (v.Spec.Side)
+                {
+                    // The panel can be narrower than the least button.
+                    most = Mathf.Min(KitLayout.WindowButtonMax, WidthOf(v.Spec) - KitLayout.RightMargin);
+                    least = Mathf.Min(least, most);
+                }
+                le.preferredWidth = Mathf.Clamp(b.NaturalWidth(), least, most);
                 le.flexibleWidth = 0f;
             }
             else { le.preferredWidth = -1f; le.flexibleWidth = 1f; }

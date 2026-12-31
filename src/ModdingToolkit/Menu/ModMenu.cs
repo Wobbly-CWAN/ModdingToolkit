@@ -356,6 +356,7 @@ namespace ModdingToolkit
         /// <see cref="MenuSideOptions.Width"/> wide; elsewhere (split screen, other windows, the Tab menu) a row labelled
         /// <see cref="MenuSideOptions.Label"/> opens them on a page of their own, and Back returns. Buttons, sub-menu rows,
         /// headers, notes, swatches, chips and custom blocks can be there; any other row becomes a note saying it can't.
+        /// Call it after the page's texts: a text added later moves from the text area to a note in split screen.
         /// One call a page; a second one is ignored. (0.8.0)
         /// </summary>
         public void AddSide(MenuSideOptions options, Action<MenuPage> build)

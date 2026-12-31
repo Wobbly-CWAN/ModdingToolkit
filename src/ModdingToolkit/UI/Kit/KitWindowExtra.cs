@@ -221,7 +221,7 @@ namespace ModdingToolkit
         private void ShowName(KitRowView shownRow)
         {
             var cell = IsCell(shownRow) ? shownRow : SelectedView;
-            if (!IsCell(cell) && OnSide(Selected)) cell = BackCell();   // from the side panel: the cell the cursor came from
+            if (!IsCell(cell) && OnSide(Selected)) cell = backCell;   // from the side panel: the cell the cursor came from
             string name, help = "";
             if (IsCell(cell))
             {

@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using ModdingToolkit;
 using ModdingToolkit.Testing;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace ToolkitSelfTest
 {
@@ -25,13 +26,14 @@ namespace ToolkitSelfTest
 
         // ---- the pattern window: a grid with a panel beside it, or a page of its own in split screen ----
 
-        private const int Cells080 = 96;   // twelve lines of eight: the last one is out of view at first
+        private const int Cells080 = 94;   // eleven lines of eight and a short one of six, out of view at first
 
         private static void Panel080(MenuPage p)
         {
-            p.AddHeader("Its colours");
+            p.AddHeader("Mix a colour");
             p.AddButton("Mix them", () => { });
             p.AddButton("Start over", () => { });
+            p.AddSubMenu("More colours", sub => sub.AddButton("Inner", () => { }));
             p.AddSwatches("cols", Enumerable.Range(0, 24).Select(i => (Color32)Color.HSVToRGB(i / 24f, 0.7f, 0.9f)).ToList(), _ => { },
                 new MenuSwatchOptions { Columns = 6 });
             p.AddNote("A colour here changes the chosen pattern.");
@@ -87,7 +89,189 @@ namespace ToolkitSelfTest
         {
             var frame = (KitProbe.Frame(p) ?? "").Split(' ');
             if (frame.Length != 4 || !float.TryParse(frame[1], out float bottom)) return "no frame";
-            return bottom >= Screen.height * 0.2f - 2f ? "" : $"the window reaches {bottom:0} of {Screen.height}";
+            if (bottom < Screen.height * 0.2f - 2f) return $"the window reaches {bottom:0} of {Screen.height}";
+            var root = WindowRoot047b(p);
+            var pill = root ? root.GetComponentsInChildren<RectTransform>(false).FirstOrDefault(t => t.name.StartsWith("Kit keys", StringComparison.Ordinal)) : null;
+            if (!pill) return "no key pill";
+            var canvas = pill.GetComponentInParent<Canvas>().rootCanvas;
+            var camera = canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+            float low = RectTransformUtility.WorldToScreenPoint(camera, pill.TransformPoint(new Vector3(pill.rect.xMin, pill.rect.yMin))).y;
+            return low >= Screen.height * 0.2f - 2f ? "" : $"the key pill reaches {low:0} of {Screen.height}";
+        }
+
+        // The scroll of the window's rows (the grid's), and of the side panel.
+        private static ScrollRect GridScroll080(ModPlayer p)
+        {
+            var root = WindowRoot047b(p);
+            var cell = root ? root.GetComponentsInChildren<RectTransform>(false).FirstOrDefault(t => t.name.StartsWith("Kit grid cell:", StringComparison.Ordinal)) : null;
+            return cell ? cell.GetComponentInParent<ScrollRect>() : null;
+        }
+
+        private static ScrollRect SideScroll080(ModPlayer p)
+        {
+            var root = WindowRoot047b(p);
+            var side = root ? root.GetComponentsInChildren<RectTransform>(false).FirstOrDefault(t => t.name.StartsWith("Kit side panel", StringComparison.Ordinal)) : null;
+            return side ? side.GetComponentInChildren<ScrollRect>() : null;
+        }
+
+        private IEnumerator Left080(ModPlayer p)
+        {
+            yield return IgKey(KeyCode.LeftArrow);
+            // From a line of swatches, left goes along the line first.
+            for (int i = 0; i < 6 && Beside080(p); i++) yield return IgKey(KeyCode.LeftArrow);
+        }
+
+        // In the panel while the grid scrolls, the page rebuilds, and a panel button's page is opened and left.
+        private IEnumerator InPanel080(ModPlayer me, ModWindow w)
+        {
+            KitProbe.Focus(me, "p7");
+            yield return Frames(4);
+            yield return IgKey(KeyCode.RightArrow);
+            var grid = GridScroll080(me);
+            float at = grid ? grid.content.anchoredPosition.y : 0f;
+            if (grid) grid.verticalNormalizedPosition = 0f;
+            yield return Frames(5);
+            bool moved = grid && grid.content.anchoredPosition.y > at + 50f;
+            yield return Left080(me);
+            Check("0.8.0 pattern: the grid scrolled to its end under the panel, left goes back to the same cell",
+                moved && !Beside080(me) && On080(me) == "p7", $"scrolled {moved}, on '{On080(me)}'");
+
+            KitProbe.Focus(me, "Start over");
+            yield return Frames(4);
+            yield return IgKey(KeyCode.DownArrow);
+            yield return IgKey(KeyCode.DownArrow);
+            var had = KitProbe.Selected(me);
+            w.Refresh();
+            yield return Frames(5);
+            Check("0.8.0 pattern: a rebuild leaves the cursor on the panel's control", had && Beside080(me) && KitProbe.Selected(me) == had,
+                $"had {(had ? had.name : "nothing")}, on '{On080(me)}'");
+
+            KitProbe.Focus(me, "More colours");
+            yield return Frames(4);
+            KitProbe.Press(me, "More colours");
+            yield return Frames(5);
+            bool opened = KitProbe.Depth(me) == 2 && KitProbe.Labels(me).Contains("Inner");
+            KitProbe.Back(me);
+            yield return Frames(5);
+            Check("0.8.0 pattern: a panel button's page opens, and Back returns to the button",
+                opened && KitProbe.Depth(me) == 1 && Beside080(me) && On080(me) == "More colours", $"opened {opened}, on '{On080(me)}'");
+        }
+
+        private float _gap080, _view080, _cell080;
+        private int _cols080;
+
+        // A grid with this many pictures and this share left free: its columns and cell size over 30 frames.
+        private IEnumerator Steady080(ModPlayer me, int count, float share, List<string> unsteady)
+        {
+            var items = Enumerable.Range(0, count).Select(i => new MenuListItem("f" + i)).ToList();
+            var tabs = new List<ModWindowTab>
+            {
+                new ModWindowTab("Patterns", page =>
+                {
+                    page.AddIconGrid(items, _ => { }, new MenuIconGridOptions { MostColumns = 8 });
+                    page.AddSide(new MenuSideOptions { Label = "Its colours" }, Panel080);
+                }),
+            };
+            var w = ModUI.OpenWindow(this, me, "ST Fit", tabs, null, new ModWindowOptions { Size = ModWindowSize.ExtraWide, FreeBottom = share, FocusLine = true });
+            yield return Wait(0.5f);
+            var seen = new HashSet<string>();
+            var scroll = GridScroll080(me);
+            var cell = scroll ? scroll.content.GetComponentsInChildren<RectTransform>(false).FirstOrDefault(t => t.name.StartsWith("Kit grid cell:", StringComparison.Ordinal)) : null;
+            for (int i = 0; i < 30; i++)
+            {
+                seen.Add($"{KitProbe.List(me)?.Columns} of {(cell ? cell.rect.width.ToString("0.0") : "?")}");
+                yield return null;
+            }
+            if (seen.Count != 1) unsteady.Add($"{count} at {share:0.000}: {string.Join(" / ", seen)}");
+            _cols080 = KitProbe.List(me)?.Columns ?? 0;
+            _cell080 = cell ? cell.rect.width : 0f;
+            _view080 = scroll && scroll.viewport ? scroll.viewport.rect.height : 0f;
+            _gap080 = scroll && scroll.viewport ? scroll.content.rect.height - _view080 : float.NaN;
+            w.Close();
+            yield return Frames(3);
+        }
+
+        // Lines that only just fit, where a scrollbar coming and going could change the cells' size without end: the share left
+        // free is searched for the height at which the grid is as high as its view.
+        private IEnumerator Fit080(ModPlayer me)
+        {
+            var unsteady = new List<string>();
+            yield return Steady080(me, 40, 0.15f, unsteady);
+            int count = Math.Max(1, _cols080) * Math.Max(1, (int)(_view080 / Math.Max(1f, _cell080 + 8f)));
+            float low = 0f, high = 0.35f, best = 0f, nearest = float.MaxValue;
+            for (int i = 0; i < 8; i++)
+            {
+                float share = (low + high) / 2f;
+                yield return Steady080(me, count, share, unsteady);
+                if (Math.Abs(_gap080) < nearest) { nearest = Math.Abs(_gap080); best = share; }
+                if (_gap080 > 0f) high = share; else low = share;
+            }
+            foreach (float off in new[] { -0.012f, -0.006f, 0.006f, 0.012f })
+                yield return Steady080(me, count, Mathf.Clamp(best + off, 0f, 0.35f), unsteady);
+            Info($"0.8.0 fit: {count} pictures, the grid and its view differ by {nearest:0.0} at the nearest, {best:0.000} left free");
+            Check("0.8.0 fit: columns and cell size hold still where the lines just fit", unsteady.Count == 0, string.Join("; ", unsteady));
+        }
+
+        // A long panel on each of two tabs: the second one opens at its top however far the first was scrolled.
+        private IEnumerator LongPanel080(ModPlayer me)
+        {
+            Func<string, ModWindowTab> tab = name => new ModWindowTab(name, page =>
+            {
+                page.AddIconGrid(Enumerable.Range(0, 16).Select(i => new MenuListItem(name + i)).ToList(), _ => { }, new MenuIconGridOptions { MostColumns = 8 });
+                page.AddSide(new MenuSideOptions { Label = "Long" }, p =>
+                {
+                    for (int i = 0; i < 30; i++) p.AddButton(name + " row " + i, () => { });
+                });
+            });
+            var w = ModUI.OpenWindow(this, me, "ST Long", new List<ModWindowTab> { tab("A"), tab("B") }, null,
+                new ModWindowOptions { Size = ModWindowSize.ExtraWide, FreeBottom = 0.2f });
+            yield return Wait(0.5f);
+            KitProbe.Focus(me, "A row 0");
+            yield return Frames(4);
+            var side = SideScroll080(me);
+            if (side) side.verticalNormalizedPosition = 0f;
+            yield return Frames(5);
+            float down = side ? side.content.anchoredPosition.y : 0f;
+            KitProbe.SwitchTab(me, 1);
+            yield return Frames(5);
+            side = SideScroll080(me);
+            float top = side ? side.content.anchoredPosition.y : -1f;
+            Check("0.8.0 pattern: another tab's long panel starts at its first row", down > 50f && top >= 0f && top < 1f && KitProbe.Labels(me).Contains("B row 0"),
+                $"the first was scrolled {down:0}, the second is at {top:0}");
+            yield return Shot("080-pattern-long-panel");
+            w.Close();
+            yield return Frames(3);
+        }
+
+        // Side rows whose build throws: what was made before stays, and so does the grid.
+        private IEnumerator Throwing080(ModPlayer me)
+        {
+            var log = new LogCapture(true);
+            ModWindow w;
+            try
+            {
+                w = ModUI.OpenWindow(this, me, "ST Throws", new List<ModWindowTab>
+                {
+                    new ModWindowTab("Patterns", page =>
+                    {
+                        page.AddIconGrid(Enumerable.Range(0, 16).Select(i => new MenuListItem("t" + i)).ToList(), _ => { }, new MenuIconGridOptions { MostColumns = 8 });
+                        page.AddSide(new MenuSideOptions { Label = "Breaks" }, p =>
+                        {
+                            p.AddButton("Made before", () => { });
+                            throw new InvalidOperationException("thrown by the self-test on purpose");
+                        });
+                    }),
+                }, null, new ModWindowOptions { Size = ModWindowSize.ExtraWide });
+                yield return Wait(0.5f);
+                var list = KitProbe.List(me);
+                Check("0.8.0 pattern: side rows that throw leave the grid and the rows made before",
+                    w.Active && list != null && list.Columns == 8 && KitProbe.Labels(me).Contains("Made before"),
+                    $"{list}; {string.Join(", ", KitProbe.Labels(me).Take(6))}");
+                Check("0.8.0 pattern: the throw is in the log", log.Lines.Any(l => l.Contains("thrown by the self-test on purpose")));
+            }
+            finally { log.Dispose(); }
+            w.Close();
+            yield return Frames(3);
         }
 
         private IEnumerator Pattern080(ModPlayer me)
@@ -103,10 +287,11 @@ namespace ToolkitSelfTest
             yield return Shot("080-pattern-whole");
 
             yield return Cross080(me, "", "p7", "p15", "p23", "p31");
+            yield return InPanel080(me, w);
             w.Refresh();
             yield return Frames(5);
             yield return Cross080(me, ", after a rebuild", "p15");
-            yield return Cross080(me, ", after the grid scrolled", "p95");
+            yield return Cross080(me, ", after the grid scrolled, from the short last line", "p93");
 
             KitProbe.Focus(me, "p7");
             yield return Frames(4);
@@ -128,6 +313,9 @@ namespace ToolkitSelfTest
             yield return Shot("080-pattern-other-tab");
             w.Close();
             yield return Frames(3);
+            yield return LongPanel080(me);
+            yield return Throwing080(me);
+            yield return Fit080(me);
 
             // Two players, then four: the panel is a page of its own, opened from a row above the grid.
             foreach (int count in new[] { 2, 4 })
@@ -313,7 +501,7 @@ namespace ToolkitSelfTest
             string said;
             try { said = "works, value " + bind(); }
             catch (Exception e) { said = "throws " + e.GetType().Name + ": " + e.Message; }
-            Check("0.8.0 world setting of " + type + " (logged: " + said + ")", true);
+            Info("0.8.0 world setting of " + type + ": " + said);
         }
     }
 }

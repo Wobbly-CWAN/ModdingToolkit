@@ -248,7 +248,8 @@ namespace ModdingToolkit
 
         private float Width => Root && Root.rect.width > 10f ? Root.rect.width : Host.ColumnWidth;
 
-        private float Room => Width - KitLayout.LeftInset - KitLayout.RightMargin;
+        // Where MostColumns sizes cells by width, the scrollbar counts as shown: cells that follow it in and out would flicker.
+        private float Room => (LeastCell > 0f ? Mathf.Min(Width, Host.WidthWithBar) : Width) - KitLayout.LeftInset - KitLayout.RightMargin;
 
         /// <summary>A cell's least width where MostColumns asks for more of them: 0 where it doesn't count.</summary>
         private float LeastCell => icons != null && icons.MostColumns > 0 && Host.Extra != null ? KitGridMath.LeastCell * Host.Extra.Value.K : 0f;
@@ -443,7 +444,7 @@ namespace ModdingToolkit
             if (widthChanged && icons == null) foreach (var kv in realized) if (!bound.Contains(kv.Key)) BindRow(kv.Value, kv.Key);   // columns come or go with the width
             // A picture cell shows the same at any width: it's only placed again (below).
             if (widthChanged && icons != null && Host.OpenStats != null) foreach (var kv in realized) if (!bound.Contains(kv.Key)) Host.OpenStats.Kept++;
-            if (changed || widthChanged || force || resized)
+            if (changed || colsChanged || widthChanged || force || resized)
             {
                 ordered.Clear();
                 foreach (var kv in realized) { Place(kv.Value, posOf[kv.Key]); ordered.Add(kv.Value); }

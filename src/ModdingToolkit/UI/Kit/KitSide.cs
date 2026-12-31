@@ -36,6 +36,18 @@ namespace ModdingToolkit
         /// <summary>Shows a panel <paramref name="width"/> wide beside the rows, or hides it (0). Does nothing where none was shown yet and none is asked.</summary>
         protected virtual void ArrangeSide(float width) { }
 
+        /// <summary>The rows' width with the scrollbar shown, or float.MaxValue where that isn't known.</summary>
+        internal float WidthWithBar
+        {
+            get
+            {
+                var bar = rowsScroll ? rowsScroll.verticalScrollbar : null;
+                if (!bar) return float.MaxValue;
+                float w = ((RectTransform)rowsScroll.transform).rect.width - ((RectTransform)bar.transform).rect.width - rowsScroll.verticalScrollbarSpacing;
+                return w < 10f ? float.MaxValue : w;
+            }
+        }
+
         /// <summary>A row's width in the column it's drawn in.</summary>
         internal virtual float WidthOf(RowSpec s) => ColumnWidth;
 
@@ -49,8 +61,10 @@ namespace ModdingToolkit
                 else if (s.SideDoor) doorUsed = true;
             }
             trackedSel = null;
+            backCell = null;
             ArrangeSide(width);
             sideUsed &= SideContent;
+            if (!sideUsed) wayLeft.Clear();
         }
 
         // ---- the cursor ----
@@ -102,6 +116,9 @@ namespace ModdingToolkit
 
         /// <summary>The place in <paramref name="body"/> that must stay drawn while the cursor is in the panel, or -1.</summary>
         internal int KeptCell(ListBodyView body) => sideUsed && OnSide(Selected) && BackPlace(out var grid, out int place) && grid == body ? place : -1;
+
+        /// <summary><see cref="BackCell"/> as the last <see cref="LinkSide"/> found it: for what runs every frame.</summary>
+        protected KitRowView backCell;
 
         /// <summary>The drawn cell the cursor goes back to, or null.</summary>
         protected KitRowView BackCell() => BackPlace(out var grid, out int place) ? grid.DrawnAt(place) : null;
@@ -160,13 +177,14 @@ namespace ModdingToolkit
         /// </summary>
         private void LinkSide()
         {
+            backCell = null;
             if (!sideUsed) return;
             var side = SideSelectables();
             int n = side.Count;
             if (n == 0) return;
             for (int i = 0; i < n; i++) side[i].Link(side[(i + n - 1) % n].NavBottom, side[(i + 1) % n].NavTop);
 
-            var cell = BackCell();
+            var cell = backCell = BackCell();
             Selectable back = cell != null ? cell.Sel : null;
             if (!back)
             {
