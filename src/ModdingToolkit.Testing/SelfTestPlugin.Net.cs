@@ -559,30 +559,54 @@ namespace ModdingToolkit.Testing
         /// vote prompt until it is done. Ok when this machine is in <paramref name="to"/> with a character and the client (if
         /// there is one) has a character again. A client without a self-test must vote itself (the game cancels after 20 s
         /// without an answer). Needs toolkit 0.4.5 on the host. <paramref name="result"/>'s Detail says what happened.
+        /// It waits for arrival cutscenes first (until nobody has been in one for 2 s, at most 60 s) and asks up to three
+        /// times, as a trip the game voted down can be asked for again.
         /// </summary>
         protected IEnumerator TravelAll(WorldKind to, Outcome result = null, float timeout = 180f, int yesButton = 0)
         {
             float t0 = Time.realtimeSinceStartup;
-            bool ok = false;
-            string why;
+            var from = ModWorld.Kind;
             bool remote = RemotePlayer != null;
+            // Each PC plays its own arrival cutscene, and the game votes No for a player who is still in it.
+            float calm = t0;
+            while (Time.realtimeSinceStartup - calm < 2f && Time.realtimeSinceStartup - t0 < 60f)
+            {
+                bool cutscene;
+                try { cutscene = NetTravel.AnyoneInCutscene(); }
+                catch (Exception) { cutscene = false; }   // toolkit 0.4.4: no ModPlayer.InCutscene
+                if (cutscene) calm = Time.realtimeSinceStartup;
+                yield return null;
+            }
+            Info($"travel to {to}: waited {Time.realtimeSinceStartup - t0:F1} s for arrival cutscenes");
+
+            bool ok = false;
             var mine = AnswerPrompts(yesButton, timeout);
             var theirs = new Outcome();
             if (remote) yield return ClientAnswerPrompts(yesButton, timeout, theirs);
-            string started;
-            try { started = NetTravel.Start(to); }
-            catch (Exception e) { started = $"NotAvailable ({e.GetType().Name}: this toolkit has no ModWorld.Travel?)"; }
-            if (started != "Started") { mine.Stop(); why = $"the trip didn't start: {started}"; }
-            else
+            string started = "";
+            int asked = 0;
+            float t1 = Time.realtimeSinceStartup, next = 0f;
+            Func<bool> there = () => ModWorld.Kind == to && GameReady.LocalCharacter(0) != null
+                && (!remote || RemotePlayer?.GameController is PlayerController r && r && r.GetPlayerCharacter());
+            while (Time.realtimeSinceStartup - t1 <= timeout)
             {
-                var o = new Outcome();
-                yield return Until(() => ModWorld.Kind == to && GameReady.LocalCharacter(0) != null
-                    && (!remote || RemotePlayer?.GameController is PlayerController r && r && r.GetPlayerCharacter()), timeout, o);
-                mine.Stop();
-                ok = o.Ok;
-                why = $"{(o.Ok ? "arrived" : "not arrived")} after {o.Seconds:F0} s; host clicks {mine.Clicks}; "
-                    + (remote ? (theirs.Ok ? "the client answers its prompts" : $"the client's answerer didn't start ({theirs.Detail})") : "no client");
+                try { ok = there(); } catch { ok = false; }
+                if (ok) break;
+                // Asking again is safe: during a vote or its cutscene Travel answers NotNow, with the host's prompt open PromptOpen.
+                if (asked < 3 && ModWorld.Kind == from && Time.realtimeSinceStartup >= next)
+                {
+                    try { started = NetTravel.Start(to); }
+                    catch (Exception e) { started = $"NotAvailable ({e.GetType().Name}: this toolkit has no ModWorld.Travel?)"; }
+                    if (started == "Started") { asked++; if (asked > 1) Info($"travel to {to}: the vote ended without a trip; asked again ({asked})"); }
+                    else if (started != "NotNow" && started != "WaitForEveryone" && started != "PromptOpen") break;
+                    next = Time.realtimeSinceStartup + 5f;
+                }
+                yield return null;
             }
+            mine.Stop();
+            string why = asked == 0 ? $"the trip didn't start: {started}"
+                : $"{(ok ? "arrived" : "not arrived")} after {Time.realtimeSinceStartup - t1:F0} s; asked {asked} times; host clicks {mine.Clicks}; "
+                  + (remote ? (theirs.Ok ? "the client answers its prompts" : $"the client's answerer didn't start ({theirs.Detail})") : "no client");
             Info($"travel to {to}: {why}");
             if (result != null) { result.Ok = ok; result.Seconds = Time.realtimeSinceStartup - t0; result.Detail = why; }
         }
@@ -1347,6 +1371,16 @@ namespace ModdingToolkit.Testing
             var me = Net.Players.FirstOrDefault(p => p.IsLocal && p.LocalIndex == 0);
             if (me == null) return "no local player";
             return ModWorld.Travel(me, to).ToString();
+#endif
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool AnyoneInCutscene()
+        {
+#if TOOLKIT_044_CHECK
+            return false;
+#else
+            return Net.Players.Any(p => p.InCutscene == true);
 #endif
         }
     }

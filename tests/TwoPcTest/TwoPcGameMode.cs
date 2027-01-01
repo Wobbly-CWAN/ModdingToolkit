@@ -127,12 +127,14 @@ namespace TwoPcTest
 
         private IEnumerator HostGameModeGifts(ModPlayer client)
         {
+            KitProbe.MoneyPromptSeconds(60f);   // the command cases leave it at 5 s
             var toolkit = Chainloader.PluginInfos[ToolkitGuid].Instance;
             yield return Step("gm-gift-arm");
             // Another mod's gift closes when a mode starts.
             ModMoneyResult result = null;
-            client.AddMoney(toolkit, 5, r => result = r);
+            client.ExchangeMoney(toolkit, false, 5, r => result = r);
             yield return Step("gm-gift-open");
+            Check("gamemode: the gift waits for an answer", result == null, $"{result}; {result?.Reason}");
             if (GmBegin() == null) yield break;
             yield return WaitFor(() => result != null, 15f);
             Check("gamemode: an open gift ends Failed when a mode starts", result != null && result.Status == ModMoneyStatus.Failed && (result.Reason ?? "").Contains(GmGiftDetail), $"{result}; {result?.Reason}");
@@ -141,8 +143,9 @@ namespace TwoPcTest
             yield return Wait(2f);
             // The gift of the mod in control stays.
             result = null;
-            client.AddMoney(this, 5, r => result = r);
+            client.ExchangeMoney(this, false, 5, r => result = r);
             yield return Step("gm-gift-open");
+            Check("gamemode: the gift waits for an answer", result == null, $"{result}; {result?.Reason}");
             if (GmBegin() == null) yield break;
             yield return Wait(3f);
             Check("gamemode: the gift of the mod in control stays", result == null, $"{result}");
@@ -215,6 +218,7 @@ namespace TwoPcTest
         // ================================================================== guest
 
         private int _gmMoney;
+        private bool _gmGiftWasOpen;
 
         private IEnumerator ClientGameMode(string name, string arg)
         {
@@ -279,15 +283,19 @@ namespace TwoPcTest
                 case "gm-gift-arm":
                     KitProbe.MoneyForceUnmarked(true);
                     KitProbe.MoneyQuietSeconds(0f);
+                    _gmGiftWasOpen = false;
                     break;
                 case "gm-gift-open":
                     yield return WaitFor(() => KitProbe.GiftPromptOpen(Me, out _, out _), 15f);
-                    Check("client gm-gift-open: the gift prompt shows", KitProbe.GiftPromptOpen(Me, out _, out _));
+                    _gmGiftWasOpen = KitProbe.GiftPromptOpen(Me, out _, out _);
+                    Check("client gm-gift-open: the gift prompt shows", _gmGiftWasOpen);
                     _gmMoney = Me.Money.GetValueOrDefault();
                     break;
                 case "gm-gift-closed":
                     yield return WaitFor(() => !KitProbe.GiftPromptOpen(Me, out _, out _), 10f);
-                    Check("client gm-gift-closed: the prompt is gone and nothing was paid", !KitProbe.GiftPromptOpen(Me, out _, out _) && Me.Money == _gmMoney, $"{_gmMoney} -> {Me.Money}");
+                    // No prompt at all looks the same as a closed one: it has to have been open.
+                    Check("client gm-gift-closed: the prompt is gone and nothing was paid", _gmGiftWasOpen && !KitProbe.GiftPromptOpen(Me, out _, out _) && Me.Money == _gmMoney, $"was open {_gmGiftWasOpen}, {_gmMoney} -> {Me.Money}");
+                    _gmGiftWasOpen = false;
                     break;
                 case "gm-gift-refuse":
                 {
