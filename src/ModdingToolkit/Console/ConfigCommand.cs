@@ -171,7 +171,7 @@ namespace ModdingToolkit
             foreach (var s in all)
             {
                 sb.Append("\n  ").Append(s.Full).Append(" = ").Append(ValueText(s)).Append("  (").Append(TypeText(s)).Append(')');
-                if (s.World != null) sb.Append("  [this world").Append(s.World.File.IsLoaded ? "" : ", no world loaded").Append(s.World.ReadOnly ? ", read-only" : "").Append(']');
+                if (s.World != null) sb.Append("  ").Append(SettingRules.Tag(s.World.InMemory, s.World.File.IsLoaded, s.World.ReadOnly));
                 if (s.Label != null) sb.Append("  \"").Append(s.Label).Append('"');
             }
             sb.Append("\nconfig ").Append(info.Metadata.GUID).Append(" <setting> <value> changes one.");
@@ -181,7 +181,7 @@ namespace ModdingToolkit
         private static void Show(PluginInfo info, Setting s)
         {
             var sb = new StringBuilder(s.Full + " = " + ValueText(s) + "  (" + TypeText(s) + ")");
-            if (s.World != null) sb.Append("  [this world").Append(s.World.File.IsLoaded ? "" : ", no world loaded").Append(s.World.ReadOnly ? ", read-only" : "").Append(']');
+            if (s.World != null) sb.Append("  ").Append(SettingRules.Tag(s.World.InMemory, s.World.File.IsLoaded, s.World.ReadOnly));
             if (s.Label != null) sb.Append("\n  ").Append(s.Label);
             var desc = s.Entry != null ? s.Entry.Description?.Description : s.World.Description;
             if (!string.IsNullOrEmpty(desc)) sb.Append("\n  ").Append(desc.Replace("\n", "\n  "));

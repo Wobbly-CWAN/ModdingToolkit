@@ -199,6 +199,8 @@ namespace ModdingToolkit
         bool ReadOnly { get; }
         AcceptableValueBase AcceptableValues { get; }
         bool CanEdit { get; }
+        /// <summary>The value is one for the empty world only.</summary>
+        bool InMemory { get; }
     }
 
     /// <summary>A setting that belongs to one world, made with <see cref="WorldConfigFile.Bind{T}(string, string, T, string)"/>.</summary>
@@ -236,6 +238,7 @@ namespace ModdingToolkit
         // Opted in to changes in the empty world; InMemory while such a change is there, with the world's own value in Kept.
         internal bool Allowed, InMemory;
         internal T Kept;
+        bool IWorldSetting.InMemory => InMemory;
 
         /// <summary>
         /// In the empty world this setting can be changed for the visit: everybody gets the value, it's never saved, and the

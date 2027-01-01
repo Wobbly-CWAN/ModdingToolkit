@@ -134,7 +134,7 @@ namespace ModdingToolkit
             if (was == WorldKind.None)
             {
                 // A load that broke off before Loaded, in the empty world: no handlers heard of that world.
-                if (EmptyWorld.Protected()) DropMemory();
+                if (EmptyWorld.Protected() || HasMemory()) DropMemory();
                 return;
             }
             unloadingNow = true;
@@ -150,12 +150,18 @@ namespace ModdingToolkit
             finally
             {
                 // After every Unloading handler (each is caught on its own in Raise), and also when something above threw.
-                if (was == WorldKind.Empty) DropMemory();
+                if (was == WorldKind.Empty || HasMemory()) DropMemory();
                 Current = WorldKind.None;
                 Freemode = false;
                 unloadingNow = false;
             }
             Here.Check();
+        }
+
+        private static bool HasMemory()
+        {
+            try { return WorldFeature.HasMemory; }
+            catch { return true; }
         }
 
         private static void DropMemory()

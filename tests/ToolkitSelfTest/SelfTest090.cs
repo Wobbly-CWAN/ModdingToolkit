@@ -22,6 +22,9 @@ namespace ToolkitSelfTest
         private const string E9Mem = "Mods/cwan.toolkitselftest.cfg:[St090]Mem";
         // The one setting that may be changed in the empty world, and what happened around its change back.
         private WorldSetting<int> _e9Mem;
+        // A second one, which its handler puts back itself while leaving (a game mode resetting): no Changed of the toolkit's.
+        private WorldSetting<int> _e9Own;
+        private int _e9OwnRaised;
         private readonly List<string> _e9Order = new List<string>();
 
         private IEnumerator EmptyWorld090()
@@ -41,6 +44,8 @@ namespace ToolkitSelfTest
             setting.Value = 1;
             _e9Mem = _wc.Bind("St090", "Mem", 0, "Self-test: can be changed in the empty world, for the visit.").AllowChangesInEmptyWorld();
             _e9Mem.Value = 1;
+            _e9Own = _wc.Bind("St090", "Own", 0, "Self-test: changed there and put back by its own handler.").AllowChangesInEmptyWorld();
+            _e9Own.Value = 1;
             var store = ModWorldStore.For(this, Guid + ".st090", t => ModWorldStoreVerdict.Good);
             yield return Wait(3f);
 
@@ -58,7 +63,11 @@ namespace ToolkitSelfTest
                 _e9Events.Add($"U {k} {ModWorld.Kind}");
                 if (_e9Trip != 1) return;
                 setting.Value = k == WorldKind.Island ? 3 : 9;
-                if (k == WorldKind.Empty) _e9Mem.Value = 6;
+                if (k != WorldKind.Empty) return;
+                _e9Mem.Value = 6;
+                _e9OwnRaised = 0;
+                _e9Own.Value = 7;
+                _e9Own.Value = 1;
             };
             ModWorld.Loaded += loaded;
             ModWorld.Unloading += unloading;
@@ -151,9 +160,11 @@ namespace ToolkitSelfTest
                 }
 
                 bool? home3 = null;
+                var written3 = SlotInfoWritten090();
                 ModSaves.SaveNow(this, ok => home3 = ok);
                 yield return WaitFor(() => home3 != null, 30f);
-                Check("empty: a save on the island after the failing patch", home3 == true, $"{home3}");
+                var later3 = SlotInfoWritten090();   // null on Game Pass: only the answer there
+                Check("empty: a save on the island after the failing patch", home3 == true && (written3 == null || later3 > written3), $"{home3}, SlotInfo.sav written {written3:HH:mm:ss}, then {later3:HH:mm:ss}");
 
                 _e9Trip = 0;
                 Check("empty: back, the setting kept the value from leaving the island and can be changed", setting.Value == 3 && _wc.CanEdit, $"{setting.Value}, {_wc.CanEdit}");
@@ -196,12 +207,15 @@ namespace ToolkitSelfTest
             ModWorld.Unloading += second;
             ModWorld.Loaded += loaded;
             _e9Mem.Changed += changed;
+            Action<int> own = v => _e9OwnRaised++;
+            _e9Own.Changed += own;
             return () =>
             {
                 ModWorld.Unloading -= first;
                 ModWorld.Unloading -= second;
                 ModWorld.Loaded -= loaded;
                 _e9Mem.Changed -= changed;
+                _e9Own.Changed -= own;
             };
         }
 
@@ -209,6 +223,7 @@ namespace ToolkitSelfTest
         {
             Check("empty: every Unloading handler ran, one of them throwing, before the island's value came back, and that before Loaded",
                 _e9Order.SequenceEqual(new[] { "changed 6", "first", "second", "changed 1", "loaded Island" }), string.Join("; ", _e9Order));
+            Check("empty: back, a value its mod put back itself raises Changed twice and no more", _e9Own.Value == 1 && _e9OwnRaised == 2, $"{_e9Own.Value}, {_e9OwnRaised}");
             var now = SaveContents090();
             Check("empty: back, the value changed there is the island's again, in the file too",
                 _e9Mem.Value == 1 && (now == null || now.TryGetValue(E9Mem, out var v) && v == "1"), $"{_e9Mem.Value}");
@@ -237,7 +252,9 @@ namespace ToolkitSelfTest
             catch (InvalidOperationException) { refused = true; }
             Check("empty: the toolkit's own setting can't ask for it", refused);
             var set = (bool)AccessTools.Method(cheats, "SetOn").Invoke(null, new object[] { true, "the self-test" });
-            Check("empty: cheats stay locked", !set, $"{set}");
+            // Also false when the switch never started, so that is asked too.
+            bool started = AccessTools.Field(cheats, "cheatsOn").GetValue(null) != null && own.IsLoaded;
+            Check("empty: cheats stay locked", started && !set, $"set {set}, the switch started {started}");
         }
 
         private static Type SlotPictureType090 => typeof(Achievements).Assembly.GetType("ModdingToolkit.SlotPicture");

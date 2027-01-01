@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using System.Text;
 using BepInEx;
@@ -157,6 +158,9 @@ namespace ModdingToolkit
         private static bool tripClosed;
         private static readonly List<KeyValuePair<FileState, string>> dropped = new List<KeyValuePair<FileState, string>>();
 
+        /// <summary>Some setting holds a value for the empty world only.</summary>
+        internal static bool HasMemory => ByGuid.Values.Any(st => st.Settings.Values.Any(s => s is IWorldSetting w && w.InMemory));
+
         /// <summary>
         /// Leaving the empty world: the world's own values are back and nothing more is taken until the next world is in. Called
         /// after every Unloading handler (WorldEvents.BeginUnload). The file never held the other values.
@@ -302,6 +306,7 @@ namespace ModdingToolkit
                 s.Current = v;
                 st.Raw[id] = TomlTypeConverter.ConvertToString(v, typeof(T));
                 st.Dirty = true;
+                s.InMemory = false;   // so an old Kept can't come back on a later trip
             }
             HostSendDelta(st, id);
             s.RaiseChanged(v);
@@ -336,9 +341,8 @@ namespace ModdingToolkit
                 if (!s.InMemory) return false;
                 s.InMemory = false;
                 var v = s.Kept;
-                if (EqualityComparer<T>.Default.Equals(s.Current, v)) return false;
-                s.Current = v;
-                fire.Add(() => s.RaiseChanged(v));
+                if (SettingRules.PutBack(ref s.Current, v)) fire.Add(() => s.RaiseChanged(v));
+                // Sent even when it's equal: a mod that put it back itself sent a message the one from before can overtake.
                 return true;
             }
 
