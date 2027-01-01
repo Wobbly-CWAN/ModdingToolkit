@@ -96,6 +96,7 @@ namespace ToolkitSelfTest
                     }
                     var arrival = trip == 1 ? SaveContents090() : null;
                     var written = trip == 1 ? SlotInfoWritten090() : null;
+                    int keptThere = 0;
                     if (trip == 1)
                     {
                         if (before == null) Skip("empty: the save's contents", "not read on Game Pass");
@@ -106,6 +107,13 @@ namespace ToolkitSelfTest
                             Check("empty: the way in and the first 10 s leave player data, missions and mods' files as they were", touched.Length == 0, touched);
                         }
                         yield return Shot("empty-arrival");
+                        yield return Picture090();
+                        keptThere = Kept090;
+                        if (arrival != null)
+                        {
+                            SaveSame090("after a SaveNow there", arrival, SaveContents090());
+                            written = SlotInfoWritten090();
+                        }
                     }
                     var made = new List<GameObject>();
                     yield return Rules090(p, setting, store, trip == 1);
@@ -126,8 +134,7 @@ namespace ToolkitSelfTest
                             SaveSame090("after 6 minutes there (one autosave)", arrival, SaveContents090());
                         }
                         SlotPicture090("empty-after-autosave");
-                        int pictures = (int)AccessTools.Property(SlotPictureType090, "Kept").GetValue(null);
-                        Check("empty: the autosave there kept the slot's picture", pictures > 0, pictures + " kept");
+                        Check("empty: the autosave there kept the slot's picture", Kept090 > keptThere, $"{keptThere} -> {Kept090} kept");
                     }
                     if (trip == 3) yield return FailingPicture090();
                     if (trip == 1)
@@ -258,6 +265,21 @@ namespace ToolkitSelfTest
         }
 
         private static Type SlotPictureType090 => typeof(Achievements).Assembly.GetType("ModdingToolkit.SlotPicture");
+
+        private static int Kept090 => (int)AccessTools.Property(SlotPictureType090, "Kept").GetValue(null);
+
+        // A save asked for there leaves the slot's picture as it was. Fails when the picture can't be read.
+        private IEnumerator Picture090()
+        {
+            var before = SlotPicture090("empty-before-save");
+            int kept = Kept090;
+            bool? saved = null;
+            ModSaves.SaveNow(this, ok => saved = ok);
+            yield return WaitFor(() => saved != null, 30f);
+            var after = SlotPicture090("empty-after-save");
+            Check("empty: a SaveNow there keeps the slot's picture", saved == true && before != null && after == before && Kept090 > kept,
+                $"saved {saved}, picture {(before == null ? "not read" : after == before ? "the same" : "changed")}, kept {kept} -> {Kept090}");
+        }
 
         // In the empty world, with both patches throwing: the game's save goes through as without the toolkit.
         private IEnumerator FailingPicture090()
