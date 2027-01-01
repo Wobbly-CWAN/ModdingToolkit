@@ -31,6 +31,21 @@ namespace ModdingToolkit
         /// <summary>How far from the character the camera can fly, in metres.</summary>
         public float Range { get; set; } = 80f;
 
+        /// <summary>
+        /// The mod steers: the toolkit reads no keys, mouse or pad for this camera, and moves it by what
+        /// <see cref="ModFlyCamera.Drive"/> hands over. <see cref="ModFlyCamera.Pressed"/>, <see cref="ModFlyCamera.Arrow"/>,
+        /// <see cref="ModFlyCamera.MoveInput"/> and the other read-outs of the buttons stay empty. The character gets no input,
+        /// as with every fly camera. Showing and locking the cursor is up to the mod. The game's sandbox key or button doesn't
+        /// open the mod menu during the flight (F2 does). Alone, mouse and keyboard, one player. (0.9.0, may still change)
+        /// </summary>
+        public bool OwnInput { get; set; }
+
+        /// <summary>
+        /// It flies through things instead of sliding along them, and stays 0.5 m or more above the ground (the game's
+        /// terrain; where there is none below, it's free). (0.9.0, may still change)
+        /// </summary>
+        public bool PassThrough { get; set; }
+
         /// <summary>Called once when a camera that started ends, for any reason, after everything is back as it was.</summary>
         public Action<ModFlyEnd> Ended { get; set; }
     }
@@ -45,6 +60,9 @@ namespace ModdingToolkit
     {
         internal readonly PluginBase Mod;
         internal readonly float Range;
+        internal readonly bool OwnInput, PassThrough;
+        internal readonly FlyDrive Driven = new FlyDrive();
+        internal bool WarnedGoTo;
         internal readonly Action<ModFlyEnd> Ended;
         internal readonly bool[] Presses = new bool[FlyButtonState.Count];
         internal readonly FlyButtonState Buttons = new FlyButtonState();
@@ -64,6 +82,8 @@ namespace ModdingToolkit
             Player = player;
             Range = options?.Range ?? 80f;
             Ended = options?.Ended;
+            OwnInput = options?.OwnInput ?? false;
+            PassThrough = options?.PassThrough ?? false;
         }
 
         /// <summary>
@@ -90,6 +110,45 @@ namespace ModdingToolkit
 
         /// <summary>From the camera through the centre of the player's view.</summary>
         public Ray Aim => new Ray(Motion.Position, Motion.Forward);
+
+        /// <summary>Where the camera is. (0.9.0, may still change)</summary>
+        public Vector3 Position => Motion.Position;
+
+        /// <summary>Which way it looks around the up axis, in degrees: 0 is +z, 90 is +x. (0.9.0, may still change)</summary>
+        public float Yaw => Motion.Yaw;
+
+        /// <summary>How far it looks down, in degrees, -85 to 85; negative is up. (0.9.0, may still change)</summary>
+        public float Pitch => Motion.Pitch;
+
+        /// <summary>
+        /// The speed in metres a second, 5 at the start; fast is three times it. Setting it works with
+        /// <see cref="ModFlyOptions.OwnInput"/> only, and holds it between 1 and 200. (0.9.0, may still change)
+        /// </summary>
+        public float Speed
+        {
+            get => Motion.Cruise;
+            set { if (OwnInput) Motion.SetCruise(value); }
+        }
+
+        /// <summary>
+        /// Steers a camera with <see cref="ModFlyOptions.OwnInput"/> for a frame. <paramref name="move"/> is sideways, up and
+        /// forward, each -1 to 1; <paramref name="look"/> is how far to turn now, in degrees, x to the right and y up. Call it
+        /// once in each Update: the camera takes it in the toolkit's next update, and an update without a new one has nothing
+        /// pressed, so the camera comes to rest. Of two calls before that the last counts. Numbers that aren't finite count as
+        /// 0. Does nothing without <see cref="ModFlyOptions.OwnInput"/>, or when it isn't flying. (0.9.0, may still change)
+        /// </summary>
+        public void Drive(Vector3 move, Vector2 look, bool fast)
+        {
+            if (Active && OwnInput) Driven.Set(move, look, fast);
+        }
+
+        /// <summary>
+        /// Puts the camera there, at rest, looking along <paramref name="yaw"/> and <paramref name="pitch"/> (as
+        /// <see cref="Yaw"/> and <see cref="Pitch"/>), then holds it to its range and, with
+        /// <see cref="ModFlyOptions.PassThrough"/>, above the ground. Ends an orbit. Does nothing when it isn't flying, or when
+        /// a number isn't finite (logged once). (0.9.0, may still change)
+        /// </summary>
+        public void GoTo(Vector3 position, float yaw, float pitch) => FlyCameraFeature.GoTo(this, position, yaw, pitch);
 
         /// <summary>
         /// The button was pressed in the toolkit's last update (raising and lowering also repeat while held). It keeps that

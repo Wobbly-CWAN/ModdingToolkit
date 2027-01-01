@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0 (not released)
+
+- **Fly camera steered by a mod** (new, may still change): `ModFlyOptions.OwnInput` leaves the camera to the mod, which moves it with `ModFlyCamera.Drive` and sets `Speed` (1 to 200 m/s). `PassThrough` flies through things and stays above the ground. Every fly camera now has `Position`, `Yaw`, `Pitch` and `GoTo`. Without the new options it works as before.
+
 ## 0.8.0 (not released)
 
 - **Fixed:** a click or key tap shorter than one frame was lost in the fly camera.
