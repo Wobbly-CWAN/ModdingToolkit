@@ -106,18 +106,29 @@ namespace ToolkitSelfTest
                     }
                     if (trip > 1) p = Net.LocalPlayers.FirstOrDefault();
                     if (trip == 2) yield return Stand090(p);
+                    float floorTop = 0f;
                     if (trip == 3)
                     {
-                        // Left from the air: back on the ground under it.
+                        // Left from a mod's floor high up: LeftFrom has its height, the player comes back on the ground under it.
+                        floorTop = _e9Left.y + 30f;
+                        Floor090(new Vector3(_e9Left.x, floorTop, _e9Left.z));
                         var lift = new Pm6Move();
-                        p.Teleport(this, _e9Left + Vector3.up * 30f, null, false, lift.Done);
+                        p.Teleport(this, new Vector3(_e9Left.x, floorTop + 0.1f, _e9Left.z), null, true, lift.Done);
                         yield return Pm6Answer(lift, 20f);
+                        yield return Wait(2f);
                     }
                     float clock = ModTime.TimeOfDay;
                     yield return Trip090(false, trip);
                     if (ModWorld.Kind != WorldKind.Empty) yield break;
                     p = Net.LocalPlayers.FirstOrDefault();
                     if (trip == 2) LeftFrom090(p);
+                    if (trip == 3)
+                    {
+                        var high = p == null ? null : ModEmptyWorld.LeftFrom(p);
+                        Check("empty: LeftFrom has the height of a mod's floor, not of the ground under it",
+                            high.HasValue && high.Value.Position.y > _e9Left.y + 10f && Mathf.Abs(high.Value.Position.y - floorTop) < 1f,
+                            $"{high?.Position}, floor at {floorTop:F2}, ground {_e9Left.y:F2}");
+                    }
                     if (trip == 1 && p?.Position is Vector3 arrived) start = Pm6Ground(arrived + new Vector3(40f, 0f, 0f));
                     if (trip == 2)
                     {
@@ -197,7 +208,7 @@ namespace ToolkitSelfTest
                     if (trip == 2) CameraAfter090();
                     p = Net.LocalPlayers.FirstOrDefault();
                     if (trip == 2) BackAt090(p, "empty: back where the player left from, standing and turned the same way");
-                    if (trip == 3) BackAt090(p, "empty: left from 30 m up, back on the ground under it", false);
+                    if (trip == 3) BackAt090(p, "empty: left from a floor 30 m up, back on the ground under it", false);
                     int now = Wo9Chairs(home);
                     Check($"empty: trip {trip}, no chair of the {made.Count} things came along", now <= chairs,
                         $"{chairs} chairs near the start before, {now} now, player {(p?.Position is Vector3 at ? Vector3.Distance(at, home) : -1f):F0} m from there");
@@ -247,6 +258,21 @@ namespace ToolkitSelfTest
                 p = Net.LocalPlayers.FirstOrDefault();
                 Check("empty: with no ground at the remembered height, the player is at the game's place",
                     p?.Position is Vector3 homeNow && Flat090(homeNow, _e9Left) > 50f, $"{p?.Position}, left from {_e9Left}");
+
+                // Left from inside a house, as the game marks one: nothing is remembered.
+                yield return Wait(3f);
+                yield return Stand090(p);
+                House090(_e9Left);
+                yield return Wait(1f);
+                yield return Trip090(false, 5);
+                if (ModWorld.Kind != WorldKind.Empty) yield break;
+                p = Net.LocalPlayers.FirstOrDefault();
+                var none = p == null ? null : ModEmptyWorld.LeftFrom(p);
+                Check("empty: LeftFrom has nothing for a player who left from inside a house", p != null && none == null, $"{none?.Position}");
+                yield return Trip090(true, 5);
+                p = Net.LocalPlayers.FirstOrDefault();
+                Check("empty: left from inside a house, the player is at the game's place",
+                    p?.Position is Vector3 homeThen && Flat090(homeThen, _e9Left) > 50f, $"{p?.Position}, left from {_e9Left}");
             }
             finally
             {
@@ -335,6 +361,26 @@ namespace ToolkitSelfTest
             _e9Left = ch.GetCenterFeetPosition();
             _e9LeftYaw = ch.GetPlayerRotation().eulerAngles.y;
             Check("empty: the player stands on the open spot", move.Is(ModMoveStatus.Done) && Flat090(_e9Left, spot.Value) < 2f, $"{move.Show}, {_e9Left}, wanted {spot}");
+        }
+
+        // A floor the toolkit's ground check skips, as it skips placed pieces. It goes with the island's scene.
+        private static void Floor090(Vector3 top)
+        {
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.transform.position = top + Vector3.down * 0.5f;
+            floor.transform.localScale = new Vector3(6f, 1f, 6f);
+            floor.AddComponent<Rigidbody>().isKinematic = true;
+        }
+
+        // The game's volume for a house's light, round a player who stands at these feet. It goes with the island's scene.
+        private static void House090(Vector3 feet)
+        {
+            var house = new GameObject("SelfTestHouse");
+            house.transform.position = feet + Vector3.up * 2f;
+            var box = house.AddComponent<BoxCollider>();
+            box.isTrigger = true;
+            box.size = new Vector3(6f, 5f, 6f);
+            house.AddComponent<AmbientTrigger>();
         }
 
         private void LeftFrom090(ModPlayer p)
