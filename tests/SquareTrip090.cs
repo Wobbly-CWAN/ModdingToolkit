@@ -25,6 +25,8 @@ namespace CwanTestShared
         internal readonly List<ModWorldObject> Made = new List<ModWorldObject>();
         internal ModWorldObject Held;   // the mod's chair
         internal bool Left, Bounced, OldScene, ChunkLoaded, SameSceneLater;
+        internal bool GapMet;   // the square was on the game's list while its old scene was still loaded
+        internal int NotPut;    // chairs whose PutDown didn't answer Done
         internal float BackAfter, MoveSeconds;
         internal int LoadBefore, LoadAfter;
         internal ModMoveResult Back;
@@ -40,7 +42,7 @@ namespace CwanTestShared
         }
 
         internal int Lost => Made.Count(o => !o.IsValid);
-        internal string Show => $"left {Left}, made {Made.Count}, lost {Lost}, old scene {OldScene}, back after {BackAfter:F1} s, "
+        internal string Show => $"left {Left}, made {Made.Count}, lost {Lost}, not put down {NotPut}, gap met {GapMet}, old scene {OldScene}, back after {BackAfter:F1} s, "
             + $"scene load {LoadBefore} -> {LoadAfter}, move {Back} in {MoveSeconds:F1} s, chunk loaded {ChunkLoaded}, same scene 5 s later {SameSceneLater}";
 
         private static bool Listed(bool kept)
@@ -98,6 +100,11 @@ namespace CwanTestShared
 
         private void Tick()
         {
+            if (!GapMet && before != 0 && Listed(false))
+            {
+                var old = SceneManager.GetSceneByName(scene);
+                GapMet = old.isLoaded && old.handle == before;
+            }
             var name = ModWorld.AreaAt(C);
             if (name == null) return;
             if (returning && BackAfter < 0f) BackAfter = Time.realtimeSinceStartup - returned;
@@ -116,7 +123,7 @@ namespace CwanTestShared
                 if (r != ModRespawnResult.Done || o == null) return;
                 Held = o;
                 Made.Add(o);
-                o.PutDown(Spot, Quaternion.identity, x => { });
+                o.PutDown(Spot, Quaternion.identity, x => { if (x != ModRespawnResult.Done) NotPut++; });
             });
         }
 
@@ -137,7 +144,8 @@ namespace CwanTestShared
             ticking = returning = false;
             Made.Clear();
             Held = null;
-            Left = OldScene = ChunkLoaded = SameSceneLater = false;
+            Left = OldScene = ChunkLoaded = SameSceneLater = GapMet = false;
+            NotPut = 0;
             Bounced = true;
             BackAfter = -1f;
             Back = null;
@@ -173,6 +181,8 @@ namespace CwanTestShared
             yield return Until(() => false, 5f);
             SameSceneLater = under != 0 && Handle(ModWorld.AreaAt(C)) == under;
             yield return Until(() => false, 5f);
+            // Left before it had loaded: a slow queue may not have brought the square yet.
+            yield return Until(() => Made.Count > 0, 30f);
             LoadAfter = scene == null ? 0 : ModWorldObjects.SceneLoad(scene);
             ticking = false;
         }

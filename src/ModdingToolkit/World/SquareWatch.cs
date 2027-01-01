@@ -22,7 +22,8 @@ namespace ModdingToolkit
         private static readonly SquareRules Rules = new SquareRules();
         private static PatchGroup group;
         private static FieldInfo pending, unloading;
-        // Games before 1.0 queue the caller's own object, and coming back turns the removal into a load: nothing is noted there.
+        // Games before 1.0 queue the caller's own object (in a Queue), and coming back turns the removal into a load: nothing is
+        // noted there. Not told by the object's mode: a joined PC passes objects with mode Unload on every version.
         private static bool ownObjects;
         private static bool seen, healedSaid, failed;
 
@@ -38,6 +39,8 @@ namespace ModdingToolkit
                     postfix: new HarmonyMethod(typeof(SquareWatch), nameof(Unloads)));
             });
             if (!group.Active) return;
+            ownObjects = SquareRules.CancelsRemovals(pending.FieldType);
+            if (ownObjects) ModdingToolkitPlugin.LogSource?.LogInfo(Log + "this game cancels a removal when somebody is back: nothing to wait for");
             SceneManager.sceneLoaded += GameDelegate.Keep<UnityAction<Scene, LoadSceneMode>>((Action<Scene, LoadSceneMode>)OnLoaded);
         }
 
@@ -45,16 +48,22 @@ namespace ModdingToolkit
         {
             try
             {
-                if (!Wait || group == null || !group.Active || !s.IsValid()) return false;
-                bool gone = Rules.Leaving(s.handle, Time.frameCount, () => StillGoing(s.name), out bool healed);
-                if (healed && !healedSaid)
-                {
-                    healedSaid = true;
-                    ModdingToolkitPlugin.LogSource?.LogWarning(Log + $"the game never removed {s.name}; it counts as loaded again");
-                }
-                return gone;
+                if (!Wait || group == null || !group.Active || !s.IsValid() || !Rules.Has(s.handle)) return false;
+                return Asked(s);
             }
             catch (Exception e) { Error(e); return false; }
+        }
+
+        // A method of its own: the closure is made at the start of the method that captures, so scenes never noted allocate nothing.
+        private static bool Asked(Scene s)
+        {
+            bool gone = Rules.Leaving(s.handle, Time.frameCount, () => StillGoing(s.name), out bool healed);
+            if (healed && !healedSaid)
+            {
+                healedSaid = true;
+                ModdingToolkitPlugin.LogSource?.LogWarning(Log + $"the game never removed {s.name}; it counts as loaded again");
+            }
+            return gone;
         }
 
         // Both are needed: during the slow part the game counts as finished, and during the unload itself the scene isn't in the list.
@@ -62,13 +71,11 @@ namespace ModdingToolkit
             !HawkSceneManager.HasFinishedAllSceneAsyncLoading()
             || ModInterop.Items<LoadUnloadSceneData>(unloading.GetValue(null)).Any(d => d != null && d.GetName() == name);
 
-        // A postfix: before the call, the caller's object and the queued one can't be told apart.
         private static void Unloads(LoadUnloadSceneData __0)
         {
             try
             {
-                if (__0 == null) return;
-                if (__0.mode == LoadUnloadSceneData.LoadUnloadSceneMode.Unload) { ownObjects = true; return; }
+                if (ownObjects || __0 == null) return;
                 var s = SceneManager.GetSceneByName(__0.GetName());
                 if (s.IsValid()) Rules.Note(s.handle);
                 if (!seen)

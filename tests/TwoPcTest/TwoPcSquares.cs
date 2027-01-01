@@ -32,12 +32,16 @@ namespace TwoPcTest
             Check("squares: a chair is on the square before the trips", t.Made.Count == 1, $"{t.Made.Count}");
             if (HasPartner) yield return EmSquareList(t, "before any trip", true, x => { });
 
-            foreach (float seconds in new[] { 0f, 0.3f, 0.6f, 1f, 2f })
+            var waits = new[] { 0f, 0.3f, 0.6f, 1f, 2f };
+            int gaps = 0;
+            foreach (float seconds in waits)
             {
                 yield return t.Trip(seconds, 0);
-                Check($"squares: trip with {seconds} s: one chair is made and none is lost", t.Left && t.Made.Count == 1 && t.Lost == 0, t.Show);
+                Check($"squares: trip with {seconds} s: one chair is made and none is lost", t.Left && t.Made.Count == 1 && t.Lost == 0 && t.NotPut == 0, t.Show);
+                if (t.GapMet) gaps++;
                 if (HasPartner) yield return EmSquareList(t, $"after the trip with {seconds} s", true, x => { });
             }
+            Info($"squares: the gap was met in {gaps} of 5 trips");
             if (!HasPartner) yield break;
 
             // Last: this leaves a dead copy on the guest's PC.
@@ -47,8 +51,8 @@ namespace TwoPcTest
                 KitProbe.SquareWait = false;
                 for (int i = 1; i <= 5 && !shown; i++)
                 {
-                    yield return t.Trip(0f, 0);
-                    Info($"squares: off, trip {i}: {t.Show}");
+                    yield return t.Trip(waits[i - 1], 0);
+                    Info($"squares: off, trip {i}, {waits[i - 1]} s: {t.Show}");
                     yield return EmSquareList(t, $"off, trip {i}", false, x => shown = x);
                 }
             }

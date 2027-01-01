@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using ModdingToolkit;
 using Xunit;
 
@@ -7,6 +8,14 @@ public class SquareRulesTests
     private bool going = true;
 
     private bool Ask() { asked++; return going; }
+
+    // Told by the game's queue type alone, never by an object's mode: a joined PC passes mode Unload on every version.
+    [Fact]
+    public void OnlyAQueueCancelsRemovals()
+    {
+        Assert.True(SquareRules.CancelsRemovals(typeof(Queue<int>)));
+        Assert.False(SquareRules.CancelsRemovals(typeof(List<int>)));
+    }
 
     [Fact]
     public void AnUnknownSceneIsNotAskedAbout()
@@ -21,7 +30,9 @@ public class SquareRulesTests
     public void ANotedSceneIsAskedOnceAFrame()
     {
         var r = new SquareRules();
+        Assert.False(r.Has(1));
         r.Note(1);
+        Assert.True(r.Has(1));
         Assert.True(r.Leaving(1, 10, Ask, out _));
         Assert.True(r.Leaving(1, 10, Ask, out _));
         Assert.Equal(1, asked);
