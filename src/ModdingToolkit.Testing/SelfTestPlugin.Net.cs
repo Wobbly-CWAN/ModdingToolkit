@@ -586,7 +586,7 @@ namespace ModdingToolkit.Testing
             string started = "";
             int asked = 0;
             float t1 = Time.realtimeSinceStartup, next = 0f;
-            Func<bool> there = () => ModWorld.Kind == to && GameReady.LocalCharacter(0) != null
+            Func<bool> there = () => from != to && ModWorld.Kind == to && GameReady.LocalCharacter(0) != null
                 && (!remote || RemotePlayer?.GameController is PlayerController r && r && r.GetPlayerCharacter());
             while (Time.realtimeSinceStartup - t1 <= timeout)
             {
