@@ -109,7 +109,10 @@ namespace ToolkitSelfTest
                             SaveSame090("after 6 minutes there (one autosave)", arrival, SaveContents090());
                         }
                         SlotPicture090("empty-after-autosave");
+                        int pictures = (int)AccessTools.Property(SlotPictureType090, "Kept").GetValue(null);
+                        Check("empty: the autosave there kept the slot's picture", pictures > 0, pictures + " kept");
                     }
+                    if (trip == 3) yield return FailingPicture090();
                     yield return Trip090(true, trip);
                     if (ModWorld.Kind != WorldKind.Island) yield break;
                     if (arrival != null) SaveSame090("back on the island", arrival, SaveContents090());
@@ -121,14 +124,21 @@ namespace ToolkitSelfTest
                     if (trip == 1)
                     {
                         yield return Shot("island-back");
-                        SlotPicture090("island-back");
+                        var kept = SlotPicture090("island-back");
                         bool? next = null;
                         ModSaves.SaveNow(this, ok => next = ok);
                         yield return WaitFor(() => next != null, 30f);
                         Info($"empty: the next save on the island: {next}");
-                        SlotPicture090("island-next-save");
+                        var fresh = SlotPicture090("island-next-save");
+                        if (kept == null) Skip("empty: the next save on the island takes a new picture", "the picture isn't read");
+                        else Check("empty: the next save on the island takes a new picture", next == true && fresh != null && fresh != kept, $"{next}");
                     }
                 }
+
+                bool? home3 = null;
+                ModSaves.SaveNow(this, ok => home3 = ok);
+                yield return WaitFor(() => home3 != null, 30f);
+                Check("empty: a save on the island after the failing patch", home3 == true, $"{home3}");
 
                 _e9Trip = 0;
                 Check("empty: back, the setting kept the value from leaving the island and can be changed", setting.Value == 3 && _wc.CanEdit, $"{setting.Value}, {_wc.CanEdit}");
@@ -146,6 +156,26 @@ namespace ToolkitSelfTest
                 ModWorld.Loaded -= loaded;
                 ModWorld.Unloading -= unloading;
             }
+        }
+
+        private static Type SlotPictureType090 => typeof(Achievements).Assembly.GetType("ModdingToolkit.SlotPicture");
+
+        // In the empty world, with both patches throwing: the game's save goes through as without the toolkit.
+        private IEnumerator FailingPicture090()
+        {
+            var fault = AccessTools.Field(SlotPictureType090, "TestThrow");
+            var before = SlotPicture090("empty-before-fault");
+            bool? saved = null;
+            fault.SetValue(null, true);
+            try
+            {
+                ModSaves.SaveNow(this, ok => saved = ok);
+                yield return WaitFor(() => saved != null, 30f);
+            }
+            finally { fault.SetValue(null, false); }
+            var after = SlotPicture090("empty-with-fault");
+            if (before == null) Check("empty: with the picture patch failing the game still saves", saved == true, $"{saved}, the picture isn't read");
+            else Check("empty: with the picture patch failing the game still saves, with its own new picture", saved == true && after != null && after != before, $"{saved}");
         }
 
         private IEnumerator Trip090(bool leave, int trip)
@@ -291,7 +321,7 @@ namespace ToolkitSelfTest
         private static void SaveSame090(string when, Dictionary<string, string> arrival, Dictionary<string, string> now)
         {
             var all = Differences090(arrival, now, out int real);
-            Check($"empty: the save's contents {when} are as at arrival (date and picture in SlotInfo aside)", arrival.Count > 0 && real == 0, $"{arrival.Count} values; {all}");
+            Check($"empty: the save's contents {when} are as at arrival (date in SlotInfo aside)", arrival.Count > 0 && real == 0, $"{arrival.Count} values; {all}");
         }
 
         // The keys of player data, missions and mods' files that differ, the one setting written on the way aside.
@@ -309,7 +339,8 @@ namespace ToolkitSelfTest
             return diff.Count == 0 ? "" : diff.Count + " differences: " + string.Join(" | ", diff.Take(20));
         }
 
-        // Keys are "file/path.to.value". real counts all differences but SlotInfo's date and picture, which every save renews.
+        // Keys are "file/path.to.value". real counts all differences but SlotInfo's date, which every save renews. The picture
+        // counts: the toolkit keeps it while in the empty world.
         private static string Differences090(Dictionary<string, string> a, Dictionary<string, string> b, out int real)
         {
             var diff = new List<string>();
@@ -319,11 +350,11 @@ namespace ToolkitSelfTest
                 a.TryGetValue(key, out var x);
                 b.TryGetValue(key, out var y);
                 if (x == y) continue;
-                if ((key == "SlotInfo.sav/.dateTime" || key == "SlotInfo.sav/.smallImageData") && x != null && y != null) renewed++;
+                if (key == "SlotInfo.sav/.dateTime" && x != null && y != null) renewed++;
                 else diff.Add($"{key}: {Short090(x)} -> {Short090(y)}");
             }
             real = diff.Count;
-            return $"{diff.Count} differences, {renewed} renewed in SlotInfo (date, picture)" + (diff.Count == 0 ? "" : ": " + string.Join(" | ", diff.Take(20)));
+            return $"{diff.Count} differences, {renewed} renewed in SlotInfo (date)" + (diff.Count == 0 ? "" : ": " + string.Join(" | ", diff.Take(20)));
         }
 
         private static string Short090(string s) => s == null ? "(none)" : s.Length > 60 ? s.Substring(0, 60) + "..." : s;

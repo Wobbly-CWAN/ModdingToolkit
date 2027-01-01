@@ -25,8 +25,9 @@ namespace ToolkitSelfTest
             return File.Exists(file) ? File.GetLastWriteTimeUtc(file) : (DateTime?)null;
         }
 
-        /// <summary>Records the slot's picture: says whether it changed since the last call, and keeps a copy beside the screenshots.</summary>
-        private void SlotPicture090(string when)
+        /// <summary>Records the slot's picture: says whether it changed since the last call, and keeps a copy beside the screenshots. The
+        /// picture's hash, null when there's none to compare.</summary>
+        private string SlotPicture090(string when)
         {
             try
             {
@@ -34,7 +35,7 @@ namespace ToolkitSelfTest
                 object info;
                 using (var stream = File.OpenRead(file)) info = new BinaryFormatter().Deserialize(stream);
                 var bytes = info.GetType().GetField("smallImageData")?.GetValue(info) as byte[];
-                if (bytes == null || bytes.Length == 0) { Info($"empty: slot picture {when}: none"); return; }
+                if (bytes == null || bytes.Length == 0) { Info($"empty: slot picture {when}: none"); return null; }
                 var hash = Convert.ToBase64String(System.Security.Cryptography.SHA256.Create().ComputeHash(bytes));
                 var ext = bytes[0] == 0x89 ? "png" : bytes[0] == 0xFF ? "jpg" : "bin";
                 var dir = Path.Combine(BepInEx.Paths.GameRootPath, "ToolkitSelfTest-shots");
@@ -42,8 +43,9 @@ namespace ToolkitSelfTest
                 File.WriteAllBytes(Path.Combine(dir, $"slot-{when}.{ext}"), bytes);
                 Info($"empty: slot picture {when}: {bytes.Length} bytes {ext}, {(_e9Picture == null ? "first read" : _e9Picture == hash ? "same as the one before" : "changed")}");
                 _e9Picture = hash;
+                return hash;
             }
-            catch (Exception e) { Info($"empty: slot picture {when}: not read ({e.GetType().Name}: {e.Message})"); }
+            catch (Exception e) { Info($"empty: slot picture {when}: not read ({e.GetType().Name}: {e.Message})"); return null; }
         }
 
         private static Dictionary<string, string> SaveContents090()

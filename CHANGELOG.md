@@ -6,6 +6,7 @@
 - **New:** the game's empty sandbox scene is a world of its own kind, `WorldKind.Empty`. It isn't free roam, so mods made for the island stay quiet there. `ModWorld.IsPlayable` is true there and in free roam.
 - **`ModWorld.AreaAt` in the empty world:** the scene's name up to 1490 m from the middle, so `ModWorldObjects` can spawn, hold and bring back things there.
 - **Nothing from the empty world goes into your world:** per-world settings can be read there and not changed (`WorldConfigFile.CanEdit` is false), `ModWorldStore` has the new state `NoSaveSlot`, and achievements are held back.
+- **Your save slot keeps its picture:** a save made in the empty world doesn't replace the slot's picture with one of the lawn. A new slot that has no picture yet gets the game's.
 
 ## 0.8.0 (not released)
 

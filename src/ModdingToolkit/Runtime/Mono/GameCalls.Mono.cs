@@ -44,5 +44,13 @@ namespace ModdingToolkit
 
         /// <summary>Game Pass only (IL2CPP folds identical method bodies); Mono never shares a method's code.</summary>
         internal static bool NativeBodyEmpty(System.Reflection.MethodInfo m) => false;
+
+        /// <summary>The picture a save slot holds, null when it has none.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        internal static object SlotPicture(SaveSlotInfoData d) => d.smallImageData is byte[] picture && picture.Length > 0 ? picture : null;
+
+        /// <summary>Puts back what <see cref="SlotPicture"/> returned.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        internal static void SetSlotPicture(SaveSlotInfoData d, object picture) => d.smallImageData = (byte[])picture;
     }
 }

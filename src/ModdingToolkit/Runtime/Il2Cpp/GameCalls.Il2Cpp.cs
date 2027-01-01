@@ -126,6 +126,19 @@ namespace ModdingToolkit
             return s == IntPtr.Zero ? null : Il2CppInterop.Runtime.IL2CPP.Il2CppStringToManaged(s);
         }
 
+        /// <summary>The picture a save slot holds, null when it has none.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        internal static object SlotPicture(SaveSlotInfoData d)
+        {
+            var picture = d.smallImageData;
+            return picture != null && picture.Length > 0 ? picture : null;
+        }
+
+        /// <summary>Puts back what <see cref="SlotPicture"/> returned.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        internal static void SetSlotPicture(SaveSlotInfoData d, object picture) =>
+            d.smallImageData = (Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<byte>)picture;
+
         /// <summary>
         /// True when the method's native code is a bare return. IL2CPP folds identical bodies into one function, so an empty
         /// method shares its code with every other empty method in the game: a detour on it runs for all of them, reading
