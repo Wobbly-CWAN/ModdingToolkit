@@ -21,6 +21,15 @@ namespace ToolkitSelfTest
             var at = StGround(from + new Vector3(6f, 0f, 6f));
             var other = StGround(from + new Vector3(-6f, 0f, 6f));
             if (ModWorld.AreaAt(at) == null || ModWorld.AreaAt(other) == null) { Check("standing: loaded squares beside the player", false, at.ToString()); yield break; }
+            // A car left here is "in the way" of a piece that's put down: remove the spawned ones with nobody in them.
+            foreach (var v in UnityEngine.Object.FindObjectsOfType<PlayerVehicle>())
+            {
+                if (!v || v.IsSceneObject() || Vector3.Distance(v.transform.position, at) > 45f) continue;
+                var seats = v.GetActionEnterExitInteract();
+                if ((seats && seats.GetControllersInVehicleCount() > 0) || v.GetDriverPlayerController()) continue;
+                Info($"standing: removing {v.name} at {v.transform.position:F2}, road AI {(bool)v.GetComponentInChildren<PlayerVehicleRoadAI>(true)}");
+                v.DestroyGameObject();
+            }
             yield return Wait(1f);
 
             // ---- a working one ----

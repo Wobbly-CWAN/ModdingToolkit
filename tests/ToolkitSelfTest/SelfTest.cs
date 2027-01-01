@@ -237,7 +237,6 @@ namespace ToolkitSelfTest
             yield return Guard("movemeetspiece", MoveMeetsPieceChecks070m(), 60f);
             yield return Guard("claims", ClaimsChecks050p(), 90f);
             yield return Guard("meter", MeterChecks050p(), 120f);
-            yield return Guard("camerafix", CameraChecks050p(), 120f);
             yield return Guard("pipelinepage", PipelinePageChecks050p(), 60f);
             yield return RemoveCar050p();   // outside any Guard: --only must not leave the car behind
             yield return Traffic080(false);
@@ -252,8 +251,16 @@ namespace ToolkitSelfTest
             yield return Guard("since", SinceChecks060p(), 120f);
             yield return Guard("helis", HeliChecks060p(), 240f);
             yield return Guard("planes", PlaneChecks060p(), 600f);   // after since and helis: it ends with the plane hooks off
+            // Late: its drive once left game 0.9.6.5 with physics that weren't numbers, which failed every section after it.
+            yield return Guard("camerafix", CameraChecks050p(), 120f);
+            yield return RemoveCar050p();   // outside any Guard: --only must not leave the car behind
             yield return Guard("after070", After070Checks(), 120f);
             yield return Guard("0.8.0", Checks080(), 600f);
+            if (NanProbeWanted && Old)   // a probe, only with Only = nanprobe, and only before 1.0
+            {
+                yield return Guard("nanprobe", NanProbe(), 120f);
+                yield return RemoveCar050p();
+            }
             yield return Guard("0.4.5 a death and respawn", DeathChecks045());   // last: it kills the player
         }
 
@@ -1393,6 +1400,9 @@ namespace ToolkitSelfTest
             for (; t; t = t.parent) parts.Insert(0, t.gameObject.activeSelf ? t.name : t.name + " [off]");
             return string.Join("/", parts);
         }
+
+        /// <summary>A game version before 1.0 (0.9.x).</summary>
+        private static bool Old => GameInfo.Version != null && GameInfo.Version < new Version(1, 0);
 
         protected override string SkipSection(string what)
         {

@@ -134,8 +134,8 @@ namespace ToolkitSelfTest
                     Check("platformid I2b: From and TryParseKey give the same ID back", made.Equals(own) && parsed && back.Equals(own), "parsed " + parsed);
                 }
 
-                var want = StGame.GamePass ? "XboxWindows" : "Steam";
-                yield return WaitFor(() => p.ReportedPlatform != "", 5f);
+                var want = Old ? "" : StGame.GamePass ? "XboxWindows" : "Steam";   // before 1.0 the game reports no platform
+                yield return WaitFor(() => p.ReportedPlatform != "", Old ? 0f : 5f);
                 Check("platformid I3: ReportedPlatform", p.ReportedPlatform == want, "'" + p.ReportedPlatform + "'");
 
                 string offId = "unread", offReported = "unread";
@@ -439,7 +439,13 @@ namespace ToolkitSelfTest
                 }
 
                 // ---- M16: a cutscene ----
-                if (s12.HasValue)
+                if (Old)
+                {
+                    Check("playermoves M16: before 1.0 InCutscene reads null", p.InCutscene == null, $"{p.InCutscene}");
+                    Skip("playermoves M16: in a cutscene both refuse at once", "this game version doesn't track cutscenes");
+                    Skip("playermoves M16: the cutscene ends", "this game version doesn't track cutscenes");
+                }
+                else if (s12.HasValue)
                 {
                     var ch = pc.GetPlayerCharacter();
                     ch.OwnerSetIsInCutscene(true);

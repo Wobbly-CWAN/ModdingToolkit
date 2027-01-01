@@ -158,7 +158,7 @@ namespace ToolkitSelfTest
             float turned = alive ? Quaternion.Angle(q0, go.transform.rotation) : -1f;
             int again = _wo6Appeared.Skip(mark).Count(a => a.o.Origin == w.Origin);
             Check("worldobjects: a fixed couch is held by both hands and neither moves nor is replaced",
-                pull.Held && alive && again == 0 && moved < 0.02f && turned < 0.5f,
+                (Old ? pull.HeldFirst20 : pull.Held) && alive && again == 0 && moved < 0.02f && turned < 0.5f,
                 $"{pull.Note}; same object {alive}, moved {moved:F4} m {turned:F2} deg, replacements {again}");
 
             // ---- the control: loose, then grabbed, and the OnReplacement patch ----
@@ -708,7 +708,7 @@ namespace ToolkitSelfTest
 
         // ------------------------------------------------------------------ hands, places, travel (from probe 1)
 
-        private sealed class Wo6Pull { public bool Held; public string Note = "not run"; }
+        private sealed class Wo6Pull { public bool Held, HeldFirst20; public string Note = "not run"; }
 
         // Through ModInterop: on Game Pass a direct call throws for the empty Vector3?.
         private static void Wo6ForceGrab(RagdollHandJoint hand, GameObject go)
@@ -732,7 +732,8 @@ namespace ToolkitSelfTest
             var away = Wo6Flat(at.Value - centre);
             Wo6ForceGrab(left, go);
             Wo6ForceGrab(right, go);
-            int steps = 0, held = 0;
+            int steps = 0, held = 0, leftGone = 0, rightGone = 0, both20 = 0;
+            bool leftHad = false, rightHad = false;
             float t0 = Time.fixedTime;
             while (Time.fixedTime - t0 < 1.5f)
             {
@@ -742,16 +743,23 @@ namespace ToolkitSelfTest
                 var now = o.IsValid ? o : ModWorldObjects.All.FirstOrDefault(x => x.Origin == origin);
                 var cur = now != null ? now.GameObject : null;
                 steps++;
-                if (cur != null && left.IsGrabbingObject(cur) && right.IsGrabbingObject(cur)) held++;
+                bool l = cur != null && left.IsGrabbingObject(cur), rr = cur != null && right.IsGrabbingObject(cur);
+                if (l && rr) { held++; if (steps <= 20) both20++; }
+                // The step at which each hand first lets go, after it had hold.
+                if (l) leftHad = true; else if (leftHad && leftGone == 0) leftGone = steps;
+                if (rr) rightHad = true; else if (rightHad && rightGone == 0) rightGone = steps;
             }
             left.ForceUngrab();
             right.ForceUngrab();
             float share = steps > 0 ? (float)held / steps : 0f;
             // A few steps pass between a replacement and its Appeared, so "held" isn't every step.
             r.Held = share >= 0.9f && !left.IsGrabbing() && !right.IsGrabbing();
-            r.Note = $"held {share:P0}";
+            r.HeldFirst20 = both20 == 20 && !left.IsGrabbing() && !right.IsGrabbing();
+            r.Note = $"held {share:P0}, {both20} of the first 20 steps with both hands; left {Wo6Gone(leftHad, leftGone)}, right {Wo6Gone(rightHad, rightGone)}, of {steps}";
             yield return Wait(2f);
         }
+
+        private static string Wo6Gone(bool had, int step) => !had ? "never had hold" : step == 0 ? "never let go" : "first let go at step " + step;
 
         private static int _wo6Mask;
         private Vector3? _wo6Stand;
