@@ -77,6 +77,7 @@ namespace NetPartner
             _hold = Config.Bind("Stage", "HoldSeconds", 0f, "0: each remote player stays at the first spot; more: it moves on to the next spot every this many seconds (and stays at the last).");
             _observe = Config.Bind("Observe", "Enabled", false, "Log the observed facts (money, houses, weather, time, border, buttons, position) when they change.");
             BindTrip();
+            BindGameMode();
             _every = Config.Bind("Observe", "EverySeconds", 0.5f, new ConfigDescription("How often to look.", new AcceptableValueRange<float>(0.1f, 60f)));
             _on = _auto.Value && (IsHost || _role.Value.Trim().Equals("client", StringComparison.OrdinalIgnoreCase));
             if (_on) SwitchToLite();   // as early as possible: both network singletons read their type field when first touched
@@ -148,7 +149,7 @@ namespace NetPartner
             yield return Wait(10f);
             if (_observe.Value) { PatchButtonPresses(); StartCoroutine(Observe()); }
             if (IsHost && Spots().Count > 0) StartCoroutine(Stage());
-            if (IsHost) yield return HostWait(); else if (_trip.Value) yield return TripRun(); else yield return ClientWait();
+            if (IsHost) yield return HostWait(); else if (_gameMode.Value) yield return GameModeRun(); else if (_trip.Value) yield return TripRun(); else yield return ClientWait();
             Finish();
         }
 
