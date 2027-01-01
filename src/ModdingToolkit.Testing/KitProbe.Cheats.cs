@@ -31,6 +31,14 @@ namespace ModdingToolkit.Testing
         /// <summary>The loaded world's achievements mark (the toolkit's Achievements.OffBy), for tests that clear it and put it back.</summary>
         public static WorldSetting<string> AchievementsMark() => CheatsSwitch.MarkSetting;
 
+        /// <summary>The lines of the debug screen's section with this title, as drawn; empty without one.</summary>
+        public static IReadOnlyList<string> DebugSection(string title)
+        {
+            foreach (var s in DebugFeature.SnapshotSections())
+                if (s.Title == title && s.Lines != null) return DebugFeature.Run(s, null);
+            return new string[0];
+        }
+
         /// <summary>The online client's own slot's Achievements.OffBy read from disk ("" when unmarked); null when unknown.</summary>
         public static string MyWorldMark()
         {

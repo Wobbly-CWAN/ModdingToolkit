@@ -160,7 +160,7 @@ namespace ModdingToolkit
             }
             if (word == "on")
             {
-                if (On) { c.Reply("Cheats are already on in this world."); return; }
+                if (On) { c.Reply(AlreadyOn); return; }
                 if (!Achievements.Available || Achievements.OffInThisWorld || c.Confirmed) { TurnOn(c); return; }
                 pending = new Pending { Actor = c.Player.NetworkId, Name = c.Player.Name, Slot = file.Slot, Load = worldLoadCount, Until = Time.unscaledTime + ConfirmSeconds };
                 c.Reply(ConsoleConfirm);
@@ -168,7 +168,7 @@ namespace ModdingToolkit
             }
 
             // confirm
-            if (On) { pending = null; c.Reply("Cheats are already on in this world."); return; }
+            if (On) { pending = null; c.Reply(AlreadyOn); return; }
             if (pending == null) { c.Error("Nothing to confirm: type cheats on first."); return; }
             if (pending.Slot != file.Slot || pending.Load != worldLoadCount || Time.unscaledTime > pending.Until)
             {
@@ -185,17 +185,31 @@ namespace ModdingToolkit
             pending = null;
             bool marked = Achievements.OffInThisWorld;
             if (!SetOn(true, "cheats on by " + c.Player.Name)) return;
-            var reply = "Cheats are on in this world.";
+            var mode = GameModeFeature.State;
+            var reply = mode == null ? "Cheats are on in this world." : GameModeTexts.CheatsOnLater(mode.Name);
             if (!Achievements.Available) reply += " This game version's achievements can't be blocked, so they're left alone.";
             else if (!marked && Achievements.OffInThisWorld) reply += " Achievements are off here for good; the world was backed up first.";
             c.Reply(reply);
         }
 
+        private static string AlreadyOn
+        {
+            get
+            {
+                var mode = GameModeFeature.State;
+                return mode == null ? "Cheats are already on in this world." : GameModeTexts.CheatsOnLater(mode.Name);
+            }
+        }
+
         private static void State(ConsoleCall c)
         {
             if (cheatsOn == null) { c.Error(CannotSwitch); return; }
+            var mode = GameModeFeature.State;
+            bool joined = Net.IsOnlineClient;
             if (file == null || !file.IsLoaded)
             {
+                // The mode's line and nothing else: the lines per player need the host's settings.
+                if (joined && mode != null) { c.Reply(GameModeTexts.CheatsOff(mode.Name)); return; }
                 if (Net.IsOnlineClient && c.Player != null)
                 {
                     var can = ModPermissions.Can(c.Player, "moddingtoolkit.money");
@@ -204,10 +218,15 @@ namespace ModdingToolkit
                 c.Reply("Cheats are switched per world: load a world first.");
                 return;
             }
-            var host = Net.IsOnlineClient ? " (the host's setting)" : "";
+            var host = joined ? " (the host's setting)" : "";
+            var marked = Achievements.OffInThisWorld ? " Achievements are off here for good (" + Achievements.OffReason + ")." : "";
             var line = On
-                ? "Cheats are on in this world" + host + "." + (Achievements.OffInThisWorld ? " Achievements are off here for good (" + Achievements.OffReason + ")." : "")
+                ? "Cheats are on in this world" + host + "." + marked
                 : "Cheats are off in this world" + host + ". The host's player 1 turns them on with cheats on.";
+            if (mode != null)
+                line = joined ? GameModeTexts.CheatsOff(mode.Name)
+                    : On ? GameModeTexts.CheatsOnHost(mode.Name, mode.OwnerName) + marked
+                    : line + " " + GameModeTexts.RunningLine(mode.Name, mode.OwnerName);
             c.Reply(line);
             foreach (var p in Net.LocalPlayers)
             {

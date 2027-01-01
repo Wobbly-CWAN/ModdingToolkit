@@ -149,7 +149,8 @@ namespace ModdingToolkit
         /// <summary>True while this world's values are here: loaded from the slot on the authority, or received from the host on a client.</summary>
         public bool IsLoaded => WorldFeature.IsLoaded(this);
 
-        /// <summary>True when the mod is on in this world: values are loaded and the activation switch, if the mod uses one, is on.</summary>
+        /// <summary>True when the mod is on in this world: values are loaded and the activation switch, if the mod uses one, is on. Game modes
+        /// don't change it on the host (on a joined PC a cheats switch reads off during one): <see cref="ActiveHere"/> is the check for acting.</summary>
         public bool IsActivated => WorldFeature.IsActivated(this);
 
         /// <summary>True when a value set here is stored: a world's values are loaded and this PC is the host or plays offline.</summary>
@@ -182,6 +183,8 @@ namespace ModdingToolkit
         /// The mod should be doing its thing here and now: this world's settings are loaded, the mod is switched on in it (when
         /// it uses <see cref="UseActivation(string)"/>), and the player is in free roam (<see cref="ModWorld.IsFreeRoam"/>). The
         /// one check most mods need before acting. Never true on a client whose host lacks the toolkit, since no settings arrive.
+        /// False during a game mode (<see cref="ModGameMode"/>) for a file that calls <see cref="UseCheatsSwitch"/> or
+        /// <see cref="StepBackInGameModes"/> with a feature the mode doesn't leave on.
         /// </summary>
         public bool ActiveHere => Here.Compute(this);
 

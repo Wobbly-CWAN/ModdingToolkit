@@ -126,7 +126,121 @@ namespace ToolkitSelfTest
                 hold?.Dispose();
             }
             yield return GameModeKeepTyped();
+            yield return GameModeCheats();
             active.Value = wasActive;
+        }
+
+        private const string GmMod = "Toolkit SelfTest", GmKick = "cwan.toolkitselftest.kick";
+
+        // Users' cheats off during a mode: the permission check, the cheats command, the texts, and Cheats Menu's boost.
+        private IEnumerator GameModeCheats()
+        {
+            var me = Net.LocalPlayers.FirstOrDefault();
+            if (me == null || ModWorld.Kind != WorldKind.Island) { Skip("gamemode: cheats", "needs a local player on the island"); yield break; }
+            yield return WaitFor(() => me.Money.HasValue, 30f);
+            var mark = KitProbe.AchievementsMark();
+            string markWas = mark.Value;
+            bool wasOn = ModCheats.On;
+            ModPermissions.Declare(this, GmKick, false, ModAudience.HostOnly, "kicking");
+            ModGameModeHold hold = null;
+            try
+            {
+                if (!ModCheats.On) Cmd049("cheats on");
+                if (!ModCheats.On) Cmd049("cheats confirm");
+                Check("gamemode: cheats are on before the mode", ModCheats.On);
+                yield return Wait(1f);
+
+                bool cm = PluginVersion("cwan.cheatsmenu") != null;
+                Func<float> speed = () => Pm6Character(me).GetPlayerCharacterMovement().GetSpeedMultiplier();
+                if (!cm) Skip("gamemode: Cheats Menu's speed boost goes and comes back", "Cheats Menu isn't installed");
+                else
+                {
+                    Cmd049("speed 2");
+                    yield return WaitFor(() => Mathf.Approximately(speed(), 2f), 5f);
+                    Check("gamemode: speed 2x before the mode (Cheats Menu " + PluginVersion("cwan.cheatsmenu") + ")", Mathf.Approximately(speed(), 2f), speed().ToString("F2"));
+                }
+
+                var feed = new List<string>();
+                var grab = StGame.HookUnityLog((msg, st, type) => { if (msg.Contains("started")) feed.Add(msg); });
+                string why;
+                try { hold = ModGameMode.Begin(this, Gm("Race"), out why); }
+                finally { StGame.UnhookUnityLog(grab); }
+                Check("gamemode: the host's feed line names the mod and what's off", feed.Any(l => l.Contains("Race started (" + GmMod + "). Off until it ends: cheats, " + GmMod + ".")), string.Join(" / ", feed));
+
+                if (cm)
+                {
+                    yield return WaitFor(() => Mathf.Approximately(speed(), 1f), 5f);
+                    Check("gamemode: speed 1x during the mode", Mathf.Approximately(speed(), 1f), speed().ToString("F2"));
+                    var o = Cmd049("speed 2");
+                    yield return Wait(1f);
+                    Check("gamemode: speed is refused during the mode", o.Contains("ERROR: ") && Mathf.Approximately(speed(), 1f), o);
+                }
+
+                Check("gamemode: ModCheats.On stays true on the host", ModCheats.On);
+                var can = ModPermissions.Can(me, Money049);
+                Check("gamemode: money is refused with the mode's name", can.State == ModPermissionState.No && can.Reason == "Cheats are off while Race is running.", can.ToString());
+                Refused049("gamemode: money typed is refused", "money +5", "Cheats are off while Race is running.");
+                Refused049("gamemode: money for a player is refused", "money \"" + me.Name + "\" +5", "Cheats are off while Race is running.");
+                int had = me.Money ?? 0;
+                var bound = new List<string>();
+                var boundGrab = StGame.HookUnityLog((msg, st, type) => bound.Add(msg));
+                try { Cmd049("bind ctrl+F7 \"money +1\""); KitProbe.FireBind("ctrl+F7"); }
+                finally { StGame.UnhookUnityLog(boundGrab); }
+                yield return Wait(1f);
+                Cmd049("unbind ctrl+F7");
+                Check("gamemode: a bound key is refused too", bound.Any(l => l.Contains("Cheats are off while Race is running.")) && (me.Money ?? 0) == had, string.Join(" / ", bound));
+                can = ModPermissions.Can(me, GmKick);
+                Check("gamemode: moderation, which isn't a cheat, is allowed", can.State == ModPermissionState.Yes, can.ToString());
+
+                var state = Cmd049("cheats");
+                Check("gamemode: cheats names the mode and the mod", state.Contains("Cheats are on in this world. Race is running (" + GmMod + "): players' cheats are off until it ends."), state);
+                yield return GameModeMenuLine(me, "Race is running (" + GmMod + "). Cheats are off until it ends.");
+                var debug = string.Join(" / ", KitProbe.DebugSection("Game mode"));
+                Check("gamemode: the debug screen names the mode and the mod", debug == "game mode: Race (st:race), " + GmMod, debug);
+
+                Cmd049("cheats off");
+                Check("gamemode: cheats off works during a mode", !ModCheats.On);
+                state = Cmd049("cheats");
+                Check("gamemode: cheats with cheats off says a mode is running", state.Contains("Cheats are off in this world") && state.Contains("Race is running (" + GmMod + ")."), state);
+                yield return GameModeMenuLine(me, "Race is running (" + GmMod + ").");
+                var on = Cmd049("cheats on");
+                if (!ModCheats.On) on += " / " + Cmd049("cheats confirm");
+                Check("gamemode: cheats on works during a mode and says when players can use them", ModCheats.On && on.Contains("Cheats are on in this world. Players can use them when Race is over."), on);
+                on = Cmd049("cheats on");
+                Check("gamemode: the same when they're on already", on.Contains("Players can use them when Race is over."), on);
+
+                hold.Change(new ModGameModeOptions());
+                state = Cmd049("cheats");
+                Check("gamemode: without a name the mod's is used, once", state.Contains(GmMod + " is running: players' cheats"), state);
+                debug = string.Join(" / ", KitProbe.DebugSection("Game mode"));
+                Check("gamemode: and the debug screen has it", debug == "game mode: " + GmMod + " (:), " + GmMod, debug);
+                yield return GameModeMenuLine(me, GmMod + " is running. Cheats are off until it ends.");
+
+                hold.Dispose();
+                can = ModPermissions.Can(me, Money049);
+                Check("gamemode: money is allowed again afterwards", can.State == ModPermissionState.Yes, can.ToString());
+                if (cm)
+                {
+                    // cheats off during the mode: Cheats Menu 0.6.1 keeps the stored boost, so it comes back here too.
+                    yield return WaitFor(() => Mathf.Approximately(speed(), 2f), 5f);
+                    Check("gamemode: speed 2x again after the mode", Mathf.Approximately(speed(), 2f), speed().ToString("F2"));
+                    Cmd049("speed 1");
+                }
+            }
+            finally
+            {
+                hold?.Dispose();
+                if (ModCheats.On != wasOn) Cmd049(wasOn ? "cheats on" : "cheats off");
+                mark.Value = markWas;
+            }
+        }
+
+        private IEnumerator GameModeMenuLine(ModPlayer p, string line)
+        {
+            yield return OpenMenu(p);
+            var info = KitProbe.Rows(p).Where(r => r.Kind == "info").Select(r => r.Label).ToList();
+            Check("gamemode: the Mods menu says \"" + line + "\"", info.Contains(line), string.Join(" / ", info));
+            yield return CloseMenu(p);
         }
 
         private byte[] WorldFileBytes()

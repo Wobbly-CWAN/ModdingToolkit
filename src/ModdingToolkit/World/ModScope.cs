@@ -127,8 +127,11 @@ namespace ModdingToolkit
             Check();
         }
 
-        /// <summary>Compares every file's ActiveHere with the last value seen, raises the changes, and ends scopes that lost it.</summary>
-        internal static void Check()
+        /// <summary>
+        /// Compares every file's ActiveHere with the last value seen, raises the changes, and ends scopes that lost it. Returns
+        /// the files that went off.
+        /// </summary>
+        internal static List<WorldConfigFile> Check()
         {
             var changed = new List<KeyValuePair<WorldConfigFile, bool>>();
             foreach (var f in WorldFeature.AllFiles())
@@ -153,6 +156,9 @@ namespace ModdingToolkit
                 try { WorldEvents.ExitDispatch(); }
                 finally { GameModeFeature.Leave(); }
             }
+            var off = new List<WorldConfigFile>();   // those that went from true to false
+            foreach (var kv in changed) if (!kv.Value) off.Add(kv.Key);
+            return off;
         }
     }
 }

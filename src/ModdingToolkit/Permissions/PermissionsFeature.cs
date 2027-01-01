@@ -203,6 +203,9 @@ namespace ModdingToolkit
             if (channel == PeerState.Absent) return No(HostTooOld);
             if (channel == PeerState.Unknown) return Unknown(WaitingForHost);
             if (!Capabilities.TryGetValue(capability, out var c)) return No("No such capability: " + capability + ".");
+            // A mode first: the host sends "cheats off" during every mode, so this PC can't tell the two apart.
+            var mode = ModeReason(c);
+            if (mode != null) return No(mode);
             if (!WorldConfig.For(toolkit).IsLoaded) return Unknown(WaitingForSettings);
             // Before the list: one from before cheats off can't say yes.
             if (c.NeedsCheats && !CheatsOn) return No(CheatsOffReason);
@@ -220,6 +223,9 @@ namespace ModdingToolkit
                 return No("No such capability: " + cap + ".");
             }
             if (c.NeedsCheats && !CheatsOn) return No(CheatsOffReason);
+            // No policy gets past a game mode.
+            var mode = ModeReason(c);
+            if (mode != null) return No(mode);
             if (!c.NeedsCheats && c.Audience == ModAudience.HostOnly && p.CanChangeHostRules) return Yes();
             if (depth >= MaxDepth)
             {
@@ -255,6 +261,13 @@ namespace ModdingToolkit
         internal const string CheatsOffReason = "Cheats are off in this world. The host turns them on with cheats on.";
 
         private static bool CheatsOn => CheatsSwitch.On;
+
+        // Why a capability that needs cheats is off during a game mode; null otherwise.
+        private static string ModeReason(Capability c)
+        {
+            var mode = c.NeedsCheats ? GameModeFeature.State : null;
+            return mode == null ? null : GameModeTexts.CheatsOff(mode.Name);
+        }
 
         private static string CleanReason(string reason)
         {

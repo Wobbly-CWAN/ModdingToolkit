@@ -103,6 +103,12 @@ namespace ModdingToolkit
             var rows = new List<RowSpec>();
             if (IsRoot)
             {
+                // Without this line a cheat mod's rows would go without a word.
+                var mode = GameModeFeature.State;
+                if (mode != null)
+                    info.Add(Net.IsOnlineClient ? GameModeTexts.MenuJoined(mode.Name)
+                        : ModCheats.On ? GameModeTexts.MenuHostCheatsOn(mode.Name, mode.OwnerName)
+                        : GameModeTexts.RunningLine(mode.Name, mode.OwnerName));
                 var regs = listed ?? MenuFeature.ListedPages();
                 var titles = new Dictionary<string, int>();
                 foreach (var r in regs) { titles.TryGetValue(r.Title, out int n); titles[r.Title] = n + 1; }

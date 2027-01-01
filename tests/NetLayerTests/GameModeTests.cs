@@ -132,6 +132,38 @@ namespace NetLayerTests
         public void Counter(uint have, uint counter, bool differs, bool applies) => Assert.Equal(applies, GameModeRules.Applies(have, counter, differs));
 
         [Fact]
+        public void TextsNameTheModeAndTheMod()
+        {
+            Assert.Equal("Cheats are off while Race is running.", GameModeTexts.CheatsOff("Race"));
+            Assert.Equal("Off while Race is running.", GameModeTexts.Off("Race"));
+            Assert.Equal("Race is running (WobblyScript).", GameModeTexts.RunningLine("Race", "WobblyScript"));
+            Assert.Equal("Cheats are on in this world. Race is running (WobblyScript): players' cheats are off until it ends.", GameModeTexts.CheatsOnHost("Race", "WobblyScript"));
+            Assert.Equal("Cheats are on in this world. Players can use them when Race is over.", GameModeTexts.CheatsOnLater("Race"));
+            Assert.Equal("Race is running (WobblyScript). Cheats are off until it ends.", GameModeTexts.MenuHostCheatsOn("Race", "WobblyScript"));
+            Assert.Equal("Race is running. Cheats are off.", GameModeTexts.MenuJoined("Race"));
+            Assert.Equal("Race started (WobblyScript). Off until it ends: cheats, Disasters.", GameModeTexts.Started("Race", "WobblyScript", new[] { "cheats", "Disasters" }));
+        }
+
+        [Theory]
+        [InlineData("Tag")]
+        [InlineData("")]
+        public void TheModIsNamedOnce(string mod)
+        {
+            Assert.Equal("Tag is running.", GameModeTexts.RunningLine("Tag", mod));
+            Assert.Equal("Cheats are on in this world. Tag is running: players' cheats are off until it ends.", GameModeTexts.CheatsOnHost("Tag", mod));
+            Assert.Equal("Tag is running. Cheats are off until it ends.", GameModeTexts.MenuHostCheatsOn("Tag", mod));
+            Assert.Equal("Tag started. Off until it ends: cheats.", GameModeTexts.Started("Tag", mod, new[] { "cheats" }));
+        }
+
+        [Fact]
+        public void TheDebugLine()
+        {
+            Assert.Equal("game mode: none", GameModeTexts.Debug(null));
+            var s = Make(new ModGameModeOptions { Name = "Race", Pack = "races", Mode = "lap", LeaveOn = new[] { "disasters", "building" } });
+            Assert.Equal("game mode: Race (races:lap), WobblyScript, leaves on: disasters, building", GameModeTexts.Debug(s));
+        }
+
+        [Fact]
         public void ActiveHereStepsBack()
         {
             var s = Make(new ModGameModeOptions { LeaveOn = new[] { "disasters" } });

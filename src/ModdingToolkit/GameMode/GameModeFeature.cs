@@ -40,6 +40,7 @@ namespace ModdingToolkit
             if (!WorldEvents.Ready) throw new InvalidOperationException("world events are off, so a world can't be seen ending");
             toolkit = plugin;
             NetFeature.SessionChanged += OnSessionChanged;
+            DebugScreen.AddSection(plugin, "Game mode", () => new[] { GameModeTexts.Debug(state) });
             ready = true;
         }
 
@@ -71,7 +72,7 @@ namespace ModdingToolkit
             var h = hold = new ModGameModeHold(mod);
             Refusals.Clear();
             Log($"{info.OwnerName} takes control: {info.Name} ({info.Pack}:{info.Mode})");
-            Apply(info);
+            Apply(info, true);
             return h;
         }
 
@@ -127,7 +128,7 @@ namespace ModdingToolkit
         }
 
         // "On a change", in this order. One round around all of it: what a handler asks for is carried out after the last step.
-        private static void Apply(ModGameModeInfo next)
+        private static void Apply(ModGameModeInfo next, bool started = false)
         {
             WorldEvents.EnterDispatch();
             depth++;
@@ -135,15 +136,38 @@ namespace ModdingToolkit
             {
                 Guard("checking ActiveHere", () => Here.Check());   // what went off for another reason isn't the mode's
                 state = next;
-                Guard("checking ActiveHere", () => Here.Check());
+                List<WorldConfigFile> off = null;
+                Guard("checking ActiveHere", () => off = Here.Check());
                 Guard("permissions", PermissionsFeature.MarkDirty);
                 RaiseChanged();
                 Guard("the Mods menu", () => ModMenu.Refresh());
+                if (started) Guard("the host's notice", () => Announce(next, off));
             }
             finally
             {
                 try { WorldEvents.ExitDispatch(); }
                 finally { Leave(); }
+            }
+        }
+
+        // What went off, for the host's player 1: cheats, and each mod that stepped back by name.
+        private static void Announce(ModGameModeInfo mode, List<WorldConfigFile> wentOff)
+        {
+            var names = new List<string>();
+            if (ModCheats.On) names.Add(GameModeRules.Cheats);
+            if (wentOff != null)
+                foreach (var f in wentOff)
+                {
+                    if (!WorldFeature.HasFeature(f)) continue;
+                    var name = Callbacks.Name(f.Owner);
+                    if (!names.Contains(name)) names.Add(name);
+                }
+            if (names.Count == 0) return;
+            foreach (var p in Net.LocalPlayers)
+            {
+                if (!p.CanChangeHostRules) continue;
+                ModNotify.Show(toolkit, p, ModNotifyPlace.Feed, GameModeTexts.Started(mode.Name, mode.OwnerName, names));
+                return;
             }
         }
 

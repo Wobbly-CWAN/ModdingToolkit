@@ -231,6 +231,8 @@ namespace ModdingToolkit
             if (ByFile.TryGetValue(f, out var st)) st.Feature = feature;
         }
 
+        internal static bool HasFeature(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) && st.Feature != null;
+
         internal static bool SteppedBack(WorldConfigFile f)
         {
             var mode = GameModeFeature.State;
