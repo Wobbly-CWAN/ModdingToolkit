@@ -76,7 +76,7 @@ namespace ToolkitSelfTest
             yield return Wait(1f);
 
             // ---- a Prepare that throws ----
-            o.Hold();
+            Check("standing: picked up for the prepare that throws", o.Hold() && o.IsHeld, $"valid {o.IsValid}");
             o.MoveHeld(other, Quaternion.identity);
             yield return Wait(0.5f);
             int before = StNamed(name);   // the game's own lamp posts

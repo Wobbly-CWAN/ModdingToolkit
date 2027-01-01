@@ -136,7 +136,8 @@ namespace ToolkitSelfTest
                 // Put the id back the game's way, which also resets the buffered ClientSetPlatformID.
                 if (pc) ModRpc.Send(pc, idxServer, ModRpcTarget.Server, original);
             }
-            Check("rpc game: the player's platform id is back", pc && StFields.PlatformUserId(pc) == original, $"'{(pc ? StFields.PlatformUserId(pc) : "no player")}', was '{original}'");
+            Check("rpc game: the player's platform id is back", pc && StFields.PlatformUserId(pc) == original,
+                pc ? $"same {StFields.PlatformUserId(pc) == original}, length {StFields.PlatformUserId(pc)?.Length ?? 0}, was {original.Length}" : "no player");
             yield return null;
 
             void Reset() { rpcgSeen.Clear(); rpcgAfters.Clear(); rpcgCall = null; rpcgCurrentWasCall = false; rpcgPayloadNullInAfter = false; }

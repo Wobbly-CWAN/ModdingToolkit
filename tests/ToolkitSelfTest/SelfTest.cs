@@ -240,12 +240,14 @@ namespace ToolkitSelfTest
             yield return Guard("camerafix", CameraChecks050p(), 120f);
             yield return Guard("pipelinepage", PipelinePageChecks050p(), 60f);
             yield return RemoveCar050p();   // outside any Guard: --only must not leave the car behind
+            yield return Traffic080(false);
             yield return Guard("0.8.0 landing", LandingChecks080(), 240f);
             yield return Guard("0.8.0 seats", SeatChecks080(), 400f);
             yield return Guard("0.8.0 take", TakeChecks080(), 60f);
             yield return Guard("spawnprepare", SpawnPrepareChecks(), 90f);
             yield return Guard("standing", StandingChecks(), 150f);
             yield return Guard("vehicle", VehicleChecks(), 150f);
+            yield return Traffic080(true);
             yield return Guard("orbit", OrbitChecks(), 120f);
             yield return Guard("since", SinceChecks060p(), 120f);
             yield return Guard("helis", HeliChecks060p(), 240f);

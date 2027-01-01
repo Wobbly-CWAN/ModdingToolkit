@@ -119,20 +119,20 @@ namespace ToolkitSelfTest
 
         /// <summary>
         /// The two limits, with the frame rate cap off (waiting for the screen would hide or double a frame's time): the page
-        /// opened twice and walked down one line a frame each time. A step counts by its faster pass, so a hitch of the game's
-        /// own (which won't hit the same step twice) isn't the grid's. Both windows are new, so both make all their cells.
+        /// opened three times and walked down one line a frame each time. A step counts by its fastest pass, so a hitch of the game's
+        /// own (which won't hit the same step twice) isn't the grid's. Every window is new, so each makes all its cells.
         /// </summary>
         private IEnumerator IgMeasure(ModPlayer p)
         {
             int vsync = QualitySettings.vSyncCount, cap = Application.targetFrameRate;
-            var opens = new double[2];
-            var openUsual = new double[2];
-            var over = new List<double>[2];
+            var opens = new double[3];
+            var openUsual = new double[3];
+            var over = new List<double>[3];
             try
             {
                 QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
                 var sw = new Stopwatch();
-                for (int round = 0; round < 2; round++)
+                for (int round = 0; round < 3; round++)
                 {
                     yield return Frames(10);
                     var still = new List<double>();
@@ -160,16 +160,19 @@ namespace ToolkitSelfTest
                 }
             }
             finally { QualitySettings.vSyncCount = vsync; Application.targetFrameRate = cap; }
-            var step = Enumerable.Range(0, IgSteps).Select(k => Math.Min(over[0][k], over[1][k])).ToList();
+            var step = Enumerable.Range(0, IgSteps).Select(k => Math.Min(over[0][k], Math.Min(over[1][k], over[2][k]))).ToList();
             double worst = step.Max(), median = IgMedian(step), limit = StGame.GamePass ? 25.0 : 10.0;
             Info($"icongrid: slowest step {worst:0.0} ms over a still frame, at step {step.IndexOf(worst) + 1} of {IgSteps}; median {median:0.0} ms");
             // This window has 12 grids and 743 items, far more than a mod's page; Game Pass (IL2CPP) takes about 160 ms for it.
             double openLimit = StGame.GamePass ? 220.0 : 150.0;
             // On a slow PC the limit says nothing about the grid: over it is a fail only when a usual frame was quick.
-            if (opens[1] >= openLimit && openUsual[1] >= 20.0)
-                Info($"icongrid: NOT MEASURABLE: a usual frame took {openUsual[1]:0.0} ms (opened in {opens[0]:0} ms, then {opens[1]:0} ms)");
+            // A slow stretch of the PC only adds time: the faster of the second and third opening counts.
+            int best = opens[2] < opens[1] ? 2 : 1;
+            string all = $"first {opens[0]:0} ms, second {opens[1]:0} ms, third {opens[2]:0} ms";
+            if (opens[best] >= openLimit && openUsual[best] >= 20.0)
+                Info($"icongrid: NOT MEASURABLE: a usual frame took {openUsual[best]:0.0} ms ({all})");
             else
-                Check($"icongrid: it opens in under {openLimit:0} ms (the second time; the first also loads the kit's code)", opens[1] < openLimit, $"first {opens[0]:0} ms, second {opens[1]:0} ms");
+                Check($"icongrid: it opens in under {openLimit:0} ms (the faster of the second and third time; the first also loads the kit's code)", opens[best] < openLimit, all);
             Check($"icongrid: the median step down costs at most {limit:0} ms over a still frame", median <= limit, $"median {median:0.0} ms, slowest {worst:0.0} ms");
         }
 
