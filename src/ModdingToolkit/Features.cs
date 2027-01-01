@@ -17,6 +17,7 @@ namespace ModdingToolkit
             Start("vehicle pipelines", () => PipelineEngine.Init(plugin));
             Start("trips between worlds", () => TravelFeature.Init(plugin));
             Start("empty world", () => EmptyWorld.Init(plugin));
+            Start("slot picture", () => SlotPicture.Init());
             Start("cameras", () => CamerasFeature.Init(plugin));
             Start("game fixes", () => GameFixes.Init(plugin));
             Start("graphics options", () => GraphicsFeature.Init(plugin));

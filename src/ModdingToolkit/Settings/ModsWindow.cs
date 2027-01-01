@@ -157,6 +157,9 @@ namespace ModdingToolkit
                 try { file = WorldFeature.Find(e.Owner); } catch { }
                 if (file == null) continue;
                 if (file.CanEdit) return true;
+                // In the empty world only the settings that ask for it can be changed.
+                foreach (var setting in WorldFeature.SettingsOf(e.Owner))
+                    if (setting.CanEdit) return true;
                 anyFile = true;
             }
             return !anyFile;

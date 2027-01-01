@@ -213,7 +213,13 @@ namespace ModdingToolkit
             if (Net.IsOnlineClient) { Error(s.Full + " is a per-world setting, and those belong to the host: only the host's player 1 can change them."); return; }
             var locals = Net.LocalPlayers;
             var p1 = locals.Count > 0 ? locals[0] : null;
-            if (p1 == null || !p1.CanChangeHostRules || !file.CanEdit) { Error(s.Full + " is a per-world setting: only player 1 on the host can change it."); return; }
+            if (p1 == null || !p1.CanChangeHostRules) { Error(s.Full + " is a per-world setting: only player 1 on the host can change it."); return; }
+            if (!w.CanEdit)
+            {
+                Error(EmptyWorld.Protected() ? s.Full + " can't be changed in the empty world."
+                    : s.Full + " is a per-world setting: it can't be changed right now.");
+                return;
+            }
             if (s.IsActivation && value is bool on && on && !(w.BoxedValue is bool cur && cur))
             {
                 var ask = WorldFeature.ActivationConfirm(file);
@@ -235,7 +241,7 @@ namespace ModdingToolkit
                 }
             }
             Callbacks.Guard(PluginTable.Instance(info), "config " + s.Full, () => w.BoxedValue = value);
-            Print(s.Full + " = " + ValueText(s) + "  [this world]");
+            Print(s.Full + " = " + ValueText(s) + (EmptyWorld.Protected() ? "  [until you leave the empty world]" : "  [this world]"));
         }
 
         private static bool TryParse(string raw, Type type, out object value, out string why)

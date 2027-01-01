@@ -54,6 +54,7 @@
     <!-- World kinds and the empty world's rules (EmptyWorldTests.cs). -->
     <Compile Include="../../src/ModdingToolkit/World/KindRules.cs" Link="Engine/KindRules.cs" />
     <Compile Include="../../src/ModdingToolkit/World/EmptyWorldRules.cs" Link="Engine/EmptyWorldRules.cs" />
+    <Compile Include="../../src/ModdingToolkit/World/SettingRules.cs" Link="Engine/SettingRules.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -21,6 +21,10 @@ namespace ToolkitSelfTest
         private ModFlyCamera _e9Camera;   // left open on trip 2: leaving the world has to end it
         private readonly List<ModFlyEnd> _e9CameraEnds = new List<ModFlyEnd>();
         private const string E9Setting = "Mods/cwan.toolkitselftest.cfg:[St090]Value";
+        private const string E9Mem = "Mods/cwan.toolkitselftest.cfg:[St090]Mem";
+        // The one setting that may be changed in the empty world, and what happened around its change back.
+        private WorldSetting<int> _e9Mem;
+        private readonly List<string> _e9Order = new List<string>();
 
         private IEnumerator EmptyWorld090()
         {
@@ -37,6 +41,8 @@ namespace ToolkitSelfTest
 
             var setting = _wc.Bind("St090", "Value", 0, "Self-test: the empty world can't change it.");
             setting.Value = 1;
+            _e9Mem = _wc.Bind("St090", "Mem", 0, "Self-test: can be changed in the empty world, for the visit.").AllowChangesInEmptyWorld();
+            _e9Mem.Value = 1;
             var store = ModWorldStore.For(this, Guid + ".st090", t => ModWorldStoreVerdict.Good);
             yield return Wait(3f);
 
@@ -52,7 +58,9 @@ namespace ToolkitSelfTest
             Action<WorldKind> unloading = k =>
             {
                 _e9Events.Add($"U {k} {ModWorld.Kind}");
-                if (_e9Trip == 1) setting.Value = k == WorldKind.Island ? 3 : 9;
+                if (_e9Trip != 1) return;
+                setting.Value = k == WorldKind.Island ? 3 : 9;
+                if (k == WorldKind.Empty) _e9Mem.Value = 6;
             };
             ModWorld.Loaded += loaded;
             ModWorld.Unloading += unloading;
@@ -113,10 +121,20 @@ namespace ToolkitSelfTest
                             if (!SaveSame090("after 6 minutes there (one autosave)", arrival, SaveContents090())) yield break;
                         }
                         SlotPicture090("empty-after-autosave");
+                        int pictures = (int)AccessTools.Property(SlotPictureType090, "Kept").GetValue(null);
+                        Check("empty: the autosave there kept the slot's picture", pictures > 0, pictures + " kept");
                     }
                     if (trip == 2) yield return CameraThere090(p);
-                    yield return Trip090(true, trip);
+                    if (trip == 3) yield return FailingPicture090();
+                    if (trip == 1)
+                    {
+                        var undo = WatchLeaving090();
+                        try { yield return Trip090(true, trip); }
+                        finally { undo(); }
+                    }
+                    else yield return Trip090(true, trip);
                     if (ModWorld.Kind != WorldKind.Island) yield break;
+                    if (trip == 1) Left090();
                     if (arrival != null && !SaveSame090("back on the island", arrival, SaveContents090())) yield break;
                     yield return Wait(3f);
                     if (trip == 2) CameraAfter090();
@@ -127,21 +145,31 @@ namespace ToolkitSelfTest
                     if (trip == 1)
                     {
                         yield return Shot("island-back");
-                        SlotPicture090("island-back");
+                        var kept = SlotPicture090("island-back");
                         bool? next = null;
                         ModSaves.SaveNow(this, ok => next = ok);
                         yield return WaitFor(() => next != null, 30f);
                         Info($"empty: the next save on the island: {next}");
-                        SlotPicture090("island-next-save");
+                        var fresh = SlotPicture090("island-next-save");
+                        if (kept == null) Skip("empty: the next save on the island takes a new picture", "the picture isn't read");
+                        else Check("empty: the next save on the island takes a new picture", next == true && fresh != null && fresh != kept, $"{next}");
                     }
                 }
+
+                bool? home3 = null;
+                ModSaves.SaveNow(this, ok => home3 = ok);
+                yield return WaitFor(() => home3 != null, 30f);
+                Check("empty: a save on the island after the failing patch", home3 == true, $"{home3}");
 
                 _e9Trip = 0;
                 Check("empty: back, the setting kept the value from leaving the island and can be changed", setting.Value == 3 && _wc.CanEdit, $"{setting.Value}, {_wc.CanEdit}");
                 setting.Value = 2;
+                _e9Mem.Value = 2;
                 yield return Wait(2f);
                 Check("empty: back, a value is stored again", setting.Value == 2);
                 var after = SaveContents090();
+                Check("empty: back, the setting changed there before is stored again",
+                    _e9Mem.Value == 2 && (after == null || after.TryGetValue(E9Mem, out var stored) && stored == "2"), $"{_e9Mem.Value}");
                 if (after == null) Skip("empty: back, the value in the file", "not read on Game Pass");
                 else Check("empty: back, the file has the new value", after.TryGetValue(E9Setting, out var v) && v == "2", v ?? "(none)");
                 Check("empty: back, the store loads and saves", store.IsLoaded && store.CanSave && store.State == ModWorldStoreState.Ok, $"{store.IsLoaded}, {store.State}");
@@ -192,6 +220,90 @@ namespace ToolkitSelfTest
                 input && input.IsGameplayInputEnabled() && own && own.GetCameraFocus() && own.GetCameraFocus().enabled);
         }
 
+        // Leaving on trip 1: two Unloading handlers after the one that sets values, the first of them throws.
+        private Action WatchLeaving090()
+        {
+            _e9Order.Clear();
+            Action<WorldKind> first = k =>
+            {
+                _e9Order.Add("first");
+                throw new InvalidOperationException("self-test: this Unloading handler throws on purpose");
+            };
+            Action<WorldKind> second = k => _e9Order.Add("second");
+            Action<WorldKind> loaded = k => _e9Order.Add("loaded " + k);
+            Action<int> changed = v =>
+            {
+                _e9Order.Add("changed " + v);
+                if (v == 1) _e9Mem.Value = 8;   // answering the value going back: ignored
+            };
+            ModWorld.Unloading += first;
+            ModWorld.Unloading += second;
+            ModWorld.Loaded += loaded;
+            _e9Mem.Changed += changed;
+            return () =>
+            {
+                ModWorld.Unloading -= first;
+                ModWorld.Unloading -= second;
+                ModWorld.Loaded -= loaded;
+                _e9Mem.Changed -= changed;
+            };
+        }
+
+        private void Left090()
+        {
+            Check("empty: every Unloading handler ran, one of them throwing, before the island's value came back, and that before Loaded",
+                _e9Order.SequenceEqual(new[] { "changed 6", "first", "second", "changed 1", "loaded Island" }), string.Join("; ", _e9Order));
+            var now = SaveContents090();
+            Check("empty: back, the value changed there is the island's again, in the file too",
+                _e9Mem.Value == 1 && (now == null || now.TryGetValue(E9Mem, out var v) && v == "1"), $"{_e9Mem.Value}");
+        }
+
+        // There: the setting that asks for it takes a value, everything else stays as it was.
+        private IEnumerator Memory090(WorldSetting<int> plain)
+        {
+            Check("empty: only the setting that asks for it can be changed", _e9Mem.CanEdit && !plain.CanEdit && !_wc.CanEdit, $"{_e9Mem.CanEdit}, {plain.CanEdit}, {_wc.CanEdit}");
+            int raised = 0;
+            Action<int> changed = v => raised++;
+            _e9Mem.Changed += changed;
+            _e9Mem.Value = 5;
+            _e9Mem.Value = 5;
+            _e9Mem.Changed -= changed;
+            Check("empty: it reads the new value, Changed once", _e9Mem.Value == 5 && raised == 1, $"{_e9Mem.Value}, {raised}");
+            yield return Wait(2f);
+            var file = SaveContents090();
+            if (file == null) Skip("empty: the file keeps the island's value", "not read on Game Pass");
+            else Check("empty: the file keeps the island's value", file.TryGetValue(E9Mem, out var v) && v == "1", v ?? "(none)");
+
+            var cheats = typeof(Achievements).Assembly.GetType("ModdingToolkit.CheatsSwitch");
+            var own = (WorldConfigFile)AccessTools.Field(cheats, "file").GetValue(null);
+            bool refused = false;
+            try { own.Bind("Cheats", "On", false, "").AllowChangesInEmptyWorld(); }
+            catch (InvalidOperationException) { refused = true; }
+            Check("empty: the toolkit's own setting can't ask for it", refused);
+            var set = (bool)AccessTools.Method(cheats, "SetOn").Invoke(null, new object[] { true, "the self-test" });
+            Check("empty: cheats stay locked", !set, $"{set}");
+        }
+
+        private static Type SlotPictureType090 => typeof(Achievements).Assembly.GetType("ModdingToolkit.SlotPicture");
+
+        // In the empty world, with both patches throwing: the game's save goes through as without the toolkit.
+        private IEnumerator FailingPicture090()
+        {
+            var fault = AccessTools.Field(SlotPictureType090, "TestThrow");
+            var before = SlotPicture090("empty-before-fault");
+            bool? saved = null;
+            fault.SetValue(null, true);
+            try
+            {
+                ModSaves.SaveNow(this, ok => saved = ok);
+                yield return WaitFor(() => saved != null, 30f);
+            }
+            finally { fault.SetValue(null, false); }
+            var after = SlotPicture090("empty-with-fault");
+            if (before == null) Check("empty: with the picture patch failing the game still saves", saved == true, $"{saved}, the picture isn't read");
+            else Check("empty: with the picture patch failing the game still saves, with its own new picture", saved == true && after != null && after != before, $"{saved}");
+        }
+
         private IEnumerator Trip090(bool leave, int trip)
         {
             var from = leave ? WorldKind.Empty : WorldKind.Island;
@@ -232,13 +344,14 @@ namespace ToolkitSelfTest
                 allow != null && !(bool)allow.Invoke(null, new object[] { "COMPLETE_JOB_JELLY" }));
 
             setting.Value = 7;
-            Check("empty: a setting reads the island's value and refuses another", !_wc.CanEdit && setting.Value == 3, $"CanEdit {_wc.CanEdit}, {setting.Value}");
+            Check("empty: a plain setting reads the island's value and refuses another", !_wc.CanEdit && !setting.CanEdit && setting.Value == 3, $"CanEdit {_wc.CanEdit}, {setting.Value}");
             var there = SaveContents090();
             if (there == null) Skip("empty: the value in the file", "not read on Game Pass");
             else Check("empty: the file has the value written while leaving the island", there.TryGetValue(E9Setting, out var kept) && kept == "3", kept ?? "(none)");
             Check("empty: the world store has no save slot",
                 !store.IsLoaded && store.State == ModWorldStoreState.NoSaveSlot && !store.CanSave && !store.Save("x"), $"{store.IsLoaded}, {store.State}");
             Check("empty: no trip to Space", !ModWorld.CanTravel(p, WorldKind.Space));
+            yield return Memory090(setting);
 
             yield return Wait(2f);
             var pc = ModInterop.As<ModdablePlayerController>(p.GameController);
@@ -337,7 +450,7 @@ namespace ToolkitSelfTest
         {
             var all = Differences090(arrival, now, out int real);
             bool same = arrival.Count > 0 && real == 0;
-            Check($"empty: the save's contents {when} are as at arrival (date and picture in SlotInfo aside)", same, $"{arrival.Count} values; {all}");
+            Check($"empty: the save's contents {when} are as at arrival (date in SlotInfo aside)", same, $"{arrival.Count} values; {all}");
             if (!same) KeepSlot090("differs");
             return same;
         }
@@ -357,7 +470,8 @@ namespace ToolkitSelfTest
             return diff.Count == 0 ? "" : diff.Count + " differences: " + string.Join(" | ", diff.Take(20));
         }
 
-        // Keys are "file/path.to.value". real counts all differences but SlotInfo's date and picture, which every save renews.
+        // Keys are "file/path.to.value". real counts all differences but SlotInfo's date, which every save renews. The picture
+        // counts: the toolkit keeps it while in the empty world.
         private static string Differences090(Dictionary<string, string> a, Dictionary<string, string> b, out int real)
         {
             var diff = new List<string>();
@@ -367,11 +481,11 @@ namespace ToolkitSelfTest
                 a.TryGetValue(key, out var x);
                 b.TryGetValue(key, out var y);
                 if (x == y) continue;
-                if ((key == "SlotInfo.sav/.dateTime" || key == "SlotInfo.sav/.smallImageData") && x != null && y != null) renewed++;
+                if (key == "SlotInfo.sav/.dateTime" && x != null && y != null) renewed++;
                 else diff.Add($"{key}: {Short090(x)} -> {Short090(y)}");
             }
             real = diff.Count;
-            return $"{diff.Count} differences, {renewed} renewed in SlotInfo (date, picture)" + (diff.Count == 0 ? "" : ": " + string.Join(" | ", diff.Take(20)));
+            return $"{diff.Count} differences, {renewed} renewed in SlotInfo (date)" + (diff.Count == 0 ? "" : ": " + string.Join(" | ", diff.Take(20)));
         }
 
         private static string Short090(string s) => s == null ? "(none)" : s.Length > 60 ? s.Substring(0, 60) + "..." : s;
