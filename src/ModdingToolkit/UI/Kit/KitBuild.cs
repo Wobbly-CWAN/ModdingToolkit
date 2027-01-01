@@ -114,7 +114,7 @@ namespace ModdingToolkit
                 rows.Add(new RowSpec(list.Owner, RowKind.Search)
                 {
                     Label = KitList.SearchLabel, ListSpec = list, ListState = state, Pinned = NoMain(rows), Enabled = list.Enabled,
-                    Help = "Filters the list as you type: label, columns and value.",
+                    Help = list.ListOptions?.SearchHelp ?? KitList.SearchHelp,
                     GetString = () => state.Query ?? "", SetString = state.SetQuery, Live = state.SetQuery,
                     InputOptions = new MenuInputOptions { Placeholder = KitList.SearchLabel, MaxLength = 60 },
                 });

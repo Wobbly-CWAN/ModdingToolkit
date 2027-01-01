@@ -73,6 +73,9 @@ namespace ModdingToolkit
         /// </summary>
         public bool? Search { get; set; }
 
+        /// <summary>The help text of the built-in search field. Null: "Type to search"; "": none. (0.9.0)</summary>
+        public string SearchHelp { get; set; }
+
         /// <summary>The line shown when the list has no items.</summary>
         public string Empty { get; set; } = "Nothing here.";
     }

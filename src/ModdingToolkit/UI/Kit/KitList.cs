@@ -31,6 +31,7 @@ namespace ModdingToolkit
         /// <summary>A Choice with more options than this opens a picker page (a list with search) on a press.</summary>
         internal const int PickerFrom = 8;
         internal const string SearchLabel = "Search";
+        internal const string SearchHelp = "Type to search";
         internal const string NoMatches = "No matches.";
         internal const float CellSize = 150f, CellGap = 10f, GridPad = 8f;
 

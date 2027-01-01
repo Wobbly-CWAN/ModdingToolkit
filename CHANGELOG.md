@@ -11,6 +11,7 @@
 - **Fly camera steered by a mod** (new, may still change): `ModFlyOptions.OwnInput` leaves the camera to the mod, which moves it with `ModFlyCamera.Drive` and sets `Speed` (1 to 200 m/s). `PassThrough` flies through things and stays above the ground. `HoldBody` keeps the character where it stood, also a new one after a death or respawn, and the camera lives on. Every fly camera now has `Position`, `Yaw`, `Pitch` and `GoTo`. Without the new options it works as before.
 - **New:** `WorldSetting<T>.AllowChangesInEmptyWorld()` lets a setting be changed in the empty world: everybody gets the value, it's never saved, and the island's value is back on leaving, after every mod's `Unloading` handlers. `WorldSetting<T>.CanEdit` says whether a value set now takes effect.
 - **Your save slot keeps its picture:** a save made in the empty world doesn't replace the slot's picture with one of the lawn. A new slot that has no picture yet gets the game's.
+- **Lists:** the search field's help text is now "Type to search", and `MenuListOptions.SearchHelp` sets your own. Mods built against older versions work as before.
 
 ## 0.8.0 (not released)
 
