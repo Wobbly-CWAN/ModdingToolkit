@@ -10,6 +10,8 @@ namespace ToolkitSelfTest
 
         private static DateTime? SlotInfoWritten090() => null;
 
+        private void KeepSlot090(string name) { }
+
         private void SlotPicture090(string when) => Info($"empty: slot picture {when}: not read on Game Pass");
     }
 }

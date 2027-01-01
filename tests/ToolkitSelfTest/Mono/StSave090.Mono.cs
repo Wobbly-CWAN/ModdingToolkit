@@ -25,6 +25,23 @@ namespace ToolkitSelfTest
             return File.Exists(file) ? File.GetLastWriteTimeUtc(file) : (DateTime?)null;
         }
 
+        /// <summary>A copy of the slot's files beside the screenshots, which the runner keeps with the run.</summary>
+        private void KeepSlot090(string name)
+        {
+            try
+            {
+                var from = SlotDir090();
+                var to = Path.Combine(BepInEx.Paths.GameRootPath, "ToolkitSelfTest-shots", "slot-files-" + name);
+                foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+                {
+                    var target = to + file.Substring(from.Length);
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    File.Copy(file, target, true);
+                }
+            }
+            catch (Exception e) { Info($"empty: the slot's files couldn't be copied ({name}): {e.Message}"); }
+        }
+
         /// <summary>Records the slot's picture: says whether it changed since the last call, and keeps a copy beside the screenshots.</summary>
         private void SlotPicture090(string when)
         {

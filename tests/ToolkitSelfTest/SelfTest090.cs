@@ -18,6 +18,8 @@ namespace ToolkitSelfTest
         private readonly List<string> _e9Events = new List<string>();
         private float _e9Arrived;
         private int _e9Trip;   // for the Unloading handler, which writes a setting on trip 1
+        private ModFlyCamera _e9Camera;   // left open on trip 2: leaving the world has to end it
+        private readonly List<ModFlyEnd> _e9CameraEnds = new List<ModFlyEnd>();
         private const string E9Setting = "Mods/cwan.toolkitselftest.cfg:[St090]Value";
 
         private IEnumerator EmptyWorld090()
@@ -87,6 +89,8 @@ namespace ToolkitSelfTest
                             Info("empty: save, the island to arrival (the island's own save on the way): " + Differences090(before, arrival, out _));
                             var touched = Touched090(before, arrival);
                             Check("empty: the way in and the first 10 s leave player data, missions and mods' files as they were", touched.Length == 0, touched);
+                            KeepSlot090("at-arrival");
+                            if (touched.Length != 0) { KeepSlot090("differs"); yield break; }
                         }
                         yield return Shot("empty-arrival");
                     }
@@ -106,14 +110,16 @@ namespace ToolkitSelfTest
                             var later = SlotInfoWritten090();
                             Check("empty: the game saved while we were there", later != null && written != null && later > written,
                                 $"SlotInfo.sav written {written:HH:mm:ss} at arrival, {later:HH:mm:ss} now");
-                            SaveSame090("after 6 minutes there (one autosave)", arrival, SaveContents090());
+                            if (!SaveSame090("after 6 minutes there (one autosave)", arrival, SaveContents090())) yield break;
                         }
                         SlotPicture090("empty-after-autosave");
                     }
+                    if (trip == 2) yield return CameraThere090(p);
                     yield return Trip090(true, trip);
                     if (ModWorld.Kind != WorldKind.Island) yield break;
-                    if (arrival != null) SaveSame090("back on the island", arrival, SaveContents090());
+                    if (arrival != null && !SaveSame090("back on the island", arrival, SaveContents090())) yield break;
                     yield return Wait(3f);
+                    if (trip == 2) CameraAfter090();
                     p = Net.LocalPlayers.FirstOrDefault();
                     int now = Wo9Chairs(home);
                     Check($"empty: trip {trip}, no chair of the {made.Count} things came along", now <= chairs,
@@ -145,7 +151,45 @@ namespace ToolkitSelfTest
             {
                 ModWorld.Loaded -= loaded;
                 ModWorld.Unloading -= unloading;
+                _e9Camera?.Stop();
             }
+        }
+
+        // The steered camera in the empty world: far out, down to the lawn, and left open for the way back.
+        private IEnumerator CameraThere090(ModPlayer p)
+        {
+            _e9CameraEnds.Clear();
+            var camera = _e9Camera = ModFlyCamera.Start(this, p, new ModFlyOptions
+            { OwnInput = true, PassThrough = true, HoldBody = true, Range = 2500f, Ended = why => _e9CameraEnds.Add(why) });
+            Check("empty: a steered camera starts", camera.Active, camera.Error);
+            if (!camera.Active) yield break;
+            for (int i = 0; i < 3; i++) yield return null;
+            var far = new Vector3(1400f, 300f, 1400f);
+            camera.GoTo(far, 225f, 30f);
+            yield return null;
+            Check("empty: GoTo takes the camera to the far corner", camera.Active && Vector3.Distance(camera.Position, far) < 0.5f, $"{camera.Position}, body {p.Position}");
+            yield return Wait(1f);
+            yield return Shot("camera-far-up");
+            camera.Speed = 50f;
+            for (float t = 0f; t < 5f; t += Time.deltaTime) { camera.Drive(Vector3.down, Vector2.zero, true); yield return null; }
+            yield return Wait(0.5f);
+            bool found = ModWorldObjects.Ground(camera.Position, 30f, out float ground);
+            Check("empty: flying down stops above the lawn", camera.Active && found && camera.Position.y - ground >= 0.4f && camera.Position.y - ground <= 3f,
+                $"camera {camera.Position}, ground {(found ? ground.ToString("F2") : "none below")}");
+            yield return Shot("camera-far-down");
+            Info($"empty: the camera is open while leaving, ends so far: {_e9CameraEnds.Count}");
+        }
+
+        private void CameraAfter090()
+        {
+            if (_e9Camera == null) return;
+            Check("empty: leaving ended the camera once, with WorldUnloaded",
+                !_e9Camera.Active && _e9CameraEnds.SequenceEqual(new[] { ModFlyEnd.WorldUnloaded }), string.Join(", ", _e9CameraEnds));
+            var pc = LocalPc();
+            var input = pc ? pc.GetPlayerControllerInputManager() : null;
+            var own = pc ? pc.GetGameplayCamera() : null;
+            Check("empty: on the island the character has its input and the game's camera back",
+                input && input.IsGameplayInputEnabled() && own && own.GetCameraFocus() && own.GetCameraFocus().enabled);
         }
 
         private IEnumerator Trip090(bool leave, int trip)
@@ -288,10 +332,14 @@ namespace ToolkitSelfTest
             UnityEngine.Object.FindObjectsOfType<DynamicObject>()
                 .Count(d => (d.GetAssetIdRaw() ?? "").Replace("-", "").ToLowerInvariant() == Wo6Chair && Vector3.Distance(d.gameObject.transform.position, at) <= 60f);
 
-        private static void SaveSame090(string when, Dictionary<string, string> arrival, Dictionary<string, string> now)
+        // False: something changed that shouldn't have. The test stops there, with a copy of the slot as it was then.
+        private bool SaveSame090(string when, Dictionary<string, string> arrival, Dictionary<string, string> now)
         {
             var all = Differences090(arrival, now, out int real);
-            Check($"empty: the save's contents {when} are as at arrival (date and picture in SlotInfo aside)", arrival.Count > 0 && real == 0, $"{arrival.Count} values; {all}");
+            bool same = arrival.Count > 0 && real == 0;
+            Check($"empty: the save's contents {when} are as at arrival (date and picture in SlotInfo aside)", same, $"{arrival.Count} values; {all}");
+            if (!same) KeepSlot090("differs");
+            return same;
         }
 
         // The keys of player data, missions and mods' files that differ, the one setting written on the way aside.
