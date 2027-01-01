@@ -418,6 +418,13 @@ namespace ModdingToolkit
         /// <summary>The name of the loaded square there, or null.</summary>
         internal static string AreaAt(Vector3 position)
         {
+            // The empty world has no squares and no WorldManager: its one scene is home for the whole lawn.
+            if (ModWorld.Kind == WorldKind.Empty)
+            {
+                if (!EmptyWorldRules.InArea(position.x, position.z)) return null;
+                var scene0 = SceneManager.GetActiveScene();
+                return scene0.IsValid() && scene0.isLoaded ? scene0.name : null;
+            }
             if (!UnitySingleton<WorldManager>.InstanceExists) return null;
             var world = UnitySingleton<WorldManager>.Instance;
             var chunk = WorldManager.WorldToChunkSpace(position);

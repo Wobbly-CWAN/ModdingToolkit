@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0 (not released)
+
+- **New:** the game's empty sandbox scene is a world of its own kind, `WorldKind.Empty`. It isn't free roam, so mods made for the island stay quiet there. `ModWorld.IsPlayable` is true there and in free roam.
+- **`ModWorld.AreaAt` in the empty world:** the scene's name up to 1490 m from the middle, so `ModWorldObjects` can spawn, hold and bring back things there.
+
 ## 0.8.0 (not released)
 
 - **Fixed:** a click or key tap shorter than one frame was lost in the fly camera.

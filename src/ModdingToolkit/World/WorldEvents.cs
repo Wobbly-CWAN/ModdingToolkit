@@ -255,11 +255,11 @@ namespace ModdingToolkit
                 case (int)LoadScene.MainMenu: return WorldKind.MainMenu;
                 case (int)LoadScene.Arcade_Lobby: return WorldKind.ArcadeLobby;
                 case (int)LoadScene.Invaild:
-                    if (mode != ArcadeMode.None) return WorldKind.Arcade;
                     // On 1.0.0.3 and 0.9.6.5 the game reports no scene for the main menu it boots into (seen in the self-test);
                     // Unity's active scene still says where we are.
-                    if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "MainMenu") { NoteMenuFallback(); return WorldKind.MainMenu; }
-                    return WorldKind.None;
+                    var unnamed = KindRules.Unnamed((int)mode, EmptyWorld.IsHere(), UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "MainMenu");
+                    if (unnamed == WorldKind.MainMenu) NoteMenuFallback();
+                    return unnamed;
                 case (int)LoadScene.WobblyIsland: return inGame ? WorldKind.Arcade : WorldKind.Island;
                 case 10: return inGame ? WorldKind.Arcade : WorldKind.Space;   // LoadScene.Space; 0.9.6.5 has no Space
                 default: return inGame ? WorldKind.Arcade : WorldKind.Other;

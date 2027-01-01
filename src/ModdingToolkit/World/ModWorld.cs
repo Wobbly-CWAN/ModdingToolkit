@@ -4,25 +4,6 @@ using UnityEngine;
 
 namespace ModdingToolkit
 {
-    /// <summary>What kind of place the game has loaded. See <see cref="ModWorld.Kind"/>.</summary>
-    public enum WorldKind
-    {
-        /// <summary>Nothing announced yet, or between <see cref="ModWorld.Unloading"/> and the next <see cref="ModWorld.Loaded"/>.</summary>
-        None = 0,
-        /// <summary>The main menu.</summary>
-        MainMenu = 1,
-        /// <summary>Wobbly Island, its interiors and its missions included.</summary>
-        Island = 2,
-        /// <summary>Space (game 1.0 and later).</summary>
-        Space = 3,
-        /// <summary>The arcade lobby.</summary>
-        ArcadeLobby = 4,
-        /// <summary>An arcade game.</summary>
-        Arcade = 5,
-        /// <summary>A world this toolkit version doesn't know (one a later game version added). Counts as free roam.</summary>
-        Other = 6,
-    }
-
     /// <summary>
     /// Where the game is, and when that changes: the one place mods ask "am I on the island?" instead of each reading game
     /// scenes their own way. Works the same offline, on the host and on online clients. Fields read outside a world give
@@ -41,12 +22,16 @@ namespace ModdingToolkit
 
         /// <summary>
         /// Free roam: the island or Space, with house interiors and mission scenes (<see cref="WorldKind.Other"/> too). False on
-        /// the main menu, in the arcade lobby and arcade games, and while loading.
+        /// the main menu, in the arcade lobby and arcade games, in the empty world (<see cref="WorldKind.Empty"/>), and while
+        /// loading. Money and per-world files go by this; see <see cref="IsPlayable"/> for where players can play.
         /// </summary>
-        public static bool IsFreeRoam
-        {
-            get { var k = Kind; return k == WorldKind.Island || k == WorldKind.Space || k == WorldKind.Other; }
-        }
+        public static bool IsFreeRoam => KindRules.FreeRoam(Kind);
+
+        /// <summary>
+        /// A world where players walk about and mods can spawn and move things: free roam, and the empty world
+        /// (<see cref="WorldKind.Empty"/>). False on the main menu, in the arcade and while loading. May still change.
+        /// </summary>
+        public static bool IsPlayable => KindRules.Playable(Kind);
 
         /// <summary>
         /// The game's free-play gamemode is running (FreemodeGamemode, in a world that's loaded). Narrower than free roam on
@@ -71,7 +56,8 @@ namespace ModdingToolkit
         /// The name of the loaded map square at this place, or null. Outside the map's grid (more than 1500 m out) there are no
         /// squares: on the island it's the active scene's name there, and nothing the game unloads takes what's put there.
         /// Only the host's game keeps the list of loaded squares: on a guest's PC this is null inside the grid, also where
-        /// the player stands.
+        /// the player stands. The empty world has no squares: there it's the active scene's name on every PC, up to 1490 m
+        /// from the middle along X and Z, at any height, and null further out.
         /// </summary>
         public static string AreaAt(Vector3 position) =>
             WorldObjectsFeature.Safe("ModWorld.AreaAt", () => WorldObjectsFeature.AreaAt(position), (string)null);
@@ -96,7 +82,8 @@ namespace ModdingToolkit
 
         /// <summary>
         /// The save slot this machine's game is using (1 to 5), or 0 when none is chosen. On an online client it's the client's
-        /// own slot (where its character is saved), not the host's world.
+        /// own slot (where its character is saved), not the host's world. In the empty world it's still that slot, though
+        /// nothing a mod does there belongs in it.
         /// </summary>
         public static int SaveSlot => WorldEvents.SafeSlot();
 
