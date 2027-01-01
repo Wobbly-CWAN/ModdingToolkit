@@ -108,7 +108,11 @@ namespace ModdingToolkit
             {
                 AchievementsFeature.LoadStarted();
                 // Before the unload: a handler may look.
-                if (data != null && data.loadMode == LoadSceneMode.Single) Coming = ComingPath(data);
+                if (data != null && data.loadMode == LoadSceneMode.Single)
+                {
+                    Coming = ComingPath(data);
+                    ReturnFeature.Loading(Coming);
+                }
                 if (dispatchDepth > 0) pendingUnload = true; else BeginUnload();
                 awaitHawk = hooked;
             }
@@ -135,6 +139,7 @@ namespace ModdingToolkit
                     singleLoadedAt = Time.realtimeSinceStartup;
                     Coming = null;
                     AchievementsFeature.LoadFinished();
+                    ReturnFeature.SceneIn();
                 }
             }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] scene-loaded handling failed: " + e); }

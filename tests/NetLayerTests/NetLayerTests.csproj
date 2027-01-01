@@ -55,6 +55,7 @@
     <Compile Include="../../src/ModdingToolkit/World/KindRules.cs" Link="Engine/KindRules.cs" />
     <Compile Include="../../src/ModdingToolkit/World/EmptyWorldRules.cs" Link="Engine/EmptyWorldRules.cs" />
     <Compile Include="../../src/ModdingToolkit/World/StartRules.cs" Link="Engine/StartRules.cs" />
+    <Compile Include="../../src/ModdingToolkit/World/ReturnRules.cs" Link="Engine/ReturnRules.cs" />
     <Compile Include="../../src/ModdingToolkit/World/SettingRules.cs" Link="Engine/SettingRules.cs" />
   </ItemGroup>
 

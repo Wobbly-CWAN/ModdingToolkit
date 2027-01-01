@@ -146,6 +146,19 @@ namespace ModdingToolkit
             !Physics.OverlapCapsule(feet + Vector3.up * (BodyRadius + 0.1f), feet + Vector3.up * 1.65f, BodyRadius, mask, QueryTriggerInteraction.Ignore)
                 .Any(c => c != null && c.GetComponentInParent<PlayerCharacter>() != character);
 
+        /// <summary>Nothing stands where a player's capsule would at these feet.</summary>
+        internal static bool StandingRoom(Vector3 feet) =>
+            !Physics.OverlapCapsule(feet + Vector3.up * (BodyRadius + 0.1f), feet + Vector3.up * 1.65f, BodyRadius, PlayerMask(), QueryTriggerInteraction.Ignore)
+                .Any(c => c != null);
+
+        /// <summary>Something fixed is between the two points: players and loose things don't count.</summary>
+        internal static bool WallBetween(Vector3 from, Vector3 to)
+        {
+            var way = to - from;
+            return Physics.RaycastAll(from, way.normalized, way.magnitude, PointMask(), QueryTriggerInteraction.Ignore)
+                .Any(h => h.collider != null && h.collider.attachedRigidbody == null && h.collider.GetComponentInParent<PlayerCharacter>() == null);
+        }
+
         private static void Stays(GameObject piece, string why) =>
             ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}nobody steps aside for {piece.name}: {why}");
 

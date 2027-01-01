@@ -269,7 +269,7 @@ namespace ModdingToolkit
             });
         }
 
-        internal static void OnPeerGone(uint id) => RunOnMain(() => { SyncKind(); Pending.Remove(id); core.Gone(id); });
+        internal static void OnPeerGone(uint id) => RunOnMain(() => { SyncKind(); Pending.Remove(id); core.Gone(id); ReturnFeature.Gone(id); });
 
         internal static void OnClientConnected() => RunOnMain(() => SyncKind()); // StartSession starts the hello timeout
 

@@ -25,9 +25,26 @@ namespace ModdingToolkit
         /// <exception cref="ArgumentNullException"><paramref name="mod"/> is null.</exception>
         public static ModWorldTrip Go(PluginBase mod) => EmptyWorld.Go(mod, false);
 
-        /// <summary>Takes everybody from the empty world to the island. As <see cref="Go"/>.</summary>
+        /// <summary>
+        /// Takes everybody from the empty world to the island. As <see cref="Go"/>. After a trip made with <see cref="Go"/>,
+        /// players start on the island where they left it from, on foot, friends without mods too. Who left from a vehicle or
+        /// from the air stands on the ground below, and who left from a floor built by a mod on the ground under it. Who joined
+        /// there, and who left dead, in deep water, in a cutscene or in a race, starts at the game's own place, and so does
+        /// everybody whose place isn't free. A mod that wants another place teleports after <see cref="ModWorld.Loaded"/>.
+        /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="mod"/> is null.</exception>
         public static ModWorldTrip Leave(PluginBase mod) => EmptyWorld.Go(mod, true);
+
+        /// <summary>
+        /// Where this player left the island from with <see cref="Go"/>: the ground under them then, and the way they looked.
+        /// The answer stays when they couldn't be put there and started elsewhere, for example because a floor built by a mod
+        /// isn't standing yet. Null: on a PC that isn't the host, for a player who joined or joined again in the empty world,
+        /// and for one who left dead, in deep water, in a cutscene, in a race or with no ground below. A place inside a house
+        /// or a cave is answered like any other. Kept until the next trip starts or the island they came back to is unloaded;
+        /// never written to a file. Main thread: null from any other.
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="player"/> is null.</exception>
+        public static ModPlayerPlace? LeftFrom(ModPlayer player) => ReturnFeature.LeftFrom(player);
 
         /// <summary>
         /// Says where players start in the empty world: on arrival, when they join or join again, and when they come back after
@@ -70,6 +87,7 @@ namespace ModdingToolkit
         {
             toolkit = plugin;
             StartFeature.Init(plugin);
+            ReturnFeature.Init(plugin);
             try { EmptyWorldGame.Check(); calls = true; }
             catch (Exception e)
             {
@@ -182,7 +200,11 @@ namespace ModdingToolkit
                     {
                         ModdingToolkitPlugin.LogSource?.LogInfo($"[empty world] {who}: " + (leaving ? "back to the island" : "to the empty world"));
                         if (leaving) EmptyWorldGame.LoadIsland();
-                        else EmptyWorldGame.Load();
+                        else
+                        {
+                            ReturnFeature.Take();
+                            EmptyWorldGame.Load();
+                        }
                     }
                 }
                 catch (Exception e) { Error("the world couldn't be loaded", e); }
@@ -198,6 +220,7 @@ namespace ModdingToolkit
                 yield return new WaitForSecondsRealtime(1f);
                 try
                 {
+                    ReturnFeature.Tick();
                     if (WorldEvents.Current == WorldKind.Empty && Net.IsAuthority) EmptyWorldGame.SandboxMenuOff();
                 }
                 catch (Exception e)
