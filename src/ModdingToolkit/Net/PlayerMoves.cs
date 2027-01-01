@@ -320,6 +320,17 @@ namespace ModdingToolkit
             PrepsSent++;
         }
 
+        // Before the answer, so that a mod's next step finds every PC up to date. They do sit: a failure here doesn't fail the move.
+        private static void Sat(Move m)
+        {
+            try { PlayerMovesGame.TellTransform(m.Player.GameController); }
+            catch (Exception e)
+            {
+                if (WarnedSteps.Add("tell transform " + e.GetType().Name)) Warn("telling the other PCs about a seat failed: " + e.GetType().Name + ": " + e.Message);
+            }
+            End(m, ModMoveStatus.Done, null);
+        }
+
         private static void VerifySeat(Move m)
         {
             float since = Time.unscaledTime - m.ActAt;
@@ -333,7 +344,7 @@ namespace ModdingToolkit
                     if (asked ? !PlayerMovesGame.Replaced(m.Vehicle) : m.WasOriginal && !PlayerMovesGame.IsOriginal(sits))
                     {
                         m.SatIn = sits.gameObject;
-                        End(m, ModMoveStatus.Done, null);
+                        Sat(m);
                         return;
                     }
                 }
@@ -345,7 +356,7 @@ namespace ModdingToolkit
             if (replacing && m.Vehicle.gameObject.activeInHierarchy && PlayerMovesGame.SitsIn(m.Player.GameController) == m.Vehicle)
             {
                 m.SatIn = m.Vehicle.gameObject;
-                End(m, ModMoveStatus.Done, null);
+                Sat(m);
             }
             else End(m, ModMoveStatus.NotArrived, MoveRules.NotSeated(NameOf(m.Player)));
         }

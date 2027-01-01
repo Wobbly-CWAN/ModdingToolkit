@@ -188,3 +188,5 @@ Game|GameplayCamera|field|bInputAllowed|
 HawkNetworking|HawkNetworking.HawkNetworkManager|field|publicType|
 # Net/PlayerMovesGame.cs, ProbeSeats: protected on 0.9.6.5, public from 1.0.0.3 (0.8.0)
 Game|ActionEnterExitInteract|method|IsAvaliableToEnter_NoInteract|PlayerController
+# Net/PlayerMovesGame.cs, ProbeSeats: private; without it seats work, only the second message after a seat change is left out (0.8.0)
+Game|PlayerController|method|ServerInformPlayerTransform|

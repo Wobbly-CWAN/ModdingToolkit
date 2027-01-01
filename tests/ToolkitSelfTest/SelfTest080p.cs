@@ -262,6 +262,8 @@ namespace ToolkitSelfTest
             var p = Net.LocalPlayers.FirstOrDefault();
             if (p == null || !Net.IsAuthority || !p.Position.HasValue) { Check("seats: a local player on the authority", false); yield break; }
             Check("seats: ModVehicles is available", ModVehicles.Available);
+            Check("seats: the game's ServerInformPlayerTransform is found",
+                ModInterop.Method(typeof(PlayerController), "ServerInformPlayerTransform") != null);
             yield return Pm6Ready(p);
             var joined = new Outcome();
             yield return JoinLocalPlayer(joined);

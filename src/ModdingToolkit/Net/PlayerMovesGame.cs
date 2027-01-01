@@ -17,6 +17,7 @@ namespace ModdingToolkit
         private static GameField<ActionEnterExitInteract, bool> knockout;
         // protected on 0.9.6.5, public from 1.0.0.3
         private static MethodInfo availableNoInteract;
+        private static MethodInfo informTransform;   // private on every version
 
         // ---- the probe ----
 
@@ -34,6 +35,9 @@ namespace ModdingToolkit
         internal static bool ProbeSeats()
         {
             availableNoInteract = ModInterop.Method(typeof(ActionEnterExitInteract), "IsAvaliableToEnter_NoInteract", typeof(PlayerController));
+            informTransform = ModInterop.Method(typeof(PlayerController), "ServerInformPlayerTransform");
+            if (informTransform == null)
+                ModdingToolkitPlugin.LogSource?.LogWarning("[players] PlayerController.ServerInformPlayerTransform is missing: seats work, but after a swap a joined PC may think the rider is on foot");
             return ModInterop.Method(typeof(PlayerVehicle), "GetActionEnterExitInteract") != null
                 && ModInterop.Method(typeof(PlayerVehicle), "ServerSetGameObjectActive", typeof(bool)) != null
                 && ModInterop.Method(typeof(ActionEnterExitInteract), "Transfer", typeof(ActionEnterExitInteract), typeof(ActionEnterExitInteract)) != null
@@ -212,6 +216,13 @@ namespace ModdingToolkit
             if (door.IsLocked(pc) || !LetsIn(door, pc)) return ModMoveStatus.SeatRefused;
             return null;
         }
+
+        /// <summary>
+        /// Tells every joined PC once more what this player's controller follows. Out of one seat and into the next in the same
+        /// millisecond: their game drops the second message (equal timestep) and thinks they're on foot. Sends the state of now.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void TellTransform(object controller) => ModInterop.Call(informTransform, (PlayerController)controller);
 
         private static bool LetsIn(ActionEnterExitInteract door, PlayerController pc) => availableNoInteract != null
             ? (bool)ModInterop.Call(availableNoInteract, door, pc)
