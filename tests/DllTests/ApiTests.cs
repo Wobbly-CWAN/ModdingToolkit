@@ -7,6 +7,10 @@ public class ApiTests
     [Theory]
     [InlineData("net472", "ModFlyOptions", "Range", "Ended")]
     [InlineData("net6.0", "ModFlyOptions", "Range", "Ended")]
+    [InlineData("net472", "ModFlyOptions", "OwnInput", "PassThrough")]
+    [InlineData("net6.0", "ModFlyOptions", "OwnInput", "PassThrough")]
+    [InlineData("net472", "ModFlyOptions", "HoldBody", "Range")]
+    [InlineData("net6.0", "ModFlyOptions", "HoldBody", "Range")]
     [InlineData("net472", "ModPlayerRespawnOffer", "Place", "Soon")]
     [InlineData("net6.0", "ModPlayerRespawnOffer", "Place", "Soon")]
     public void OptionsAreProperties(string edition, string type, string first, string second)

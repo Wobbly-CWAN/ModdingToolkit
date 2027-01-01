@@ -247,6 +247,7 @@ namespace ToolkitSelfTest
             yield return Guard("standing", StandingChecks(), 150f);
             yield return Guard("vehicle", VehicleChecks(), 150f);
             yield return Guard("orbit", OrbitChecks(), 120f);
+            yield return Guard("flysteer", FlySteerChecks(), 180f);
             yield return Guard("since", SinceChecks060p(), 120f);
             yield return Guard("helis", HeliChecks060p(), 240f);
             yield return Guard("planes", PlaneChecks060p(), 600f);   // after since and helis: it ends with the plane hooks off

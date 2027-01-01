@@ -6,6 +6,7 @@
 - **New:** the game's empty sandbox scene is a world of its own kind, `WorldKind.Empty`. It isn't free roam, so mods made for the island stay quiet there. `ModWorld.IsPlayable` is true there and in free roam.
 - **`ModWorld.AreaAt` in the empty world:** the scene's name up to 1490 m from the middle, so `ModWorldObjects` can spawn, hold and bring back things there.
 - **Nothing from the empty world goes into your world:** per-world settings can be read there and not changed (`WorldConfigFile.CanEdit` is false), `ModWorldStore` has the new state `NoSaveSlot`, and achievements are held back.
+- **Fly camera steered by a mod** (new, may still change): `ModFlyOptions.OwnInput` leaves the camera to the mod, which moves it with `ModFlyCamera.Drive` and sets `Speed` (1 to 200 m/s). `PassThrough` flies through things and stays above the ground. `HoldBody` keeps the character where it stood, also a new one after a death or respawn, and the camera lives on. Every fly camera now has `Position`, `Yaw`, `Pitch` and `GoTo`. Without the new options it works as before.
 
 ## 0.8.0 (not released)
 

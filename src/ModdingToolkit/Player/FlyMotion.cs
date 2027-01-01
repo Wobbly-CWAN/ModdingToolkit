@@ -6,6 +6,9 @@ namespace ModdingToolkit
     /// <summary>A sphere cast for <see cref="FlyMotion"/>: how far the sphere can go along <paramref name="direction"/> before it hits.</summary>
     internal delegate bool FlySweep(Vector3 from, Vector3 direction, float distance, out float hit, out Vector3 normal);
 
+    /// <summary>The top of the ground straight under or over <paramref name="at"/>, by its x and z; false where there is none.</summary>
+    internal delegate bool FlyFloor(Vector3 at, out float height);
+
     /// <summary>
     /// How the fly camera moves: the stick on the horizontal plane by yaw (looking down doesn't dive), up and down on world Y,
     /// eased, sliding along walls, held within a range of the character. Plain vector maths, no game types: the offline tests
@@ -16,6 +19,15 @@ namespace ModdingToolkit
         internal const float Speed = 5f, BoostSpeed = 15f, Ease = 0.1f, MaxStep = 0.05f;
         internal const float PitchLimit = 85f, LookScale = 5f, Radius = 0.25f, Skin = 0.01f;
         private const int Slides = 3;
+        /// <summary>What <see cref="SetCruise"/> holds the speed between, and how high over the ground <see cref="Floor"/> keeps it.</summary>
+        internal const float SlowestSpeed = 1f, FastestSpeed = 200f, FloorGap = 0.5f;
+
+        /// <summary>The speed in metres a second. Fast is as many times this as <see cref="BoostSpeed"/> is of <see cref="Speed"/>.</summary>
+        internal float Cruise = Speed;
+        /// <summary>Degrees of turn for a look value of 1.</summary>
+        internal float PerLook = LookScale;
+        /// <summary>Not null: it flies through things, and stays <see cref="FloorGap"/> above what this says is the ground.</summary>
+        internal FlyFloor Floor;
 
         internal Vector3 Position, Velocity;
         /// <summary>Degrees, as Unity's Euler angles: a positive pitch looks down.</summary>
@@ -81,19 +93,52 @@ namespace ModdingToolkit
             float side = move.x, ahead = move.z;
             float length = (float)Math.Sqrt(side * side + ahead * ahead);
             if (length > 1f) { side /= length; ahead /= length; }
-            float speed = boost ? BoostSpeed : Speed;
+            float speed = Cruise * (boost ? BoostSpeed / Speed : 1f);
             var target = new Vector3(cos * side + sin * ahead, Clamp(move.y, -1f, 1f), cos * ahead - sin * side) * speed;
 
             var change = target - Velocity;
             float most = Math.Max(Speed, Math.Max(target.magnitude, Velocity.magnitude)) / Ease * dt;
             Velocity = change.magnitude <= most ? target : Velocity + change.normalized * most;
 
-            Travel(Velocity * dt, sweep);
+            Travel(Velocity * dt, Floor == null ? sweep : null);
+            HoldRange(centre, range);
+            StayAboveGround();
+        }
 
+        private void HoldRange(Vector3 centre, float range)
+        {
             var out_ = Position - centre;
             if (out_.magnitude > range) Position = centre + out_.normalized * range;
             AtRange = (Position - centre).magnitude >= range - Skin;
         }
+
+        // After the range: pulling it in towards the character can take it into a hill.
+        private void StayAboveGround()
+        {
+            if (Floor != null && Floor(Position, out float ground) && Position.y < ground + FloorGap)
+                Position = new Vector3(Position.x, ground + FloorGap, Position.z);
+        }
+
+        internal void SetCruise(float speed)
+        {
+            if (Finite(speed)) Cruise = Clamp(speed, SlowestSpeed, FastestSpeed);
+        }
+
+        /// <summary>
+        /// Puts it there, at rest, then the range and ground rules. False, and nothing changes, when a number isn't finite.
+        /// </summary>
+        internal bool GoTo(Vector3 position, float yaw, float pitch, Vector3 centre, float range)
+        {
+            if (!Finite(position.x) || !Finite(position.y) || !Finite(position.z) || !Finite(yaw) || !Finite(pitch)) return false;
+            pitch %= 360f;
+            if (pitch < -180f) pitch += 360f;
+            Start(position, pitch, yaw % 360f);
+            HoldRange(centre, range);
+            StayAboveGround();
+            return true;
+        }
+
+        internal static bool Finite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
 
         /// <summary>The nearest and furthest the orbit keeps from what it looks at.</summary>
         internal const float OrbitNearest = 2.5f, OrbitFurthest = 14f;
@@ -124,16 +169,17 @@ namespace ModdingToolkit
         {
             Turn(lookX, lookY);
             var back = Forward * -1f;
-            if (sweep != null && sweep(centre, back, distance + Skin, out float hit, out _)) distance = Clamp(hit - Skin, 0f, distance);
+            if (sweep != null && Floor == null && sweep(centre, back, distance + Skin, out float hit, out _)) distance = Clamp(hit - Skin, 0f, distance);
             Position = centre + back * distance;
             Velocity = new Vector3(0f, 0f, 0f);
             AtRange = false;
+            StayAboveGround();
         }
 
         private void Turn(float lookX, float lookY)
         {
-            Yaw = (Yaw + lookX * LookScale) % 360f;
-            Pitch = Clamp(Pitch - lookY * LookScale, -PitchLimit, PitchLimit);
+            Yaw = (Yaw + lookX * PerLook) % 360f;
+            Pitch = Clamp(Pitch - lookY * PerLook, -PitchLimit, PitchLimit);
         }
 
         // On a hit, stop just short of it and take what's left along the surface.
@@ -157,5 +203,62 @@ namespace ModdingToolkit
         }
 
         private static float Clamp(float v, float min, float max) => v < min ? min : v > max ? max : v;
+    }
+
+    /// <summary>
+    /// What a mod handed <see cref="ModFlyCamera.Drive"/> for the next step. Taken once: a step without a new one has
+    /// nothing pressed.
+    /// </summary>
+    internal sealed class FlyDrive
+    {
+        private Vector3 move;
+        private Vector2 look;
+        private bool fast;
+
+        internal void Set(Vector3 movement, Vector2 turn, bool faster)
+        {
+            move = new Vector3(Axis(movement.x), Axis(movement.y), Axis(movement.z));
+            look = new Vector2(Number(turn.x), Number(turn.y));
+            fast = faster;
+        }
+
+        internal void Take(out Vector3 movement, out Vector2 turn, out bool faster)
+        {
+            movement = move;
+            turn = look;
+            faster = fast;
+            move = new Vector3(0f, 0f, 0f);
+            look = new Vector2(0f, 0f);
+            fast = false;
+        }
+
+        private static float Number(float v) => FlyMotion.Finite(v) ? v : 0f;
+
+        private static float Axis(float v)
+        {
+            v = Number(v);
+            return v < -1f ? -1f : v > 1f ? 1f : v;
+        }
+    }
+
+    /// <summary>Where <see cref="ModFlyOptions.HoldBody"/> keeps the character, and when it is looked at.</summary>
+    internal sealed class FlyHold
+    {
+        /// <summary>Seconds between two looks, and how far off the place in metres before it's moved back.</summary>
+        internal const float Every = 0.5f, Slack = 1.5f;
+
+        internal readonly Vector3 Place;
+        private float next;
+
+        internal FlyHold(Vector3 place) => Place = place;
+
+        internal bool Due(float now)
+        {
+            if (now < next) return false;
+            next = now + Every;
+            return true;
+        }
+
+        internal bool Away(Vector3 body) => (body - Place).magnitude > Slack;
     }
 }

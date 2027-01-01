@@ -16,6 +16,7 @@ namespace ModdingToolkit
         internal CameraFocus Focus;
         internal ModCameraHook Hook;
         internal FlySweep Sweep;
+        internal Quaternion Facing;   // HoldBody: upright, the way the character looked at the start
         internal readonly object Handle = new object();
         internal bool TransformOff, InteractorOff, RoomOff, FocusOff, FocusWasEnabled, HookFailed;
     }
@@ -78,7 +79,14 @@ namespace ModdingToolkit
 
             var s = c.Session = new FlySession { Controller = pc, Input = input, Camera = camera, Character = character };
             s.Sweep = (Vector3 from, Vector3 direction, float distance, out float hit, out Vector3 normal) => Sweep(camera, from, direction, distance, out hit, out normal);
+            if (c.OwnInput) c.Motion.PerLook = 1f;   // Drive's look is in degrees
+            if (c.PassThrough) c.Motion.Floor = (Vector3 at, out float height) => Floor(camera, at, out height);
             c.Motion.StartBehind(character.GetPlayerPosition(), camera.transform.eulerAngles.y, s.Sweep);
+            if (c.HoldBody)
+            {
+                c.Hold = new FlyHold(character.GetPlayerPosition());
+                s.Facing = Quaternion.Euler(0f, PlayerMovesGame.GameYaw(pc) ?? camera.transform.eulerAngles.y, 0f);
+            }
             var key = GameTypes.Key(s.Handle);
 
             // Each step is recorded before it's done, so a throw in it is undone too.
@@ -176,9 +184,16 @@ namespace ModdingToolkit
                 if (!c.Active) continue;
                 try
                 {
-                    var why = Lost(c);
+                    // With these two nobody steers, or nothing else ends it, once the mod is gone. Steam: its plugin was
+                    // destroyed; on Game Pass a plugin isn't a Unity object, so the mod stops the camera itself.
+                    var why = (c.OwnInput || c.HoldBody) && (object)c.Mod is UnityEngine.Object mod && !mod ? ModFlyEnd.Stopped
+                        : c.HoldBody ? LostHeld(c) : Lost(c);
                     if (why.HasValue) End(c, why.Value);
-                    else Move(c);
+                    else
+                    {
+                        if (c.HoldBody) KeepBody(c);
+                        Move(c);
+                    }
                 }
                 catch (Exception e) { Fail(c, e); }
             }
@@ -209,10 +224,62 @@ namespace ModdingToolkit
             return null;
         }
 
+        // ModFlyOptions.HoldBody: nothing that happens to the character ends it.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ModFlyEnd? LostHeld(ModFlyCamera c)
+        {
+            var s = c.Session;
+            if (s.Hook.Error != null) { c.Error = s.Hook.Error; return ModFlyEnd.Failed; }
+            if (!s.Controller || !c.Player.IsValid) return ModFlyEnd.PlayerLeft;
+            if (!s.Camera) return ModFlyEnd.CameraTaken;
+            if (s.Camera.GetCameraFocus() != s.Focus) TakeFocus(s);
+            return null;
+        }
+
+        // A new character, a seat: the game gave the camera something else to follow. That one is switched off instead.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void TakeFocus(FlySession s)
+        {
+            var next = s.Camera.GetCameraFocus();
+            if (!next) return;
+            if (s.FocusOff && s.Focus) s.Focus.enabled = s.FocusWasEnabled;
+            s.Focus = next;
+            s.FocusWasEnabled = next.enabled;
+            s.FocusOff = true;
+            next.enabled = false;
+        }
+
+        private static void KeepBody(ModFlyCamera c)
+        {
+            if (!Net.IsAuthority || !c.Hold.Due(Time.unscaledTime)) return;
+            // The camera stays whatever happens here: a character that is just appearing may not be movable yet.
+            try { MoveBack(c); }
+            catch (Exception e)
+            {
+                if (c.WarnedHold) return;
+                c.WarnedHold = true;
+                ModdingToolkitPlugin.LogSource?.LogWarning($"{Log}[{Callbacks.Name(c.Mod)}] couldn't hold the character: {e}");
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void MoveBack(ModFlyCamera c)
+        {
+            var player = c.Player;
+            if (player.IsDead == true || player.IsSeated == true || player.InCutscene == true) return;
+            var character = c.Session.Controller.GetPlayerCharacter();
+            if (!character || !c.Hold.Away(character.GetPlayerPosition())) return;
+            PlayerMovesGame.MoveAndLand(c.Session.Controller, c.Hold.Place, c.Session.Facing, false);
+        }
+
+        /// <summary>What the range is measured from: the character, or where it's held (it may be dead or not there yet).</summary>
+        private static Vector3 Body(ModFlyCamera c) => c.Hold != null ? c.Hold.Place : c.Session.Character.GetPlayerPosition();
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Move(ModFlyCamera c)
         {
             var s = c.Session;
+            if (c.OwnInput) { MoveDriven(c); return; }
             var f = FlyInput.Read(s.Controller, s.Camera, c.Player, c.Buttons, c.Presses, Time.unscaledTime);
             c.LastFine = f.WheelFine;
             if (!f.Allowed) c.Arrows.Disarm();
@@ -225,7 +292,62 @@ namespace ModdingToolkit
                 c.OrbitAt = Centre(c);
                 c.Motion.OrbitStep(c.OrbitAt, c.OrbitDistance, f.LookX, f.LookY, s.Sweep);
             }
-            else c.Motion.Step(f.Move, f.Boost, f.LookX, f.LookY, Time.deltaTime, s.Sweep, s.Character.GetPlayerPosition(), c.Range);
+            else c.Motion.Step(f.Move, f.Boost, f.LookX, f.LookY, Time.deltaTime, s.Sweep, Body(c), c.Range);
+        }
+
+        // ModFlyOptions.OwnInput: nothing is read here, so the buttons, arrows and movement stay empty.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void MoveDriven(ModFlyCamera c)
+        {
+            var s = c.Session;
+            c.Driven.Take(out var move, out var look, out bool fast);
+            if (c.OrbitCentre != null)
+            {
+                c.OrbitAt = Centre(c);
+                c.Motion.OrbitStep(c.OrbitAt, c.OrbitDistance, look.x, look.y, s.Sweep);
+            }
+            else c.Motion.Step(move, fast, look.x, look.y, Time.deltaTime, s.Sweep, Body(c), c.Range);
+        }
+
+        internal static void GoTo(ModFlyCamera c, Vector3 position, float yaw, float pitch)
+        {
+            if (!c.Active) return;
+            try { GoToNow(c, position, yaw, pitch); }
+            catch (Exception e) { Fail(c, e); }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void GoToNow(ModFlyCamera c, Vector3 position, float yaw, float pitch)
+        {
+            if (c.Hold == null && !c.Session.Character) return;   // it ends in the next update
+            if (c.Motion.GoTo(position, yaw, pitch, Body(c), c.Range)) c.OrbitCentre = null;
+            else if (!c.WarnedGoTo)
+            {
+                c.WarnedGoTo = true;
+                ModdingToolkitPlugin.LogSource?.LogWarning($"{Log}[{Callbacks.Name(c.Mod)}] GoTo ignored: not a finite place or direction");
+            }
+        }
+
+        private const float FloorReach = 1000f;
+        private static readonly RaycastHit[] Under = new RaycastHit[64];
+
+        // The highest terrain at the camera's x and z. The ray starts far above: a hill entered in one step is over the camera.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool Floor(GameplayCamera camera, Vector3 at, out float height)
+        {
+            height = 0f;
+            bool any = false;
+            int n = GameArrays.RaycastNonAlloc(new Ray(new Vector3(at.x, at.y + FloorReach, at.z), Vector3.down), Under,
+                FloorReach * 2f, camera.GetCollisionLayerMask().value, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                var collider = Under[i].collider;
+                if (!collider || ModInterop.As<TerrainCollider>(collider) == null) continue;
+                float top = Under[i].point.y;
+                if (!any || top > height) height = top;
+                any = true;
+            }
+            return any;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
