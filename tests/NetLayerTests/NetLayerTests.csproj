@@ -51,6 +51,9 @@
     <Compile Include="../../src/ModdingToolkit/UI/Kit/KitScrollMath.cs" Link="Engine/KitScrollMath.cs" />
     <!-- The kit's EOS privacy rules (KitPrivacyTests.cs). -->
     <Compile Include="../../src/ModdingToolkit.Testing/KitPrivacy.cs" Link="Engine/KitPrivacy.cs" />
+    <!-- World kinds and the empty world's rules (EmptyWorldTests.cs). -->
+    <Compile Include="../../src/ModdingToolkit/World/KindRules.cs" Link="Engine/KindRules.cs" />
+    <Compile Include="../../src/ModdingToolkit/World/EmptyWorldRules.cs" Link="Engine/EmptyWorldRules.cs" />
   </ItemGroup>
 
   <ItemGroup>

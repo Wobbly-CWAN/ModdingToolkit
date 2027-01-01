@@ -233,6 +233,30 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public void TheEmptyWorldHasNoSaveSlot()
+    {
+        var text = WrittenInANewWorld();
+        ModWorldStore.UnloadAll();
+        var changes = 0;
+        store.Changed += () => changes++;
+        ModWorld.Kind = WorldKind.Empty;
+        try
+        {
+            ModWorld.Load();
+            Assert.NotEqual(0, changes);
+            Assert.False(store.IsLoaded);
+            Assert.Equal(ModWorldStoreState.NoSaveSlot, store.State);
+            Assert.False(store.CanSave);
+            Assert.False(store.Save("BEGIN\nempty END\n"));
+            Assert.Equal(text, OnDisk);
+        }
+        finally { ModWorld.Kind = WorldKind.Island; }
+        LoadWorld();
+        Assert.Equal(ModWorldStoreState.Ok, store.State);
+        Assert.Equal(text, store.Text);
+    }
+
+    [Fact]
     public void AnUnsavedWorldLoadedAgainKeepsItsText()
     {
         var text = WrittenInANewWorld();

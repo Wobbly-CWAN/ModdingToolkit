@@ -86,13 +86,12 @@ namespace ModdingToolkit
         internal static void Guard(PluginBase owner, string what, Action a) { Main.Use("callback"); a(); }
     }
 
-    public enum WorldKind { Island }
-
     public static class ModWorld
     {
-        public static bool IsFreeRoam = true;
+        public static WorldKind Kind = WorldKind.Island;
+        public static bool IsFreeRoam => KindRules.FreeRoam(Kind);
         public static event Action<WorldKind> Loaded;
-        public static void Load() => Loaded?.Invoke(WorldKind.Island);
+        public static void Load() => Loaded?.Invoke(Kind);
     }
 
     public static class Net

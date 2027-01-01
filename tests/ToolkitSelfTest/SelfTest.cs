@@ -252,6 +252,7 @@ namespace ToolkitSelfTest
             yield return Guard("planes", PlaneChecks060p(), 600f);   // after since and helis: it ends with the plane hooks off
             yield return Guard("after070", After070Checks(), 120f);
             yield return Guard("0.8.0", Checks080(), 600f);
+            if (EmptyWanted) yield return Guard("0.9.0 empty world", EmptyWorld090(), 1500f);   // only with Only = empty
             yield return Guard("0.4.5 a death and respawn", DeathChecks045());   // last: it kills the player
         }
 
