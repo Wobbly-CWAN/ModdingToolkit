@@ -12,6 +12,7 @@
 - **New:** `WorldSetting<T>.AllowChangesInEmptyWorld()` lets a setting be changed in the empty world: everybody gets the value, it's never saved, and the island's value is back on leaving, after every mod's `Unloading` handlers. `WorldSetting<T>.CanEdit` says whether a value set now takes effect.
 - **Your save slot keeps its picture:** a save made in the empty world doesn't replace the slot's picture with one of the lawn. A new slot that has no picture yet gets the game's.
 - **Lists:** the search field's help text is now "Type to search", and `MenuListOptions.SearchHelp` sets your own. Mods built against older versions work as before.
+- **Console:** the refusal for aiming a command at another player also says to host from World, Custom Game.
 
 ## 0.8.0 (not released)
 

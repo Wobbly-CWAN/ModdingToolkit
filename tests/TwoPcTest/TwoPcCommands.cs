@@ -593,7 +593,7 @@ namespace TwoPcTest
 
             var r = new HostLineResult();
             yield return HostLine($"money {c} +1", r);
-            CheckRefused("old client: without a handler, aiming needs HostTools", r, "Aiming money at another player needs HostTools on the host.");
+            CheckRefused("old client: without a handler, aiming needs HostTools", r, "Aiming money at another player needs HostTools on the host. Host from World, Custom Game.");
             _testMoney = AddMoneyForm();
             r = new HostLineResult();
             yield return HostLine($"money {c} +100", r);

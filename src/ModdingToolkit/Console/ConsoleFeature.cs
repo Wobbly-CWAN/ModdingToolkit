@@ -541,7 +541,7 @@ namespace ModdingToolkit
             if (!Others.TryGetValue(name, out var e))
             {
                 c.Targets = targets;
-                c.Refuse("Aiming " + name + " at another player needs HostTools on the host.");
+                c.Refuse("Aiming " + name + " at another player needs HostTools on the host. Host from World, Custom Game.");
                 return;
             }
             c.RanFired = true;
