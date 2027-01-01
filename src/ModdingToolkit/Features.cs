@@ -16,6 +16,7 @@ namespace ModdingToolkit
             Start("physics claims", () => PhysicsFeature.Init(plugin));
             Start("vehicle pipelines", () => PipelineEngine.Init(plugin));
             Start("trips between worlds", () => TravelFeature.Init(plugin));
+            Start("empty world", () => EmptyWorld.Init(plugin));
             Start("cameras", () => CamerasFeature.Init(plugin));
             Start("game fixes", () => GameFixes.Init(plugin));
             Start("graphics options", () => GraphicsFeature.Init(plugin));

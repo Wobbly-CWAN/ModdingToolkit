@@ -49,4 +49,53 @@ public class EmptyWorldTests
     [InlineData(0f, -1491f, false)]
     [InlineData(float.NaN, 0f, false)]
     public void Area(float x, float z, bool inside) => Assert.Equal(inside, EmptyWorldRules.InArea(x, z));
+
+    [Theory]
+    // available, host, loading, kind, no arcade: the first "no" in this order answers.
+    [InlineData(false, false, true, WorldKind.Arcade, false, ModWorldTripStatus.Unavailable)]
+    [InlineData(true, false, true, WorldKind.Arcade, false, ModWorldTripStatus.NotHost)]
+    [InlineData(true, true, true, WorldKind.Arcade, false, ModWorldTripStatus.Loading)]
+    [InlineData(true, true, true, WorldKind.None, true, ModWorldTripStatus.Loading)]
+    [InlineData(true, true, false, WorldKind.Arcade, true, ModWorldTripStatus.NotHere)]
+    [InlineData(true, true, false, WorldKind.Space, true, ModWorldTripStatus.NotHere)]
+    [InlineData(true, true, false, WorldKind.Empty, true, ModWorldTripStatus.NotHere)]
+    [InlineData(true, true, false, WorldKind.Island, false, ModWorldTripStatus.NotHere)]
+    [InlineData(true, true, false, WorldKind.Island, true, ModWorldTripStatus.Started)]
+    public void GoOrder(bool available, bool host, bool loading, WorldKind kind, bool noArcade, ModWorldTripStatus expected) =>
+        Assert.Equal(expected, EmptyWorldRules.Go(available, host, loading, kind, noArcade));
+
+    [Theory]
+    [InlineData(WorldKind.Island, false, true, ModWorldTripStatus.NotHere)]
+    [InlineData(WorldKind.None, true, true, ModWorldTripStatus.NotHere)]
+    [InlineData(WorldKind.Empty, false, true, ModWorldTripStatus.NotHost)]
+    [InlineData(WorldKind.Empty, true, true, ModWorldTripStatus.Loading)]
+    [InlineData(WorldKind.Empty, true, false, ModWorldTripStatus.Started)]
+    public void LeaveOrder(WorldKind kind, bool host, bool loading, ModWorldTripStatus expected) =>
+        Assert.Equal(expected, EmptyWorldRules.Leave(kind, host, loading));
+
+    [Theory]
+    [InlineData(ModWorldTripStatus.Started, false, null)]
+    [InlineData(ModWorldTripStatus.NotHost, false, "Only the host can do that.")]
+    [InlineData(ModWorldTripStatus.NotHere, false, "You can go there from the island only.")]
+    [InlineData(ModWorldTripStatus.NotHere, true, "You aren't in the empty world.")]
+    [InlineData(ModWorldTripStatus.Loading, false, "Wait until the world has loaded.")]
+    [InlineData(ModWorldTripStatus.Unavailable, false, "This game version has no empty world.")]
+    [InlineData(ModWorldTripStatus.Failed, false, "The world couldn't be loaded.")]
+    public void Reasons(ModWorldTripStatus status, bool leaving, string reason)
+    {
+        var trip = EmptyWorldRules.Answer(status, leaving);
+        Assert.Equal(reason, trip.Reason);
+        Assert.Equal(status == ModWorldTripStatus.Started, trip.Started);
+        Assert.False(default(ModWorldTrip).Started);
+    }
+
+    [Fact]
+    public void TheVersionSwitch()
+    {
+        var old = new Version(0, 9, 6, 5);
+        Assert.True(EmptyWorldRules.AllowedOn(old));   // nothing is switched off until a run on a version fails
+        Assert.False(EmptyWorldRules.AllowedOn(old, new[] { old }));
+        Assert.True(EmptyWorldRules.AllowedOn(new Version(1, 2, 0, 0), new[] { old }));
+        Assert.True(EmptyWorldRules.AllowedOn(null, new[] { old }));
+    }
 }

@@ -1,4 +1,6 @@
+using System;
 using System.Runtime.CompilerServices;
+using HarmonyLib;
 
 namespace ModdingToolkit
 {
@@ -13,11 +15,71 @@ namespace ModdingToolkit
         /// </summary>
         internal const string Address = "Arcade/Sandbox/Scenes/Sandbox_Empty.unity";
 
+        /// <summary>Throws when this game lacks something used here.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void Check()
+        {
+            Need(typeof(HawkSceneManager), "GetActiveSceneData");
+            Need(typeof(HawkSceneManager), "LoadSceneAsync");
+            Need(typeof(HawkSceneManager), "HasFinishedAllSceneAsyncLoading");
+            Need(typeof(LoadUnloadSceneData), "GetPathRaw");
+            Need(typeof(GameInstance), "Load");
+            Need(typeof(PersistentContentManager), "GetAllArcadeOfficalModesData");
+            Need(typeof(AllArcadeOfficalModesData), "IsSceneAMode");
+            Need(typeof(ModdablePlayerController), "ServerSetSandboxUIEnabled");
+        }
+
+        private static void Need(Type type, string method)
+        {
+            if (!AccessTools.GetDeclaredMethods(type).Exists(m => m.Name == method)) throw new MissingMethodException(type.Name, method);
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static bool IsHere()
         {
             var data = HawkSceneManager.GetActiveSceneData();
-            return data != null && string.Equals(data.GetPathRaw(), Address, System.StringComparison.Ordinal);
+            return data != null && string.Equals(data.GetPathRaw(), Address, StringComparison.Ordinal);
+        }
+
+        /// <summary>The game's data names the scene. False also while that data is still loading.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool SceneNamed()
+        {
+            var content = UnitySingleton<PersistentContentManager>.GetRawInstance();
+            if (!content) return false;
+            var modes = content.GetAllArcadeOfficalModesData();
+            return modes && modes.IsSceneAMode(Address);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool NoArcade()
+        {
+            var arcade = UnitySingleton<ArcadeInstance>.GetRawInstance();
+            var lobby = arcade ? arcade.GetLobbyInstance() : null;
+            return !lobby || lobby.GetArcadeMode() == ArcadeMode.None;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool ScenesLoading() => !HawkSceneManager.HasFinishedAllSceneAsyncLoading();
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void Load() => HawkSceneManager.LoadSceneAsync(new LoadUnloadSceneData(Address, bAddressables: true));
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void LoadIsland() => UnitySingleton<GameInstance>.GetRawInstance().Load(LoadScene.WobblyIsland);
+
+        /// <summary>The sandbox's spawn menu, off for every player. The game sends nothing when a player's is off already.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void SandboxMenuOff()
+        {
+            var gi = UnitySingleton<GameInstance>.GetRawInstance();
+            if (!gi) return;
+            foreach (var pc in gi.GetPlayerControllers())
+            {
+                if (!pc) continue;
+                var moddable = ModInterop.As<ModdablePlayerController>(pc);
+                if (moddable) moddable.ServerSetSandboxUIEnabled(false);
+            }
         }
     }
 }

@@ -2,6 +2,7 @@
 
 ## 0.9.0 (not released)
 
+- **New:** `ModEmptyWorld.Go` and `Leave` take everybody, friends without mods too, from the island to the game's empty sandbox scene and back, with a `ModWorldTrip` answer (`ModWorldTripStatus`) that says why not; `ModEmptyWorld.Available` says whether this game can. The sandbox's spawn menu is off there.
 - **New:** the game's empty sandbox scene is a world of its own kind, `WorldKind.Empty`. It isn't free roam, so mods made for the island stay quiet there. `ModWorld.IsPlayable` is true there and in free roam.
 - **`ModWorld.AreaAt` in the empty world:** the scene's name up to 1490 m from the middle, so `ModWorldObjects` can spawn, hold and bring back things there.
 - **Nothing from the empty world goes into your world:** per-world settings can be read there and not changed (`WorldConfigFile.CanEdit` is false), `ModWorldStore` has the new state `NoSaveSlot`, and achievements are held back.
