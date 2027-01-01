@@ -302,8 +302,10 @@ namespace ToolkitSelfTest
             var players = Net.LocalPlayers.ToList();
             var wins = players.Select(x => IgOpen(x)).ToList();
             yield return Frames(5);
-            Check("icongrid split: each of 4 players has the window, at three columns",
-                wins.All(x => x.Active) && players.All(p => { var b = KitProbe.List(p); return b != null && b.Columns == 3; }),
+            // A quarter of a screen narrower than 16:9 has room for two cells of the height's size only.
+            int leastCols = Screen.width * 9 >= Screen.height * 16 ? 3 : 2;
+            Check($"icongrid split: each of 4 players has the window, at {(leastCols == 3 ? "three" : "two or three")} columns ({Screen.width}x{Screen.height})",
+                wins.All(x => x.Active) && players.All(p => { var b = KitProbe.List(p); return b != null && b.Columns >= leastCols && b.Columns <= 3; }),
                 string.Join(" | ", players.Select(p => KitProbe.List(p)?.ToString() ?? "none")));
             Check("icongrid split: the chosen tab shows and the hints line fits", players.All(p => IgShownTabs(p).Contains(1) && KitProbe.HintsFit(p)),
                 string.Join(" | ", players.Select(p => string.Join(" ", IgShownTabs(p)))));
