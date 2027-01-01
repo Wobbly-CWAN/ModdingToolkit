@@ -22,6 +22,9 @@ namespace TwoPcTest
         private WorldSetting<int> _emMem;
         private string _emDir;
         private Dictionary<string, string> _emBefore;
+        private const float EmStartX = 30f, EmStartZ = -30f;
+        private ModStartPlaces _emPlaces;
+        private Vector3? _emFloor;   // while it's set, the offered start place is there
 
         private bool EmptyWanted => _only.Value.IndexOf("empty", StringComparison.OrdinalIgnoreCase) >= 0;
 
@@ -47,6 +50,9 @@ namespace TwoPcTest
         private IEnumerator EmBeforeJoin()
         {
             yield return Until(() => ModEmptyWorld.Available, 30f);
+            // For the guest only: the host keeps the game's own place, which is the null answer.
+            _emPlaces = ModEmptyWorld.OfferStart(this, who => who.IsLocal ? (ModPlayerPlace?)null : EmPlace());
+            Check("empty: a start place for the guest is offered", _emPlaces.Active, _emPlaces.Error ?? "");
             _emMem.Value = 1;
             yield return EmTrip(false, "before the guest joins");
             _emMem.Value = 5;
@@ -84,6 +90,7 @@ namespace TwoPcTest
                 _emMem.Value = 7;
                 yield return Step("em-mem", "7", 30f);
             }
+            yield return EmMoves();
             yield return EmTrip(true, "second trip back");
             int? after = null;
             yield return EmHome("second trip back", m => after = m);
@@ -116,8 +123,126 @@ namespace TwoPcTest
                 && ModWorldObjects.Ground(at.Value + Vector3.up * 5f, 40f, out ground) && at.Value.y > ground - 0.3f && at.Value.y < ground + 3f;
             Check($"empty: {what}: the guest is there, inside the area and on the ground", ModWorld.Kind == WorldKind.Empty && on, $"{ModWorld.Kind}, {at}, ground {ground:F1}");
             Check($"empty: {what}: the guest has no money there", p != null && p.Money == null, $"{p?.Money}");
+            Check($"empty: {what}: the guest starts at the offered place", at.HasValue && PlOff(at.Value, new Vector3(EmStartX, 0f, EmStartZ)) < 5f, $"{at}");
             var pc = p == null ? null : ModInterop.As<ModdablePlayerController>(p.GameController);
             Check($"empty: {what}: the sandbox's spawn menu is off for the guest", pc && !pc.IsSandboxEnabled(), pc ? "" : "no ModdablePlayerController");
+        }
+
+        private ModPlayerPlace? EmPlace()
+        {
+            if (_emFloor.HasValue) return new ModPlayerPlace { Position = _emFloor.Value };
+            var at = new Vector3(EmStartX, 50f, EmStartZ);
+            if (!ModWorldObjects.Ground(at, 100f, out float height)) return null;
+            at.y = height + 0.3f;
+            return new ModPlayerPlace { Position = at };
+        }
+
+        private static int EmCharacter(ModPlayer p)
+        {
+            var ch = (p?.GameController as PlayerController)?.GetPlayerCharacter();
+            return ch ? ch.GetInstanceID() : 0;
+        }
+
+        private static bool EmFresh(ModPlayer p, int old) => EmCharacter(p) != 0 && EmCharacter(p) != old && p.IsDead == false;
+
+        // Moving the guest there, with and without mods on its side: teleport, landing, seats, respawn, death, falling.
+        private IEnumerator EmMoves()
+        {
+            var p = Remote;
+            var start = EmPlace()?.Position;
+            var far = start.HasValue ? PlGround(start.Value + new Vector3(200f, 0f, 0f)) : null;
+            if (p == null || !far.HasValue) { Check("empty moves: a guest, and ground 200 m from its start place", false, $"{start}"); yield break; }
+
+            var move = new PlMove();
+            p.Teleport(this, far.Value, null, true, move.Done);
+            yield return PlAnswer(move);
+            Check("empty moves: the guest is teleported 200 m and stands", move.Ok && PlNear(p.Position, far.Value, 3f), $"{move.Show}, {p.Position}");
+            if (HasPartner) yield return Step("em-at", PlText(far.Value.x, far.Value.y, far.Value.z), 30f);
+
+            var prefab = PlCar();
+            GameObject a = null, b = null;
+            if (prefab != null)
+            {
+                yield return PlSpawn(prefab, far.Value + new Vector3(0f, 2f, 7f), 0f, x => a = x);
+                yield return PlSpawn(prefab, far.Value + new Vector3(7f, 2f, 7f), 0f, x => b = x);
+            }
+            var cars = new List<GameObject> { a, b };
+            if (!a || !b) Check("empty moves: two cars spawn", false);
+            else
+            {
+                yield return Wait(3f);
+                ModMoveResult sit = null;
+                p.EnterVehicle(this, a, ModVehicleSeat.Driver, x => sit = x);
+                yield return Until(() => sit != null, 30f);
+                Check("empty moves: the guest gets the driver's seat", sit?.Status == ModMoveStatus.Done && p.IsSeated == true, $"{sit}");
+                if (sit?.Status == ModMoveStatus.Done)
+                {
+                    ModVehicleMoveResult swap = null;
+                    ModVehicles.MovePlayers(this, sit.Vehicle, b, x => swap = x);
+                    yield return Until(() => swap != null, 30f);
+                    Check("empty moves: a swap takes the guest along", swap?.Status == ModMoveStatus.Done && swap.Moved.Count == 1 && p.IsSeated == true, $"{swap}");
+                    cars.Add(sit.Vehicle);
+                    cars.Add(swap?.Vehicle);
+                }
+                var off = PlTeleport(p, far.Value);
+                yield return PlAnswer(off);
+                Check("empty moves: a seated guest is teleported out", off.Ok && p.IsSeated == false, off.Show);
+            }
+            foreach (var car in cars.Where(x => x).Distinct().ToList())
+            {
+                var veh = car.GetComponentInChildren<PlayerVehicle>(true);
+                try { if (veh) veh.DestroyGameObject(); else UnityEngine.Object.Destroy(car); }
+                catch (Exception) { UnityEngine.Object.Destroy(car); }
+            }
+            yield return Wait(1f);
+
+            int old = EmCharacter(p);
+            ModMoveResult respawn = null;
+            p.Respawn(this, x => respawn = x);
+            yield return Until(() => respawn != null, 30f);
+            yield return Wait(2f);
+            Check("empty moves: Respawn brings the guest back at its start place",
+                respawn?.Status == ModMoveStatus.Done && EmFresh(p, old) && PlNear(p.Position, start.Value, 5f), $"{respawn}, {p.Position}");
+
+            var out1 = PlTeleport(p, far.Value);
+            yield return PlAnswer(out1);
+            yield return Wait(2f);
+            old = EmCharacter(p);
+            var ch = (p.GameController as PlayerController)?.GetPlayerCharacter();
+            if (!ch) { Check("empty moves: the guest has a character", false); yield break; }
+            ch.Kill(1f);
+            var revived = new Outcome();
+            yield return Until(() => EmFresh(p, old), 90f, revived);
+            yield return Wait(2f);
+            Check("empty moves: after a death the guest comes back at its start place", EmFresh(p, old) && PlNear(p.Position, start.Value, 5f),
+                $"{p.Position}, {revived.Seconds:F0} s");
+            if (HasPartner) yield return Step("em-at", PlText(start.Value.x, start.Value.y, start.Value.z), 30f);
+
+            // A floor 400 m up on the host, as a map builds one, with the start place on it.
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.transform.position = start.Value + Vector3.up * 400f;
+            floor.transform.localScale = new Vector3(20f, 1f, 20f);
+            var top = floor.transform.position + Vector3.up * 0.5f;
+            _emFloor = top + Vector3.up * 0.5f;
+            var up = PlTeleport(p, _emFloor.Value);
+            yield return PlAnswer(up);
+            _emPlaces.Below = top.y - 20f;
+            old = EmCharacter(p);
+            yield return Wait(8f);
+            Check("empty moves: on a floor above Below the guest stays", up.Ok && EmCharacter(p) == old, $"{up.Show}, {p.Position}");
+            var over = PlTeleport(p, _emFloor.Value + new Vector3(30f, 0f, 0f));
+            yield return PlAnswer(over);
+            yield return Until(() => EmFresh(p, old), 30f);
+            yield return Wait(3f);
+            Check("empty moves: a guest who falls below Below comes back at the start with a new character",
+                EmFresh(p, old) && PlNear(p.Position, _emFloor.Value, 4f) && p.IsKnockedOut == false,
+                $"{p.Position}, wanted {_emFloor}, knocked out {p.IsKnockedOut}");
+            if (HasPartner) yield return Step("em-at", PlText(_emFloor.Value.x, _emFloor.Value.y, _emFloor.Value.z), 30f);
+            _emPlaces.Below = null;
+            _emFloor = null;
+            var down = PlTeleport(p, start.Value);
+            yield return PlAnswer(down);
+            UnityEngine.Object.Destroy(floor);
         }
 
         // Back on the island.
@@ -223,6 +348,11 @@ namespace TwoPcTest
                     int want = int.Parse(arg);
                     yield return Until(() => _emMem != null && _emMem.Value == want, 10f, o);
                     Check($"empty guest: the setting reads {want}", o.Ok, $"{_emMem?.Value}");
+                    break;
+                case "em-at":
+                    var spot = PlVector(arg.Split('|'));
+                    yield return Until(() => PlNear(Me?.Position, spot, 5f), 10f, o);
+                    Check("empty guest: its own character is where the host put it", o.Ok, $"{Me?.Position}, wanted {spot}");
                     break;
                 case "em-thing":
                     var a = arg.Split('|');

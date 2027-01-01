@@ -27,6 +27,7 @@ namespace ToolkitSelfTest
         private WorldSetting<int> _e9Own;
         private int _e9OwnRaised;
         private readonly List<string> _e9Order = new List<string>();
+        private Vector3 _e9Place;   // what the offered start place answers
 
         private IEnumerator EmptyWorld090()
         {
@@ -84,12 +85,28 @@ namespace ToolkitSelfTest
                 SlotPicture090("island-before-trip");
                 var home = p.Position ?? Vector3.zero;
                 int chairs = Wo9Chairs(home);
+                Vector3? start = null;   // beside the game's own arrival place, found on trip 1
+                ModStartPlaces quiet = null, offered = null;
                 for (int trip = 1; trip <= 3; trip++)
                 {
                     _e9Trip = trip;
+                    if (trip == 2 && start.HasValue)
+                    {
+                        _e9Place = start.Value;
+                        quiet = ModEmptyWorld.OfferStart(this, who => null);
+                        offered = ModEmptyWorld.OfferStart(this, who => new ModPlayerPlace { Position = _e9Place, Yaw = 90f });
+                        Check("empty: two start places are offered", quiet.Active && offered.Active && offered.Error == null, $"{offered.Active}, {offered.Error}");
+                    }
                     yield return Trip090(false, trip);
                     if (ModWorld.Kind != WorldKind.Empty) yield break;
                     p = Net.LocalPlayers.FirstOrDefault();
+                    if (trip == 1 && p?.Position is Vector3 arrived) start = Pm6Ground(arrived + new Vector3(40f, 0f, 0f));
+                    if (trip == 2)
+                        Check("empty: arrival is at the offered start place, past an offer with nothing to say",
+                            start.HasValue && p?.Position is Vector3 here && Flat090(here, start.Value) < 5f, $"{p?.Position}, offered {start}");
+                    if (trip == 3)
+                        Check("empty: with the offers taken back, arrival is at the game's place",
+                            start.HasValue && p?.Position is Vector3 own && Flat090(own, start.Value) > 10f, $"{p?.Position}, offered before {start}");
                     if (trip == 1)
                     {
                         _e9Arrived = Time.realtimeSinceStartup;
@@ -120,6 +137,14 @@ namespace ToolkitSelfTest
                     yield return Rules090(p, setting, store, trip == 1);
                     yield return Things090(p, made, trip == 1 ? 100 : 3);
                     if (trip == 1) yield return Shot("empty-things");
+                    if (trip == 2 && offered != null)
+                    {
+                        yield return Moves090(p, start.Value, offered);
+                        quiet.Dispose();
+                        offered.Dispose();
+                        offered.Dispose();
+                        Check("empty: a start place taken back twice is off", !offered.Active && !quiet.Active);
+                    }
                     if (trip == 1)
                     {
                         while (Time.realtimeSinceStartup - _e9Arrived < 360f)
@@ -193,6 +218,94 @@ namespace ToolkitSelfTest
                 ModWorld.Loaded -= loaded;
                 ModWorld.Unloading -= unloading;
             }
+        }
+
+        private static float Flat090(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).magnitude;
+
+        private static bool Fresh090(ModPlayer p, int old) => Pm6CharacterId(p) != 0 && Pm6CharacterId(p) != old && p.IsDead == false;
+
+        // Moving players there: teleport, landing, seats, respawn, death and falling below a height.
+        private IEnumerator Moves090(ModPlayer p, Vector3 start, ModStartPlaces offered)
+        {
+            var far = Pm6Ground(start + new Vector3(200f, 0f, 0f));
+            if (!far.HasValue) { Check("empty: ground 200 m from the start place", false); yield break; }
+            var move = new Pm6Move();
+            p.Teleport(this, far.Value, null, true, move.Done);
+            yield return Pm6Answer(move, 20f);
+            Check("empty: teleport 200 m with landOnFeet", move.Is(ModMoveStatus.Done) && Pm6Near(p, far.Value), $"{move.Show}, {p.Position}");
+
+            var prefab = St5Cars.Select(P5Prefab).FirstOrDefault(x => x != null);
+            var cars = new List<GameObject>();
+            if (prefab == null) Skip("empty: seats and swaps", "no car prefab");
+            else
+            {
+                GameObject a = null, b = null;
+                yield return Lt8Spawn(prefab, far.Value + new Vector3(0f, 2f, 7f), cars, x => a = x);
+                yield return Lt8Spawn(prefab, far.Value + new Vector3(7f, 2f, 7f), cars, x => b = x);
+                if (!a || !b) Check("empty: two cars spawn", false);
+                else
+                {
+                    var sit = Lt8Enter(p, a, ModVehicleSeat.Driver);
+                    yield return Pm6Answer(sit, 10f);
+                    Check("empty: EnterVehicle seats the player", sit.Is(ModMoveStatus.Done) && p.IsSeated == true, sit.Show);
+                    if (sit.Is(ModMoveStatus.Done))
+                    {
+                        var swap = new Lt8Swap();
+                        ModVehicles.MovePlayers(this, sit.Result.Vehicle, b, swap.Done);
+                        yield return WaitFor(() => swap.Result != null, 15f);
+                        Check("empty: MovePlayers swaps the vehicle", swap.Result?.Status == ModMoveStatus.Done && p.IsSeated == true, swap.Show);
+                        foreach (var v in new[] { sit.Result.Vehicle, swap.Result?.Vehicle })
+                            if (v && !cars.Contains(v)) cars.Add(v);
+                    }
+                    var off = Pm6Teleport(p, far.Value);
+                    yield return Pm6Answer(off, 20f);
+                    Check("empty: teleport out of the seat", off.Is(ModMoveStatus.Done) && p.IsSeated == false, off.Show);
+                }
+            }
+            foreach (var car in cars) Lt8Remove(car);
+            yield return Wait(1f);
+
+            int old = Pm6CharacterId(p);
+            var back = new Pm6Move();
+            p.Respawn(this, back.Done);
+            yield return Pm6Answer(back, 20f);
+            yield return Wait(2f);
+            Check("empty: Respawn comes back at the start place",
+                back.Is(ModMoveStatus.Done) && Fresh090(p, old) && p.Position is Vector3 a1 && Flat090(a1, start) < 5f, $"{back.Show}, {p.Position}");
+
+            yield return Pm6Answer(Pm6Teleport(p, far.Value), 20f);
+            yield return Wait(2f);
+            old = Pm6CharacterId(p);
+            float died = Time.realtimeSinceStartup;
+            Pm6Character(p).Kill(1f);
+            yield return WaitFor(() => Fresh090(p, old), 90f);
+            yield return Wait(2f);
+            Check("empty: after a death the player comes back at the start place",
+                Fresh090(p, old) && p.Position is Vector3 a2 && Flat090(a2, start) < 5f, $"{p.Position}, {Time.realtimeSinceStartup - died:F0} s");
+
+            // A floor 200 m up, as a map builds one, with the start place on it.
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.transform.position = start + Vector3.up * 200f;
+            floor.transform.localScale = new Vector3(20f, 1f, 20f);
+            var top = floor.transform.position + Vector3.up * 0.5f;
+            _e9Place = top + Vector3.up * 0.5f;
+            var up = Pm6Teleport(p, _e9Place);
+            yield return Pm6Answer(up, 20f);
+            offered.Below = top.y - 20f;
+            old = Pm6CharacterId(p);
+            yield return Wait(6f);
+            Check("empty: standing above Below, nobody is brought back", up.Is(ModMoveStatus.Done) && Pm6CharacterId(p) == old, $"{up.Show}, {p.Position}");
+            yield return Pm6Answer(Pm6Teleport(p, _e9Place + new Vector3(30f, 0f, 0f)), 20f);
+            yield return WaitFor(() => Fresh090(p, old), 30f);
+            yield return Wait(3f);
+            Check("empty: who falls below Below comes back at the start place with a new character",
+                Fresh090(p, old) && p.Position is Vector3 a3 && Vector3.Distance(a3, _e9Place) < 4f && p.IsKnockedOut == false,
+                $"{p.Position}, wanted {_e9Place}, knocked out {p.IsKnockedOut}");
+            offered.Below = null;
+            _e9Place = start;
+            yield return Pm6Answer(Pm6Teleport(p, start), 20f);
+            UnityEngine.Object.Destroy(floor);
+            yield return Wait(1f);
         }
 
         // Leaving on trip 1: two Unloading handlers after the one that sets values, the first of them throws.
