@@ -2,6 +2,7 @@
 
 ## 0.9.0 (not released)
 
+- **New: game modes.** `ModGameMode` says whether free roam or a game mode is in control. The mod that runs a mode takes control with `Begin` on the host, and other mods step back while it runs: `WorldConfigFile.StepBackInGameModes`, or `ModGameMode.Allows` with `Changed`. Nothing is saved. `ModWindow.KeepTyped` keeps a text being typed when a window has to close.
 - **New:** `ModEmptyWorld.Go` and `Leave` take everybody, friends without mods too, from the island to the game's empty sandbox scene and back, with a `ModWorldTrip` answer (`ModWorldTripStatus`) that says why not; `ModEmptyWorld.Available` says whether this game can. The sandbox's spawn menu is off there.
 - **New:** the game's empty sandbox scene is a world of its own kind, `WorldKind.Empty`. It isn't free roam, so mods made for the island stay quiet there. `ModWorld.IsPlayable` is true there and in free roam.
 - **Moving players in the empty world:** `ModPlayer.Teleport` (with `landOnFeet`), `Respawn`, `EnterVehicle` and `ModVehicles.MovePlayers` work there as in free roam, for friends without mods too. The refusal outside reads "Not in a world where players can be moved."

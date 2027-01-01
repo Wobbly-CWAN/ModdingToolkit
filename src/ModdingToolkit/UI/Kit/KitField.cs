@@ -112,6 +112,20 @@ namespace ModdingToolkit
         }
 
         /// <summary>Every frame while a field is open: its keys, and the end of the field when its row or window went away.</summary>
+        /// <summary>ModWindow.KeepTyped, for the field being typed in <paramref name="host"/>.</summary>
+        internal static bool KeepTyped(KitHost host)
+        {
+            var s = EditingSpec;
+            if (s == null || EditingHost != host) return true;
+            if (!padKeyboard) return End(true);
+            // The on-screen keyboard closes with the field: a text that isn't valid can't stay there to be corrected.
+            string t = PadText();
+            if (t == null) { End(false); return true; }
+            SetBuffer(t, s.InputOptions);
+            if (!End(true)) End(false);
+            return true;
+        }
+
         internal static void Tick()
         {
             var s = EditingSpec;

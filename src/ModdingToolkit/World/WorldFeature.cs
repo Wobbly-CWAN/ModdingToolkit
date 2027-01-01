@@ -33,6 +33,7 @@ namespace ModdingToolkit
             internal readonly HashSet<string> Warned = new HashSet<string>();
             internal WorldSetting<bool> Activation; internal string ActivationLabel; internal string ActivationConfirm; internal string ChangesConfirm;
             internal bool CheatsSwitch;   // the activation follows the toolkit's cheats switch
+            internal string Feature;   // StepBackInGameModes: ActiveHere is false in a game mode that doesn't leave this on
         }
 
         private static readonly Dictionary<string, FileState> ByGuid = new Dictionary<string, FileState>();
@@ -222,6 +223,18 @@ namespace ModdingToolkit
             st.ActivationLabel = "Cheats on in this world";
             st.Activation = Bind<bool>(f, "Toolkit", "Active", () => false, "Whether " + st.Guid + " is on in this world (follows the toolkit's cheats switch)");
             ModdingToolkit.CheatsSwitch.Register(f);
+        }
+
+        internal static void StepBackInGameModes(WorldConfigFile f, string feature)
+        {
+            if (!GameModeRules.ValidFeature(feature)) throw new ArgumentException("a feature name is 1 to 32 characters of A-Z a-z 0-9 _ . : -", nameof(feature));
+            if (ByFile.TryGetValue(f, out var st)) st.Feature = feature;
+        }
+
+        internal static bool SteppedBack(WorldConfigFile f)
+        {
+            var mode = GameModeFeature.State;
+            return mode != null && ByFile.TryGetValue(f, out var st) && GameModeRules.StepsBack(mode, st.CheatsSwitch, st.Feature);
         }
 
         internal static WorldSetting<bool> Activation(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) ? st.Activation : null;

@@ -87,6 +87,13 @@ namespace ModdingToolkit
         /// <summary>Closes it (<see cref="How"/> = Closed). Safe to call again or after it closed.</summary>
         public void Close() => End(ModWindowEnd.Closed, null);
 
+        /// <summary>
+        /// Takes the text being typed in this window, as Enter does: closing a window drops it otherwise. False: the text isn't
+        /// valid, and the field stays open. True when there was nothing to take. With the game's on-screen keyboard up, its
+        /// text is taken when it's valid and the field ends either way.
+        /// </summary>
+        public bool KeepTyped() => View == null || KitField.KeepTyped(View);
+
         /// <summary>Same as <see cref="Close"/>.</summary>
         public void Dispose() => Close();
 

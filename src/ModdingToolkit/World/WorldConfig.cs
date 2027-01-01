@@ -129,6 +129,13 @@ namespace ModdingToolkit
         public void UseCheatsSwitch() => WorldFeature.UseCheatsSwitch(this);
 
         /// <summary>
+        /// <see cref="ActiveHere"/> is then false while a game mode is in control, unless the mode leaves
+        /// <paramref name="feature"/> on (see <see cref="ModGameMode"/>). Nothing saved changes. A name such as "disasters",
+        /// or your own like "super-jump": 1 to 32 characters of A-Z a-z 0-9 _ . : -, otherwise an ArgumentException.
+        /// </summary>
+        public void StepBackInGameModes(string feature) => WorldFeature.StepBackInGameModes(this, feature);
+
+        /// <summary>
         /// Ask before changing this mod's world settings: when Apply in the Mods window would change any of them (other than
         /// the activation switch, see <see cref="UseActivation(string, string)"/>), it shows <paramref name="text"/> with
         /// "Apply" and "Cancel" first, and the console's <c>config</c> command needs a trailing <c>confirm</c>. Use it for

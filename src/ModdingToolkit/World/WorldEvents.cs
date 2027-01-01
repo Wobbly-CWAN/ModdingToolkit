@@ -23,6 +23,8 @@ namespace ModdingToolkit
         internal static string Coming { get; private set; }
         /// <summary>Between a world's end and the next world's Loaded.</summary>
         internal static bool Loading => loading;
+        /// <summary>BeginUnload is running: Unloading handlers and scope undos, with Kind still the old world.</summary>
+        internal static bool Unloading => unloadingNow;
         internal static bool Freemode { get; private set; }
         internal static Action<WorldKind> LoadedHandlers, UnloadingHandlers;
         /// <summary>Goes up by one at every Loaded and Unloading: a key for anything cached per world.</summary>
@@ -176,9 +178,13 @@ namespace ModdingToolkit
                 if (was == WorldKind.Empty || HasMemory()) DropMemory();
                 Current = WorldKind.None;
                 Freemode = false;
+                // A game mode goes only now: one let go earlier would switch cheats back on in the old world.
+                try { GameModeFeature.ClearForUnload(); }
+                catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[gamemode] unload: " + e); }
                 unloadingNow = false;
             }
             Here.Check();
+            GameModeFeature.RaiseOwed();
         }
 
         private static bool HasMemory()
@@ -256,13 +262,18 @@ namespace ModdingToolkit
             try { WorldFeature.TripOver(); }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] taking values again failed: " + e); }
             EnterDispatch();
+            GameModeFeature.EnterLoaded();
             try
             {
                 LoadCount++;
                 Raise(LoadedHandlers, kind, "ModWorld.Loaded");
                 Here.Check();
             }
-            finally { ExitDispatch(); }
+            finally
+            {
+                try { ExitDispatch(); }
+                finally { GameModeFeature.LeaveLoaded(); }
+            }
         }
 
         private static void Raise(Action<WorldKind> handlers, WorldKind kind, string what)

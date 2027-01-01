@@ -117,12 +117,13 @@ namespace ModdingToolkit
         private static readonly Dictionary<WorldConfigFile, bool> Last = new Dictionary<WorldConfigFile, bool>();
         private static float next;
 
-        internal static bool Compute(WorldConfigFile f) => WorldFeature.IsActivated(f) && ModWorld.IsFreeRoam;
+        internal static bool Compute(WorldConfigFile f) => WorldFeature.IsActivated(f) && ModWorld.IsFreeRoam && !WorldFeature.SteppedBack(f);
 
         internal static void Tick(float now)
         {
             if (now < next) return;
             next = now + 0.25f;
+            GameModeFeature.Tick();
             Check();
         }
 
@@ -141,12 +142,17 @@ namespace ModdingToolkit
             // An undo or a handler that loads a scene gets its Unloading after every handler here has run (an undo too, so the
             // changes below aren't raised after the world has ended).
             WorldEvents.EnterDispatch();
+            GameModeFeature.Enter();
             try
             {
                 ModScope.EndInactive();
                 foreach (var kv in changed) kv.Key.RaiseActiveHereChanged(kv.Value);
             }
-            finally { WorldEvents.ExitDispatch(); }
+            finally
+            {
+                try { WorldEvents.ExitDispatch(); }
+                finally { GameModeFeature.Leave(); }
+            }
         }
     }
 }
