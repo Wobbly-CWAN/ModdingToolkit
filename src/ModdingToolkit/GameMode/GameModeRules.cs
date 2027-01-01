@@ -45,6 +45,12 @@ namespace ModdingToolkit
 
     internal static class GameModeRules
     {
+        /// <summary>Set once the switch has started, and never cleared.</summary>
+        internal static bool Ready;
+
+        /// <summary>Why no mode can ever take control in this game; null when one can, if not necessarily now.</summary>
+        internal static string NeverWhy() => Ready ? null : GameModeTexts.Unavailable;
+
         internal const string Cheats = "cheats";
         internal const int MaxLeaveOn = 16, MaxFeature = 32, MaxId = 64, MaxName = 60, MaxNameBytes = 120, MaxGuidBytes = 64;
 

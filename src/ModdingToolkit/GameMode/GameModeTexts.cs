@@ -29,7 +29,7 @@ namespace ModdingToolkit
 
         /// <summary>The host's feed line: what went off when the mode started.</summary>
         internal static string Started(string mode, string mod, IReadOnlyList<string> off) =>
-            mode + " started" + By(mode, mod) + ". Off until it ends: " + string.Join(", ", off) + ".";
+            "Off while " + Running(mode, mod) + ": " + string.Join(", ", off) + ".";
 
         internal static string Debug(ModGameModeInfo mode)
         {

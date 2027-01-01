@@ -14,7 +14,6 @@ namespace ModdingToolkit
         private static volatile ModGameModeInfo state;
         private static ModGameModeHold hold;
         private static ModdingToolkitPlugin toolkit;
-        private static bool ready;
 
         // depth: above 0 inside a round of handlers; Begin is refused there and Dispose and Change wait. loadedDepth: of those,
         // inside ModWorld.Loaded.
@@ -43,7 +42,7 @@ namespace ModdingToolkit
             toolkit = plugin;
             NetFeature.SessionChanged += OnSessionChanged;
             DebugScreen.AddSection(plugin, "Game mode", () => new[] { GameModeTexts.Debug(state) });
-            ready = true;
+            GameModeRules.Ready = true;
             // The switch works on this PC without it.
             Guard("the game mode channel", () => GameModeNet.Init(plugin));
         }
@@ -82,7 +81,8 @@ namespace ModdingToolkit
 
         private static string Refusal()
         {
-            if (!ready) return GameModeTexts.Unavailable;
+            var never = GameModeRules.NeverWhy();
+            if (never != null) return never;
             if (!NetFeature.OnMain) return GameModeTexts.NotMain;
             var s = state;
             if (hold != null && !hold.Ended && s != null) return GameModeTexts.HasControl(s.OwnerName, s.Name);
@@ -134,7 +134,7 @@ namespace ModdingToolkit
         /// <summary>On a joined PC: the host's state is this PC's.</summary>
         internal static void ApplyFromHost(ModGameModeInfo next)
         {
-            if (!ready) return;
+            if (!GameModeRules.Ready) return;
             Log(next != null ? $"the host's game mode: {next.Name} ({next.Pack}:{next.Mode})" : "free roam (the host says so)");
             Apply(next);
         }

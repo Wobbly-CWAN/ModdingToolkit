@@ -9,6 +9,12 @@ namespace ModdingToolkit
     /// </summary>
     public static class ModGameMode
     {
+        /// <summary>
+        /// False when the switch can't work on this game version or failed to start: <see cref="Begin"/> then answers null for
+        /// good. True otherwise, also when Begin would say no right now.
+        /// </summary>
+        public static bool Available => GameModeRules.NeverWhy() == null;
+
         /// <summary>A mode is in control. On a joined PC: what the host said.</summary>
         public static bool Running => GameModeFeature.State != null;
 
@@ -36,6 +42,7 @@ namespace ModdingToolkit
         /// Takes control for a game mode, on the host's PC (or offline). Keep the hold and dispose it when the mode ends.
         /// Only one at a time: the first keeps it. Refused: null, with the reason in <paramref name="whyNot"/> and a log line.
         /// A world unload, the mod being destroyed, or this PC no longer being the host ends the hold by itself.
+        /// <see cref="Available"/> says whether it can be given at all.
         /// </summary>
         public static ModGameModeHold Begin(PluginBase mod, ModGameModeOptions mode, out string whyNot) => GameModeFeature.Begin(mod, mode, out whyNot);
 

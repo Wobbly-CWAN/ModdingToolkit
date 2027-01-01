@@ -55,6 +55,7 @@ namespace ToolkitSelfTest
                     && ModGameMode.WhyOff("disasters") == null);
                 Check("gamemode: a second Begin is refused and names the holder", ModGameMode.Begin(this, Gm("Tag"), out why) == null
                     && why == now.OwnerName + " already has control (Race).", why);
+                Check("gamemode: Available stays true when Begin says no for now", ModGameMode.Available);
 
                 changed.Clear(); here.Clear();
                 hold.Change(Gm("Tag"));
@@ -165,7 +166,7 @@ namespace ToolkitSelfTest
                 string why;
                 try { hold = ModGameMode.Begin(this, Gm("Race"), out why); }
                 finally { StGame.UnhookUnityLog(grab); }
-                Check("gamemode: the host's feed line names the mod and what's off", feed.Any(l => l.Contains("Race started (" + GmMod + "). Off until it ends: cheats, " + GmMod + ".")), string.Join(" / ", feed));
+                Check("gamemode: the host's feed line names the mod and what's off", feed.Any(l => l.Contains("Off while Race is running (" + GmMod + "): cheats, " + GmMod + ".")), string.Join(" / ", feed));
 
                 if (cm)
                 {
