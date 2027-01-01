@@ -126,9 +126,15 @@ namespace ToolkitSelfTest
                 // W3
                 string log = ReadLog() ?? "";
                 var line = log.Split('\n').FirstOrDefault(l => l.Contains("saves go to "));
-                string logged = line == null ? null : Path.GetFullPath(line.Substring(line.IndexOf("saves go to ", StringComparison.Ordinal) + "saves go to ".Length).Trim());
-                Check("gp saves: the routing is on", !log.Contains("Game Pass local saves failed") && logged != null && root.StartsWith(logged, StringComparison.OrdinalIgnoreCase),
-                    line?.Trim() ?? "no \"saves go to\" line");
+                // Where the toolkit sends saves, from the toolkit itself; the line leaves the user name out, so only its end is compared.
+                string redirect = ModdingToolkit.Testing.KitProbe.IsolationRoot();
+                string full = redirect == null ? null : Path.GetFullPath(redirect);
+                string tail = redirect == null ? null : redirect.Replace('\\', '/');
+                tail = tail == null || tail.LastIndexOf("/CWAN/", StringComparison.Ordinal) < 0 ? null : tail.Substring(tail.LastIndexOf("/CWAN/", StringComparison.Ordinal));
+                bool said = tail != null && line != null && line.Replace('\\', '/').TrimEnd().EndsWith(tail, StringComparison.Ordinal);
+                Check("gp saves: the routing is on", !log.Contains("Game Pass local saves failed") && full != null
+                    && string.Equals(full, _gpBase, StringComparison.OrdinalIgnoreCase) && root.StartsWith(full, StringComparison.OrdinalIgnoreCase) && said,
+                    $"the toolkit sends saves to {full ?? "nowhere"}, the game saves to {root}; " + (line?.Trim() ?? "no \"saves go to\" line"));
 
                 // W4
                 var after = HashList(Unmodded);

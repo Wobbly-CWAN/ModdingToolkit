@@ -9,7 +9,11 @@ namespace ModdingToolkit
         // Seconds. The load budget is shared by the chunk and terrain waits. Exit + load + the longest verify stays under
         // the cap, so the cap only fires when something stalls.
         internal const float ExitSeconds = 1f, LoadSeconds = 12f, VerifyTeleportSeconds = 2f, VerifyRespawnSeconds = 10f,
-            MoveSeconds = 25f, HoldSeconds = 25f;
+            MoveSeconds = 25f, HoldSeconds = 25f, NetworkSeconds = 2f, SeatGapSeconds = 0.5f,
+            ReplaceSeconds = 10f;   // the game loads a copy of a vehicle it replaces
+
+        /// <summary>A vehicle farther off has its place loaded before someone is put in it.</summary>
+        internal const float FarMetres = 100f;
 
         /// <summary>Within 2 m across and 5 m up or down (the kit's rule).</summary>
         internal static bool Near(V3? position, V3 target)
@@ -50,7 +54,8 @@ namespace ModdingToolkit
                 case ModMoveStatus.Done: return ModCommandResult.Ran;
                 case ModMoveStatus.Failed:
                 case ModMoveStatus.Unavailable:
-                case ModMoveStatus.NotArrived: return ModCommandResult.Failed;
+                case ModMoveStatus.NotArrived:
+                case ModMoveStatus.StillLying: return ModCommandResult.Failed;
                 default: return ModCommandResult.Refused;
             }
         }
@@ -68,6 +73,27 @@ namespace ModdingToolkit
         internal const string WorldChanged = "The world changed before the move finished.";
         internal const string TooLong = "That took too long, so it stopped.";
 
+        internal const string SeatsUnavailable = "Seating players doesn't work on this game version (see the log).";
+        internal const string UnknownRider = "Someone aboard couldn't be identified.";
+        internal const string NoDriver = "Nobody drives the new vehicle.";
+
+        /// <summary>A vehicle that can't be used at all.</summary>
+        internal static string Vehicle(ModMoveStatus status) =>
+            status == ModMoveStatus.NotAVehicle ? "That isn't a vehicle with seats." : "That vehicle is gone, or not ready yet.";
+        internal static string VehicleHeld(string holder) => holder + " is holding one of the vehicles.";
+        internal static string SeatTaken(bool one) => one ? "That seat is taken." : "Every seat is taken.";
+
+        /// <summary>Why a player doesn't get the seat.</summary>
+        internal static string Seat(ModMoveStatus status, string name, ModVehicleSeat seat)
+        {
+            if (status == ModMoveStatus.SeatTaken) return SeatTaken(seat == ModVehicleSeat.Driver);
+            if (status != ModMoveStatus.SeatRefused) return Vehicle(status);
+            return seat == ModVehicleSeat.Passenger
+                ? name + " can't get in as a passenger: the vehicle is locked, doesn't let them in, or nobody is driving."
+                : name + " can't get into that vehicle (it's locked, or doesn't let them in).";
+        }
+
+        internal static string NotSeated(string name) => name + " didn't get in: the host doesn't see them sitting in the vehicle.";
         internal static string Name(string name, string id) => string.IsNullOrEmpty(name) ? "Player " + id : name;
         internal static string Busy(string name, string holder) => name + " is already being moved by " + holder + ".";
         internal static string Dead(string name) => name + " is dead; the game respawns them by itself.";
@@ -78,6 +104,7 @@ namespace ModdingToolkit
         internal static string LeftDuring(string name) => name + " left before the move finished.";
         internal static string NotThere(string name, float metres) =>
             name + " didn't arrive: the host sees them " + metres.ToString("0", CultureInfo.InvariantCulture) + " m from the spot.";
+        internal static string StillLying(string name) => name + " was moved but is still lying down: something holds them there.";
         internal static string NoNewCharacter(string name) => name + " has no new character after 10 s.";
     }
 }

@@ -89,7 +89,7 @@ namespace TwoPcTest
             Check("guests: Net.HasGuests is false while the host is alone", !Net.HasGuests, $"players {Net.Players.Count}, peers {Net.Peers.Count}");
             StartCoroutine(WatchGuests());
             // For the spawnpos case's late joiner: made while nobody is in.
-            if (!OldPeer && _peerMode.Value != "oldclient" && Want("spawnpos")) yield return SpawnStill(-2f, o => _spawnedBefore = o);
+            if (!OldPeer && _peerMode.Value != "oldclient" && _peerMode.Value != "plain" && Want("spawnpos")) yield return SpawnStill(-2f, o => _spawnedBefore = o);
         }
 
         private bool _guestEarly;

@@ -39,6 +39,25 @@ namespace ModdingToolkit
         internal static float CellWidth(float room, int cols, float max, float gap) =>
             System.Math.Max(1f, (float)System.Math.Floor(System.Math.Min(max, (room - (cols - 1) * gap) / cols)));
 
+        /// <summary>The least width of a cell <see cref="Columns"/> narrows, times the view's <c>KitExtra.K</c>.</summary>
+        internal const float LeastCell = 84f;
+
+        /// <summary>
+        /// The cells on a grid's line <paramref name="room"/> wide whose cells are <paramref name="cell"/> wide: what fits, at
+        /// most <paramref name="cap"/> and, when set, <paramref name="wanted"/>. With <paramref name="most"/> over that, up to
+        /// <paramref name="most"/> (or <paramref name="wanted"/>, when lower) as long as the narrower cells are still
+        /// <paramref name="least"/> wide.
+        /// </summary>
+        internal static int Columns(float room, int wanted, int cap, int most, float cell, float least, float gap)
+        {
+            int n = System.Math.Max(1, System.Math.Min((int)System.Math.Floor((room + gap) / (cell + gap)), cap));
+            if (wanted > 0) n = System.Math.Min(wanted, n);
+            if (most <= 0) return n;
+            for (int m = wanted > 0 ? System.Math.Min(most, wanted) : most; m > n; m--)
+                if (System.Math.Floor((room - (m - 1) * gap) / m) >= least) return m;
+            return n;
+        }
+
         /// <summary>The cursor leaves the grid: what's before or after it takes it.</summary>
         internal const int Out = -1;
 
@@ -54,6 +73,12 @@ namespace ModdingToolkit
 
         /// <summary>The cell right of <paramref name="p"/> on its line, or <see cref="Out"/>.</summary>
         internal static int Right(int p, int count, int cols) => p % cols < cols - 1 && p + 1 < count ? p + 1 : Out;
+
+        /// <summary>Right from cell <paramref name="p"/> leads into the side panel: nothing of the grid is there (a short last line too).</summary>
+        internal static bool Crosses(int p, int count, int cols) => p >= 0 && p < count && Right(p, count, cols) == Out;
+
+        /// <summary>Back from the panel to a cell that is gone: the one in its place now, or <see cref="Out"/> for an empty grid.</summary>
+        internal static int Same(int place, int count) => count <= 0 ? Out : place < 0 ? 0 : place < count ? place : count - 1;
 
         /// <summary>
         /// The cell the cursor lands on coming into another grid in <paramref name="column"/>: on its first line from above,

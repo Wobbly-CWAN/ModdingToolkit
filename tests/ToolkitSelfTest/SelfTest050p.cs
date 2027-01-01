@@ -329,12 +329,12 @@ namespace ToolkitSelfTest
                 .FirstOrDefault(x => x != null && x.prefab != null && x.guidStr == guid)?.prefab;
         }
 
-        private IEnumerator P5Spawn(object prefab, Vector3 at, Action<HawkNetworkBehaviour> got)
+        private IEnumerator P5Spawn(object prefab, Vector3 at, Action<HawkNetworkBehaviour> got, float yaw = 0f)
         {
             var spawn = ModInterop.Method(typeof(NetworkPrefab), nameof(NetworkPrefab.SpawnNetworkPrefab),
                 typeof(AssetReference), typeof(Action<HawkNetworkBehaviour>), typeof(Vector3?), typeof(Quaternion?));
             bool done = false;
-            ModInterop.Call(spawn, null, prefab, (Action<HawkNetworkBehaviour>)(nb => { done = true; got(nb); }), at, Quaternion.identity, null, false);
+            ModInterop.Call(spawn, null, prefab, (Action<HawkNetworkBehaviour>)(nb => { done = true; got(nb); }), at, Quaternion.Euler(0f, yaw, 0f), null, false);
             yield return WaitFor(() => done, 20f);
         }
 
@@ -532,14 +532,62 @@ namespace ToolkitSelfTest
 
         private Rigidbody _p5Drive;
         private Vector3 _p5Dir;
-        private float _p5Speed, _p5Jump;
+        private float _p5Speed, _p5Jump, _p5Turn;
+        private bool _p5Dynamic;
 
         private void P5DriveStep()
         {
             if (!_p5Drive) return;
             float jump = _p5Jump;
             _p5Jump = 0f;
-            _p5Drive.MovePosition(_p5Drive.position + _p5Dir * (_p5Speed * Time.fixedDeltaTime + jump));
+            if (!_p5Dynamic)
+            {
+                _p5Drive.MovePosition(_p5Drive.position + _p5Dir * (_p5Speed * Time.fixedDeltaTime + jump));
+                return;
+            }
+            // Before 1.0: the car stays dynamic, as a car somebody drives is, and gets its speed set every step.
+            if (_p5Turn != 0f)
+            {
+                var fwd = _p5Drive.transform.forward;
+                fwd.y = 0f;
+                _p5Dir = fwd.normalized;
+            }
+            _p5Drive.velocity = _p5Dir * _p5Speed;
+            _p5Drive.angularVelocity = new Vector3(0f, _p5Turn, 0f);
+            if (jump != 0f) P5MoveAll(_p5Drive, _p5Dir * jump);
+        }
+
+        // The car's bodies and the seated player's, all by the same step, so no joint is stretched.
+        private void P5MoveAll(Rigidbody car, Vector3 delta)
+        {
+            var targets = P5Bodies(car).Select(b => (body: b, to: b.position + delta)).OrderBy(t => P5Depth(t.body.transform)).ToList();
+            foreach (var t in targets)
+            {
+                t.body.transform.position = t.to;
+                t.body.position = t.to;
+            }
+        }
+
+        private List<Rigidbody> P5Bodies(Rigidbody car)
+        {
+            var list = new List<Rigidbody> { car };
+            if (_p5Car) list.AddRange(_p5Car.GetComponentsInChildren<Rigidbody>());
+            var pc = LocalPcs().FirstOrDefault();
+            var ch = pc ? pc.GetPlayerCharacter() : null;
+            if (ch)
+            {
+                list.AddRange(ch.GetComponentsInChildren<Rigidbody>());
+                var hip = ch.GetHipRigidbody();
+                if (hip) list.Add(hip);
+            }
+            return list.Where(b => b).GroupBy(b => b.GetInstanceID()).Select(g => g.First()).ToList();
+        }
+
+        private static int P5Depth(Transform t)
+        {
+            int depth = 0;
+            for (; t.parent; t = t.parent) depth++;
+            return depth;
         }
 
         private IEnumerator P5Drive(Component focus, float speed, float seconds, List<P5Frame> into, float jumpAt = -1f)
@@ -591,7 +639,8 @@ namespace ToolkitSelfTest
             if (state != "on") yield break;
 
             var interpolation = rb.interpolation;
-            bool kinematic = rb.isKinematic;
+            bool kinematic = rb.isKinematic, gravity = rb.useGravity, old = Old;
+            var start = rb.position;
             int fps = Application.targetFrameRate, vsync = QualitySettings.vSyncCount;
             var fwd = rb.transform.forward;
             fwd.y = 0f;
@@ -600,14 +649,28 @@ namespace ToolkitSelfTest
             {
                 Application.targetFrameRate = 144;
                 QualitySettings.vSyncCount = 0;
-                rb.isKinematic = true;
-                rb.interpolation = RigidbodyInterpolation.None;
-                rb.position = rb.transform.position = rb.position + Vector3.up * 30f;
+                NanStart("start");
+                if (old)
+                {
+                    rb.useGravity = false;
+                    rb.interpolation = RigidbodyInterpolation.None;
+                    P5MoveAll(rb, Vector3.up * 60f);
+                    _p5Speed = 0f;
+                    _p5Turn = 0f;
+                    _p5Dynamic = true;
+                }
+                else
+                {
+                    rb.isKinematic = true;
+                    rb.interpolation = RigidbodyInterpolation.None;
+                    rb.position = rb.transform.position = rb.position + Vector3.up * 30f;
+                }
                 _p5Drive = rb;
                 _p5Fixed = P5DriveStep;
                 yield return Wait(1f);
 
                 var frames = new List<P5Frame>();
+                _nanStep = "F2";
                 KitProbe.GameFixCostReset(P5Fix);
                 yield return P5Drive(focus, 10f, 3f, frames);
                 Check("camerafix F2: at 10 m/s the camera never counts the car as standing", frames.Count > 10 && P5Share(frames, 1f) == 0f, P5Show(frames, 1f));
@@ -617,6 +680,7 @@ namespace ToolkitSelfTest
                 if (!seen) Skip("camerafix F3: without the fix the game counts it as standing", $"fps too low to show the game's bug (fps {measured:0})");
                 else
                 {
+                    _nanStep = "F3";
                     P5Exec("fixes vehiclecamera off");
                     frames.Clear();
                     yield return P5Drive(focus, 10f, 3f, frames);
@@ -625,19 +689,23 @@ namespace ToolkitSelfTest
                 }
 
                 frames.Clear();
+                _nanStep = "F4";
                 yield return P5Drive(focus, 4f, 3f, frames);
                 Check("camerafix F4: at 4 m/s it counts as standing", P5Share(frames, 1f) >= 0.9f, P5Show(frames, 1f));
                 frames.Clear();
+                _nanStep = "F5";
                 yield return P5Drive(focus, -10f, 3f, frames);
                 Check("camerafix F5: reversing counts as standing", P5Share(frames, 1f) >= 0.9f, P5Show(frames, 1f));
 
                 frames.Clear();
+                _nanStep = "F6";
                 yield return P5Drive(focus, 10f, 3f, frames, 1.5f);
                 int j = frames.FindIndex(f => f.Moved > 40f);
                 Check("camerafix F6: a 50 m jump resets on that frame and not from 0.5 s later",
                     j >= 0 && frames[j].Reset && frames.Where(f => f.T > frames[j].T + 0.5f).All(f => !f.Reset),
                     j < 0 ? "no jump seen" : $"jump frame reset {frames[j].Reset}, later resets {frames.Count(f => f.T > frames[j].T + 0.5f && f.Reset)}");
 
+                _nanStep = "F7";
                 rb.interpolation = RigidbodyInterpolation.Interpolate;
                 frames.Clear();
                 yield return P5Drive(focus, 10f, 3f, frames);
@@ -650,6 +718,7 @@ namespace ToolkitSelfTest
                 P5PatchOrder();
 
                 // F11: the real probe path, through the game's own test.
+                _nanStep = "F11";
                 frames.Clear();
                 yield return P5Drive(focus, 10f, 1f, frames);
                 int before = KitProbe.GameFixDisagreements(P5Fix);
@@ -660,6 +729,7 @@ namespace ToolkitSelfTest
                 KitProbe.GameFixResetForTest(P5Fix);
 
                 // F10: the self-off.
+                _nanStep = "F10";
                 using (var log = new LogCapture(true))
                 {
                     KitProbe.GameFixTestDisagree(P5Fix, 3);
@@ -683,14 +753,32 @@ namespace ToolkitSelfTest
             {
                 _p5Fixed = null;
                 _p5Drive = null;
+                _p5Dynamic = false;
                 KitProbe.GameFixResetForTest(P5Fix);
                 if (rb)
                 {
-                    rb.isKinematic = kinematic;
+                    if (old) P5PutBack(rb, start, gravity);
+                    else rb.isKinematic = kinematic;
                     rb.interpolation = interpolation;
                 }
                 Application.targetFrameRate = fps;
                 QualitySettings.vSyncCount = vsync;
+                NanStop();
+                Check("camerafix: no body's position or speed stopped being a number", _nanFound == 0, NanSummary());
+            }
+        }
+
+        // After a dynamic drive: gravity again, and the car with its player back where it started, standing still.
+        private void P5PutBack(Rigidbody car, Vector3 start, bool gravity)
+        {
+            car.useGravity = gravity;
+            if (!NanFinite(car.position)) return;
+            P5MoveAll(car, start - car.position);
+            foreach (var b in P5Bodies(car))
+            {
+                if (b.isKinematic) continue;
+                b.velocity = Vector3.zero;
+                b.angularVelocity = Vector3.zero;
             }
         }
 

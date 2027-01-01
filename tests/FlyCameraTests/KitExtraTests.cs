@@ -48,6 +48,34 @@ public class KitExtraTests
     }
 
     [Theory]
+    // split, quarter, low, view height
+    [InlineData(false, false, false, 1080f)]
+    [InlineData(true, false, false, 2160f)]
+    [InlineData(true, false, true, 1080f)]
+    [InlineData(true, true, false, 1080f)]
+    public void AFreeStrip(bool split, bool quarter, bool low, float viewH)
+    {
+        var m = KitExtra.Of(split, quarter, low);
+        foreach (var share in new[] { 0f, 0.2f, 0.35f })
+        {
+            float free = m.Free(viewH, share), plate = m.PlateHeight(viewH - free);
+            Assert.True(free >= 0f && free <= share * viewH + 0.01f);
+            Assert.True(plate >= KitExtra.PlateLeast, $"plate {plate}");
+            // The share, unless the plate's least height cuts it.
+            if (free < share * viewH - 0.01f) Assert.Equal(KitExtra.PlateLeast, plate, 3);
+            // From the top: the edge, the plate, a gap, the pill, the edge, the strip.
+            Assert.Equal(viewH, m.Edge + plate + m.Gap + m.Hint + m.Edge + free, 3);
+            // The pictures and a page without them give up what the strip takes.
+            Assert.Equal(m.GridHeight(viewH, 60f, 1) - free, m.GridHeight(viewH - free, 60f, 1), 3);
+            Assert.Equal(m.PageHeight(viewH, 60f) - free, m.PageHeight(viewH - free, 60f), 3);
+        }
+        Assert.Equal(m.Free(viewH, 0.35f), m.Free(viewH, 0.9f));
+        Assert.Equal(0f, m.Free(viewH, -1f));
+        Assert.Equal(0f, m.Free(viewH, float.NaN));
+        Assert.Equal(0f, m.Free(400f, 0.2f));   // a view with no room to give
+    }
+
+    [Theory]
     // px per unit of a view 3840 x 1080: two players, top and bottom
     [InlineData(0.5)]
     [InlineData(0.3333)]

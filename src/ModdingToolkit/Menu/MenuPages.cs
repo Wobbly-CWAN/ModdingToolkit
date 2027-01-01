@@ -43,6 +43,8 @@ namespace ModdingToolkit
         /// <summary>Its lists' built-in searches, by list (kept while the page is on the menu's stack).</summary>
         internal readonly Dictionary<int, string> Queries = new Dictionary<int, string>();
         internal bool Building => building;
+        /// <summary>Where the cursor was in the page's grid and in its side rows.</summary>
+        internal readonly KitSideCursor Side = new KitSideCursor();
 
         internal ToolkitMenuPage(UIPlayerBasedSandBoxMenuCanvas canvas, string title, PluginBase owner, PlayerController pc, Action<MenuPage> build)
         {

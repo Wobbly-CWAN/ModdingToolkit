@@ -13,7 +13,6 @@ namespace ModdingToolkit
     /// </summary>
     internal static class NotifyBanner
     {
-        private const int MaxChars = 200;
         private const string Handler = "ClientRecievePrompt";   // the game's spelling
 
         private static bool on, offLogged, numberLogged, failedLogged;
@@ -71,7 +70,7 @@ namespace ModdingToolkit
             catch (Exception e) { return Failed(e); }
         }
 
-        // Main thread, a mod, a feature that's on and some text, cut to length.
+        // Main thread, a mod, a feature that's on and some text, cut to length (BannerText).
         private static bool Usable(PluginBase mod, ref string text)
         {
             if (!NetFeature.OnMain || mod == null || string.IsNullOrWhiteSpace(text)) return false;
@@ -80,8 +79,8 @@ namespace ModdingToolkit
                 if (!offLogged) { offLogged = true; Warn("banners are off on this game version"); }
                 return false;
             }
-            if (text.Length > MaxChars) text = text.Substring(0, char.IsHighSurrogate(text[MaxChars - 1]) ? MaxChars - 1 : MaxChars);
-            return true;
+            text = BannerText.Fit(text);
+            return BannerText.Visible(text) > 0;
         }
 
         private static ModSendResult Failed(Exception e)

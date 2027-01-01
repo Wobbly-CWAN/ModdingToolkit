@@ -21,7 +21,7 @@ namespace ModdingToolkit
     /// cursor kept across rebuilds, presses and left/right with one owner per event, confirm questions, the help and hints
     /// lines. A host says where rows live, how the cursor is read and set, and what opening a page means. Main thread.
     /// </summary>
-    internal abstract class KitHost
+    internal abstract partial class KitHost
     {
         internal PlayerController Pc;                       // null on the main menu
         internal UIPlayerBasedSandBoxTextMenuButton ButtonPrefab;
@@ -152,7 +152,7 @@ namespace ModdingToolkit
             for (i += step; i >= 0 && i < views.Count; i += step)
             {
                 var v = views[i];
-                if (!v.Root || !v.Root.gameObject.activeSelf) continue;
+                if (!v.Root || !v.Root.gameObject.activeSelf || v.Spec?.Side == true) continue;
                 if (v is ListBodyView b)
                 {
                     if (b.ShownCount == 0 && b.IsIconGrid) continue;
@@ -212,7 +212,7 @@ namespace ModdingToolkit
             if (!area || !scrollView) return top;
             foreach (var v in views)
             {
-                if (v.Spec == null || !v.Spec.Pinned || !v.Root || !v.Root.gameObject.activeSelf) continue;
+                if (v.Spec == null || !v.Spec.Pinned || v.Spec.Side || !v.Root || !v.Root.gameObject.activeSelf) continue;
                 var rt = v.Root;
                 if (rt.parent != area) rt.SetParent(area, false);
                 if (PlaceInHeader(v, scrollView)) continue;   // it takes no room from the rows, and FitPinned leaves it
@@ -383,13 +383,17 @@ namespace ModdingToolkit
         {
             KitRowView target = null;
             cursor = KitCursorKey.Split(cursor, out int number);
+            // The view split with the cursor in the panel: its rows are on a page of their own now, so back to the cell.
+            if (cursor != null && cursor.Length > 0 && cursor[0] == KitCursorKey.Side && !sideUsed) { cursor = SideState.CellKey; number = -1; }
             var asked = FocusNext; FocusNext = null;
             if (asked != null && specs.Contains(asked) && asked.View is KitRowView av && av.Sel) target = av;
             var sels = Selectables();
+            if (target == null && cursor != null && sideUsed && cursor.Length > 0 && cursor[0] == KitCursorKey.Side) target = SideRow(cursor);
             if (target == null && cursor != null) foreach (var v in sels) if (KeyOf(v) == cursor) { target = v; break; }
             if (target == null && cursor != null)
                 foreach (var b in Bodies()) { var v = b.Realize(cursor); if (v != null && v.Sel) { target = v; break; } }
             if (target == null && cursorIndex >= 0 && sels.Count > 0) target = sels[Mathf.Clamp(cursorIndex, 0, sels.Count - 1)];
+            var start = startCell;
             startCell = null;
             if (target == null && !onBack && !keep && Extra != null)
             {
@@ -403,6 +407,8 @@ namespace ModdingToolkit
                 }
             }
             if (target == null && !onBack && sels.Count > 0) target = sels[0];
+            if (target == null && !onBack && sideUsed) target = SideRow(null);   // nothing beside the panel takes the cursor
+            if (keep && start && target != null && target.Go == start) startCell = start;   // still where the page opened, also with a row pinned over the grid
             var was = Selected;
             var control = number >= 0 && target != null && KeyOf(target) == cursor ? (target.Spec?.CustomState as KitBlockState)?.Control(number) : null;
             if (control) Select(control, !keep);
@@ -474,6 +480,7 @@ namespace ModdingToolkit
 
         private void Draw(bool samePage)
         {
+            ArrangeSideRows();   // first: it narrows the rows, and a note measures itself against their width as it's bound
             DrawnNarrow = Narrow;
             var old = new List<KitRowView>(views);
             views.Clear();
@@ -481,7 +488,7 @@ namespace ModdingToolkit
             var count = new Dictionary<string, int>();
             foreach (var s in specs)
             {
-                string k = Drawer(s) + "\n" + (s.ReuseLabel ?? "");
+                string k = (s.Side ? "side\n" : "") + Drawer(s) + "\n" + (s.ReuseLabel ?? "");
                 count.TryGetValue(k, out int n);
                 count[k] = n + 1;
                 keys.Add(k + "\n" + n);
@@ -491,7 +498,7 @@ namespace ModdingToolkit
             foreach (var v in old)
             {
                 if (!v.Root) continue;
-                string k = v.Drawer + "\n" + (v.Spec?.ReuseLabel ?? "");
+                string k = (v.Spec?.Side == true ? "side\n" : "") + v.Drawer + "\n" + (v.Spec?.ReuseLabel ?? "");
                 oldCount.TryGetValue(k, out int n);
                 oldCount[k] = n + 1;
                 oldKeys[v] = k + "\n" + n;
@@ -522,12 +529,8 @@ namespace ModdingToolkit
             foreach (var v in old) if (!used.Contains(v)) v.Destroy();
 
             // Whatever else is in Content now isn't a row of this page (the game's buttons of a game menu shown before).
-            foreach (Transform ch in Content)
-            {
-                bool ours = false;
-                foreach (var v in chosen) if (v != null && v.Root == ch) { ours = true; break; }
-                if (!ours && ch.gameObject.activeSelf) ch.gameObject.SetActive(false);
-            }
+            HideOthers(Content, chosen);
+            if (SideContent) HideOthers(SideContent, chosen);
 
             for (int i = 0; i < specs.Count; i++)
             {
@@ -535,7 +538,8 @@ namespace ModdingToolkit
                 if (v == null) continue;
                 var s = specs[i];
                 if (!v.Root.gameObject.activeSelf) v.Root.gameObject.SetActive(true);
-                if (v.Root.parent != Content) v.Root.SetParent(Content, false);   // a search row pinned above the rows last time
+                var into = s.Side && SideContent ? SideContent : Content;
+                if (v.Root.parent != into) v.Root.SetParent(into, false);   // a search row pinned above the rows last time
                 try { v.Bind(s); }
                 catch (Exception e) { Once("bind " + v.Drawer, $"Mods menu: drawing the row '{s.Label}' failed: {e}"); }
                 s.View = v;
@@ -548,6 +552,16 @@ namespace ModdingToolkit
             SyncLists(true);
             LinkNavigation();   // after the layout and the lists: a custom block's controls are wired by where they sit
             hintsKey = null;
+        }
+
+        private static void HideOthers(RectTransform content, KitRowView[] chosen)
+        {
+            foreach (Transform ch in content)
+            {
+                bool ours = false;
+                foreach (var v in chosen) if (v != null && v.Root == ch) { ours = true; break; }
+                if (!ours && ch.gameObject.activeSelf) ch.gameObject.SetActive(false);
+            }
         }
 
         /// <summary>A row's width in the host's column, after it was drawn (a window sizes its button rows to their text).</summary>
@@ -573,6 +587,7 @@ namespace ModdingToolkit
                 back.navigation = nav;
             }
             foreach (var b in Bodies()) b.LinkGrid();
+            LinkSide();
         }
 
         internal List<KitRowView> Selectables()
@@ -581,7 +596,7 @@ namespace ModdingToolkit
             foreach (var v in views)
             {
                 if (v is ListBodyView b) { if (b.Root && b.Root.gameObject.activeSelf) b.AddSelectables(list); continue; }
-                if (v.Sel && v.Root && v.Root.gameObject.activeSelf) list.Add(v);
+                if (v.Sel && v.Root && v.Root.gameObject.activeSelf && v.Spec?.Side != true) list.Add(v);
             }
             return list;
         }
@@ -595,7 +610,7 @@ namespace ModdingToolkit
 
         protected int SelectableIndex(KitRowView v) => Selectables().IndexOf(v);
 
-        protected static string KeyOf(KitRowView v) => v?.Spec == null ? null : v.Drawer + "\n" + (v.Spec.ReuseLabel ?? "");
+        protected static string KeyOf(KitRowView v) => v?.Spec == null ? null : (v.Spec.Side ? KitCursorKey.Side.ToString() : "") + v.Drawer + "\n" + (v.Spec.ReuseLabel ?? "");
 
         internal KitRowView ViewOf(GameObject go)
         {
@@ -630,6 +645,7 @@ namespace ModdingToolkit
                 ExecuteEvents.Execute(go, new BaseEventData(EventSystem.current), ExecuteEvents.selectHandler);
             ScrollIntoView(go.transform as RectTransform, centre);
             SyncLists(false);
+            TrackSide();
         }
 
         /// <summary>Shows the highlight on the cursor row for a keyboard player (the game draws it only for pads).</summary>
@@ -664,15 +680,19 @@ namespace ModdingToolkit
 
         protected void ScrollIntoView(RectTransform row, bool centre = true)
         {
-            if (!row || !rowsScroll || !rowsScroll.viewport || !row.IsChildOf(Content)) return;
-            float viewH = rowsScroll.viewport.rect.height, contentH = Content.rect.height;
+            // The row's own column: the rows, or the side panel.
+            bool beside = sideUsed && row && row.IsChildOf(SideContent);
+            var scroll = beside ? SideScroll : rowsScroll;
+            var content = beside ? SideContent : Content;
+            if (!row || !scroll || !scroll.viewport || !row.IsChildOf(content)) return;
+            float viewH = scroll.viewport.rect.height, contentH = content.rect.height;
             if (contentH <= viewH) return;
-            var mid = Content.InverseTransformPoint(row.TransformPoint(row.rect.center));
+            var mid = content.InverseTransformPoint(row.TransformPoint(row.rect.center));
             float y = -mid.y;   // from the content's top (its pivot is at the top)
-            float pos = Content.anchoredPosition.y;
+            float pos = content.anchoredPosition.y;
             float half = row.rect.height / 2f;
-            float target = KitScrollMath.Target(y, half, pos, viewH, contentH, centre, row.gameObject == FirstSelectable());
-            if (target != pos) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, target);
+            float target = KitScrollMath.Target(y, half, pos, viewH, contentH, centre, row.gameObject == (beside ? SideRow(null)?.Go : FirstSelectable()));
+            if (target != pos) content.anchoredPosition = new Vector2(content.anchoredPosition.x, target);
         }
 
         /// <summary>
@@ -691,7 +711,7 @@ namespace ModdingToolkit
                 var content = sr ? sr.content : null;
                 if (!content) return null;
                 var ks = content.GetComponent<KitScroll>();
-                if (!ks || ks.Host == null || ks.Host.Content != content) return null;
+                if (!ks || ks.Host == null || (ks.Host.Content != content && ks.Host.SideContent != content)) return null;
                 y = content.anchoredPosition.y;
                 return content;
             }
@@ -709,7 +729,7 @@ namespace ModdingToolkit
                 if (Mathf.Abs(content.anchoredPosition.y - y) > 0.01f)
                 {
                     content.anchoredPosition = new Vector2(content.anchoredPosition.x, y);
-                    var sr = host.rowsScroll;
+                    var sr = content == host.SideContent ? host.SideScroll : host.rowsScroll;
                     if (sr) sr.velocity = Vector2.zero;
                     MovesKept++;
                 }
@@ -737,7 +757,8 @@ namespace ModdingToolkit
                 var s = view?.Spec;
                 if (s == null || s.Expired || !s.Enabled || s.Asking || !HasPage) return;
                 bool action = Opens(s);
-                if (action) RememberCursor(KeyOf(view));   // the game selects its Back before the next page shows: remember the row now
+                // The side rows' own page: Back goes to the grid's cell, not to the row that opened it.
+                if (action) RememberCursor(s.SideDoor ? DoorCursor(view) : KeyOf(view));   // the game selects its Back before the next page shows: remember the row now
                 if (action && !string.IsNullOrEmpty(s.Confirm)) { Ask(s); return; }
                 Act(s, view);
             }
@@ -963,6 +984,7 @@ namespace ModdingToolkit
         /// <summary>Per frame while showing: the queued focus, slider commits, the help line and the hints line.</summary>
         protected void TickRows(bool onTop)
         {
+            TrackSide();
             SyncLists(false);
             if (onTop && !Modal && !KitField.Editing && Wheel == null && Time.frameCount - KitField.PadClosedFrame > 1 && KitInput.PadY(Pc)) FocusSearch();
             if (pendingFocus != null)
@@ -979,6 +1001,7 @@ namespace ModdingToolkit
             var sel = SelectedView;
             foreach (var v in views) if (v is InputRowView field) field.ChipFrames(Selected);
             FocusCells(sel);
+            MarkKept();
             if (onTop && !Modal && !KitField.Editing && Wheel == null)
             {
                 if (KitInput.PadX(Pc)) CellOptions(sel);
@@ -1100,7 +1123,7 @@ namespace ModdingToolkit
         {
             if (!ir) return "-1";
             KitRowView first = null;
-            foreach (var v in kit.views) if (v.Root && v.Root.gameObject.activeSelf) { first = v; break; }
+            foreach (var v in kit.views) if (v.Root && v.Root.gameObject.activeSelf && v.Spec?.Side != true) { first = v; break; }
             if (first == null) return "-1";
             var c = new Vector3[4];
             GameArrays.WorldCorners(ir, c);

@@ -25,6 +25,7 @@ namespace ModdingToolkit
             internal Action<MenuPage> Build;
             internal string SavedCursor;
             internal readonly Dictionary<int, string> Queries = new Dictionary<int, string>();   // its lists' searches
+            internal readonly KitSideCursor Side = new KitSideCursor();   // where the cursor was in the grid and in the side panel
         }
 
         internal readonly ModWindow Window;
@@ -216,7 +217,7 @@ namespace ModdingToolkit
                         int k = i;
                         b.onClick.AddListener(GameDelegate.Ui(() => ClickTab(k)));
                         var tt = b.GetComponentInChildren<TMP_Text>(true);
-                        if (tt) { tt.enableAutoSizing = true; tt.fontSizeMin = 14f; tt.fontSizeMax = Mathf.Max(tt.fontSize, 20f); tt.enableWordWrapping = false; tt.text = GameFont.Clean(Window.Tabs[i].Title); }
+                        if (tt) { tt.enableAutoSizing = true; tt.fontSizeMin = TabTextLeast; tt.fontSizeMax = tabText0 = i == 0 ? Mathf.Max(tt.fontSize, 20f) : tabText0; tt.enableWordWrapping = false; tt.text = GameFont.Clean(Window.Tabs[i].Title); }
                         tabButtons.Add(b);
                     }
                 }
@@ -512,6 +513,7 @@ namespace ModdingToolkit
             shown = page;
             if (extra) SetTitle();   // before the rows: the search's place in the header follows the title's width
             PageQueries = page.Queries;
+            SideState = page.Side;
             var player = Pc ? Players.For(Pc) : null;
             BuildAndDraw(lines =>
             {
@@ -529,6 +531,12 @@ namespace ModdingToolkit
             AskDim();
             if (!keepCursor && Content) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
             UpdateFooter();
+            // The panel is one for every page, so a new page starts at its top, before the cursor scrolls to a remembered row.
+            if (!keepCursor && SideContent)
+            {
+                SideContent.anchoredPosition = new Vector2(SideContent.anchoredPosition.x, 0f);
+                SideScroll.velocity = Vector2.zero;
+            }
             PlaceCursor(cursor, cursorIndex, false, keepCursor && samePage);
             // Opened on its first row: from the very top. The view may not have its size yet, so scrolling to the row can't be trusted.
             if (!keepCursor && Content && CursorAtStart()) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
@@ -809,7 +817,7 @@ namespace ModdingToolkit
             if (bar && tabName) SlideTabs();
             else if (bar && tabButtons.Count > 0)
             {
-                float each = Mathf.Min(tabWidth0 > 0f ? tabWidth0 : 157f, (p.width - 12f - TabKeysWidth) / tabButtons.Count - 6f);
+                float each = TextTabWidth(1f);
                 foreach (var b in tabButtons) { var r = (RectTransform)b.transform; r.sizeDelta = new Vector2(each, r.sizeDelta.y); }
             }
             LayoutRows();
@@ -828,7 +836,7 @@ namespace ModdingToolkit
             long from = OpenStats != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             LayoutRebuilder.ForceRebuildLayoutImmediate(Content);
             float rows = 0f;
-            foreach (var v in views) if (v.Root && v.Root.gameObject.activeSelf) rows += v.Root.rect.height;
+            foreach (var v in views) if (v.Root && v.Root.gameObject.activeSelf && v.Spec?.Side != true) rows += v.Root.rect.height;
             var parent = scrollView.parent as RectTransform;
             float span = parent ? parent.rect.height * (scrollView.anchorMax.y - scrollView.anchorMin.y) : scrollView.rect.height;
             float total = span + (svMax0.y - svMin0.y);
@@ -853,9 +861,11 @@ namespace ModdingToolkit
                 rowsTop = top - h - gap;
             }
             else { info.Root.gameObject.SetActive(false); infoNeeded = 0f; }
-            rowsTop = PinRows(scrollView, svMin0, svMax0, rowsTop);
+            var rowsMax = new Vector2(svMax0.x - SideRoomTaken, svMax0.y);   // the side panel is beside pinned chips and the rows
+            PlaceSide(rowsBottom, rowsTop);
+            rowsTop = PinRows(scrollView, svMin0, rowsMax, rowsTop);
             scrollView.offsetMin = new Vector2(svMin0.x, rowsBottom);
-            scrollView.offsetMax = new Vector2(svMax0.x, rowsTop);
+            scrollView.offsetMax = new Vector2(rowsMax.x, rowsTop);
             hintsKey = null;
             if (OpenStats != null) OpenStats.LayoutTicks += System.Diagnostics.Stopwatch.GetTimestamp() - from;
         }
@@ -878,6 +888,30 @@ namespace ModdingToolkit
 
         internal override int IconColumnsCap => iconCap;
         internal override bool SplitView => splitView;
+
+        private const float TabTextLeast = 14f;
+        private float tabText0;                    // the name tabs' largest text, as the game's
+
+        /// <summary>A name tab's width: the game's, <paramref name="grow"/> times as wide, or less where they don't all fit.</summary>
+        private float TextTabWidth(float grow) =>
+            Mathf.Min((tabWidth0 > 0f ? tabWidth0 : 157f) * grow, (tabsRoom - TabKeysWidth) / tabButtons.Count - 6f);
+
+        /// <summary>An ExtraWide window's name tabs, grown as its chips and texts are; returns the row's height. The game's own
+        /// layout group gives them their width, so without this they have none.</summary>
+        private float SizeTextTabs()
+        {
+            float k = metrics.K, high = Mathf.Min(KitTabMath.Most, barHeight * k), wide = Mathf.Max(1f, TextTabWidth(k));
+            foreach (var b in tabButtons)
+            {
+                if (!b) continue;
+                ((RectTransform)b.transform).sizeDelta = new Vector2(wide, high);
+                var t = b.GetComponentInChildren<TMP_Text>(true);
+                if (t) { t.fontSizeMin = TabTextLeast * k; t.fontSizeMax = tabText0 * k; }
+            }
+            SizeTabKeys(high);
+            bar.sizeDelta = new Vector2(0f, high);
+            return high;
+        }
 
         /// <summary>An ExtraWide window's tabs at the size the row and the view allow (<see cref="KitTabMath.Size"/>), under the header.</summary>
         private void SizeIconTabs(bool split, float scale)
@@ -1106,8 +1140,15 @@ namespace ModdingToolkit
             var k = v.Spec?.Kind;
             if (v is ButtonRowView b && (k == RowKind.Button || k == RowKind.SubMenu || k == RowKind.GamePage || k == RowKind.Root))
             {
-                float most = Mathf.Max(KitLayout.WindowButtonMin, Mathf.Min(KitLayout.WindowButtonMax, ColumnWidth - KitLayout.RightMargin));
-                le.preferredWidth = Mathf.Clamp(b.NaturalWidth(), KitLayout.WindowButtonMin, most);
+                float most = Mathf.Max(KitLayout.WindowButtonMin, Mathf.Min(KitLayout.WindowButtonMax, WidthOf(v.Spec) - KitLayout.RightMargin));
+                float least = KitLayout.WindowButtonMin;
+                if (v.Spec.Side)
+                {
+                    // The panel can be narrower than the least button.
+                    most = Mathf.Min(KitLayout.WindowButtonMax, WidthOf(v.Spec) - KitLayout.RightMargin);
+                    least = Mathf.Min(least, most);
+                }
+                le.preferredWidth = Mathf.Clamp(b.NaturalWidth(), least, most);
                 le.flexibleWidth = 0f;
             }
             else { le.preferredWidth = -1f; le.flexibleWidth = 1f; }

@@ -39,6 +39,65 @@ public class WiringTests
 
     [Theory]
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void LandingWakesStraightensAndTurns(string edition)
+    {
+        var uses = Toolkit.Uses(edition, "PlayerMovesGame", "MoveAndLand");
+        foreach (var call in new[] { "Wakeup", "ResetBodyPose", "SetRotation" })
+            Assert.Contains(uses, u => u.EndsWith("::" + call));
+        Assert.Contains("PlayerMovesGame::MoveAndLand", Toolkit.Uses(edition, "PlayerMoves", "Act"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void ASeatIsToldToTheOtherPcsAgain(string edition)
+    {
+        Assert.Contains("PlayerMovesGame::TellTransform", Toolkit.Uses(edition, "PlayerMoves", "Sat"));
+        Assert.Contains("PlayerMoves::Sat", Toolkit.Uses(edition, "PlayerMoves", "VerifySeat"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void ATakeNeverGoesThroughTheHostsCopy(string edition)
+    {
+        foreach (var method in new[] { "TakeMoney", "Take", "TakeHere" })
+            Assert.DoesNotContain("PlayerMoney::GamePath", Toolkit.Uses(edition, "PlayerMoney", method));
+        Assert.Contains("MoneyNet::SendTake", Toolkit.Uses(edition, "PlayerMoney", "Take"));
+        Assert.Contains("PlayerMoney::TakeHere", Toolkit.Uses(edition, "MoneyNet", "OnTake"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void TheMoneyStatusesKeepTheirNumbers(string edition)
+    {
+        var values = Toolkit.Type(edition, "ModMoneyStatus").Fields.Where(f => f.IsStatic).Select(f => f.Name + "=" + (int)f.Constant);
+        Assert.Equal("Done=0 Unchanged=1 NotAuthority=2 NotInWorld=3 NoSave=4 Unavailable=5 Failed=6 NotEnough=7", string.Join(" ", values));
+    }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void AVehicleChangeAsksForClaimsAndLetsTheExtrasOutFirst(string edition)
+    {
+        var uses = Toolkit.Uses(edition, "VehicleMoves", "Move");
+        Assert.Contains("ModPhysics::IsClaimed", Toolkit.Uses(edition, "VehicleMoves", "ClaimedBy"));
+        Assert.Contains("VehicleMoves::ClaimedBy", uses);
+        Assert.Contains("VehicleRules::Fit", uses);
+        Assert.InRange(uses.IndexOf("PlayerMovesGame::ExitSeat"), 0, uses.IndexOf("PlayerMovesGame::Transfer") - 1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void AVehicleThatGoesOnGetsItsSpeedBeforeItIsSwitchedOffAndOn(string edition)
+    {
+        var push = Toolkit.Uses(edition, "PlayerMovesGame", "Push");
+        Assert.InRange(push.IndexOf("Rigidbody::set_velocity"), 0, push.IndexOf("PlayerVehicle::SetVehicleEnabled") - 1);
+        var hold = Toolkit.Uses(edition, "PlayerMovesGame", "Hold");
+        Assert.Single(hold, "PlayerVehicle::AddNotAllowedOptimizationHandle");
+        Assert.Single(hold, "PlayerVehicle::SetLockMovement");
+        Assert.DoesNotContain("PlayerVehicle::IsLockedMovement", Toolkit.Uses(edition, "VehicleMoves", "Move"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
     public void BothRespawnsMakeTheirSpawnPointInOnePlace(string edition)
     {
         Assert.Contains("SpawnPoints::Make", Toolkit.Uses(edition, "RespawnFeature", "Point"));

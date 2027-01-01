@@ -9,6 +9,8 @@ namespace ModdingToolkit
     {
         /// <summary>Before a list item's or cell's key, before a custom block's key, before a control's number. Never the same one.</summary>
         internal const char Item = '\u0001', Custom = '\u0002', Control = '\u0003';
+        /// <summary>Before the whole key of a side panel's row: it may have the label of a row beside it.</summary>
+        internal const char Side = '\u0004';
 
         internal static string With(string row, int control) => control < 0 ? row : row + Control + control;
 

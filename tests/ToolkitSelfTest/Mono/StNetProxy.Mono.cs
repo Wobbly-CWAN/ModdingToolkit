@@ -1,3 +1,4 @@
+using System.Reflection;
 // Steam build of the net-proxy section's game calls (SelfTest050n.cs): hosting over Steam or direct IP through the game's
 // own Host path, the Steam lobby, and a bare LiteNetLib client that speaks just enough of the game's protocol to answer its
 // join check wrongly. Il2Cpp/StNetProxy.Il2Cpp.cs refuses (Game Pass keeps the game's manager).
@@ -29,12 +30,24 @@ namespace ToolkitSelfTest
             SaveGameManager.Instance.SetActiveSlot(s => UnitySingleton<GameInstance>.Instance.Play(true, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), slot);
         }
 
+        // The field is an Action on game versions up to 1.0.0.3 and an Action<bool> from 1.1 on, so it is read by name: a direct
+        // reference throws MissingFieldException on the older ones.
+        private static readonly Dictionary<Action<bool>, Action> ServerCreatedWrappers = new Dictionary<Action<bool>, Action>();
+
         /// <summary>Counts the manager's onServerCreated (what WobblyNetworkManager waits for after a Host).</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void WatchServerCreated(Action<bool> a)
         {
             var m = HawkNetworkManager.DefaultInstance;
-            m.onServerCreated = (Action<bool>)Delegate.Combine(m.onServerCreated, a);
+            var f = ServerCreatedField(m);
+            Delegate add = a;
+            if (f.FieldType == typeof(Action))
+            {
+                Action wrapper = () => a(true);
+                ServerCreatedWrappers[a] = wrapper;
+                add = wrapper;
+            }
+            f.SetValue(m, Delegate.Combine((Delegate)f.GetValue(m), add));
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -42,7 +55,24 @@ namespace ToolkitSelfTest
         {
             if (!HawkNetworkManager.InstanceExists) return;
             var m = HawkNetworkManager.DefaultInstance;
-            m.onServerCreated = (Action<bool>)Delegate.Remove(m.onServerCreated, a);
+            var f = ServerCreatedField(m);
+            Delegate remove = a;
+            if (f.FieldType == typeof(Action))
+            {
+                if (!ServerCreatedWrappers.TryGetValue(a, out var wrapper)) return;
+                ServerCreatedWrappers.Remove(a);
+                remove = wrapper;
+            }
+            f.SetValue(m, Delegate.Remove((Delegate)f.GetValue(m), remove));
+        }
+
+        private static FieldInfo ServerCreatedField(HawkNetworkManager m)
+        {
+            var f = AccessTools.Field(m.GetType(), "onServerCreated");
+            if (f == null) throw new MissingFieldException("HawkNetworkManager.onServerCreated");
+            if (f.FieldType != typeof(Action) && f.FieldType != typeof(Action<bool>))
+                throw new InvalidOperationException("HawkNetworkManager.onServerCreated has an unknown type: " + f.FieldType);
+            return f;
         }
 
         /// <summary>

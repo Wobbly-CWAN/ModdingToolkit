@@ -27,6 +27,35 @@ public class KitGridMathTests
     public void EnteringTheNextGridKeepsTheColumn(int column, int count, bool fromBelow, int cell) =>
         Assert.Equal(cell, KitGridMath.Enter(column, count, 3, fromBelow));
 
+    // room: a line's width less its insets. 200 cells: 1406 in a whole view, 960 with a 420 panel.
+    [Theory]
+    [InlineData(1406, 0, 6, 0, 200, 6)]    // most 0: what fits, at the view's cap
+    [InlineData(960, 0, 6, 0, 200, 4)]
+    [InlineData(960, 3, 6, 0, 200, 3)]
+    [InlineData(1640, 0, 4, 0, 380, 4)]    // a half
+    [InlineData(1640, 0, 6, 0, 240, 6)]    // a quarter
+    [InlineData(3300, 0, 16, 0, 280, 11)]  // a low half
+    [InlineData(960, 0, 6, 8, 200, 8)]     // eight of about 110 beside the panel
+    [InlineData(960, 0, 6, 12, 200, 9)]    // the tenth would be under 96.6
+    [InlineData(960, 5, 6, 8, 200, 5)]     // never more than the mod's Columns
+    [InlineData(960, 0, 6, 3, 200, 4)]     // never fewer than without it
+    [InlineData(300, 0, 6, 8, 200, 2)]
+    [InlineData(100, 0, 6, 8, 200, 1)]     // not laid out yet
+    public void MoreColumns(float room, int wanted, int cap, int most, float cell, int columns) =>
+        Assert.Equal(columns, KitGridMath.Columns(room, wanted, cap, most, cell, KitGridMath.LeastCell * 1.15f, 10f));
+
+    [Fact]
+    public void MoreColumnsNeverNarrowACellPastTheLeast()
+    {
+        float least = KitGridMath.LeastCell * 2f;
+        for (int room = 200; room <= 3000; room += 7)
+        {
+            int plain = KitGridMath.Columns(room, 0, 4, 0, 380f, least, 10f), more = KitGridMath.Columns(room, 0, 4, 12, 380f, least, 10f);
+            Assert.True(more >= plain);
+            if (more > plain) Assert.True(KitGridMath.CellWidth(room, more, 380f, 10f) >= least, $"room {room}: {more} across");
+        }
+    }
+
     [Theory]
     [InlineData(356, 3, 106, 3)]
     [InlineData(486, 3, 150, 3)]
@@ -59,4 +88,24 @@ public class KitGridMathTests
     [InlineData(4, 5, 3, 2, 0)]     // all fit
     public void TabRowSlides(int count, int visible, int chosen, int first, int shown) =>
         Assert.Equal(shown, KitGridMath.Slide(count, visible, chosen, first));
+
+    // Eight cells in lines of three: the lines' ends lead into the side panel, the short last line's too.
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(2, true)]
+    [InlineData(5, true)]
+    [InlineData(6, false)]
+    [InlineData(7, true)]
+    [InlineData(8, false)]
+    [InlineData(-1, false)]
+    public void Right_crosses_into_the_panel_from_a_lines_end(int p, bool crosses) =>
+        Assert.Equal(crosses, KitGridMath.Crosses(p, 8, 3));
+
+    [Theory]
+    [InlineData(5, 32, 5)]
+    [InlineData(31, 8, 7)]   // the grid got shorter: its last
+    [InlineData(-1, 8, 0)]
+    [InlineData(3, 0, KitGridMath.Out)]
+    public void Back_from_the_panel_finds_the_cell_in_the_same_place(int place, int count, int want) =>
+        Assert.Equal(want, KitGridMath.Same(place, count));
 }

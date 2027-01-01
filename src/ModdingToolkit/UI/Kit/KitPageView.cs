@@ -103,6 +103,7 @@ namespace ModdingToolkit
             bool samePage = Shown == page;
             Shown = page;
             PageQueries = page.Queries;
+            SideState = page.Side;
             BuildAndDraw(page.BuildRows, samePage);
             if (!keepCursor) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
             var first = FirstSelectable() ?? Back.gameObject;
@@ -209,7 +210,7 @@ namespace ModdingToolkit
 
         internal static bool FirstRowIsHeader(List<KitRowView> rows)
         {
-            foreach (var v in rows) if (v.Root && v.Root.gameObject.activeSelf) return v is HeaderView;
+            foreach (var v in rows) if (v.Root && v.Root.gameObject.activeSelf && v.Spec?.Side != true) return v is HeaderView;
             return false;
         }
 

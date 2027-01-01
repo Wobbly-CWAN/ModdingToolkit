@@ -204,8 +204,54 @@ namespace TwoPcTest
             yield return HostGifts(client);
             yield return HostOthersForwarded(me, ht);
             yield return HostApi(client);
+            yield return HostTake(client);
             yield return HostUpload(client);
             yield return HostGuest();
+        }
+
+        // ---- 0.8.0: all or nothing; the balance is read on their PC
+
+        private IEnumerator HostTake(ModPlayer client)
+        {
+            ModMoneyResult set = null, r = null, second = null;
+            var money = new Int();
+            yield return ClientMoney(money);
+            int was = money.Value;
+            client.ExchangeMoney(this, true, 100, x => set = x);
+            yield return Until(() => set != null, 30f);
+            yield return ClientHasMoney(100);
+
+            Check("take: CanTakeMoney is true for a player with the toolkit", client.CanTakeMoney);
+            client.TakeMoney(this, 60, x => r = x);
+            yield return Until(() => r != null, 15f);
+            Check("take: enough is taken", r?.Status == ModMoneyStatus.Done && r.Before == 100 && r.After == 40 && r.Outcome == ModMoneyOutcome.Applied, $"{r}");
+            yield return ClientHasMoney(40);
+
+            r = null;
+            client.TakeMoney(this, 41, x => r = x);
+            yield return Until(() => r != null, 15f);
+            Check("take: not enough takes nothing", r?.Status == ModMoneyStatus.NotEnough && r.Reason != null && r.After == 40, $"{r} {r?.Reason}");
+            yield return ClientHasMoney(40);
+
+            r = null;
+            client.TakeMoney(this, 40, x => r = x);
+            client.TakeMoney(this, 40, x => second = x);
+            yield return Until(() => r != null && second != null, 15f);
+            Check("take: of two in one frame on money for one, the second gets NotEnough",
+                r?.Status == ModMoneyStatus.Done && second?.Status == ModMoneyStatus.NotEnough, $"{r}; {second}");
+            yield return ClientHasMoney(0);
+
+            KitProbe.MoneyForceNoTake(true);
+            r = null;
+            Check("take: CanTakeMoney is false without the channel", !client.CanTakeMoney);
+            client.TakeMoney(this, 1, x => r = x);
+            KitProbe.MoneyForceNoTake(false);
+            Check("take: without the channel nothing is sent", r?.Outcome == ModMoneyOutcome.NoToolkit && r.Status == ModMoneyStatus.Unavailable, $"{r} {r?.Reason}");
+
+            set = null;
+            client.ExchangeMoney(this, true, was, x => set = x);
+            yield return Until(() => set != null, 30f);
+            yield return ClientHasMoney(was);
         }
 
         // ---- case 6: gifts and takes

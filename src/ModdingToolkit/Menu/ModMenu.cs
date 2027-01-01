@@ -100,7 +100,7 @@ namespace ModdingToolkit
             => AddStepper(label, get, set, step, min, max, format, suffix, readOnly);
 
         /// <summary>A plain line of text: in the text area when it comes before every row, else a note where it stands.</summary>
-        public void Text(string label) => Rows.Add(new RowSpec(this, RowKind.Text) { Label = label });
+        public void Text(string label) => Add(new RowSpec(this, RowKind.Text) { Label = label });
 
         /// <summary>Opens a sub-page; Back returns here.</summary>
         public void SubMenu(string label, Action<MenuPage> build) => AddSubMenu(label, build);
@@ -118,7 +118,7 @@ namespace ModdingToolkit
         /// without them has none), up to the space the rows leave or about a third of the page. When it's longer, the right
         /// stick scrolls it from any row (Back too), and so do Page Up/Down and the mouse wheel over it.
         /// </summary>
-        public void Info(string text) => Rows.Add(new RowSpec(this, RowKind.Info) { Label = text ?? "" });
+        public void Info(string text) => Add(new RowSpec(this, RowKind.Info) { Label = text ?? "" });
 
         /// <summary>A section heading: bold, with a rule under it. The cursor skips it.</summary>
         public MenuRow AddHeader(string text) => Add(new RowSpec(this, RowKind.Header) { Label = text });
@@ -340,6 +340,7 @@ namespace ModdingToolkit
         public MenuRow AddColorWheel(string key, Color32 before, Action<Color32> change, Action<Color32> take, Action back)
         {
             if (!(KitHost.BuildingHost is KitWindowView)) return AddNote("The colour wheel opens in a window.");
+            if (inSide || sidePage) return RefuseSide("AddColorWheel");
             var spec = new RowSpec(this, RowKind.Custom) { Label = key ?? "", CustomKey = "wheel:" + key, CustomHeight = KitColourWheel.Height };
             KitColourWheel.Wire(spec, KitHost.BuildingHost, before, change, take, back);
             var row = Add(spec);
@@ -349,8 +350,67 @@ namespace ModdingToolkit
             return row;
         }
 
+        /// <summary>
+        /// Rows that go with the page's grid, built by <paramref name="build"/>. In an <see cref="ModWindowSize.ExtraWide"/> window
+        /// with the whole screen to itself they're in a panel right of the grid,
+        /// <see cref="MenuSideOptions.Width"/> wide; elsewhere (split screen, other windows, the Tab menu) a row labelled
+        /// <see cref="MenuSideOptions.Label"/> opens them on a page of their own, and Back returns. Buttons, sub-menu rows,
+        /// headers, notes, swatches, chips and custom blocks can be there; any other row becomes a note saying it can't.
+        /// Call it after the page's texts: a text added later moves from the text area to a note in split screen.
+        /// One call a page; a second one is ignored. (0.8.0)
+        /// </summary>
+        public void AddSide(MenuSideOptions options, Action<MenuPage> build)
+        {
+            if (sideAdded)
+            {
+                if (sideLogged.Add(Callbacks.Name(Owner) + "/" + Title))
+                    ModdingToolkitPlugin.LogSource?.LogWarning($"[{Callbacks.Name(Owner)}] the page '{Title}' called AddSide twice; the second call is ignored");
+                return;
+            }
+            if (build == null) return;
+            sideAdded = true;
+            var o = options ?? new MenuSideOptions();
+            var host = KitHost.BuildingHost;
+            if (host != null && host.SideRoom)
+            {
+                inSide = true;
+                sideWidth = Mathf.Clamp(o.Width, 300f, 560f);
+                try { Callbacks.Guard(Owner, $"the side rows of '{Title}'", () => build(this)); }
+                finally { inSide = false; }
+                return;
+            }
+            var row = AddSubMenu(o.Label ?? "", o.Icon, p =>
+            {
+                p.sidePage = true; p.sideAdded = true;   // its own page takes the same rows as the panel
+                build(p);
+            });
+            row.Value = o.Name;
+            var door = Rows[Rows.Count - 1];
+            door.SideDoor = true;
+            door.Pinned = host != null && host.SidePins;
+        }
+
+        private bool inSide, sidePage;
+        private float sideWidth;
+
+        private MenuRow RefuseSide(string what)
+        {
+            if (sideLogged.Add(Callbacks.Name(Owner) + "/" + Title + "/" + what))
+                ModdingToolkitPlugin.LogSource?.LogWarning($"[{Callbacks.Name(Owner)}] the page '{Title}': {what} can't be in the side panel; a note is there instead");
+            return Add(new RowSpec(this, RowKind.Note) { Label = "This row can't be in the side panel." });
+        }
+
+        private bool sideAdded;
+        private static readonly HashSet<string> sideLogged = new HashSet<string>();
+
         private MenuRow Add(RowSpec spec)
         {
+            if (inSide || sidePage)
+            {
+                var k = spec.Kind;
+                if (k != RowKind.Button && k != RowKind.SubMenu && k != RowKind.Header && k != RowKind.Note && k != RowKind.Custom) return RefuseSide("a " + k + " row");
+                if (inSide) { spec.Side = true; spec.SideWidth = sideWidth; }
+            }
             Rows.Add(spec);
             return spec.Handle;
         }
@@ -439,6 +499,10 @@ namespace ModdingToolkit
         internal Action<string> Live;              // a search field: runs on every change while typing (the built-in search)
         internal bool Pinned;                      // a first-row search field, or chips before a grid: drawn above the scrolling rows
         internal bool Chips;                       // a line of chips (a custom block)
+        // ---- 0.8.0 ----
+        internal bool Side;                        // a row of the side panel (MenuPage.AddSide)
+        internal float SideWidth;                  // and the panel's width
+        internal bool SideDoor;                    // the row that opens the side rows' page where there's no panel
         internal string ChipLabel; internal bool ChipWrap;   // its name and whether it takes as many lines as it needs
         internal List<MenuChip> ChipList; internal Action<MenuChip> OnChip;   // a search line's chips
         internal string CustomKey; internal float CustomHeight; internal Action<RectTransform> CustomCreate, CustomUpdate;   // a custom block

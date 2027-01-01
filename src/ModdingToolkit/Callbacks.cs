@@ -10,13 +10,13 @@ namespace ModdingToolkit
         internal static void Guard(PluginBase owner, string what, Action a)
         {
             try { a(); }
-            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError($"[{Name(owner)}] {what} failed: {e}"); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"[{Name(owner)}] {what} failed: {e}")); }
         }
 
         internal static T Guard<T>(PluginBase owner, string what, Func<T> f, T fallback)
         {
             try { return f(); }
-            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError($"[{Name(owner)}] {what} failed: {e}"); return fallback; }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"[{Name(owner)}] {what} failed: {e}")); return fallback; }
         }
 
         internal static string Name(PluginBase owner)

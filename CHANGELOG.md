@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.8.0 (not released)
+
+- **Fixed:** a click or key tap shorter than one frame was lost in the fly camera.
+- **New:** hints for any key: `ModHint(KeyCode, text)` shows the game's picture of the key or a square with its name, and can name a pad button.
+- **New:** `ModAssets.LoadShader` and `LoadComputeShader` load shaders built into a mod's DLL, with a build script in `tools/shaders`.
+- **Changed:** a banner's 200 characters no longer count colour and other text tags (with tags at most 1,000 bytes), and a cut closes the tags it left open.
+- **New:** an ExtraWide window's grid can put more pictures on a line (`MenuIconGridOptions.MostColumns`), and `MenuPage.AddSide` adds rows that go with a grid: in a panel beside it, or in split screen on a page of their own.
+- **New:** `ModWindowOptions.FreeBottom` leaves a strip free under an ExtraWide window.
+- **Fixed:** an ExtraWide window's tabs without icons show their names (only the Q and E beside them did), and its grid opens at its first line with a row or chips pinned over it.
+- "modded copy" is now "modded instance" in the log and the docs.
+- **`ModPlayer.Teleport` with `landOnFeet`:** someone who is lying or knocked out stands up at the new place. New status `ModMoveStatus.StillLying`.
+- **`ModPlayer.TakeMoney`:** takes the whole amount or nothing, checked by the player's own PC. New status `ModMoneyStatus.NotEnough`. A player on another PC needs this version there; `ModPlayer.CanTakeMoney` says whether it can reach them.
+- **Out of a seat** with `landOnFeet`, a player's feet land on the spot instead of beside it.
+- **Log files:** in the toolkit's own log lines, save paths start after the account folder, without Steam ID or Windows user name. The line that says where saves go keeps the whole path, with `...` in place of the user name.
+- **ModdingToolkit.Testing:** `KitProbe.MoneyForceNoTake`.
+- **Seats and vehicle changes:** `ModPlayer.EnterVehicle` puts a player into a vehicle, and `ModVehicles.MovePlayers` moves everyone from one vehicle into another; those for whom there is no seat get out. With a speed, the new vehicle goes on that fast, planes included. Friends without mods can be moved. `ModVehicles.Available`, `ModVehicleSeat`, `ModVehicleMoveResult`, `ModMoveResult.Vehicle`, and new statuses `VehicleGone`, `SeatTaken`, `SeatRefused` and `NotAVehicle`.
+- **Known limits:**
+  - Not tried yet: swapping vehicles with more than one joined player, over Epic (Crossplay, and friends on Game Pass), with passengers in planes, helicopters or balloons, or with a car on its roof.
+  - A car loses about 2.5 m/s right after a swap.
+  - A joined player who has a menu open during a swap may have to open and close a menu once after getting out before they can walk. The game does this by itself.
+  - Shaders need files made with Unity 2022.3, so game 1.1 or newer, unless the mod also ships files for Unity 2020.3.
+  - Game 0.9.6.5 doesn't say who is in a cutscene: `ModPlayer.InCutscene` is null, and `ModPlayer.Teleport` and `ModPlayer.Respawn` aren't refused during one.
+  - On game 0.9.6.5, `ReportedPlatform` is empty.
+  - On games 1.0.0.3 and 0.9.6.5, hosting was tested; joining another player's game wasn't.
+
 ## 0.7.2 (2026-12-31)
 
 - **Fixed:** things a mod spawned or put back (`ModWorldObjects.Spawn` and `Respawn`) could be missing for players who joined: their game didn't get the position, so a thing was in the wrong place until it moved on the host, and one the mod had fixed in place stayed there. `Respawn` did this since 0.4.10, `Spawn` since 0.7.0.

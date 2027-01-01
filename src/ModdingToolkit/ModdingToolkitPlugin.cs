@@ -55,7 +55,8 @@ namespace ModdingToolkit
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void TellSavesUnsafe(string reason)
         {
-            // The box gets one line; the log keeps the whole exception.
+            // The box gets one line; the log keeps the whole exception. Both without account folders and user names.
+            reason = LogPaths.Short(reason);
             string brief = reason == null ? "" : reason.Split('\n')[0].Trim();
             if (LocalSaves.Required)
             {
@@ -64,7 +65,7 @@ namespace ModdingToolkit
                     + "This usually happens after a game update. Update your mods, or remove them (in CWAN: Unmod) to play without mods.\n\n"
                     + "Details: " + brief + " (full log: BepInEx\\LogOutput.log)");
             }
-            else Logger.LogFatal("This is a CWAN modded copy, but its saves could not be kept separate. Quitting before the game loads any save. " + reason);
+            else Logger.LogFatal("This is a CWAN modded instance, but its saves could not be kept separate. Quitting before the game loads any save. " + reason);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

@@ -241,7 +241,7 @@ namespace ModdingToolkit
                 float wide = 0f;
                 if (column)
                     foreach (var other in host.Specs)
-                        if (other.ChipWrap && !string.IsNullOrEmpty(other.ChipLabel))
+                        if (other.ChipWrap && other.Side == spec.Side && !string.IsNullOrEmpty(other.ChipLabel))
                             wide = Mathf.Max(wide, labelText.GetPreferredValues(GameFont.Clean(other.ChipLabel)).x);
                 labelText.text = GameFont.Clean(label);
                 wide = Mathf.Max(wide, labelText.GetPreferredValues(labelText.text).x);

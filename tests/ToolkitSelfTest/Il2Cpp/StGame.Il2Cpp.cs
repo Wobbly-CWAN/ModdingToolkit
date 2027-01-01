@@ -17,6 +17,15 @@ namespace ToolkitSelfTest
 {
     internal static partial class StGame
     {
+        internal static int[] ReadInts(UnityEngine.ComputeBuffer buffer, int count)
+        {
+            var values = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<int>(count);
+            buffer.GetData(values.Cast<Il2CppSystem.Array>());
+            var copy = new int[count];
+            for (int i = 0; i < count; i++) copy[i] = values[i];
+            return copy;
+        }
+
         /// <summary>This build is the Game Pass one.</summary>
         internal static bool GamePass => true;
 

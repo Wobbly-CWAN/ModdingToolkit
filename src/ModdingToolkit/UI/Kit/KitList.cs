@@ -102,6 +102,7 @@ namespace ModdingToolkit
         private int cols = 1;
         private float cell = KitList.CellSize;                          // a grid's cell size
         private float maxCell;                                          // the size asked for; a fitted cell is at most this
+        private float tall = KitList.CellSize;                          // the size by the view's height; MostColumns may make cell narrower
         private int fitLines;                                           // MenuIconGridOptions.FitLines
         private int spareStep;                                          // an icon grid's spare lines so far, both sides together
         private int stepFrame;                                          // the frame the last one came
@@ -165,7 +166,7 @@ namespace ModdingToolkit
             fitLines = icons?.FitLines ?? 0;
             if (grid != wasGrid || (icons != null) != wasIcons || maxCell != wasMax || fitLines != wasFit)
             {
-                cell = maxCell;   // else the fitted size stays: a rebuild keeps its cells
+                cell = tall = maxCell;   // else the fitted size stays: a rebuild keeps its cells
                 // A list's rows can't be a grid's cells, nor one kind or size of cell another's: they go.
                 foreach (var v in realized.Values) v.Destroy();
                 foreach (var v in free) v.Destroy();
@@ -247,12 +248,33 @@ namespace ModdingToolkit
 
         private float Width => Root && Root.rect.width > 10f ? Root.rect.width : Host.ColumnWidth;
 
+        // Where MostColumns sizes cells by width, the scrollbar counts as shown: cells that follow it in and out would flicker.
+        private float Room => (LeastCell > 0f ? Mathf.Min(Width, Host.WidthWithBar) : Width) - KitLayout.LeftInset - KitLayout.RightMargin;
+
+        /// <summary>A cell's least width where MostColumns asks for more of them: 0 where it doesn't count.</summary>
+        private float LeastCell => icons != null && icons.MostColumns > 0 && Host.Extra != null ? KitGridMath.LeastCell * Host.Extra.Value.K : 0f;
+
         private int FitColumns()
         {
             if (!grid) return 1;
-            int fit = Mathf.Max(1, Mathf.FloorToInt((Width - KitLayout.LeftInset - KitLayout.RightMargin + KitList.CellGap) / (cell + KitList.CellGap)));
-            if (icons != null) fit = Mathf.Max(1, Mathf.Min(fit, Host.IconColumnsCap));
-            return list.GridColumns > 0 ? Mathf.Min(list.GridColumns, fit) : fit;
+            float least = LeastCell;
+            return KitGridMath.Columns(Room, list.GridColumns, icons != null ? Host.IconColumnsCap : int.MaxValue,
+                                       least > 0f ? icons.MostColumns : 0, tall, least, KitList.CellGap);
+        }
+
+        /// <summary>The cells' size with this many on a line: the height's, or narrower where MostColumns put more there.</summary>
+        private float CellFor(int columns)
+        {
+            float least = LeastCell;
+            return least <= 0f ? tall : Mathf.Max(Mathf.Min(tall, least), KitGridMath.CellWidth(Room, columns, tall, KitList.CellGap));
+        }
+
+        private void SizeCells(float size)
+        {
+            if (Mathf.Abs(size - cell) < 0.5f) return;
+            cell = size;
+            foreach (var v in realized.Values) (v as GridCellView)?.SetSize(cell);
+            foreach (var v in free) (v as GridCellView)?.SetSize(cell);
         }
 
         private float LineHeight => grid ? cell + KitList.CellGap : KitLayout.ItemHeight;
@@ -262,6 +284,7 @@ namespace ModdingToolkit
         private void Resize()
         {
             cols = FitColumns();
+            if (grid) SizeCells(CellFor(cols));
             int lines = Lines;
             float h = lines == 0 ? 0f : grid ? lines * LineHeight - KitList.CellGap + 2f * KitList.GridPad : lines * LineHeight;
             bool noneShows = shown.Count == 0 && Total > 0;
@@ -329,10 +352,11 @@ namespace ModdingToolkit
             }
             bool widthChanged = Mathf.Abs(width - lastWidth) >= 0.5f || narrow != lastNarrow;
             lastPos = pos; lastView = viewH; lastSel = sel; lastWidth = width; lastNarrow = narrow; lastTop = spacerTop;
-            bool colsChanged = grid && FitColumns() != cols;
+            bool colsChanged = grid && (FitColumns() != cols || Mathf.Abs(CellFor(cols) - cell) >= 0.5f);
             if (colsChanged) { Resize(); Host.Relayout(); }
             int count = shown.Count;
             need.Clear();
+            int kept = -1;
             int selPos = -1, seenFrom = 0, seenTo = int.MaxValue;
             foreach (var kv in realized) if (kv.Value.Go && kv.Value.Go == sel) { selPos = posOf[kv.Key]; break; }
             if (!Recycles)
@@ -375,6 +399,9 @@ namespace ModdingToolkit
                         for (int p = (count - 1) / cols * cols; p >= 0 && p < count; p++) need.Add(p);
                 }
                 Around(selPos, count);
+                // The cursor is in the side panel: the cell it goes back to.
+                kept = Host.KeptCell(this);
+                if (kept >= 0) { need.Add(kept); Around(kept, count); }
                 if (want >= 0 && want < posOf.Length && posOf[want] >= 0) { need.Add(posOf[want]); Around(posOf[want], count); }
             }
             bool changed = false;
@@ -394,7 +421,8 @@ namespace ModdingToolkit
             {
                 // A few a frame: the cursor's (and the one asked for) first, then the lines in view from the top, then the rest.
                 int wanted = want >= 0 && want < posOf.Length ? posOf[want] : -1, must = 0;
-                Func<int, int> rank = p => p == selPos || p == wanted ? 0 : p >= seenFrom && p <= seenTo ? 1 : 2;
+                int back = kept;
+                Func<int, int> rank = p => p == selPos || p == wanted || p == back ? 0 : p >= seenFrom && p <= seenTo ? 1 : 2;
                 missing.Sort((x, y) => rank(x) != rank(y) ? rank(x).CompareTo(rank(y)) : x.CompareTo(y));
                 while (must < now && rank(missing[must]) == 0) must++;
                 if (Time.frameCount != takenFrame) { takenFrame = Time.frameCount; taken = 0; }
@@ -416,7 +444,7 @@ namespace ModdingToolkit
             if (widthChanged && icons == null) foreach (var kv in realized) if (!bound.Contains(kv.Key)) BindRow(kv.Value, kv.Key);   // columns come or go with the width
             // A picture cell shows the same at any width: it's only placed again (below).
             if (widthChanged && icons != null && Host.OpenStats != null) foreach (var kv in realized) if (!bound.Contains(kv.Key)) Host.OpenStats.Kept++;
-            if (changed || widthChanged || force || resized)
+            if (changed || colsChanged || widthChanged || force || resized)
             {
                 ordered.Clear();
                 foreach (var kv in realized) { Place(kv.Value, posOf[kv.Key]); ordered.Add(kv.Value); }
@@ -435,10 +463,8 @@ namespace ModdingToolkit
             float fitted = extra != null
                 ? KitGridMath.FitLoose(viewH, extra.Value.LeastRows, maxCell, KitList.CellGap, KitList.GridPad)
                 : KitGridMath.Fit(viewH, least, maxCell, KitList.CellGap, KitList.GridPad, out _);
-            if (Mathf.Abs(fitted - cell) < 1f) return false;
-            cell = fitted;
-            foreach (var v in realized.Values) (v as GridCellView)?.SetSize(cell);
-            foreach (var v in free) (v as GridCellView)?.SetSize(cell);
+            if (Mathf.Abs(fitted - tall) < 1f) return false;
+            tall = fitted;
             Resize();
             Host.Relayout();
             return true;
@@ -591,6 +617,33 @@ namespace ModdingToolkit
             return keyIndex.TryGetValue(reuse.Substring(1), out int i) ? RealizeIndex(i) : null;
         }
 
+        /// <summary>The place among the items shown of the one with this cursor key, or -1.</summary>
+        internal int PlaceOf(string cursorKey)
+        {
+            string lead = (grid ? "cell\n" : "item\n") + KitCursorKey.Item;
+            if (cursorKey == null || !cursorKey.StartsWith(lead, StringComparison.Ordinal)) return -1;
+            return keyIndex.TryGetValue(cursorKey.Substring(lead.Length), out int i) && i < posOf.Length ? posOf[i] : -1;
+        }
+
+        /// <summary>The drawn row at this place among the items shown, or null.</summary>
+        internal KitRowView DrawnAt(int place) => place >= 0 && place < shown.Count && realized.TryGetValue(shown[place], out var v) ? v : null;
+
+        /// <summary>Right from the cells with nothing of the grid there leads to <paramref name="into"/> (after <see cref="LinkGrid"/>).</summary>
+        internal void LinkRight(Selectable into)
+        {
+            foreach (var v in ordered)
+            {
+                var s = v.Sel;
+                if (!s || !KitGridMath.Crosses(Pos(v), shown.Count, cols)) continue;
+                var nav = s.navigation;
+                nav.selectOnRight = into;
+                s.navigation = nav;
+            }
+        }
+
+        /// <summary>A drawn row's place among the items shown.</summary>
+        internal int PlaceOfRow(KitRowView v) => Pos(v);
+
         /// <summary>Draws the first item the search shows with this label and returns its row, or null (the test seam).</summary>
         internal KitRowView RealizeLabel(string label)
         {
@@ -656,7 +709,7 @@ namespace ModdingToolkit
     internal sealed class GridCellView : KitRowView
     {
         private TextMeshProUGUI band;
-        private Image bandBack, tint;
+        private Image bandBack, tint, kept;
         private KitText.Badge badge;
         private Image cross;
         private UIButtonCheckbox box;
@@ -717,6 +770,25 @@ namespace ModdingToolkit
 
             v.Root.gameObject.AddComponent<KitRowHover>().View = v;
             return v;
+        }
+
+        /// <summary>The rim of the button's selected look, fainter: the cursor is in the side panel and comes back here.</summary>
+        internal void MarkKept(bool on)
+        {
+            if (!Root) return;
+            if (!kept)
+            {
+                var rim = on && Sel ? Sel.spriteState.selectedSprite : null;
+                if (!rim) return;
+                kept = Part(Root, "Kept").gameObject.AddComponent<Image>();
+                KitText.Stretch(kept.rectTransform, 0f, 0f, 0f, 0f);
+                kept.sprite = rim;
+                kept.type = Image.Type.Sliced;
+                kept.fillCenter = false;
+                kept.color = new Color(1f, 1f, 1f, 0.7f);
+                kept.raycastTarget = false;
+            }
+            kept.gameObject.SetActive(on);
         }
 
         /// <summary>The price band along the top.</summary>

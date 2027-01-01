@@ -76,7 +76,11 @@ namespace ToolkitSelfTest
             const BindingFlags all = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
             var colour = go.GetComponent<PropColour>();
             var field = typeof(PropColour).GetField("bHasSetColor", all);
-            return field != null ? (bool)field.GetValue(colour) : (bool)typeof(PropColour).GetProperty("bHasSetColor", all).GetValue(colour);
+            if (field != null) return (bool)field.GetValue(colour);
+            var property = typeof(PropColour).GetProperty("bHasSetColor", all);
+            if (property != null) return (bool)property.GetValue(colour);
+            // 0.9.6.5 has neither: there the property block is null until Start's SetPrimaryColour makes it.
+            return typeof(PropColour).GetField("materialProperty", all).GetValue(colour) != null;
         }
     }
 }

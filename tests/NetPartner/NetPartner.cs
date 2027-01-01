@@ -14,7 +14,8 @@
 //             simulates every character, so a vanilla client stands where a case needs it.
 //   [Observe] every EverySeconds logs, when they change, facts a case can grep from this machine's log ("[selftest]
 //             observe: ..."): the local player's money and houses, the weather, the time of day, the island border, every
-//             TouchButtonSet's state, each TouchInteractButton.ButtonPressed call, and the local player's position.
+//             TouchButtonSet's state, each TouchInteractButton.ButtonPressed call, the local player's position, and its feet,
+//             seat and vehicle with the time.
 // Test only, never released. Publicized game types are fine here; nothing of it ships.
 using System;
 using System.Collections;
@@ -262,6 +263,7 @@ namespace NetPartner
                     var ch = pc ? pc.GetPlayerCharacter() : null;
                     if (ch)
                     {
+                        SayBody(pc, ch, last);
                         var p = ch.GetPlayerPosition();
                         if (float.IsNaN(lastPos.x) || Vector3.Distance(p, lastPos) > 5f) { lastPos = p; Say($"observe: position {Round(p)}"); }
                     }
@@ -269,6 +271,32 @@ namespace NetPartner
                 catch { }
                 yield return Wait(_every.Value);
             }
+        }
+
+        // Where this PC sees its own feet, whether it sits (and in which vehicle) and stands, with the time: for the host's rows.
+        private static void SayBody(PlayerController pc, PlayerCharacter ch, Dictionary<string, string> last)
+        {
+            var interactor = pc.GetPlayerControllerInteractor();
+            var action = interactor != null && interactor.HasEnteredAction() ? interactor.GetEnteredAction() as Component : null;
+            var vehicle = action ? action.GetComponentInParent<PlayerVehicle>() : null;
+            var feet = ch.GetPlayerCharacterMovement().GetCenterFeetPosition();
+            var ragdoll = ch.GetRagdollController();
+            string now = string.Format(CultureInfo.InvariantCulture, "feet=({0:F2}, {1:F2}, {2:F2}) seated={3} awake={4} vehicle={5} follows={6}",
+                feet.x, feet.y, feet.z, action != null, ragdoll && ragdoll.IsActiveRagdoll(),
+                vehicle && vehicle.networkObject != null ? vehicle.networkObject.GetNetworkID().ToString() : "none", Follows(pc, ch));
+            if (last.TryGetValue("body", out var was) && was == now) return;
+            last["body"] = now;
+            Say($"observe: body {now} utc={DateTime.UtcNow.ToString("HHmmss.fff", CultureInfo.InvariantCulture)}");
+        }
+
+        // What this PC thinks the controller follows: a vehicle's network ID, "body" or "none".
+        private static string Follows(PlayerController pc, PlayerCharacter ch)
+        {
+            var t = pc.GetPlayerTransform();
+            if (!t) return "none";
+            if (t == ch.GetPlayerTransform()) return "body";
+            var nb = t.GetComponentInParent<HawkNetworkBehaviour>();
+            return nb && nb.networkObject != null ? nb.networkObject.GetNetworkID().ToString() : "none";
         }
 
         /// <summary>Each fact by its own key, so one failing read doesn't hide the rest.</summary>

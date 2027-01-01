@@ -43,7 +43,7 @@ namespace ModdingToolkit
         /// <summary>
         /// Shows <paramref name="text"/> to <paramref name="player"/> at <paramref name="place"/>. In the feed it's a new line
         /// (the same text while it still shows only restarts its time); in the other places it replaces what's there. Echoed
-        /// to the console. Returns <see cref="ModSendResult.RanHere"/> for a local player, <see cref="ModSendResult.Queued"/>
+        /// to the console, which also writes it to the log. Returns <see cref="ModSendResult.RanHere"/> for a local player, <see cref="ModSendResult.Queued"/>
         /// when it went to another machine, or why not (<see cref="ModSendResult.NotAuthority"/>: only the host shows text to
         /// another machine's player; <see cref="ModSendResult.PeerTooOld"/>: that machine's toolkit predates 0.4.5).
         /// Text is cut to 200 characters (logged once).
@@ -76,12 +76,12 @@ namespace ModdingToolkit
 
         /// <summary>
         /// The game's own banner (top left, about 3 s, queued) on that player's machine; machines without the toolkit show it too.
-        /// One banner per machine for all its split-screen players. Text is cut to 200 characters. Host: any player. Client or
+        /// One banner per machine for all its split-screen players. 200 characters, not counting colour and other text tags; with tags at most 1,000 bytes. Longer texts are cut. Host: any player. Client or
         /// offline: this PC's players only.
         /// </summary>
         public static ModSendResult Banner(PluginBase mod, ModPlayer player, string text) => NotifyBanner.Banner(mod, player, text);
 
-        /// <summary>The game's banner on every machine (cut to 200 characters). Host or offline only.</summary>
+        /// <summary>The game's banner on every machine: 200 characters, not counting colour and other text tags; with tags at most 1,000 bytes. Longer texts are cut. Host or offline only.</summary>
         public static ModSendResult BannerToAll(PluginBase mod, string text) => NotifyBanner.BannerToAll(mod, text);
 
         /// <summary>

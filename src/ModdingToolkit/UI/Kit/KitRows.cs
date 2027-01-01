@@ -505,7 +505,7 @@ namespace ModdingToolkit
         {
             Spec = s;
             LabelText.text = Clean(s.Label);
-            float w = Host.ColumnWidth - KitLayout.LeftInset - KitLayout.RightMargin;
+            float w = Host.WidthOf(s) - KitLayout.LeftInset - KitLayout.RightMargin;
             height = Mathf.Max(KitLayout.NoteMinHeight, LabelText.GetPreferredValues(LabelText.text, w, 0f).y + 14f);
             SetHeight(height);
         }

@@ -209,7 +209,7 @@ namespace ModdingToolkit
             if (text == null || !CanSave) return false;
             if (Check(text) != ModWorldStoreVerdict.Good)
             {
-                ModdingToolkitPlugin.LogSource?.LogError($"[{Callbacks.Name(owner)}] {fileName}: Save refused, the mod's check doesn't accept the text");
+                ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"[{Callbacks.Name(owner)}] {fileName}: Save refused, the mod's check doesn't accept the text"));
                 return false;
             }
             this.text = text;
@@ -237,7 +237,7 @@ namespace ModdingToolkit
             for (int i = 0; i < copy.Length; i++)
                 if ((copy[i] = lines[i]) == null)
                 {
-                    ModdingToolkitPlugin.LogSource?.LogError($"[{Callbacks.Name(owner)}] {fileName}: SaveLines refused, line {i} is null");
+                    ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"[{Callbacks.Name(owner)}] {fileName}: SaveLines refused, line {i} is null"));
                     return false;
                 }
             text = null;
@@ -318,7 +318,7 @@ namespace ModdingToolkit
                         // It hangs. Once it can no longer replace the file, what's newest is written here, through another temp file.
                         if (!Abandon(job))
                         {
-                            ModdingToolkitPlugin.LogSource?.LogError($"{Log}quitting while {file} is still being replaced");
+                            ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"{Log}quitting while {file} is still being replaced"));
                             continue;
                         }
                         GiveUp(job);
@@ -332,11 +332,11 @@ namespace ModdingToolkit
                         done = p.Lines == null ? Run(p, temp) : QuitWrite(p, temp, writing, out hung);
                     }
                     // A hung one isn't given up: it holds the newest text and may still finish.
-                    if (hung) ModdingToolkitPlugin.LogSource?.LogError($"{Log}quitting while {p.At.File} is still being written");
-                    else if (!done) ModdingToolkitPlugin.LogSource?.LogError($"{Log}quitting with {p.At.File} not saved after {QuitTries} tries");
+                    if (hung) ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"{Log}quitting while {p.At.File} is still being written"));
+                    else if (!done) ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"{Log}quitting with {p.At.File} not saved after {QuitTries} tries"));
                 }
             }
-            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError(Log + "writing at quit failed: " + e); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short(Log + "writing at quit failed: " + e)); }
         }
 
         /// <summary>One try at a lines write during the quit, on a thread of its own so that the wait has a limit.</summary>
@@ -364,7 +364,7 @@ namespace ModdingToolkit
             {
                 Writes.Remove(p.At.File);
                 if (Running.TryGetValue(p.At.File, out var job) && Abandon(job)) GiveUp(job);
-                ModdingToolkitPlugin.LogSource?.LogWarning($"{Log}{p.At.File} wasn't saved: its world was deleted");
+                ModdingToolkitPlugin.LogSource?.LogWarning(LogPaths.Short($"{Log}{p.At.File} wasn't saved: its world was deleted"));
             }
         }
 
@@ -383,7 +383,7 @@ namespace ModdingToolkit
                         foreach (var job in Running.Values.Where(x => !x.Stuck && now - x.Since > StuckAfter).ToList())
                         {
                             job.Stuck = true;
-                            ModdingToolkitPlugin.LogSource?.LogError($"{Log}{job.At.File} is still being written after {(int)StuckAfter} s; later changes wait for it");
+                            ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"{Log}{job.At.File} is still being written after {(int)StuckAfter} s; later changes wait for it"));
                             Notify(job.At.File);
                         }
                     DropDeleted();
@@ -398,7 +398,7 @@ namespace ModdingToolkit
                 }
                 catch (Exception e)
                 {
-                    if (!failed) ModdingToolkitPlugin.LogSource?.LogError(Log + "update failed (later failures aren't logged): " + e);
+                    if (!failed) ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short(Log + "update failed (later failures aren't logged): " + e));
                     failed = true;
                 }
             }
@@ -426,7 +426,7 @@ namespace ModdingToolkit
             string root = null;
             int slot = 0;
             try { slot = GameWorld.ActiveSlot(); root = GameWorld.SaveRoot(); }
-            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError(Log + "the save folder can't be found: " + e); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short(Log + "the save folder can't be found: " + e)); }
             if (root == null || slot < 1 || slot > 5) return;
             at = lastAt = PlacesFor(root, slot);
             readFailures = 0;
@@ -457,7 +457,7 @@ namespace ModdingToolkit
             loaded = true;
             if (state != ModWorldStoreState.Blocked) world = ActiveWorld();
             if (state != ModWorldStoreState.Ok)
-                ModdingToolkitPlugin.LogSource?.LogWarning($"{Log}{at.File}: {state}{(from != null ? " from the backup of " + from.Value.ToString(StampFormat, CultureInfo.InvariantCulture) : kept != null ? ", kept as " + kept : "")}");
+                ModdingToolkitPlugin.LogSource?.LogWarning(LogPaths.Short($"{Log}{at.File}: {state}{(from != null ? " from the backup of " + from.Value.ToString(StampFormat, CultureInfo.InvariantCulture) : kept != null ? ", kept as " + kept : "")}"));
             RaiseChanged();
         }
 
@@ -465,7 +465,7 @@ namespace ModdingToolkit
         {
             // Unknown counts as another world, which only ever sets files aside.
             try { return GameWorld.ActiveWorld(); }
-            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError(Log + "the active world can't be found: " + e); return null; }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short(Log + "the active world can't be found: " + e)); return null; }
         }
 
         private void TryLoad()
@@ -473,7 +473,7 @@ namespace ModdingToolkit
             try { Load(); }
             catch (Exception e)
             {
-                ModdingToolkitPlugin.LogSource?.LogError($"{Log}loading {at.File} failed: {e}");
+                ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"{Log}loading {at.File} failed: {e}"));
                 if (!loaded) Done(ModWorldStoreState.Blocked, null);
             }
         }
@@ -503,7 +503,7 @@ namespace ModdingToolkit
             if (!hasFile && backups.Count == 0 && File.Exists(marker)) File.Delete(marker);
             if ((hasFile || backups.Count > 0) && (File.Exists(marker) || !known && !File.Exists(at.SlotDir + "SlotInfo.sav")))
             {
-                ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}slot {at.Slot} has no SlotInfo.sav, so {fileName} is from an abandoned world; setting it aside");
+                ModdingToolkitPlugin.LogSource?.LogInfo(LogPaths.Short($"{Log}slot {at.Slot} has no SlotInfo.sav, so {fileName} is from an abandoned world; setting it aside"));
                 var stamp = Stamp();
                 try
                 {
@@ -520,7 +520,7 @@ namespace ModdingToolkit
                 }
                 catch (Exception e)
                 {
-                    ModdingToolkitPlugin.LogSource?.LogError($"{Log}setting aside {at.File} failed: {e.Message}");
+                    ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"{Log}setting aside {at.File} failed: {e.Message}"));
                     Done(ModWorldStoreState.Blocked, null);
                     return;
                 }
@@ -541,7 +541,7 @@ namespace ModdingToolkit
                 catch (Exception e)
                 {
                     if (++readFailures < ReadTries) { nextRead = Time.realtimeSinceStartup + ReadGap; return; }
-                    ModdingToolkitPlugin.LogSource?.LogError($"{Log}can't read {at.File}: {e.Message}");
+                    ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"{Log}can't read {at.File}: {e.Message}"));
                     Done(ModWorldStoreState.Blocked, null);
                     return;
                 }
@@ -560,7 +560,7 @@ namespace ModdingToolkit
                 try { File.Move(at.File, kept); }
                 catch (Exception e)
                 {
-                    ModdingToolkitPlugin.LogSource?.LogError($"{Log}{at.File} is damaged and can't be moved aside: {e.Message}");
+                    ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"{Log}{at.File} is damaged and can't be moved aside: {e.Message}"));
                     Done(ModWorldStoreState.Blocked, null);
                     return;
                 }
@@ -582,7 +582,7 @@ namespace ModdingToolkit
             {
                 string read;
                 try { read = File.ReadAllText(b, Encoding.UTF8); }
-                catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning($"{Log}can't read backup {b}: {e.Message}"); continue; }
+                catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning(LogPaths.Short($"{Log}can't read backup {b}: {e.Message}")); continue; }
                 var verdict = Check(read);
                 if (verdict == null) return false;
                 if (verdict != ModWorldStoreVerdict.Good) continue;
@@ -608,7 +608,7 @@ namespace ModdingToolkit
             try { return check(s); }
             catch (Exception e)
             {
-                ModdingToolkitPlugin.LogSource?.LogError($"[{Callbacks.Name(owner)}] the check of {fileName} threw: {e}");
+                ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"[{Callbacks.Name(owner)}] the check of {fileName} threw: {e}"));
                 return null;
             }
         }
@@ -668,7 +668,7 @@ namespace ModdingToolkit
         {
             if (!Writes.TryGetValue(file, out var p)) return;
             int failures = p.Failures;
-            if (failures == 0) ModdingToolkitPlugin.LogSource?.LogError($"{Log}could not save {file}: {e.Message}; retrying");
+            if (failures == 0) ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"{Log}could not save {file}: {e.Message}; retrying"));
             p.Due = Time.realtimeSinceStartup + Backoff[Math.Min(failures, Backoff.Length - 1)];
             p.Failures++;
             if (failures == 0) Notify(file);
@@ -685,7 +685,7 @@ namespace ModdingToolkit
             if (p == written) Writes.Remove(file); else p.Failures = 0;
             if (failures > 0)
             {
-                ModdingToolkitPlugin.LogSource?.LogInfo($"{Log}saved {file} after {failures} failed attempt(s)");
+                ModdingToolkitPlugin.LogSource?.LogInfo(LogPaths.Short($"{Log}saved {file} after {failures} failed attempt(s)"));
                 Notify(file);
             }
             AskFirstSave(written);
@@ -705,7 +705,7 @@ namespace ModdingToolkit
             if (!GameCasts.SameObject(newWorld, current))
             {
                 newWorld = current;
-                ModdingToolkitPlugin.LogSource?.LogInfo(Log + "a new world with changes: asking the game to save it");
+                ModdingToolkitPlugin.LogSource?.LogInfo(LogPaths.Short(Log + "a new world with changes: asking the game to save it"));
             }
             SavesFeature.SaveNow(store.owner, _ => saveAsked = false);
         }
@@ -912,7 +912,7 @@ namespace ModdingToolkit
             if (!Running.TryGetValue(file, out var job)) return;
             int wait = quitClock == null ? WorkerWaitMs : Left(quitClock);
             if (job.Thread.Join(wait)) Settle(job);
-            else ModdingToolkitPlugin.LogSource?.LogWarning($"{Log}{file} is still being written after a wait of {wait} ms");
+            else ModdingToolkitPlugin.LogSource?.LogWarning(LogPaths.Short($"{Log}{file} is still being written after a wait of {wait} ms"));
         }
 
         /// <summary>Stops a running write from replacing the file. False when it's in the middle of doing that.</summary>
@@ -988,7 +988,7 @@ namespace ModdingToolkit
 
         private static void Warn(string warning)
         {
-            if (warning != null) ModdingToolkitPlugin.LogSource?.LogWarning(Log + warning);
+            if (warning != null) ModdingToolkitPlugin.LogSource?.LogWarning(LogPaths.Short(Log + warning));
         }
 
         /// <summary>Copies the file into the backups. The result is a warning for the log, or null: this runs on either thread.</summary>

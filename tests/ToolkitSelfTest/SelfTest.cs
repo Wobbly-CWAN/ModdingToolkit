@@ -167,6 +167,8 @@ namespace ToolkitSelfTest
         protected override IEnumerator WorldChecks()
         {
             yield return Guard("0.5.0 keep, world", KeepWorldChecks050());   // first: the sprites' check is about this world's load
+            // Before every section that shows ModNotify text, with Only too (sections run in this list's order).
+            yield return Guard("0.7.2 input first", InputFirstChecks072(), 60f);
             yield return Guard("net", NetChecks());
             yield return Guard("world config", WorldConfigChecks());
             yield return Guard("mods menu", ModsMenuChecks());
@@ -225,8 +227,6 @@ namespace ToolkitSelfTest
             yield return Guard("0.5.0 patchcheck, world", PatchCheckWorldChecks050());   // after 0.4 patch groups: a group that's off on Game Pass
             yield return Guard("claims: before a world load", ClaimsBeforeLoad050p());
             yield return Guard("0.4.1 time on a world load", TimeReloadChecks041(), 420f);   // last: it leaves the world and loads it again
-            // Right after the load: nothing may have shown this player any ModNotify text yet.
-            yield return Guard("0.7.2 input first after a world load", InputFirstChecks072(), 60f);
             yield return Guard("claims: after a world load", ClaimsAfterLoad050p());
             yield return Guard("0.4.3 map after a world load", MapReloadChecks043());
             yield return Guard("0.4.4 map filters after a world load", MapEntryReloadChecks044());
@@ -237,17 +237,30 @@ namespace ToolkitSelfTest
             yield return Guard("movemeetspiece", MoveMeetsPieceChecks070m(), 60f);
             yield return Guard("claims", ClaimsChecks050p(), 90f);
             yield return Guard("meter", MeterChecks050p(), 120f);
-            yield return Guard("camerafix", CameraChecks050p(), 120f);
             yield return Guard("pipelinepage", PipelinePageChecks050p(), 60f);
             yield return RemoveCar050p();   // outside any Guard: --only must not leave the car behind
+            yield return Traffic080(false);
+            yield return Guard("0.8.0 landing", LandingChecks080(), 240f);
+            yield return Guard("0.8.0 seats", SeatChecks080(), 400f);
+            yield return Guard("0.8.0 take", TakeChecks080(), 60f);
             yield return Guard("spawnprepare", SpawnPrepareChecks(), 90f);
             yield return Guard("standing", StandingChecks(), 150f);
             yield return Guard("vehicle", VehicleChecks(), 150f);
+            yield return Traffic080(true);
             yield return Guard("orbit", OrbitChecks(), 120f);
             yield return Guard("since", SinceChecks060p(), 120f);
             yield return Guard("helis", HeliChecks060p(), 240f);
             yield return Guard("planes", PlaneChecks060p(), 600f);   // after since and helis: it ends with the plane hooks off
+            // Late: its drive once left game 0.9.6.5 with physics that weren't numbers, which failed every section after it.
+            yield return Guard("camerafix", CameraChecks050p(), 120f);
+            yield return RemoveCar050p();   // outside any Guard: --only must not leave the car behind
             yield return Guard("after070", After070Checks(), 120f);
+            yield return Guard("0.8.0", Checks080(), 600f);
+            if (NanProbeWanted && Old)   // a probe, only with Only = nanprobe, and only before 1.0
+            {
+                yield return Guard("nanprobe", NanProbe(), 120f);
+                yield return RemoveCar050p();
+            }
             yield return Guard("0.4.5 a death and respawn", DeathChecks045());   // last: it kills the player
         }
 
@@ -1387,6 +1400,9 @@ namespace ToolkitSelfTest
             for (; t; t = t.parent) parts.Insert(0, t.gameObject.activeSelf ? t.name : t.name + " [off]");
             return string.Join("/", parts);
         }
+
+        /// <summary>A game version before 1.0 (0.9.x).</summary>
+        private static bool Old => GameInfo.Version != null && GameInfo.Version < new Version(1, 0);
 
         protected override string SkipSection(string what)
         {

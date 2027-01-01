@@ -1,7 +1,18 @@
 // No Unity or game types: the offline tests compile this file. The result class is in ModMoveResult.cs.
 namespace ModdingToolkit
 {
-    /// <summary>What came of a Teleport or Respawn. May gain values; the numbers of these never change.</summary>
+    /// <summary>Which seat <see cref="ModPlayer.EnterVehicle"/> asks for. (0.8.0)</summary>
+    public enum ModVehicleSeat
+    {
+        /// <summary>The driver's seat when nobody drives, else the next free one.</summary>
+        Any = 0,
+        /// <summary>The driver's seat; SeatTaken when someone drives.</summary>
+        Driver = 1,
+        /// <summary>A passenger's seat; SeatRefused when nobody drives, because the game makes the first one in the driver.</summary>
+        Passenger = 2
+    }
+
+    /// <summary>What came of a Teleport or Respawn, or of getting into a vehicle. May gain values (treat one you don't know as failed); the numbers of these never change.</summary>
     public enum ModMoveStatus
     {
         /// <summary>The player is there (Teleport), or has a new character (Respawn).</summary>
@@ -35,6 +46,17 @@ namespace ModdingToolkit
         /// The move or respawn was made, but the host doesn't see the player at the spot, or with a new character, in time.
         /// May work if asked again.
         /// </summary>
-        NotArrived = 12
+        NotArrived = 12,
+        /// <summary>The vehicle is destroyed, switched off, or not on the network yet. (0.8.0)</summary>
+        VehicleGone = 13,
+        /// <summary>The seat asked for, or every seat, is taken. (0.8.0)</summary>
+        SeatTaken = 14,
+        /// <summary>The vehicle is locked, its own rules don't let this player in, or Passenger with nobody driving. (0.8.0)</summary>
+        SeatRefused = 15,
+        /// <summary>The object isn't a vehicle with seats. (0.8.0)</summary>
+        NotAVehicle = 16,
+        /// <summary><see cref="ModPlayer.Teleport(PluginBase, UnityEngine.Vector3, UnityEngine.Quaternion?, bool, System.Action{ModMoveResult})"/>
+        /// with landOnFeet only: they are at the place, but something holds them down. (0.8.0)</summary>
+        StillLying = 17
     }
 }

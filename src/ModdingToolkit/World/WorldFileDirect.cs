@@ -55,7 +55,7 @@ namespace ModdingToolkit
             st.Raw[id] = TomlTypeConverter.ConvertToString(value, typeof(string));
             Write(st);
             if (st.Dirty) Write(st);   // one immediate retry; the writer logs the first failure
-            if (st.Dirty) { ModdingToolkitPlugin.LogSource?.LogError($"[world] {guid}: could not write {section}.{key} into {st.Path}; gave up"); return false; }
+            if (st.Dirty) { ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"[world] {guid}: could not write {section}.{key} into {st.Path}; gave up")); return false; }
             return true;
         }
 

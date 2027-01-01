@@ -36,6 +36,7 @@ namespace ModdingToolkit
             foreach (var r in asked)
             {
                 if (r == null) continue;
+                if (r.Side) { rows.Add(r); continue; }   // the panel's rows count for nothing among the page's
                 if (r.Kind == RowKind.Info) { info.Add(r.Label ?? ""); r.Expired = true; continue; }
                 if (r.Kind == RowKind.Text)
                 {
@@ -44,12 +45,36 @@ namespace ModdingToolkit
                 }
                 leading = false;
                 if (r.Kind == RowKind.List || r.Kind == RowKind.Grid) { Expand(r, rows, lists++, r.Kind == RowKind.Grid ? -1 : plain++); continue; }
-                if (r.Kind == RowKind.Search) r.Pinned = rows.Count == 0;
+                if (r.Kind == RowKind.Search) r.Pinned = NoMain(rows);
                 rows.Add(r);
             }
+            var door = rows.Find(x => x.SideDoor);
+            if (door != null) rows.Remove(door);
             PinChips(asked, rows);
-            if (rows.Count == 0 && info.Count == 0) info.Add(ToolkitMenuPageText.NothingHere);
+            if (door != null)
+            {
+                // After what's pinned above the rows: a search or chips stay first.
+                int at = 0;
+                for (int i = 0; i < rows.Count; i++) if (!rows[i].Side) { if (!rows[i].Pinned) break; at = i + 1; }
+                rows.Insert(door.Pinned ? at : DoorPlace(asked, rows, door), door);
+            }
+            if (info.Count == 0 && !rows.Exists(x => !x.Side)) info.Add(ToolkitMenuPageText.NothingHere);
             return rows;
+        }
+
+        /// <summary>No row of the page's own yet (a search then is its first row).</summary>
+        private static bool NoMain(List<RowSpec> rows) => !rows.Exists(x => !x.Side && !x.SideDoor);
+
+        /// <summary>A door that isn't pinned stays where the build asked for it: before the first row asked after it.</summary>
+        private static int DoorPlace(List<RowSpec> asked, List<RowSpec> rows, RowSpec door)
+        {
+            int from = asked.IndexOf(door);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var source = rows[i].ListSpec ?? rows[i];
+                if (asked.IndexOf(source) > from) return i;
+            }
+            return rows.Count;
         }
 
         /// <summary>A line of chips is pinned when every row above it is and a grid comes after it (an empty one too).</summary>
@@ -59,6 +84,7 @@ namespace ModdingToolkit
             for (int i = 0; i < asked.Count; i++) if (asked[i] != null && asked[i].Kind == RowKind.Grid) grid = i;
             foreach (var r in rows)
             {
+                if (r.Side) continue;
                 if (r.Chips && asked.IndexOf(r) < grid) r.Pinned = true;
                 if (!r.Pinned) break;
             }
@@ -87,7 +113,7 @@ namespace ModdingToolkit
             if (search)
                 rows.Add(new RowSpec(list.Owner, RowKind.Search)
                 {
-                    Label = KitList.SearchLabel, ListSpec = list, ListState = state, Pinned = rows.Count == 0, Enabled = list.Enabled,
+                    Label = KitList.SearchLabel, ListSpec = list, ListState = state, Pinned = NoMain(rows), Enabled = list.Enabled,
                     Help = "Filters the list as you type: label, columns and value.",
                     GetString = () => state.Query ?? "", SetString = state.SetQuery, Live = state.SetQuery,
                     InputOptions = new MenuInputOptions { Placeholder = KitList.SearchLabel, MaxLength = 60 },
