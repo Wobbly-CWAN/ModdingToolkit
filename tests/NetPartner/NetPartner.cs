@@ -16,6 +16,8 @@
 //             observe: ..."): the local player's money and houses, the weather, the time of day, the island border, every
 //             TouchButtonSet's state, each TouchInteractButton.ButtonPressed call, the local player's position, and its feet,
 //             seat and vehicle with the time.
+//   [Trip]    (client only, Trip.cs) the host takes the session to the empty world and back (0.9.0): joins there, rejoins
+//             when the host puts it on the rejoin spot, and checks what it saw and its own save.
 // Test only, never released. Publicized game types are fine here; nothing of it ships.
 using System;
 using System.Collections;
@@ -39,7 +41,7 @@ namespace NetPartner
 {
     [BepInPlugin(Guid, "Net Partner", "0.0.1")]
     [BepInDependency(ToolkitGuid, BepInDependency.DependencyFlags.SoftDependency)]   // after the toolkit, when there is one
-    public class NetPartnerPlugin : BaseUnityPlugin
+    public partial class NetPartnerPlugin : BaseUnityPlugin
     {
         public const string Guid = "cwan.netpartner";
         private const string ToolkitGuid = "cwan.moddingtoolkit";
@@ -74,6 +76,7 @@ namespace NetPartner
             _spots = Config.Bind("Stage", "Spots", "", "Host only: spots to move each remote player to, 'x,y,z[,yaw]' separated by ';'. Empty: no staging.");
             _hold = Config.Bind("Stage", "HoldSeconds", 0f, "0: each remote player stays at the first spot; more: it moves on to the next spot every this many seconds (and stays at the last).");
             _observe = Config.Bind("Observe", "Enabled", false, "Log the observed facts (money, houses, weather, time, border, buttons, position) when they change.");
+            BindTrip();
             _every = Config.Bind("Observe", "EverySeconds", 0.5f, new ConfigDescription("How often to look.", new AcceptableValueRange<float>(0.1f, 60f)));
             _on = _auto.Value && (IsHost || _role.Value.Trim().Equals("client", StringComparison.OrdinalIgnoreCase));
             if (_on) SwitchToLite();   // as early as possible: both network singletons read their type field when first touched
@@ -103,7 +106,8 @@ namespace NetPartner
 
         private void OnScene(Scene scene, LoadSceneMode mode)
         {
-            if (scene.name == "WobblyIsland") _island = true;
+            if (scene.name == "WobblyIsland") { _island = true; _islandNow = true; }
+            if (scene.name == "MainMenu") _islandNow = false;
             if (scene.name == "MainMenu" && _island) _menuAgain = true;
             if (scene.name == "MainMenu" && !_started) { _started = true; StartCoroutine(Run()); }
         }
@@ -131,27 +135,35 @@ namespace NetPartner
             }
             else
             {
-                Say($"joining {_ip.Value}:{port} with save slot {slot}");
-                string ip = _ip.Value;
-                SaveGameManager.Instance.SetActiveSlot(s =>
-                {
-                    var wnm = WobblyNetworkManager.Instance;
-                    wnm.SetIpAddress(ip);
-                    wnm.SetPort((ushort)port);
-                    wnm.JoinServer();
-                }, slot);
+                if (_trip.Value) TripBaseline();
+                Join();
             }
             t0 = Time.realtimeSinceStartup;
             float limit = IsHost ? 180f : 300f;
-            while (!(_island && LocalCharacterIn()) && Time.realtimeSinceStartup - t0 < limit) yield return null;
-            bool inWorld = _island && LocalCharacterIn();
+            // A joined client's host may be in the empty world: no island loads then.
+            while (!((_island || !IsHost && InEmpty()) && LocalCharacterIn()) && Time.realtimeSinceStartup - t0 < limit) yield return null;
+            bool inWorld = (_island || !IsHost && InEmpty()) && LocalCharacterIn();
             Check(IsHost ? "net partner: hosting, the island and a local character load" : "net partner: joins the host, the island and a local character load", inWorld, $"{Time.realtimeSinceStartup - t0:F0} s");
             if (!inWorld) { Finish(); yield break; }
             yield return Wait(10f);
             if (_observe.Value) { PatchButtonPresses(); StartCoroutine(Observe()); }
             if (IsHost && Spots().Count > 0) StartCoroutine(Stage());
-            if (IsHost) yield return HostWait(); else yield return ClientWait();
+            if (IsHost) yield return HostWait(); else if (_trip.Value) yield return TripRun(); else yield return ClientWait();
             Finish();
+        }
+
+        private void Join()
+        {
+            int slot = _slot.Value, port = _port.Value;
+            string ip = _ip.Value;
+            Say($"joining {ip}:{port} with save slot {slot}");
+            SaveGameManager.Instance.SetActiveSlot(s =>
+            {
+                var wnm = WobblyNetworkManager.Instance;
+                wnm.SetIpAddress(ip);
+                wnm.SetPort((ushort)port);
+                wnm.JoinServer();
+            }, slot);
         }
 
         private IEnumerator HostWait()
