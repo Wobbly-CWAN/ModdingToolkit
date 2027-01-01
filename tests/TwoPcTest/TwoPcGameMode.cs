@@ -234,6 +234,8 @@ namespace TwoPcTest
                 case "gm-joined":
                 {
                     yield return WaitFor(() => ModGameMode.Running && !ModCheats.On, 15f);
+                    if (name == "gm-joined")
+                        Check("client gm-joined: the host's settings are here", WorldConfig.For(Chainloader.PluginInfos[ToolkitGuid].Instance).IsLoaded);
                     var mode = ModGameMode.Current;
                     Check($"client {name}: the guest has the host's mode", mode != null && mode.Name == "Race" && mode.Pack == "tpc" && mode.Mode == "race" && mode.Owner == Guid && mode.OwnerName.Length > 0, $"{mode?.Name}, {mode?.Owner}, {mode?.OwnerName}");
                     Check($"client {name}: cheats are off", !ModCheats.On && !ModGameMode.Allows("cheats"), $"{ModCheats.On}");

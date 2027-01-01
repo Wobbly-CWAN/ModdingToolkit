@@ -40,11 +40,8 @@ namespace ModdingToolkit
         /// <summary>The state changed on this PC: the host tells the others, a joined PC closes the gifts that wait.</summary>
         internal static void Changed(ModGameModeInfo previous, ModGameModeInfo next)
         {
-            if (NetFeature.IsOnlineClient())
-            {
-                if (previous == null && next != null) MoneyNet.CloseForMode(next.Owner);
-                return;
-            }
+            if (previous == null && next != null) MoneyNet.CloseForMode(next.Owner);
+            if (NetFeature.IsOnlineClient()) return;
             if (previous == null && next == null) return;
             counter++;
             float now = Time.realtimeSinceStartup;

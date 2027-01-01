@@ -19,6 +19,8 @@ namespace ModdingToolkit
         // depth: above 0 inside a round of handlers; Begin is refused there and Dispose and Change wait. loadedDepth: of those,
         // inside ModWorld.Loaded.
         private static int depth, loadedDepth;
+        // Remembered Changes being carried out inside one another.
+        private static int chained;
         private static bool raiseOwed;
         // The one remembered call; null options: Dispose.
         private static ModGameModeHold waiting;
@@ -212,7 +214,16 @@ namespace ModdingToolkit
             waiting = null;
             waitingChange = null;
             if (h != hold || h.Ended) return;   // a world unload dropped it meanwhile
-            if (change == null) End(h); else Change(h, change);
+            if (change == null) { End(h); return; }
+            // Change leads back here: a mod that calls it from every Changed handler would otherwise overflow the stack.
+            if (chained >= 8)
+            {
+                Warn(Callbacks.Name(h.Owner) + " changes the game mode from its own Changed handler again and again; the last change was dropped");
+                return;
+            }
+            chained++;
+            try { Change(h, change); }
+            finally { chained--; }
         }
 
         internal static void EnterLoaded() { loadedDepth++; Enter(); }

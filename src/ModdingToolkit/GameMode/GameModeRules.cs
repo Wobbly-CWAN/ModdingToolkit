@@ -119,12 +119,6 @@ namespace ModdingToolkit
             return false;
         }
 
-        /// <summary>
-        /// Whether a joined PC takes a state with this counter: a higher one always, an equal one when it differs (a repeat of
-        /// what it already has changes nothing), a lower one never, so an old "running" that arrives late can't undo an "over".
-        /// </summary>
-        internal static bool Applies(uint have, uint counter, bool differs) => counter > have || counter == have && differs;
-
         /// <summary>Whether a per-world file's ActiveHere is off for the mode: it uses the cheats switch, or its feature isn't left on.</summary>
         internal static bool StepsBack(ModGameModeInfo state, bool cheatsSwitch, string feature) =>
             state != null && (cheatsSwitch || feature != null && !Allows(state, feature));

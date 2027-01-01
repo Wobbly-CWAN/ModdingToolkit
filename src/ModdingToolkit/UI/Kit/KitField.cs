@@ -111,7 +111,6 @@ namespace ModdingToolkit
             KeyboardHold.Give(Hold);
         }
 
-        /// <summary>Every frame while a field is open: its keys, and the end of the field when its row or window went away.</summary>
         /// <summary>ModWindow.KeepTyped, for the field being typed in <paramref name="host"/>.</summary>
         internal static bool KeepTyped(KitHost host)
         {
@@ -126,6 +125,7 @@ namespace ModdingToolkit
             return true;
         }
 
+        /// <summary>Every frame while a field is open: its keys, and the end of the field when its row or window went away.</summary>
         internal static void Tick()
         {
             var s = EditingSpec;

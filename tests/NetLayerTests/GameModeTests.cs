@@ -122,15 +122,6 @@ namespace NetLayerTests
             Assert.Equal(new string('\u4E2D', 39) + "a", pair.Name);
         }
 
-        [Theory]
-        [InlineData(5u, 4u, true, false)]
-        [InlineData(5u, 4u, false, false)]
-        [InlineData(5u, 5u, true, true)]
-        [InlineData(5u, 5u, false, false)]
-        [InlineData(5u, 6u, true, true)]
-        [InlineData(5u, 6u, false, true)]
-        public void Counter(uint have, uint counter, bool differs, bool applies) => Assert.Equal(applies, GameModeRules.Applies(have, counter, differs));
-
         [Fact]
         public void TextsNameTheModeAndTheMod()
         {
