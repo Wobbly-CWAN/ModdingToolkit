@@ -142,7 +142,7 @@ namespace ModdingToolkit
             if (!available) { Answer(p, mod, done, ModMoveStatus.Unavailable, MoveRules.Unavailable); return; }
             if (p == null || !p.IsValid) { Answer(p, mod, done, ModMoveStatus.TargetLeft, MoveRules.Left); return; }
             if (Net.IsOnlineClient) { Answer(p, mod, done, ModMoveStatus.NotAuthority, MoveRules.NotAuthority); return; }
-            if (!Net.InSession || !ModWorld.IsFreeRoam) { Answer(p, mod, done, ModMoveStatus.NotInWorld, MoveRules.NotInWorld); return; }
+            if (!Net.InSession || !ModWorld.IsPlayable) { Answer(p, mod, done, ModMoveStatus.NotInWorld, MoveRules.NotInWorld); return; }
 
             // A Respawn without a position takes no rotation either.
             Quaternion? clean = null;
@@ -210,7 +210,7 @@ namespace ModdingToolkit
             if (!SeatsAvailable) { Answer(p, mod, done, ModMoveStatus.Unavailable, MoveRules.SeatsUnavailable); return; }
             if (p == null || !p.IsValid) { Answer(p, mod, done, ModMoveStatus.TargetLeft, MoveRules.Left); return; }
             if (Net.IsOnlineClient) { Answer(p, mod, done, ModMoveStatus.NotAuthority, MoveRules.NotAuthority); return; }
-            if (!Net.InSession || !ModWorld.IsFreeRoam) { Answer(p, mod, done, ModMoveStatus.NotInWorld, MoveRules.NotInWorld); return; }
+            if (!Net.InSession || !ModWorld.IsPlayable) { Answer(p, mod, done, ModMoveStatus.NotInWorld, MoveRules.NotInWorld); return; }
             var (found, vehicle) = Vehicle(go);
             if (vehicle == null) { Answer(p, mod, done, found, MoveRules.Vehicle(found)); return; }
             var other = Mover(p);
@@ -413,7 +413,7 @@ namespace ModdingToolkit
         {
             var p = m.Player;
             if (!p.IsValid) { End(m, ModMoveStatus.TargetLeft, MoveRules.LeftDuring(NameOf(p))); return; }
-            if (!Net.IsAuthority || !ModWorld.IsFreeRoam) { End(m, ModMoveStatus.NotInWorld, MoveRules.WorldChanged); return; }
+            if (!Net.IsAuthority || !ModWorld.IsPlayable) { End(m, ModMoveStatus.NotInWorld, MoveRules.WorldChanged); return; }
             if (Time.unscaledTime - m.Started > MoveRules.MoveSeconds)
             {
                 if (m.Acted && m.Seating) End(m, ModMoveStatus.NotArrived, MoveRules.NotSeated(NameOf(p)));
@@ -474,6 +474,8 @@ namespace ModdingToolkit
         // The destination's chunk, then its terrain, on this machine. One budget for both; running out goes on, as Cheats does.
         private static bool Load(Move m)
         {
+            // The empty world is one scene with no map squares and no WorldManager: nothing to load, and a hold could make one.
+            if (ModWorld.Kind == WorldKind.Empty) { m.Step = Step.Recheck; return true; }
             var at = m.LoadPlace.Value;
             if (!m.LoadStarted)
             {

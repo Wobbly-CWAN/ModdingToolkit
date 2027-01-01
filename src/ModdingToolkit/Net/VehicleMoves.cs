@@ -80,7 +80,7 @@ namespace ModdingToolkit
             GameObject still = from ? from : null;   // where a refusal leaves them
             if (!PlayerMoves.SeatsAvailable) { Answer(mod, done, ModMoveStatus.Unavailable, still, MoveRules.SeatsUnavailable); return; }
             if (Net.IsOnlineClient) { Answer(mod, done, ModMoveStatus.NotAuthority, still, MoveRules.NotAuthority); return; }
-            if (!Net.InSession || !ModWorld.IsFreeRoam) { Answer(mod, done, ModMoveStatus.NotInWorld, still, MoveRules.NotInWorld); return; }
+            if (!Net.InSession || !ModWorld.IsPlayable) { Answer(mod, done, ModMoveStatus.NotInWorld, still, MoveRules.NotInWorld); return; }
 
             var (fromStatus, a) = PlayerMoves.Vehicle(from);
             var (toStatus, b) = PlayerMoves.Vehicle(to);

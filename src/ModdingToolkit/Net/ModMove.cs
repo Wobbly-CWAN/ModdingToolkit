@@ -36,7 +36,7 @@ namespace ModdingToolkit
         Busy = 7,
         /// <summary>The player left before it was done.</summary>
         TargetLeft = 8,
-        /// <summary>Not in a free-roam world, or the world unloaded before it was done.</summary>
+        /// <summary>Not in a world where players can be moved (<see cref="ModWorld.IsPlayable"/>), or the world unloaded before it was done.</summary>
         NotInWorld = 9,
         /// <summary>This game version lacks a member the move needs (logged once).</summary>
         Unavailable = 10,
