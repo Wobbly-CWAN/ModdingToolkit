@@ -35,12 +35,15 @@ namespace ModdingToolkit
         /// A height in metres: a player lower than this comes back at this offer's place, with a new character. For floors high
         /// up, where a fall would otherwise leave them knocked out for minutes. Null (the default): off. The host looks four
         /// times a second, also at players in vehicles, and leaves a player it has brought back alone for 5 seconds. The place
-        /// has to be higher than this, or they come back again and again. Of several offers, the highest value counts, and its
-        /// mod's place is used: when that gives none, nothing happens.
+        /// has to be at least 1 m above this, otherwise nobody is brought back. Of several offers, the highest value counts, and
+        /// its mod's place is used: when that gives none, nothing happens.
         /// </summary>
         public float? Below { get; set; }
 
-        /// <summary>Takes the offer back. Calling it again does nothing.</summary>
+        /// <summary>
+        /// Takes the offer back. Calling it again does nothing. Main thread only. On Game Pass a mod that can be unloaded calls it
+        /// in its Unload.
+        /// </summary>
         public void Dispose()
         {
             disposed = true;
@@ -94,13 +97,25 @@ namespace ModdingToolkit
 
         internal static void Remove(ModStartPlaces offer) => Offers.Remove(offer);
 
+        // An unloaded mod's offer would go on answering, and its Respawn would fail every time.
+        private static void DropUnloaded()
+        {
+            foreach (var offer in Offers.All())
+            {
+                if (!((object)offer.Mod is UnityEngine.Object u) || u) continue;
+                offer.Dispose();
+                ModdingToolkitPlugin.LogSource?.LogInfo(Log + "a mod that offered start places is gone: its offer is dropped");
+            }
+        }
+
         // A throw here would mean the player never comes: everything is inside the try, and __result is set last.
         private static void Postfix(PlayerController __0, ref PlayerCharacterSpawnPoint __result)
         {
             try
             {
-                // Protected, not the announced kind: the first spawns come while the world is still loading.
-                if (Offers.Count == 0 || !NetFeature.IsAuthority() || __0 == null || !EmptyWorld.Protected()) return;
+                // Arriving, not the announced kind: the first spawns come while the world is still loading.
+                DropUnloaded();
+                if (Offers.Count == 0 || !NetFeature.IsAuthority() || __0 == null || !EmptyWorld.Arriving()) return;
                 var player = Players.For(__0);
                 if (player == null) return;
                 if (!StartRules.First<ModStartPlaces, ModPlayerPlace>(Offers.All(), o => Ask(o, player), Threw, out var who, out var at)) return;
@@ -158,6 +173,7 @@ namespace ModdingToolkit
         private static void BringBack(float now)
         {
             if (WorldEvents.Current != WorldKind.Empty || WorldEvents.Loading || !Net.InSession || !Net.IsAuthority) return;
+            DropUnloaded();
             var offers = Offers.All();
             int highest = StartRules.Highest(offers.Select(o => o.Below).ToArray());
             if (highest < 0) return;
@@ -178,9 +194,18 @@ namespace ModdingToolkit
                             + below + " m: they stay where they are (logged once)");
                     continue;
                 }
+                if (!StartRules.Usable(at.Position.y, below))
+                {
+                    if (Told.Add("low " + Callbacks.Name(offer.Mod)))
+                        ModdingToolkitPlugin.LogSource?.LogWarning(Log + Callbacks.Name(offer.Mod) + "'s start place at height "
+                            + at.Position.y.ToString("F1") + " isn't at least 1 m above Below (" + below + " m): nobody is brought back (logged once)");
+                    continue;
+                }
                 var name = player.Name;
                 PlayerMoves.Respawn(player, offer.Mod, at.Position, Quaternion.Euler(0f, at.Yaw, 0f), result =>
                 {
+                    // A trip that started, or a player who left or died on the way, is nothing to warn about.
+                    if (result.Status == ModMoveStatus.NotInWorld || result.Status == ModMoveStatus.TargetLeft || result.Status == ModMoveStatus.Dead) return;
                     if (result.Status != ModMoveStatus.Done && Told.Add("failed " + result.Status))
                         ModdingToolkitPlugin.LogSource?.LogWarning(Log + name + " fell and couldn't be brought back: " + result.Reason
                             + " (this kind of failure is logged once)");

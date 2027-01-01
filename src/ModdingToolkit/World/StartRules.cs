@@ -9,6 +9,12 @@ namespace ModdingToolkit
         /// <summary>After the toolkit has brought a player back, it leaves them alone this long.</summary>
         internal const float RestSeconds = 5f;
 
+        /// <summary>
+        /// Whether a fallen player can be brought to a place at this height. One less than 1 m above
+        /// <paramref name="below"/> would count as fallen again, over and over.
+        /// </summary>
+        internal static bool Usable(float placeY, float below) => placeY >= below + 1f;
+
         /// <summary>The offers, in the order they were made.</summary>
         internal sealed class Book<T>
         {

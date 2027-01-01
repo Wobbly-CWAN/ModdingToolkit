@@ -42,9 +42,17 @@ namespace ModdingToolkit
         /// The position is checked by nobody but the mod: it must be on a floor and clear of walls and water.
         /// </para>
         /// <para>
+        /// On arrival it's asked early, before <see cref="ModWorld.Loaded"/>: <see cref="ModWorld.Kind"/> is still None, the
+        /// player has no character or position yet, their name can be empty, and nothing the mod builds after Loaded is there.
+        /// A player who starts on a floor that comes later falls; <see cref="ModStartPlaces.Below"/>, or a Respawn after
+        /// building, brings them up.
+        /// </para>
+        /// <para>
         /// Of several offers the first answer wins, in the order the offers were made, as with
         /// <see cref="ModPlayerRespawns.Offer"/>: a mod that has nothing to say for a player returns null, and the next one is
         /// asked. A game mode that shares the world with a map should therefore give no answer while it isn't running.
+        /// With friends too: a map that offered first wins over a mode that offers later, so a mode offers in Awake and returns
+        /// null until it runs.
         /// <see cref="ModPlayerRespawns.Offer"/> isn't asked in the empty world.
         /// </para>
         /// </remarks>
@@ -85,6 +93,19 @@ namespace ModdingToolkit
         internal static bool Protected()
         {
             if (!IsHere()) return false;
+            try { return KindRules.Protects(EmptyWorldGame.Mode()); }
+            catch { return true; }
+        }
+
+        /// <summary>
+        /// As <see cref="Protected"/>, but of the scene that is coming while one loads. For the first spawns: they come before
+        /// the game names the new scene as the active one.
+        /// </summary>
+        internal static bool Arriving()
+        {
+            var coming = WorldEvents.Coming;
+            if (coming == null) return Protected();
+            if (!string.Equals(coming, EmptyWorldGame.Address, StringComparison.Ordinal)) return false;
             try { return KindRules.Protects(EmptyWorldGame.Mode()); }
             catch { return true; }
         }

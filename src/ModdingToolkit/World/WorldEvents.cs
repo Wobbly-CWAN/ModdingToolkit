@@ -16,6 +16,11 @@ namespace ModdingToolkit
     {
         internal static bool Ready { get; private set; }
         internal static WorldKind Current { get; private set; }
+        /// <summary>
+        /// The address of the scene a Single load is bringing, from the game's pre-load until that scene is in. Null otherwise,
+        /// and without the hooks. The game names the new scene as the active one only after its objects have started.
+        /// </summary>
+        internal static string Coming { get; private set; }
         /// <summary>Between a world's end and the next world's Loaded.</summary>
         internal static bool Loading => loading;
         internal static bool Freemode { get; private set; }
@@ -102,11 +107,23 @@ namespace ModdingToolkit
             try
             {
                 AchievementsFeature.LoadStarted();
+                // Before the unload: a handler may look.
+                if (data != null && data.loadMode == LoadSceneMode.Single) Coming = ComingPath(data);
                 if (dispatchDepth > 0) pendingUnload = true; else BeginUnload();
                 awaitHawk = hooked;
             }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] pre-load handling failed: " + e); }
         }
+
+        private static string ComingPath(LoadUnloadSceneData data)
+        {
+            try { return PathOf(data); }
+            catch (Exception e) { Warn("the coming scene can't be named: " + e.Message); return null; }
+        }
+
+        // Its own method: a game without GetPathRaw fails only here.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string PathOf(LoadUnloadSceneData data) => data.GetPathRaw();
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void OnHawkSceneLoaded(LoadUnloadSceneData data)
@@ -116,6 +133,7 @@ namespace ModdingToolkit
                 if (data != null && data.loadMode == LoadSceneMode.Single)
                 {
                     singleLoadedAt = Time.realtimeSinceStartup;
+                    Coming = null;
                     AchievementsFeature.LoadFinished();
                 }
             }
@@ -226,6 +244,7 @@ namespace ModdingToolkit
             loading = false; awaitHawk = false;
             AchievementsFeature.LoadFinished();   // also when the game's load failed and never called back
             Current = kind;
+            Coming = null;
             nextLiveCheck = now + 0.5f;
             Freemode = ReadFreemode();
             nextFreemodeCheck = now + 1f;

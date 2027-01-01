@@ -83,6 +83,15 @@ public class StartRulesTests
     public void Who_has_fallen(bool? dead, float? height, bool moved, float now, bool fallen) =>
         Assert.Equal(fallen, StartRules.Fallen(dead, height, moved, 100f, now, 10f));
 
+    [Theory]
+    [InlineData(101f, true)]
+    [InlineData(200f, true)]
+    [InlineData(100.9f, false)]
+    [InlineData(100f, false)]
+    [InlineData(20f, false)]
+    public void A_place_has_to_be_a_metre_above_Below(float place, bool usable) =>
+        Assert.Equal(usable, StartRules.Usable(place, 100f));
+
     [Fact]
     public void The_rest_is_five_seconds() => Assert.Equal(5f, StartRules.RestSeconds);
 }
