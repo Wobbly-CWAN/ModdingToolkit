@@ -31,6 +31,9 @@ namespace ModdingToolkit.Testing
         /// <summary>The loaded world's achievements mark (the toolkit's Achievements.OffBy), for tests that clear it and put it back.</summary>
         public static WorldSetting<string> AchievementsMark() => CheatsSwitch.MarkSetting;
 
+        /// <summary>The host leaves out its next sends of the cheats values during and after a game mode, as a lost message would.</summary>
+        public static void GameModeSkipCheats(int sends) => GameModeNet.SkipCheats = sends;
+
         /// <summary>The lines of the debug screen's section with this title, as drawn; empty without one.</summary>
         public static IReadOnlyList<string> DebugSection(string title)
         {

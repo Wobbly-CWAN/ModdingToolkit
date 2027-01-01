@@ -274,6 +274,10 @@ namespace ModdingToolkit
                 try { ExitDispatch(); }
                 finally { GameModeFeature.LeaveLoaded(); }
             }
+            // The host's word about game modes goes, or is applied, once every mod has heard of the world.
+            if (Current != WorldKind.None)
+                try { GameModeNet.WorldLoaded(); }
+                catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[gamemode] after a world load: " + e); }
         }
 
         private static void Raise(Action<WorldKind> handlers, WorldKind kind, string what)

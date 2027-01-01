@@ -42,6 +42,8 @@ namespace ModdingToolkit
             NetFeature.SessionChanged += OnSessionChanged;
             DebugScreen.AddSection(plugin, "Game mode", () => new[] { GameModeTexts.Debug(state) });
             ready = true;
+            // The switch works on this PC without it.
+            Guard("the game mode channel", () => GameModeNet.Init(plugin));
         }
 
         internal static void CarriesOn(PluginBase mod)
@@ -127,6 +129,14 @@ namespace ModdingToolkit
             Apply(null);
         }
 
+        /// <summary>On a joined PC: the host's state is this PC's.</summary>
+        internal static void ApplyFromHost(ModGameModeInfo next)
+        {
+            if (!ready) return;
+            Log(next != null ? $"the host's game mode: {next.Name} ({next.Pack}:{next.Mode})" : "free roam (the host says so)");
+            Apply(next);
+        }
+
         // "On a change", in this order. One round around all of it: what a handler asks for is carried out after the last step.
         private static void Apply(ModGameModeInfo next, bool started = false)
         {
@@ -135,6 +145,7 @@ namespace ModdingToolkit
             try
             {
                 Guard("checking ActiveHere", () => Here.Check());   // what went off for another reason isn't the mode's
+                var previous = state;
                 state = next;
                 List<WorldConfigFile> off = null;
                 Guard("checking ActiveHere", () => off = Here.Check());
@@ -142,6 +153,7 @@ namespace ModdingToolkit
                 RaiseChanged();
                 Guard("the Mods menu", () => ModMenu.Refresh());
                 if (started) Guard("the host's notice", () => Announce(next, off));
+                Guard("telling the other PCs", () => GameModeNet.Changed(previous, next));
             }
             finally
             {
@@ -215,6 +227,7 @@ namespace ModdingToolkit
         /// </summary>
         internal static void ClearForUnload()
         {
+            Guard("the game mode channel", () => GameModeNet.Unloading(state != null));
             if (hold == null && state == null) return;
             if (hold != null) hold.Ended = true;
             hold = null;
@@ -243,13 +256,17 @@ namespace ModdingToolkit
         internal static void Tick()
         {
             RaiseOwed();
+            Guard("sending the game mode", GameModeNet.Tick);
             // A destroyed plugin reads as null through Unity's check. On Game Pass a plugin isn't a Unity object.
             if (hold != null && (object)hold.Owner is UnityEngine.Object o && !o) End(hold);
         }
 
         private static void OnSessionChanged()
         {
+            GameModeNet.SessionChanged();
             if (hold != null && !NetFeature.IsAuthority()) End(hold);
+            // A state without a hold is the former host's. During an unload it goes with the world.
+            else if (hold == null && state != null && !WorldEvents.Unloading) Apply(null);
         }
     }
 }

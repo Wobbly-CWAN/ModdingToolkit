@@ -174,5 +174,135 @@ namespace NetLayerTests
             Assert.True(GameModeRules.StepsBack(s, false, "building"));
             Assert.False(GameModeRules.StepsBack(s, false, null));
         }
+
+        private static GameModeMessage Read(byte[] d)
+        {
+            Assert.True(GameModeWire.TryRead(d, out var m));
+            return m;
+        }
+
+        [Fact]
+        public void TheLongestMessageFitsOneSend()
+        {
+            var wide = new string('\u20AC', 200);   // three bytes each in UTF-8
+            var names = Enumerable.Range(0, 20).Select(i => i.ToString("D2") + new string('x', 30)).ToArray();
+            var s = GameModeRules.Make(new string('g', 64), wide, new ModGameModeOptions
+            {
+                Name = wide, Pack = new string('p', 64), Mode = new string('m', 64), LeaveOn = names,
+            }, null);
+            var d = GameModeWire.Write(uint.MaxValue, s);
+            Assert.InRange(d.Length, 800, 999);
+            var back = GameModeWire.ToState(Read(d), _ => null);
+            Assert.True(GameModeWire.Same(s, back));
+            Assert.Equal(16, back.LeaveOn.Count);
+        }
+
+        [Fact]
+        public void TheOwnerTravelsByGuidAndIsNamedOnEachPc()
+        {
+            var s = Make(new ModGameModeOptions { Name = "Race", Pack = "races", Mode = "lap" });
+            var m = Read(GameModeWire.Write(3, s));
+            Assert.Equal("Scripting", GameModeWire.ToState(m, g => g == "cwan.test" ? "Scripting" : null).OwnerName);
+            Assert.Equal("cwan.test", GameModeWire.ToState(m, _ => null).OwnerName);
+            var longOwner = GameModeRules.Make(new string('g', 65), "X", new ModGameModeOptions { Name = "Race" }, null);
+            var back = GameModeWire.ToState(Read(GameModeWire.Write(4, longOwner)), _ => "never asked");
+            Assert.Equal("", back.Owner);
+            Assert.Equal("", back.OwnerName);
+        }
+
+        [Fact]
+        public void FreeRoamIsSixBytesAndMoreBytesAreIgnored()
+        {
+            var d = GameModeWire.Write(7, null);
+            Assert.Equal(6, d.Length);
+            var longer = Read(d.Concat(new byte[] { 9, 9 }).ToArray());
+            Assert.Equal(7u, longer.Counter);
+            Assert.False(longer.Running);
+            Assert.Null(GameModeWire.ToState(longer, null));
+            Assert.False(GameModeWire.TryRead(new byte[] { 2, 0, 0, 0, 0, 0 }, out _));
+            Assert.False(GameModeWire.TryRead(new byte[] { 1, 0, 0, 0, 0, 1 }, out _));   // says running, then nothing
+        }
+
+        [Fact]
+        public void AnOldRunningAfterOverIsIgnored()
+        {
+            var heard = new GameModeHeard();
+            var running = Read(GameModeWire.Write(1, Make(new ModGameModeOptions { Name = "Race" })));
+            var over = Read(GameModeWire.Write(2, null));
+            Assert.True(heard.Take(over));
+            Assert.False(heard.Take(running));
+            Assert.False(heard.Last.Running);
+            heard.Forget();   // another host, whose count is lower
+            Assert.True(heard.Take(running));
+        }
+
+        [Fact]
+        public void ALostOverIsRepairedByTheRepeat()
+        {
+            var heard = new GameModeHeard();
+            var state = Make(new ModGameModeOptions { Name = "Race" });
+            Assert.True(heard.Take(Read(GameModeWire.Write(1, state))));
+            // "over" (2) is lost; the host's next repeat carries the same count.
+            Assert.True(heard.Take(Read(GameModeWire.Write(2, null))));
+            Assert.False(GameModeWire.Same(state, GameModeWire.ToState(heard.Last, null)));
+        }
+
+        [Fact]
+        public void CheatsGoEveryTenSecondsInAModeAndThreeTimesAfter()
+        {
+            var r = new GameModeRepeats();
+            r.Started(100f);
+            Assert.Equal(new[] { 110, 120, 130 }, Due(r, 100, 135));
+            r.Ended(135f);
+            Assert.Equal(new[] { 137, 145, 155 }, Due(r, 136, 200));
+        }
+
+        [Fact]
+        public void ANewModeCancelsTheLaterSends()
+        {
+            var r = new GameModeRepeats();
+            r.Started(0f);
+            r.Ended(5f);
+            r.Started(6f);
+            Assert.Equal(new[] { 16, 26 }, Due(r, 6, 30));
+        }
+
+        [Fact]
+        public void AnUnloadOwesTheNextWorldTheRealValues()
+        {
+            var r = new GameModeRepeats();
+            Assert.False(r.Loaded(0f));
+            r.Started(0f);
+            r.Unloaded();
+            Assert.Empty(Due(r, 1, 40));
+            Assert.True(r.Loaded(40f));
+            Assert.Equal(new[] { 42, 50, 60 }, Due(r, 41, 90));
+            Assert.False(r.Loaded(90f));
+
+            // Sends that were still waiting after a mode's end count too, and a second unload keeps the debt.
+            r.Started(100f);
+            r.Ended(101f);
+            r.Unloaded();
+            r.Unloaded();
+            Assert.True(r.Loaded(200f));
+            // Nothing waiting any more: the next world owes nothing.
+            Due(r, 200, 230);
+            r.Unloaded();
+            Assert.False(r.Loaded(300f));
+        }
+
+        [Fact]
+        public void TheMessageGoesEveryTenSeconds()
+        {
+            var r = new GameModeRepeats();
+            Assert.True(r.MessageDue(0f));
+            r.MessageSent(0f);
+            Assert.False(r.MessageDue(9.9f));
+            Assert.True(r.MessageDue(10f));
+        }
+
+        // The whole seconds at which the cheats values are due.
+        private static int[] Due(GameModeRepeats r, int from, int to) =>
+            Enumerable.Range(from, to - from + 1).Where(t => r.CheatsDue(t)).ToArray();
     }
 }

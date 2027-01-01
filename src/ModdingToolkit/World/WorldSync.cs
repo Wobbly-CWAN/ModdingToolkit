@@ -183,6 +183,7 @@ namespace ModdingToolkit
                 // A bound setting sends what the host uses, which differs from the file's text when that value isn't accepted.
                 string v = st.BoundById.TryGetValue(id, out var b) ? b.CurrentRaw() : st.Raw.TryGetValue(id, out var raw) ? raw : null;
                 if (v == null) return;
+                v = WireValue(st, id, v);
                 // The value as of now; sent from the main thread (SyncFlush), where the peer list may be read.
                 Changes.Enqueue(new List<Entry> { new Entry { Guid = st.Guid, Id = id, Value = v } });
             }
@@ -329,14 +330,44 @@ namespace ModdingToolkit
         private static List<Entry> Effective(FileState st)
         {
             var entries = new List<Entry>();
-            foreach (var kv in st.Raw) if (!st.BoundById.ContainsKey(kv.Key)) entries.Add(new Entry { Guid = st.Guid, Id = kv.Key, Value = kv.Value });
+            foreach (var kv in st.Raw) if (!st.BoundById.ContainsKey(kv.Key)) entries.Add(new Entry { Guid = st.Guid, Id = kv.Key, Value = WireValue(st, kv.Key, kv.Value) });
             foreach (var kv in st.BoundById)
             {
                 string v;
                 try { v = kv.Value.CurrentRaw(); } catch { continue; }
-                if (v != null) entries.Add(new Entry { Guid = st.Guid, Id = kv.Key, Value = v });
+                if (v != null) entries.Add(new Entry { Guid = st.Guid, Id = kv.Key, Value = WireValue(st, kv.Key, v) });
             }
             return entries;
+        }
+
+        /// <summary>
+        /// What joined PCs are told a value is. During a game mode cheats read as off: the toolkit's own switch, and the
+        /// activation of every file that follows it, which is what an older toolkit there goes by. Nothing saved changes.
+        /// </summary>
+        private static string WireValue(FileState st, string id, string value) =>
+            GameModeFeature.State != null && IsCheatsValue(st, id) ? "false" : value;
+
+        private static bool IsCheatsValue(FileState st, string id) =>
+            st.Guid == ModdingToolkitPlugin.PluginGuid && id == Id("Cheats", "On") || st.CheatsSwitch && id == Id("Toolkit", "Active");
+
+        /// <summary>
+        /// Queues the cheats values of every loaded file again, as one list: an older toolkit hears of a change once, and a
+        /// message can get lost.
+        /// </summary>
+        internal static void ResendCheats()
+        {
+            try
+            {
+                if (!CanSend()) return;
+                var entries = new List<Entry>();
+                foreach (var st in ByGuid.Values)
+                {
+                    if (!st.Active) continue;
+                    foreach (var e in Effective(st)) if (IsCheatsValue(st, e.Id)) entries.Add(e);
+                }
+                if (entries.Count > 0) Changes.Enqueue(entries);
+            }
+            catch (Exception e) { Warn("sending the cheats values again failed: " + e.Message); }
         }
 
         private static void HostSendClear()

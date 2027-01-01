@@ -271,8 +271,8 @@ namespace ModdingToolkit
             internal uint Id;
             internal ModPlayer Target;
             internal PluginBase Mod;
-            internal string ModLabel, Actor;
-            internal bool Set;
+            internal string ModLabel, Actor, Guid;
+            internal bool Set, ForMode;   // ForMode: a game mode closed the prompt
             internal int Amount, Session;
             internal ModPrompt Prompt;
         }
@@ -298,6 +298,20 @@ namespace ModdingToolkit
             GiftPrompts.Clear();
             TurnedDown.Clear();
             foreach (var g in open) g.Prompt?.Close();
+        }
+
+        /// <summary>
+        /// A game mode started on this joined PC: the gifts that wait for an answer close, except those of the mod in control
+        /// (a script's own).
+        /// </summary>
+        internal static void CloseForMode(string inControl)
+        {
+            foreach (var g in new List<Gift>(GiftPrompts.Values))
+            {
+                if (!string.IsNullOrEmpty(inControl) && g.Guid == inControl) continue;
+                g.ForMode = true;
+                g.Prompt?.Close();
+            }
         }
 
         private static void OnApply(ModMessage msg)
@@ -326,6 +340,7 @@ namespace ModdingToolkit
             var target = msg.Target;
             if (target == null || !target.IsLocal) { Reply(g, ModMoneyStatus.Failed, ModMoneyOutcome.Failed, null, null, "that player isn't on this PC"); return; }
             g.Target = target;
+            g.Guid = guid;
             if (PluginTable.TryGet(guid, out var info)) g.Mod = PluginTable.Instance(info);
             if (g.Mod == null) { g.Mod = toolkit; g.ModLabel = guid; }
 
@@ -404,6 +419,7 @@ namespace ModdingToolkit
                     Reply(g, ModMoneyStatus.Unchanged, ModMoneyOutcome.Refused, read, read, "");
                     break;
                 case ModPromptEnd.Closed:
+                    if (g.ForMode) { Reply(g, ModMoneyStatus.Failed, ModMoneyOutcome.Failed, read, read, "a game mode started before she answered"); break; }
                     Reply(g, ModMoneyStatus.Unchanged, ModMoneyOutcome.Refused, read, read, "");
                     break;
                 case ModPromptEnd.TimedOut:
