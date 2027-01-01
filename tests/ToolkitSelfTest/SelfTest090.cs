@@ -17,6 +17,8 @@ namespace ToolkitSelfTest
 
         private readonly List<string> _e9Events = new List<string>();
         private float _e9Arrived;
+        private int _e9Trip;   // for the Unloading handler, which writes a setting on trip 1
+        private const string E9Setting = "Mods/cwan.toolkitselftest.cfg:[St090]Value";
 
         private IEnumerator EmptyWorld090()
         {
@@ -36,16 +38,37 @@ namespace ToolkitSelfTest
             var store = ModWorldStore.For(this, Guid + ".st090", t => ModWorldStoreVerdict.Good);
             yield return Wait(3f);
 
+            // The save as the game writes it, before the trip: without this, progress since the last save would look like damage.
+            bool? saved = null;
+            ModSaves.SaveNow(this, ok => saved = ok);
+            yield return WaitFor(() => saved != null, 30f);
+            Check("empty: the game saved on the island before the trip", saved == true, $"{saved}");
+
+            _e9Trip = 0;
             Action<WorldKind> loaded = k => _e9Events.Add($"L {k} {ModWorld.Kind}");
-            Action<WorldKind> unloading = k => _e9Events.Add($"U {k} {ModWorld.Kind}");
+            // A write from Unloading(Island) still belongs to the island; one from Unloading(Empty) is refused.
+            Action<WorldKind> unloading = k =>
+            {
+                _e9Events.Add($"U {k} {ModWorld.Kind}");
+                if (_e9Trip == 1) setting.Value = k == WorldKind.Island ? 3 : 9;
+            };
             ModWorld.Loaded += loaded;
             ModWorld.Unloading += unloading;
             int money = p.Money ?? 0;
             try
             {
                 var before = SaveContents090();
+                if (before != null)
+                {
+                    int done = before.TryGetValue("MissionData.sav/.missions_Completed#", out var n) && int.TryParse(n, out var m) ? m : 0;
+                    Check("empty: the save is a filled one", done > 0, done + " missions done");
+                }
+                SlotPicture090("island-before-trip");
+                var home = p.Position ?? Vector3.zero;
+                int chairs = Wo9Chairs(home);
                 for (int trip = 1; trip <= 3; trip++)
                 {
+                    _e9Trip = trip;
                     yield return Trip090(false, trip);
                     if (ModWorld.Kind != WorldKind.Empty) yield break;
                     p = Net.LocalPlayers.FirstOrDefault();
@@ -55,14 +78,22 @@ namespace ToolkitSelfTest
                         yield return Wait(10f);
                     }
                     var arrival = trip == 1 ? SaveContents090() : null;
+                    var written = trip == 1 ? SlotInfoWritten090() : null;
                     if (trip == 1)
                     {
                         if (before == null) Skip("empty: the save's contents", "not read on Game Pass");
-                        else Info("empty: save, the island to arrival (the island's own save on the way): " + Differences090(before, arrival, out _));
+                        else
+                        {
+                            Info("empty: save, the island to arrival (the island's own save on the way): " + Differences090(before, arrival, out _));
+                            var touched = Touched090(before, arrival);
+                            Check("empty: the way in and the first 10 s leave player data, missions and mods' files as they were", touched.Length == 0, touched);
+                        }
+                        yield return Shot("empty-arrival");
                     }
                     var made = new List<GameObject>();
                     yield return Rules090(p, setting, store, trip == 1);
                     yield return Things090(p, made, trip == 1 ? 100 : 3);
+                    if (trip == 1) yield return Shot("empty-things");
                     if (trip == 1)
                     {
                         while (Time.realtimeSinceStartup - _e9Arrived < 360f)
@@ -70,19 +101,43 @@ namespace ToolkitSelfTest
                             Info($"empty: waiting for the game's autosave, {360f - (Time.realtimeSinceStartup - _e9Arrived):F0} s left");
                             yield return Wait(Mathf.Min(60f, 360f - (Time.realtimeSinceStartup - _e9Arrived)) + 0.1f);
                         }
-                        if (arrival != null) SaveSame090("after 6 minutes there (one autosave)", arrival, SaveContents090());
+                        if (arrival != null)
+                        {
+                            var later = SlotInfoWritten090();
+                            Check("empty: the game saved while we were there", later != null && written != null && later > written,
+                                $"SlotInfo.sav written {written:HH:mm:ss} at arrival, {later:HH:mm:ss} now");
+                            SaveSame090("after 6 minutes there (one autosave)", arrival, SaveContents090());
+                        }
+                        SlotPicture090("empty-after-autosave");
                     }
                     yield return Trip090(true, trip);
                     if (ModWorld.Kind != WorldKind.Island) yield break;
                     if (arrival != null) SaveSame090("back on the island", arrival, SaveContents090());
                     yield return Wait(3f);
-                    Check($"empty: trip {trip}, none of the {made.Count} things came along", made.All(g => !g), made.Count(g => g) + " left");
                     p = Net.LocalPlayers.FirstOrDefault();
+                    int now = Wo9Chairs(home);
+                    Check($"empty: trip {trip}, no chair of the {made.Count} things came along", now <= chairs,
+                        $"{chairs} chairs near the start before, {now} now, player {(p?.Position is Vector3 at ? Vector3.Distance(at, home) : -1f):F0} m from there");
+                    if (trip == 1)
+                    {
+                        yield return Shot("island-back");
+                        SlotPicture090("island-back");
+                        bool? next = null;
+                        ModSaves.SaveNow(this, ok => next = ok);
+                        yield return WaitFor(() => next != null, 30f);
+                        Info($"empty: the next save on the island: {next}");
+                        SlotPicture090("island-next-save");
+                    }
                 }
 
-                Check("empty: back, the setting kept its value and can be changed", setting.Value == 1 && _wc.CanEdit, $"{setting.Value}, {_wc.CanEdit}");
+                _e9Trip = 0;
+                Check("empty: back, the setting kept the value from leaving the island and can be changed", setting.Value == 3 && _wc.CanEdit, $"{setting.Value}, {_wc.CanEdit}");
                 setting.Value = 2;
+                yield return Wait(2f);
                 Check("empty: back, a value is stored again", setting.Value == 2);
+                var after = SaveContents090();
+                if (after == null) Skip("empty: back, the value in the file", "not read on Game Pass");
+                else Check("empty: back, the file has the new value", after.TryGetValue(E9Setting, out var v) && v == "2", v ?? "(none)");
                 Check("empty: back, the store loads and saves", store.IsLoaded && store.CanSave && store.State == ModWorldStoreState.Ok, $"{store.IsLoaded}, {store.State}");
                 Check("empty: back, money reads again and is as before", p != null && p.Money == money, $"{p?.Money} vs {money}");
             }
@@ -99,6 +154,8 @@ namespace ToolkitSelfTest
             var to = leave ? WorldKind.Island : WorldKind.Empty;
             string what = $"empty: trip {trip} {(leave ? "back" : "there")}";
             _e9Events.Clear();
+            // A map square streaming in answers Loading: wait it out, and call in the same frame.
+            yield return WaitFor(() => HawkSceneManager.HasFinishedAllSceneAsyncLoading(), 30f);
             var started = leave ? ModEmptyWorld.Leave(this) : ModEmptyWorld.Go(this);
             var again = leave ? ModEmptyWorld.Leave(this) : ModEmptyWorld.Go(this);
             Check(what + ": started, with no reason", started.Started && started.Reason == null, $"{started.Status}, {started.Reason}");
@@ -131,7 +188,10 @@ namespace ToolkitSelfTest
                 allow != null && !(bool)allow.Invoke(null, new object[] { "COMPLETE_JOB_JELLY" }));
 
             setting.Value = 7;
-            Check("empty: a setting reads the island's value and refuses another", !_wc.CanEdit && setting.Value == 1, $"CanEdit {_wc.CanEdit}, {setting.Value}");
+            Check("empty: a setting reads the island's value and refuses another", !_wc.CanEdit && setting.Value == 3, $"CanEdit {_wc.CanEdit}, {setting.Value}");
+            var there = SaveContents090();
+            if (there == null) Skip("empty: the value in the file", "not read on Game Pass");
+            else Check("empty: the file has the value written while leaving the island", there.TryGetValue(E9Setting, out var kept) && kept == "3", kept ?? "(none)");
             Check("empty: the world store has no save slot",
                 !store.IsLoaded && store.State == ModWorldStoreState.NoSaveSlot && !store.CanSave && !store.Save("x"), $"{store.IsLoaded}, {store.State}");
             Check("empty: no trip to Space", !ModWorld.CanTravel(p, WorldKind.Space));
@@ -224,27 +284,46 @@ namespace ToolkitSelfTest
 
         private static Vector3 WithY(Vector3 v, float y) => new Vector3(v.x, y, v.z);
 
+        private static int Wo9Chairs(Vector3 at) =>
+            UnityEngine.Object.FindObjectsOfType<DynamicObject>()
+                .Count(d => (d.GetAssetIdRaw() ?? "").Replace("-", "").ToLowerInvariant() == Wo6Chair && Vector3.Distance(d.gameObject.transform.position, at) <= 60f);
+
         private static void SaveSame090(string when, Dictionary<string, string> arrival, Dictionary<string, string> now)
         {
             var all = Differences090(arrival, now, out int real);
-            Check($"empty: the save's contents {when} are as at arrival (new dates in SlotInfo aside)", arrival.Count > 0 && real == 0, $"{arrival.Count} values; {all}");
+            Check($"empty: the save's contents {when} are as at arrival (date and picture in SlotInfo aside)", arrival.Count > 0 && real == 0, $"{arrival.Count} values; {all}");
         }
 
-        // Keys are "file/path.to.value". real counts all differences but dates in SlotInfo.
+        // The keys of player data, missions and mods' files that differ, the one setting written on the way aside.
+        private static string Touched090(Dictionary<string, string> a, Dictionary<string, string> b)
+        {
+            var diff = new List<string>();
+            foreach (var key in a.Keys.Union(b.Keys).OrderBy(k => k, StringComparer.Ordinal))
+            {
+                if (key == E9Setting || !(key.StartsWith("PlayerData_", StringComparison.Ordinal)
+                    || key.StartsWith("MissionData.sav/", StringComparison.Ordinal) || key.StartsWith("Mods/", StringComparison.Ordinal))) continue;
+                a.TryGetValue(key, out var x);
+                b.TryGetValue(key, out var y);
+                if (x != y) diff.Add($"{key}: {Short090(x)} -> {Short090(y)}");
+            }
+            return diff.Count == 0 ? "" : diff.Count + " differences: " + string.Join(" | ", diff.Take(20));
+        }
+
+        // Keys are "file/path.to.value". real counts all differences but SlotInfo's date and picture, which every save renews.
         private static string Differences090(Dictionary<string, string> a, Dictionary<string, string> b, out int real)
         {
             var diff = new List<string>();
-            int dates = 0;
+            int renewed = 0;
             foreach (var key in a.Keys.Union(b.Keys).OrderBy(k => k, StringComparer.Ordinal))
             {
                 a.TryGetValue(key, out var x);
                 b.TryGetValue(key, out var y);
                 if (x == y) continue;
-                if (key.StartsWith("SlotInfo.sav/", StringComparison.Ordinal) && x != null && y != null && x.StartsWith("date:") && y.StartsWith("date:")) dates++;
+                if ((key == "SlotInfo.sav/.dateTime" || key == "SlotInfo.sav/.smallImageData") && x != null && y != null) renewed++;
                 else diff.Add($"{key}: {Short090(x)} -> {Short090(y)}");
             }
             real = diff.Count;
-            return $"{diff.Count} differences, {dates} new dates in SlotInfo" + (diff.Count == 0 ? "" : ": " + string.Join(" | ", diff.Take(20)));
+            return $"{diff.Count} differences, {renewed} renewed in SlotInfo (date, picture)" + (diff.Count == 0 ? "" : ": " + string.Join(" | ", diff.Take(20)));
         }
 
         private static string Short090(string s) => s == null ? "(none)" : s.Length > 60 ? s.Substring(0, 60) + "..." : s;
