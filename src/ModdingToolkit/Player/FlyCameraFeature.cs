@@ -184,7 +184,10 @@ namespace ModdingToolkit
                 if (!c.Active) continue;
                 try
                 {
-                    var why = c.HoldBody ? LostHeld(c) : Lost(c);
+                    // With these two nobody steers, or nothing else ends it, once the mod is gone. Steam: its plugin was
+                    // destroyed; on Game Pass a plugin isn't a Unity object, so the mod stops the camera itself.
+                    var why = (c.OwnInput || c.HoldBody) && (object)c.Mod is UnityEngine.Object mod && !mod ? ModFlyEnd.Stopped
+                        : c.HoldBody ? LostHeld(c) : Lost(c);
                     if (why.HasValue) End(c, why.Value);
                     else
                     {
@@ -228,7 +231,6 @@ namespace ModdingToolkit
             var s = c.Session;
             if (s.Hook.Error != null) { c.Error = s.Hook.Error; return ModFlyEnd.Failed; }
             if (!s.Controller || !c.Player.IsValid) return ModFlyEnd.PlayerLeft;
-            if ((object)c.Mod is UnityEngine.Object mod && !mod) return ModFlyEnd.Stopped;   // Steam: the plugin was destroyed
             if (!s.Camera) return ModFlyEnd.CameraTaken;
             if (s.Camera.GetCameraFocus() != s.Focus) TakeFocus(s);
             return null;
