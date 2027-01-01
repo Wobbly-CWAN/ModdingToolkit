@@ -29,6 +29,9 @@ namespace ToolkitSelfTest
         [MethodImpl(MethodImplOptions.NoInlining)] internal static bool Reflections(SaveGraphicsData d) => d.bReflections;
         [MethodImpl(MethodImplOptions.NoInlining)] internal static Vector3 ShakeOffset(GameplayCamera c) => c.shakeOffset;
 
+        // ---- the ragdoll (no state lock on 0.9.6.5) ----
+        [MethodImpl(MethodImplOptions.NoInlining)] internal static bool RagdollLocked(RagdollController r) => r.IsRagdollStateLocked();
+
         // ---- vehicles ----
         [MethodImpl(MethodImplOptions.NoInlining)] internal static bool KnockoutAtSpeed(ActionEnterExitInteract a) => a.bKnockoutPlayerIfGoingFast;
 

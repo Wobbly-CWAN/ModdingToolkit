@@ -880,7 +880,7 @@ namespace ToolkitSelfTest
             var chr = LocalPc().GetPlayerCharacter();
             var rag = chr.GetRagdollController();
             var body = Wo6Box(chr.gameObject);
-            return $"active {rag.IsActiveRagdoll()}, knocked out {rag.IsKnockedout()}, locked {rag.IsRagdollStateLocked()}, grounded {chr.GetPlayerCharacterMovement().IsGrounded()}, "
+            return $"active {rag.IsActiveRagdoll()}, knocked out {rag.IsKnockedout()}, locked {StFields.Try(() => StFields.RagdollLocked(rag))?.ToString() ?? "?"}, grounded {chr.GetPlayerCharacterMovement().IsGrounded()}, "
                 + $"hips {LocalPc().GetPlayerTransform().position:F2}, head {Wo6Head():F2}, body {body.min:F2} to {body.max:F2}, place {at:F2}";
         }
 
