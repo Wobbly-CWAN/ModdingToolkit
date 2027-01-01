@@ -26,6 +26,76 @@ namespace TwoPcTest
         private ModStartPlaces _emPlaces;
         private Vector3? _emFloor;   // while it's set, the offered start place is there
 
+        private Vector3? _emHome;   // where the host stood before the first trip: the game's own start place
+        private Vector3 _emHostLeft, _emGuestLeft;
+        private float _emHostYaw, _emGuestYaw;
+
+        private static PlayerCharacter EmBody(ModPlayer p) => (p?.GameController as PlayerController)?.GetPlayerCharacter();
+
+        // ---- back to the place left ----
+
+        // Open, level ground over 100 m from home, at about the same height.
+        private static Vector3? EmOpenSpot(Vector3 home, Vector3? not)
+        {
+            for (int metres = 120; metres <= 280; metres += 20)
+                for (int i = 0; i < 8; i++)
+                {
+                    var at = home + Quaternion.Euler(0f, i * 45f, 0f) * new Vector3(0f, 0f, metres);
+                    if (not.HasValue && Vector3.Distance(at, not.Value) < 15f) continue;
+                    if (!ModWorldObjects.Ground(new Vector3(at.x, home.y + 15f, at.z), 40f, out float ground)) continue;
+                    at.y = ground;
+                    bool level = true;
+                    for (int k = 0; k < 4 && level; k++)
+                    {
+                        var by = at + Quaternion.Euler(0f, k * 90f, 0f) * new Vector3(0f, 1f, 1.5f);
+                        level = ModWorldObjects.Ground(by, 3f, out float near) && Mathf.Abs(near - ground) < 0.3f;
+                    }
+                    if (level && ModWorld.WaterDepth(at) <= 0f
+                        && Physics.OverlapCapsule(at + Vector3.up * 0.9f, at + Vector3.up * 1.6f, 0.5f, ~0, QueryTriggerInteraction.Ignore).Length == 0) return at;
+                }
+            return null;
+        }
+
+        // Host and guest on two open spots, turned different ways.
+        private IEnumerator EmStand()
+        {
+            var one = _emHome.HasValue ? EmOpenSpot(_emHome.Value, null) : null;
+            var two = one.HasValue ? EmOpenSpot(_emHome.Value, one) : null;
+            if (Me == null || Remote == null || !two.HasValue) { Check("empty: two open spots over 100 m from home", false, $"home {_emHome}, {one}, {two}"); yield break; }
+            var mine = new PlMove();
+            var theirs = new PlMove();
+            Me.Teleport(this, one.Value + Vector3.up * 0.1f, Quaternion.Euler(0f, 135f, 0f), true, mine.Done);
+            yield return PlAnswer(mine);
+            Remote.Teleport(this, two.Value + Vector3.up * 0.1f, Quaternion.Euler(0f, 225f, 0f), true, theirs.Done);
+            yield return PlAnswer(theirs);
+            yield return Wait(5f);
+            var a = EmBody(Me);
+            var b = EmBody(Remote);
+            if (!a || !b) { Check("empty: both have a character on the open spots", false, $"{mine.Show}, {theirs.Show}"); yield break; }
+            _emHostLeft = a.GetCenterFeetPosition();
+            _emHostYaw = a.GetPlayerRotation().eulerAngles.y;
+            _emGuestLeft = b.GetCenterFeetPosition();
+            _emGuestYaw = b.GetPlayerRotation().eulerAngles.y;
+            Check("empty: host and guest stand on two open spots", mine.Ok && theirs.Ok && PlNear(_emHostLeft, one.Value, 2f) && PlNear(_emGuestLeft, two.Value, 2f),
+                $"{mine.Show} {_emHostLeft}, {theirs.Show} {_emGuestLeft}");
+        }
+
+        private void EmLeftFrom(ModPlayer p, Vector3 stood, string who)
+        {
+            var left = p == null ? null : ModEmptyWorld.LeftFrom(p);
+            Check($"empty: LeftFrom answers where the {who} stood before the trip", left.HasValue && Vector3.Distance(left.Value.Position, stood) < 0.5f,
+                $"{left?.Position}, stood {stood}");
+        }
+
+        private void EmBackAt(ModPlayer p, Vector3 stood, float yaw, string who)
+        {
+            var ch = EmBody(p);
+            Vector3? feet = ch ? ch.GetCenterFeetPosition() : (Vector3?)null;
+            float turned = ch ? Mathf.Abs(Mathf.DeltaAngle(ch.GetPlayerRotation().eulerAngles.y, yaw)) : 180f;
+            Check($"empty: the {who} is back where they left from, standing and turned the same way",
+                feet.HasValue && PlNear(feet, stood, 3f) && p.IsKnockedOut == false && turned < 20f, $"{feet}, left from {stood}, turned {turned:F0}, knocked out {p?.IsKnockedOut}");
+        }
+
         private bool EmptyWanted => _only.Value.IndexOf("empty", StringComparison.OrdinalIgnoreCase) >= 0;
 
         // Both machines, before the session.
@@ -54,6 +124,7 @@ namespace TwoPcTest
             _emPlaces = ModEmptyWorld.OfferStart(this, who => who.IsLocal ? (ModPlayerPlace?)null : EmPlace());
             Check("empty: a start place for the guest is offered", _emPlaces.Active, _emPlaces.Error ?? "");
             _emMem.Value = 1;
+            _emHome = EmBody(Me) ? EmBody(Me).GetCenterFeetPosition() : (Vector3?)null;
             yield return EmTrip(false, "before the guest joins");
             _emMem.Value = 5;
             Check("empty: the host changes the setting there", ModWorld.Kind == WorldKind.Empty && _emMem.Value == 5, $"{ModWorld.Kind}, {_emMem.Value}");
@@ -78,12 +149,19 @@ namespace TwoPcTest
                 yield return Step("em-save", "", 90f);
             }
 
+            Check("empty: LeftFrom has nothing for a guest who joined there", Remote != null && ModEmptyWorld.LeftFrom(Remote) == null, $"{(Remote == null ? null : ModEmptyWorld.LeftFrom(Remote))?.Position}");
             yield return EmTrip(true, "first trip back");
+            Check("empty: first trip back: the guest, who joined there, is at home",
+                _emHome.HasValue && Remote?.Position is Vector3 there && new Vector2(there.x - _emHome.Value.x, there.z - _emHome.Value.z).magnitude < 30f,
+                $"{Remote?.Position}, home {_emHome}");
             int? money = null;
             yield return EmHome("first trip back", m => money = m);
 
+            yield return EmStand();
             yield return EmTrip(false, "with the guest in");
             yield return EmArrived("arrival with the guest in");
+            EmLeftFrom(Me, _emHostLeft, "host");
+            EmLeftFrom(Remote, _emGuestLeft, "guest");
             if (HasPartner)
             {
                 yield return Step("em-mem", "1", 30f);
@@ -92,6 +170,8 @@ namespace TwoPcTest
             }
             yield return EmMoves();
             yield return EmTrip(true, "second trip back");
+            EmBackAt(Me, _emHostLeft, _emHostYaw, "host");
+            EmBackAt(Remote, _emGuestLeft, _emGuestYaw, "guest");
             int? after = null;
             yield return EmHome("second trip back", m => after = m);
             Check("empty: the guest's money is as before the second visit", money.HasValue && after == money, $"{money} -> {after}");

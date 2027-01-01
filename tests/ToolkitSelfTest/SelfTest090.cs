@@ -104,10 +104,20 @@ namespace ToolkitSelfTest
                         offered = ModEmptyWorld.OfferStart(this, who => new ModPlayerPlace { Position = _e9Place, Yaw = 90f });
                         Check("empty: two start places are offered", quiet.Active && offered.Active && offered.Error == null, $"{offered.Active}, {offered.Error}");
                     }
+                    if (trip > 1) p = Net.LocalPlayers.FirstOrDefault();
+                    if (trip == 2) yield return Stand090(p);
+                    if (trip == 3)
+                    {
+                        // Left from the air: back on the ground under it.
+                        var lift = new Pm6Move();
+                        p.Teleport(this, _e9Left + Vector3.up * 30f, null, false, lift.Done);
+                        yield return Pm6Answer(lift, 20f);
+                    }
                     float clock = ModTime.TimeOfDay;
                     yield return Trip090(false, trip);
                     if (ModWorld.Kind != WorldKind.Empty) yield break;
                     p = Net.LocalPlayers.FirstOrDefault();
+                    if (trip == 2) LeftFrom090(p);
                     if (trip == 1 && p?.Position is Vector3 arrived) start = Pm6Ground(arrived + new Vector3(40f, 0f, 0f));
                     if (trip == 2)
                     {
@@ -186,6 +196,8 @@ namespace ToolkitSelfTest
                     yield return Wait(3f);
                     if (trip == 2) CameraAfter090();
                     p = Net.LocalPlayers.FirstOrDefault();
+                    if (trip == 2) BackAt090(p, "empty: back where the player left from, standing and turned the same way");
+                    if (trip == 3) BackAt090(p, "empty: left from 30 m up, back on the ground under it", false);
                     int now = Wo9Chairs(home);
                     Check($"empty: trip {trip}, no chair of the {made.Count} things came along", now <= chairs,
                         $"{chairs} chairs near the start before, {now} now, player {(p?.Position is Vector3 at ? Vector3.Distance(at, home) : -1f):F0} m from there");
@@ -223,6 +235,18 @@ namespace ToolkitSelfTest
                 else Check("empty: back, the file has the new value", after.TryGetValue(E9Setting, out var v) && v == "2", v ?? "(none)");
                 Check("empty: back, the store loads and saves", store.IsLoaded && store.CanSave && store.State == ModWorldStoreState.Ok, $"{store.IsLoaded}, {store.State}");
                 Check("empty: back, money reads again and is as before", p != null && p.Money == money, $"{p?.Money} vs {money}");
+
+                // A place whose height no longer fits: the game's own place.
+                yield return Stand090(p);
+                yield return Trip090(false, 4);
+                if (ModWorld.Kind != WorldKind.Empty) yield break;
+                var lifted = AccessTools.Field(typeof(Achievements).Assembly.GetType("ModdingToolkit.ReturnFeature"), "TestLift");
+                lifted.SetValue(null, 5f);
+                try { yield return Trip090(true, 4); }
+                finally { lifted.SetValue(null, 0f); }
+                p = Net.LocalPlayers.FirstOrDefault();
+                Check("empty: with no ground at the remembered height, the player is at the game's place",
+                    p?.Position is Vector3 homeNow && Flat090(homeNow, _e9Left) > 50f, $"{p?.Position}, left from {_e9Left}");
             }
             finally
             {
@@ -269,6 +293,64 @@ namespace ToolkitSelfTest
             var own = pc ? pc.GetGameplayCamera() : null;
             Check("empty: on the island the character has its input and the game's camera back",
                 input && input.IsGameplayInputEnabled() && own && own.GetCameraFocus() && own.GetCameraFocus().enabled);
+        }
+
+        // ---- back to the place left ----
+
+        private Vector3 _e9Left;    // the feet, as the player stood on the island before a trip
+        private float _e9LeftYaw;
+
+        // Open, level ground over 100 m from where the player is, at about the same height.
+        private static Vector3? OpenSpot090(Vector3 home)
+        {
+            for (int metres = 120; metres <= 280; metres += 20)
+                for (int i = 0; i < 8; i++)
+                {
+                    var at = home + Quaternion.Euler(0f, i * 45f, 0f) * new Vector3(0f, 0f, metres);
+                    if (!ModWorldObjects.Ground(new Vector3(at.x, home.y + 15f, at.z), 40f, out float ground)) continue;
+                    at.y = ground;
+                    bool level = true;
+                    for (int k = 0; k < 4 && level; k++)
+                    {
+                        var by = at + Quaternion.Euler(0f, k * 90f, 0f) * new Vector3(0f, 1f, 1.5f);
+                        level = ModWorldObjects.Ground(by, 3f, out float near) && Mathf.Abs(near - ground) < 0.3f;
+                    }
+                    if (level && ModWorld.WaterDepth(at) <= 0f
+                        && Physics.OverlapCapsule(at + Vector3.up * 0.9f, at + Vector3.up * 1.6f, 0.5f, ~0, QueryTriggerInteraction.Ignore).Length == 0) return at;
+                }
+            return null;
+        }
+
+        // Puts the player on an open spot and notes how they stand there.
+        private IEnumerator Stand090(ModPlayer p)
+        {
+            var spot = p.Position is Vector3 home ? OpenSpot090(home) : null;
+            if (!spot.HasValue) { Check("empty: open ground over 100 m away", false, $"{p.Position}"); yield break; }
+            var move = new Pm6Move();
+            p.Teleport(this, spot.Value + Vector3.up * 0.1f, Quaternion.Euler(0f, 135f, 0f), true, move.Done);
+            yield return Pm6Answer(move, 30f);
+            yield return Wait(3f);
+            var ch = Pm6Character(p);
+            if (!ch) { Check("empty: a character on the open spot", false, move.Show); yield break; }
+            _e9Left = ch.GetCenterFeetPosition();
+            _e9LeftYaw = ch.GetPlayerRotation().eulerAngles.y;
+            Check("empty: the player stands on the open spot", move.Is(ModMoveStatus.Done) && Flat090(_e9Left, spot.Value) < 2f, $"{move.Show}, {_e9Left}, wanted {spot}");
+        }
+
+        private void LeftFrom090(ModPlayer p)
+        {
+            var left = p == null ? null : ModEmptyWorld.LeftFrom(p);
+            Check("empty: LeftFrom answers where the player stood before the trip",
+                left.HasValue && Vector3.Distance(left.Value.Position, _e9Left) < 0.5f, $"{left?.Position}, stood {_e9Left}");
+        }
+
+        private void BackAt090(ModPlayer p, string what, bool yaw = true)
+        {
+            var ch = p == null ? null : Pm6Character(p);
+            Vector3? feet = ch ? ch.GetCenterFeetPosition() : (Vector3?)null;
+            float turned = ch ? Mathf.Abs(Mathf.DeltaAngle(ch.GetPlayerRotation().eulerAngles.y, _e9LeftYaw)) : 180f;
+            Check(what, feet is Vector3 at && Flat090(at, _e9Left) < 3f && Mathf.Abs(at.y - _e9Left.y) < 1.5f && p.IsKnockedOut == false && (!yaw || turned < 20f),
+                $"{feet}, left from {_e9Left}, turned {turned:F0}, knocked out {p?.IsKnockedOut}");
         }
 
         private static float Flat090(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).magnitude;
@@ -458,6 +540,7 @@ namespace ToolkitSelfTest
             if (!ModEmptyWorld.Available) yield break;
 
             yield return Wait(3f);
+            yield return Stand090(p);
             bool? saved = null;
             ModSaves.SaveNow(this, ok => saved = ok);
             yield return WaitFor(() => saved != null, 30f);
@@ -482,6 +565,7 @@ namespace ToolkitSelfTest
                 if (ModWorld.Kind != WorldKind.Empty) yield break;
                 p = Net.LocalPlayers.FirstOrDefault();
                 Check("empty: arrival is at the offered start place", p?.Position is Vector3 here && Flat090(here, start) < 5f, $"{p?.Position}, offered {start}");
+                LeftFrom090(p);
                 yield return Picture090();
                 var arrival = SaveContents090();
                 if (before == null) Skip("empty: the save's contents", "not read on Game Pass");
@@ -500,6 +584,7 @@ namespace ToolkitSelfTest
                 Clock090(clock, "back");
                 if (arrival != null && !SaveSame090("back on the island", arrival, SaveContents090())) yield break;
                 yield return Wait(3f);
+                BackAt090(Net.LocalPlayers.FirstOrDefault(), "empty: back where the player left from, standing and turned the same way");
                 int now = Wo9Chairs(home);
                 Check("empty: back, no chair came along", now <= chairs, $"{chairs} chairs near the start before, {now} now");
             }
