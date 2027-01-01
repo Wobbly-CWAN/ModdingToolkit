@@ -26,6 +26,12 @@ namespace ModdingToolkit
                 return available && offBy != null && offBy.File.IsLoaded && HasEntry(offBy.Value ?? "", Id(mod));
             }
             if (!available) { if (Warned.Add("unavailable")) Warn("achievements can't be blocked on this game; " + Id(mod) + " asked to switch them off"); return false; }
+            // A client's own world isn't written from the empty world either; none are given there anyway.
+            if (EmptyWorld.IsHere())
+            {
+                if (Warned.Add("empty")) Warn(Id(mod) + " asked to switch achievements off in the empty world; nothing was marked");
+                return false;
+            }
             int slot; string root;
             try { slot = GameWorld.ActiveSlot(); root = GameWorld.SaveRoot(); }
             catch (Exception e) { Warn(Id(mod) + " asked to switch achievements off in this machine's own world, which couldn't be found: " + e.Message); return false; }

@@ -132,7 +132,8 @@ namespace ModdingToolkit
 
         internal static bool IsLoaded(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) && st.Active;
 
-        internal static bool CanEdit(WorldConfigFile f) => IsLoaded(f) && NetFeature.IsAuthority();
+        // Not in the empty world: the loaded values are still the island's there, and nothing done there belongs in them.
+        internal static bool CanEdit(WorldConfigFile f) => IsLoaded(f) && NetFeature.IsAuthority() && !EmptyWorld.IsHere();
 
         internal static WorldSetting<bool> UseActivation(WorldConfigFile f, string label, string confirmOn)
         {
@@ -218,6 +219,12 @@ namespace ModdingToolkit
             if (!st.Active)
             {
                 if (st.Warned.Add(id)) Warn($"{st.Guid}: {s.Section}.{s.Key} was set outside a world on the authority (main menu or online client); the value is not stored");
+                return;
+            }
+            // Refused, not unloaded: mods keep reading the island's values. A value set on the island just before still flushes.
+            if (EmptyWorld.IsHere())
+            {
+                if (st.Warned.Add(id + "\u0001empty")) Warn($"{st.Guid}: {s.Section}.{s.Key} was set in the empty world, where per-world settings can only be read; the value is ignored");
                 return;
             }
             if (EqualityComparer<T>.Default.Equals(s.Current, v)) return;

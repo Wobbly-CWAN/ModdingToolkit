@@ -147,7 +147,8 @@ namespace ModdingToolkit
 
         /// <summary>True when a value set here is stored: a world's values are loaded and this PC is the host or plays offline.</summary>
         /// <remarks>
-        /// False on the main menu, during the first moment in a world before the file is loaded, and always on a client.
+        /// False on the main menu, during the first moment in a world before the file is loaded, always on a client, and in the empty
+        /// world (<see cref="WorldKind.Empty"/>), where the loaded values can only be read.
         /// It is the same for every split-screen player on the PC; to let only player 1 change rules, check <see cref="ModPlayer.CanChangeHostRules"/>.
         /// </remarks>
         /// <example><code>

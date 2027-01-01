@@ -125,6 +125,13 @@ namespace ModdingToolkit
                     Log($"held back {name}: a scene is loading, so this world's mark isn't known yet");
                     return false;
                 }
+                // Before the world's mark is read: nothing done in the empty world counts, marked world or not.
+                if (EmptyWorld.IsHere())
+                {
+                    Suppressed++;
+                    Log($"held back {name}: no achievements in the empty world");
+                    return false;
+                }
                 // The game grants some achievements while a world loads (pets, missions already completed), possibly before the
                 // toolkit's once-a-second load has read the world's mark. On the authority, load now; a client waits for the host.
                 if (!NetFeature.IsOnlineClient())

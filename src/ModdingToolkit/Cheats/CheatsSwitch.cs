@@ -104,7 +104,7 @@ namespace ModdingToolkit
         {
             if (!CarryPending || cheatsOn == null) return;
             if (NetFeature.IsOnlineClient()) { CarryPending = false; return; }
-            if (!NetFeature.IsAuthority() || !file.IsLoaded) return;
+            if (!NetFeature.IsAuthority() || !file.CanEdit) return;   // waits in the empty world
             foreach (var f in Switches) if (!f.IsLoaded) return;
             CarryPending = false;
             if (!On)

@@ -39,6 +39,8 @@ namespace ModdingToolkit
         Blocked = 4,
         /// <summary>The last write failed (it's retried until it works), or one has been running for over 10 s (later changes wait for it).</summary>
         WriteFailing = 5,
+        /// <summary>The empty world has no save slot, so nothing is kept.</summary>
+        NoSaveSlot = 6,
     }
 
     /// <summary>
@@ -187,6 +189,7 @@ namespace ModdingToolkit
 
         /// <summary>How the loaded file is doing.</summary>
         public ModWorldStoreState State =>
+            ModWorld.Kind == WorldKind.Empty ? ModWorldStoreState.NoSaveSlot :
             loaded && at != null && (Writes.TryGetValue(at.File, out var p) && p.Failures > 0 || Running.TryGetValue(at.File, out var job) && job.Stuck)
                 ? ModWorldStoreState.WriteFailing : loadState;
 
@@ -286,6 +289,8 @@ namespace ModdingToolkit
 
         private static void OnWorldLoaded(WorldKind _)
         {
+            // Nothing loads there, but the state is another one.
+            if (ModWorld.Kind == WorldKind.Empty) foreach (var s in Stores.ToList()) s.RaiseChanged();
             if (!ModWorld.IsFreeRoam) return;
             foreach (var s in Stores.ToList()) s.LoadNow();
         }
