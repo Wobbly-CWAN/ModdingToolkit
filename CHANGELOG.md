@@ -24,6 +24,7 @@
 - **Known limit:** whoever left from inside a house comes back at home.
 - **Known limit:** after several far teleports within seconds on a slow PC, a place can take over half a minute to load. The player is put there after 12 s, and the scenery follows.
 - **Fixed:** `build-shaders.sh` left fog out of mods' shaders. Build your shaders again to get it.
+- **Fixed:** `build-shaders.sh` left GPU instancing out of mods' shaders too. Building again brings it back.
 
 ## 0.8.0 (2027-01-01)
 

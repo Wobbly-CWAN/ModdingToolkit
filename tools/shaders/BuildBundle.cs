@@ -27,6 +27,8 @@ public static class CwanBuildBundle
         graphics.FindProperty("m_FogKeepLinear").boolValue = true;
         graphics.FindProperty("m_FogKeepExp").boolValue = true;
         graphics.FindProperty("m_FogKeepExp2").boolValue = false;
+        // Instancing variants go too unless a material in the bundle uses them, and a mod makes its materials in code.
+        graphics.FindProperty("m_InstancingStripping").intValue = 2;   // 2 is "Keep All"
         graphics.ApplyModifiedPropertiesWithoutUndo();
 
         var folder = Environment.GetEnvironmentVariable("CWAN_SHADERS");

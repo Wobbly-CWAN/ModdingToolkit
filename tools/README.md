@@ -65,8 +65,8 @@ builds nothing.
 
 The bundle keeps the fog versions (linear and exponential) of your shaders. The build fails if a shader with
 `multi_compile_fog`, or a surface shader without `nofog`, ends up with none. Bundles built with the script from 0.8.0
-have no fog: build them again (`--check` doesn't notice, your sources are the same). Unity still leaves out lightmap
-and instancing versions.
+have no fog: build them again (`--check` doesn't notice, your sources are the same). It keeps the GPU instancing versions
+too, of surface shaders and of shaders with `multi_compile_instancing`. Unity still leaves out lightmap versions.
 
 ## selftest/run (one runner for every mod, both editions, both machines)
 
