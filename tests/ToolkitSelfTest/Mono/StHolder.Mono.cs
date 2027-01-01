@@ -3,10 +3,9 @@ using UnityEngine;
 
 namespace ToolkitSelfTest
 {
-    // A mod that can be destroyed while it holds a game mode. The process filter keeps BepInEx from loading it at start;
-    // the self-test adds it itself.
+    // A mod to destroy while it holds a game mode. BepInEx loads one, which does nothing and is never touched (a plugin it
+    // skips would abort the run); the self-test adds a second one to destroy.
     [BepInPlugin("cwan.toolkitselftest.holder", "Self-test holder", "0.0.1")]
-    [BepInProcess("never-loaded-by-bepinex.exe")]
     internal sealed class StHolder : BaseUnityPlugin { }
 
     public partial class SelfTest
