@@ -274,14 +274,14 @@ namespace ModdingToolkit
         /// The game's own respawn (as from the pause menu: the respawn point the game picks), with a fresh character. Same rules as
         /// <see cref="Teleport"/>, plus the game's: RespawnNotAllowed while a job or mission holds the player, while they sleep, or in a
         /// game mode without respawns. Done when the new character is there (up to 10 s).
-        /// Respawns them now. Where a player who died comes back is <see cref="ModPlayerRespawns.Offer"/>.
+        /// Respawns them now. Where a player who died comes back is <see cref="ModPlayerRespawns.Offer"/>, in the empty world <see cref="ModEmptyWorld.OfferStart"/>.
         /// </summary>
         public void Respawn(PluginBase mod, Action<ModMoveResult> done = null) => PlayerMoves.Respawn(this, mod, null, null, done);
 
         /// <summary>
         /// A respawn at <paramref name="position"/>, facing <paramref name="rotation"/> (null: facing as before; straight along +z
         /// when the old body lay flat). Same rules as the other Respawn.
-        /// Respawns them now. Where a player who died comes back is <see cref="ModPlayerRespawns.Offer"/>.
+        /// Respawns them now. Where a player who died comes back is <see cref="ModPlayerRespawns.Offer"/>, in the empty world <see cref="ModEmptyWorld.OfferStart"/>.
         /// </summary>
         public void Respawn(PluginBase mod, UnityEngine.Vector3 position, UnityEngine.Quaternion? rotation = null, Action<ModMoveResult> done = null)
             => PlayerMoves.Respawn(this, mod, position, rotation, done);
