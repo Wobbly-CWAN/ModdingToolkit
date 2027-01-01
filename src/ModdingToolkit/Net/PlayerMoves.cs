@@ -37,6 +37,7 @@ namespace ModdingToolkit
             internal GameObject SatIn;
             internal Vector3? Expected;   // where they should end up: Target, unless the toolkit moved them clear of a piece since
             internal Quaternion? Rotation;
+            internal Quaternion Landing; // the way they were set down with, for landOnFeet
             internal float Started;
             internal Step Step;
             internal bool Acted;
@@ -536,6 +537,7 @@ namespace ModdingToolkit
                 }
                 var rotation = m.Land && PlayerMovesGame.Limp(pc) ? Upright(pc, m.Rotation) : m.Rotation ?? PlayerMovesGame.CurrentRotation(pc);
                 LastNoDelayAge = Time.realtimeSinceStartup - skipped;
+                m.Landing = rotation;
                 if (m.Land) PlayerMovesGame.MoveAndLand(pc, at, rotation, m.ExitAsked);   // ExitAsked: this move took them out of a seat
                 else PlayerMovesGame.Move(pc, at, rotation);
                 return;
@@ -589,7 +591,11 @@ namespace ModdingToolkit
             {
                 bool there = Time.frameCount >= m.ActFrame + 3 && since >= 0.1f && Near(m.Player.Position, m.Expected.Value);
                 bool lying = there && m.Land && PlayerMovesGame.Limp(m.Player.GameController);
-                if (there && !lying) End(m, ModMoveStatus.Done, null);
+                if (there && !lying)
+                {
+                    if (m.Land && m.ExitAsked) LandAgain(m);
+                    End(m, ModMoveStatus.Done, null);
+                }
                 else if (since > MoveRules.VerifyTeleportSeconds)
                 {
                     if (lying) End(m, ModMoveStatus.StillLying, MoveRules.StillLying(NameOf(m.Player)));
@@ -600,6 +606,20 @@ namespace ModdingToolkit
             bool fresh = NewCharacter(m);
             if (fresh && (!m.Target.HasValue || Near(m.Player.Position, m.Expected.Value))) End(m, ModMoveStatus.Done, null);
             else if (since > MoveRules.VerifyRespawnSeconds) NotArrived(m, fresh);
+        }
+
+        // Right after the exit the legs are still leaving the sitting pose and push the body off the spot, so it is placed once more,
+        // in the frame of the answer. Not for somebody who sits again; they did arrive, so a failure here doesn't fail the move.
+        private static void LandAgain(Move m)
+        {
+            try
+            {
+                if (m.Player.IsSeated != true) PlayerMovesGame.MoveAndLand(m.Player.GameController, m.Expected.Value, m.Landing, true);
+            }
+            catch (Exception e)
+            {
+                if (WarnedSteps.Add("land again " + e.GetType().Name)) Warn("placing a player again failed: " + e.GetType().Name + ": " + e.Message);
+            }
         }
 
         private static void NotArrived(Move m, bool newCharacter)

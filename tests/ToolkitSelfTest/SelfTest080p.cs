@@ -20,15 +20,14 @@ namespace ToolkitSelfTest
             if (p == null || !Net.IsAuthority || !p.Position.HasValue) { Check("landing: a local player on the authority", false); yield break; }
             yield return Pm6Ready(p);
             var start = p.Position.Value;
-            Vector3? a = Pm6Spot(start, 8f), b = Pm6Spot(start, 16f);
-            if (!a.HasValue || !b.HasValue) yield break;
-            var ground = new[] { a.Value - Vector3.up * 0.3f, b.Value - Vector3.up * 0.3f };   // Pm6Ground lifts by 0.3 m
+            var ground = Lt8Spots(start);
+            if (ground == null) { Check("landing: two flat spots near the start", false); yield break; }
             HawkNetworking.HawkNetworkBehaviour car = null;
             try
             {
-                int turn = 0;
                 foreach (var state in new[] { "standing", "limp", "knocked out" })
                     foreach (var rotated in new[] { true, false })
+                    for (int spot = 0; spot < ground.Length; spot++)
                     {
                         yield return Pm6Ready(p);
                         var ragdoll = Pm6Character(p).GetRagdollController();
@@ -36,16 +35,37 @@ namespace ToolkitSelfTest
                         else if (state == "knocked out") ragdoll.Knockout();
                         yield return Wait(1.5f);
                         if (state != "standing") Check("landing: " + state + " before the move", !ragdoll.IsActiveRagdoll());
-                        int spot = turn++ % 2;
                         var at = ground[spot] + Vector3.up * 0.05f;
                         // As they face: the yaw the call promises to keep. None when lying exactly upright or head down.
                         float? facing = rotated ? 90f : p.Yaw;
                         var move = Lt8Land(p, at, rotated ? Quaternion.Euler(0f, 90f, 0f) : (Quaternion?)null);
                         yield return Pm6Answer(move, 8f);
                         yield return Wait(1f);
-                        Lt8Stands(p, "landing: " + state + (rotated ? ", rotated" : ", as they face") + (facing.HasValue ? "" : " (no yaw before, facing not checked)"),
+                        Lt8Stands(p, "landing: " + state + (rotated ? ", rotated" : ", as they face") + ", spot " + (spot == 0 ? "A" : "B")
+                            + (facing.HasValue ? "" : " (no yaw before, facing not checked)"),
                             move, at, facing);
                     }
+
+                // ---- the place that was off on Game Pass: said, not judged ----
+                {
+                    var why = Lt8Flat(new Vector3(308.7f, 32f, 2.6f), out var there);
+                    bool hit = Lt8Ground(new Vector3(308.7f, 92f, 2.6f), 200f, out var under);
+                    Info($"landing: (308.7, 2.6): {why ?? "flat"}; under it {(hit ? under.collider.name : "nothing")}");
+                    if (hit)
+                    {
+                        yield return Pm6Ready(p);
+                        Pm6Character(p).GetRagdollController().Ragdoll();
+                        yield return Wait(1.5f);
+                        var at = under.point + Vector3.up * 0.05f;
+                        float facing = p.Yaw ?? Pm6Yaw(p);
+                        var move = Lt8Land(p, at, null);
+                        yield return Pm6Answer(move, 8f);
+                        yield return Wait(1f);
+                        var feet = Pm6Character(p).GetPlayerCharacterMovement().GetCenterFeetPosition();
+                        Info($"landing: (308.7, 2.6) limp, as they face: {move.Show}, feet {Lt8Offset(feet, at, facing)}, "
+                            + $"{feet.y - under.point.y:0.00} m over the ground");
+                    }
+                }
 
                 // ---- out of a seat ----
                 var prefab = St5Cars.Select(P5Prefab).FirstOrDefault(x => x != null);
@@ -105,10 +125,10 @@ namespace ToolkitSelfTest
                 try
                 {
                     yield return Wait(1f);
-                    var move = Lt8Land(p, b.Value, null);
+                    var move = Lt8Land(p, ground[1] + Vector3.up * 0.3f, null);
                     yield return Pm6Answer(move, 8f);
                     Check("landing: held and lying answers StillLying, at the place",
-                        move.Is(ModMoveStatus.StillLying) && move.Calls == 1 && move.Result.Reason != null && Pm6Near(p, b.Value), move.Show);
+                        move.Is(ModMoveStatus.StillLying) && move.Calls == 1 && move.Result.Reason != null && Pm6Near(p, ground[1] + Vector3.up * 0.3f), move.Show);
                 }
                 finally { held.UnlockRagdollState(); }
 
@@ -117,7 +137,7 @@ namespace ToolkitSelfTest
                 var lying = Pm6Character(p).GetRagdollController();
                 lying.Ragdoll();
                 yield return Wait(1f);
-                var old = Pm6Teleport(p, a.Value);
+                var old = Pm6Teleport(p, ground[0] + Vector3.up * 0.3f);
                 yield return Pm6Answer(old, 8f);
                 yield return Wait(0.5f);
                 Check("landing: the old Teleport leaves a limp player lying", old.Is(ModMoveStatus.Done) && !lying.IsActiveRagdoll(), old.Show);
@@ -137,6 +157,57 @@ namespace ToolkitSelfTest
             return m;
         }
 
+        private static string Lt8Offset(Vector3 feet, Vector3 at, float yaw)
+        {
+            var turn = Quaternion.Euler(0f, yaw, 0f);
+            var d = feet - at;
+            return $"along {Vector3.Dot(d, turn * Vector3.forward):0.00} across {Vector3.Dot(d, turn * Vector3.right):0.00} m";
+        }
+
+        // Two flat spots at least 6 m apart, along +x then +z from the start, 6 to 30 m out. Null when there aren't two.
+        private Vector3[] Lt8Spots(Vector3 start)
+        {
+            var found = new List<Vector3>();
+            var reasons = new List<string>();
+            int refused = 0;
+            foreach (var way in new[] { Vector3.right, Vector3.forward })
+                for (int d = 6; d <= 30 && found.Count < 2; d++)
+                {
+                    var why = Lt8Flat(start + way * d, out var ground);
+                    if (why != null)
+                    {
+                        refused++;
+                        if (reasons.Count < 3) reasons.Add($"{d} m {(way == Vector3.right ? "+x" : "+z")}: {why}");
+                    }
+                    else if (found.Count == 0 || Vector3.Distance(found[0], ground) >= 6f) found.Add(ground);
+                }
+            Info($"landing: spots {string.Join(", ", found.Select(v => $"({v.x:0.00}, {v.y:0.00}, {v.z:0.00})").ToArray())}; "
+                + $"{refused} places refused{(refused > 0 ? ": " + string.Join("; ", reasons.ToArray()) : "")}");
+            return found.Count == 2 ? found.ToArray() : null;
+        }
+
+        // Null when the ground under "at" is level 1 m around and nothing stands on it; else why not.
+        private static string Lt8Flat(Vector3 at, out Vector3 ground)
+        {
+            ground = default;
+            if (!Lt8Ground(at + Vector3.up * 60f, 200f, out var centre)) return "no ground";
+            if (centre.normal.y < 0.95f) return $"slope at the middle ({centre.collider.name}, normal {centre.normal.y:0.00})";
+            foreach (var r in new[] { 0.5f, 1f })
+                for (int a = 0; a < 360; a += 45)
+                {
+                    var p = centre.point + Quaternion.Euler(0f, a, 0f) * Vector3.forward * r;
+                    if (!Lt8Ground(new Vector3(p.x, at.y + 60f, p.z), 200f, out var hit)) return $"no ground {r} m at {a} degrees";
+                    float d = hit.point.y - centre.point.y;
+                    if (Mathf.Abs(d) > 0.1f || hit.normal.y < 0.95f)
+                        return $"uneven {r} m at {a} degrees ({hit.collider.name}, {d:0.00} m, normal {hit.normal.y:0.00})";
+                }
+            foreach (var c in Physics.OverlapCapsule(centre.point + Vector3.up * 0.65f, centre.point + Vector3.up * 1.6f, 0.5f, ~0, QueryTriggerInteraction.Ignore))
+                if (!c.GetComponentInParent<PlayerCharacter>())
+                    return $"in the way: {c.name} (top {c.bounds.max.y - centre.point.y:0.00} m over the ground, normal {centre.normal.y:0.00})";
+            ground = centre.point;
+            return null;
+        }
+
         // Hip over the feet, feet on the ground, within "within" metres of the spot, and facing that way.
         private static void Lt8Stands(ModPlayer p, string what, Pm6Move move, Vector3 at, float? yaw, float within = 0.3f)
         {
@@ -147,7 +218,7 @@ namespace ToolkitSelfTest
             bool turned = !yaw.HasValue || Mathf.Abs(Mathf.DeltaAngle(Pm6Yaw(p), yaw.Value)) <= 10f;
             Check(what, move.Is(ModMoveStatus.Done) && move.Calls == 1 && ch.GetRagdollController().IsActiveRagdoll() && hip >= 0.35f
                 && feet.y >= at.y - 0.1f && feet.y <= at.y + 0.1f && off <= within && turned,
-                $"{move.Show}, hip {hip:0.00} m over the feet, feet {feet.y - at.y + 0.05f:0.00} m over the ground, {off:0.00} m off, yaw {Pm6Yaw(p):0} want {yaw:0}");
+                $"{move.Show}, hip {hip:0.00} m over the feet, feet {feet.y - at.y + 0.05f:0.00} m over the ground, {off:0.00} m off ({Lt8Offset(feet, at, yaw ?? Pm6Yaw(p))}), yaw {Pm6Yaw(p):0} want {yaw:0}");
         }
 
         // ================================================================== seats

@@ -390,6 +390,59 @@ namespace TwoPcTest
             yield return Step("pl-feet", PlText(at.x, at.y, at.z, within));
         }
 
+        // The feet's offset from the spot, along and across the way that yaw faces.
+        private static string PlOffset(Vector3 feet, Vector3 at, float yaw)
+        {
+            var turn = Quaternion.Euler(0f, yaw, 0f);
+            var d = feet - at;
+            return string.Format(CultureInfo.InvariantCulture, "along {0:0.00} across {1:0.00} m",
+                Vector3.Dot(d, turn * Vector3.forward), Vector3.Dot(d, turn * Vector3.right));
+        }
+
+        private sealed class PlTrail { internal Vector3? Before, Answer, Later; }
+
+        // The feet every frame from the call on: the last one before the answer (after the first placing), and 0.3 s after it.
+        private IEnumerator PlFollow(ModPlayer p, PlMove m, PlTrail trail)
+        {
+            while (m.Result == null)
+            {
+                trail.Before = PlFeet(p);
+                yield return null;
+            }
+            yield return Wait(0.3f);
+            trail.Later = PlFeet(p);
+        }
+
+        private void PlTrailInfo(string what, ModPlayer p, PlTrail t, Vector3 at)
+        {
+            Func<Vector3?, string> say = v => v.HasValue ? PlOffset(v.Value, at, 90f) : "not seen";
+            Info($"{what}: feet before the answer {say(t.Before)}; at the answer {say(t.Answer)}; 0.3 s after {say(t.Later)}; at the end {say(PlFeet(p))}");
+        }
+
+        // Info only: the host's own player, limp, lands where the Game Pass run was off, facing two ways.
+        private IEnumerator PlHostAtSpot2()
+        {
+            var me = Me;
+            var home = me?.Position;
+            var ground = PlGround(new Vector3(308.7f, 32f, 2.6f));
+            if (!home.HasValue || !ground.HasValue) { Info("rows: host at (308.7, 2.6): no player or no ground"); yield break; }
+            var at = ground.Value - Vector3.up * 0.25f;
+            foreach (var yaw in new[] { 280f, 110f })
+            {
+                PlChar(me).GetRagdollController().Ragdoll();
+                yield return Wait(1.5f);
+                var m = new PlMove();
+                me.Teleport(this, at, Quaternion.Euler(0f, yaw, 0f), true, m.Done);
+                yield return PlAnswer(m);
+                yield return Wait(1.5f);
+                var feet = PlFeet(me);
+                Info(string.Format(CultureInfo.InvariantCulture, "rows: host at (308.7, {0:0.00}, 2.6) yaw {1:0}: {2}, feet {3}, {4:0.000} m off, {5:0.00} m over the spot",
+                    at.y, yaw, m.Show, PlOffset(feet, at, yaw), PlOff(feet, at), feet.y - at.y));
+            }
+            var back = PlTeleport(me, home.Value);
+            yield return PlAnswer(back);
+        }
+
         private PlMove PlLand(ModPlayer p, Vector3 at, Action done = null)
         {
             var m = new PlMove();
@@ -447,20 +500,28 @@ namespace TwoPcTest
             if (!car) { Check("rows: a car spawns", false); yield break; }
             yield return Wait(3f);
             yield return PlSit(client, car);
-            yield return PlStands("rows: out of a seat, the feet land on the spot", client, PlLand(client, spot), spot, 0.1f);
+            var trail = new PlTrail();
+            var out1 = PlLand(client, spot, () => trail.Answer = PlFeet(client));
+            StartCoroutine(PlFollow(client, out1, trail));
+            yield return PlStands("rows: out of a seat, the feet land on the spot", client, out1, spot, 0.1f);
+            PlTrailInfo("rows: out of a seat", client, trail, spot);
 
             yield return PlSit(client, car);
             var pc = (PlayerController)client.GameController;
             var body = PlChar(client).GetRagdollController();
             var keys = pc.GetPlayerControllerInputManager();
             bool held = false;
+            var heldTrail = new PlTrail();
             var move = PlLand(client, spot, () =>
             {
+                heldTrail.Answer = PlFeet(client);
                 keys.DisablePlayerTransformInput(gameObject);
                 body.LockRagdollState();
                 held = true;
             });
+            StartCoroutine(PlFollow(client, move, heldTrail));
             yield return PlStands("rows: out of a seat and held right after, the feet are on the spot", client, move, spot, 0.1f);
+            PlTrailInfo("rows: out of a seat, held", client, heldTrail, spot);
             if (held)
             {
                 body.UnlockRagdollState();
@@ -468,6 +529,7 @@ namespace TwoPcTest
             }
             PlRemove(car);
             yield return Wait(1f);
+            yield return PlHostAtSpot2();
         }
 
         // MovePlayers with a speed while nobody presses a key: car to car with the host riding along, then into a plane.
@@ -628,7 +690,7 @@ namespace TwoPcTest
                     var at = PlVector(parts);
                     var ch = LocalPc(0).GetPlayerCharacter();
                     Func<bool> stands = () => ch && ch.GetRagdollController().IsActiveRagdoll() && PlNear(me.Position, at, 1f)
-                        && ch.GetHipRigidbody().position.y - ch.GetPlayerPosition().y >= 0.35f;
+                        && ch.GetHipRigidbody().position.y - ch.GetPlayerCharacterMovement().GetCenterFeetPosition().y >= 0.35f;
                     yield return Until(stands, 5f);
                     Check("client players seats: it stands at the spot", stands(), $"{me.Position}");
                     break;
