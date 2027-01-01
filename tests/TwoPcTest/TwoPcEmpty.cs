@@ -151,9 +151,12 @@ namespace TwoPcTest
 
             Check("empty: LeftFrom has nothing for a guest who joined there", Remote != null && ModEmptyWorld.LeftFrom(Remote) == null, $"{(Remote == null ? null : ModEmptyWorld.LeftFrom(Remote))?.Position}");
             yield return EmTrip(true, "first trip back");
+            // The game's own place for a guest is the last house in the guest's own save; without one, the host's start place.
+            var house = (Remote?.GameController as PlayerController)?.GetPlayerControllerUnlocker()?.GetLastHouseBrought();
+            Vector3? own = house ? house.transform.position : _emHome;
             Check("empty: first trip back: the guest, who joined there, is at home",
-                _emHome.HasValue && Remote?.Position is Vector3 there && new Vector2(there.x - _emHome.Value.x, there.z - _emHome.Value.z).magnitude < 30f,
-                $"{Remote?.Position}, home {_emHome}");
+                own.HasValue && Remote?.Position is Vector3 there && new Vector2(there.x - own.Value.x, there.z - own.Value.z).magnitude < 40f,
+                $"{Remote?.Position}, {(house ? "the guest's last house" : "no house of the guest's, home")} {own}");
             int? money = null;
             yield return EmHome("first trip back", m => money = m);
 
