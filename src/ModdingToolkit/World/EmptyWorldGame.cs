@@ -63,7 +63,13 @@ namespace ModdingToolkit
         internal static bool ScenesLoading() => !HawkSceneManager.HasFinishedAllSceneAsyncLoading();
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static void Load() => HawkSceneManager.LoadSceneAsync(new LoadUnloadSceneData(Address, bAddressables: true));
+        internal static void Load()
+        {
+            // Not the constructor with the address: its parameters differ on 0.9.6.5.
+            var data = new LoadUnloadSceneData { bAddressables = true };
+            data.SetPath(Address);
+            HawkSceneManager.LoadSceneAsync(data);
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void LoadIsland() => UnitySingleton<GameInstance>.GetRawInstance().Load(LoadScene.WobblyIsland);
