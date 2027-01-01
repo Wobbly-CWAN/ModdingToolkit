@@ -131,9 +131,9 @@ namespace TwoPcTest
         private ModPlayerPlace? EmPlace()
         {
             if (_emFloor.HasValue) return new ModPlayerPlace { Position = _emFloor.Value };
+            // On arrival this is asked before the lawn can be found: it's at 20.0 everywhere.
             var at = new Vector3(EmStartX, 50f, EmStartZ);
-            if (!ModWorldObjects.Ground(at, 100f, out float height)) return null;
-            at.y = height + 0.3f;
+            at.y = ModWorldObjects.Ground(at, 100f, out float height) ? height + 0.3f : 20.3f;
             return new ModPlayerPlace { Position = at };
         }
 

@@ -87,6 +87,7 @@ namespace ToolkitSelfTest
                 int chairs = Wo9Chairs(home);
                 Vector3? start = null;   // beside the game's own arrival place, found on trip 1
                 ModStartPlaces quiet = null, offered = null;
+                bool atOffered = false;   // trip 3's place says something only after trip 2's was the offered one
                 for (int trip = 1; trip <= 3; trip++)
                 {
                     _e9Trip = trip;
@@ -102,9 +103,12 @@ namespace ToolkitSelfTest
                     p = Net.LocalPlayers.FirstOrDefault();
                     if (trip == 1 && p?.Position is Vector3 arrived) start = Pm6Ground(arrived + new Vector3(40f, 0f, 0f));
                     if (trip == 2)
-                        Check("empty: arrival is at the offered start place, past an offer with nothing to say",
-                            start.HasValue && p?.Position is Vector3 here && Flat090(here, start.Value) < 5f, $"{p?.Position}, offered {start}");
-                    if (trip == 3)
+                    {
+                        atOffered = start.HasValue && p?.Position is Vector3 here && Flat090(here, start.Value) < 5f;
+                        Check("empty: arrival is at the offered start place, past an offer with nothing to say", atOffered, $"{p?.Position}, offered {start}");
+                    }
+                    if (trip == 3 && !atOffered) Skip("empty: with the offers taken back, arrival is at the game's place", "the offered place wasn't used");
+                    else if (trip == 3)
                         Check("empty: with the offers taken back, arrival is at the game's place",
                             start.HasValue && p?.Position is Vector3 own && Flat090(own, start.Value) > 10f, $"{p?.Position}, offered before {start}");
                     if (trip == 1)
@@ -277,7 +281,9 @@ namespace ToolkitSelfTest
             yield return Wait(2f);
             old = Pm6CharacterId(p);
             float died = Time.realtimeSinceStartup;
-            Pm6Character(p).Kill(1f);
+            var victim = Pm6Character(p);
+            if (victim) victim.Kill(1f);
+            else Check("empty: the player has a character to die with", false);
             yield return WaitFor(() => Fresh090(p, old), 90f);
             yield return Wait(2f);
             Check("empty: after a death the player comes back at the start place",
@@ -414,18 +420,26 @@ namespace ToolkitSelfTest
             Action<WorldKind> unloading = k => _e9Events.Add($"U {k} {ModWorld.Kind}");
             ModWorld.Loaded += loaded;
             ModWorld.Unloading += unloading;
+            // A start place offered before the trip, so the arrival itself asks it. The lawn is at 20.0 everywhere.
+            var start = new Vector3(40f, 20.3f, 0f);
+            _e9Place = start;
+            var offered = ModEmptyWorld.OfferStart(this, who => new ModPlayerPlace { Position = _e9Place, Yaw = 90f });
             try
             {
+                Check("empty: a start place is offered", offered.Active, offered.Error ?? "");
                 var home = p.Position ?? Vector3.zero;
                 int chairs = Wo9Chairs(home);
                 yield return Trip090(false, 1);
                 if (ModWorld.Kind != WorldKind.Empty) yield break;
                 p = Net.LocalPlayers.FirstOrDefault();
+                Check("empty: arrival is at the offered start place", p?.Position is Vector3 here && Flat090(here, start) < 5f, $"{p?.Position}, offered {start}");
                 var arrival = SaveContents090();
                 yield return Things090(p, new List<GameObject>(), 10);
                 yield return Picture090();
                 if (arrival != null) SaveSame090("after a SaveNow there", arrival, SaveContents090());
                 yield return Shot("empty-things");
+                yield return Moves090(p, start, offered);
+                offered.Dispose();
                 yield return Trip090(true, 1);
                 if (ModWorld.Kind != WorldKind.Island) yield break;
                 if (arrival != null) SaveSame090("back on the island", arrival, SaveContents090());
@@ -435,6 +449,7 @@ namespace ToolkitSelfTest
             }
             finally
             {
+                offered.Dispose();
                 ModWorld.Loaded -= loaded;
                 ModWorld.Unloading -= unloading;
             }
