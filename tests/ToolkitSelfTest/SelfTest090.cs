@@ -14,6 +14,7 @@ namespace ToolkitSelfTest
     public partial class SelfTest
     {
         private bool EmptyWanted => (_only?.Value ?? "").Contains("empty");
+        private bool EmptyShort => (_only?.Value ?? "").Contains("emptyshort");
 
         private readonly List<string> _e9Events = new List<string>();
         private float _e9Arrived;
@@ -279,6 +280,51 @@ namespace ToolkitSelfTest
             var after = SlotPicture090("empty-after-save");
             Check("empty: a SaveNow there keeps the slot's picture", saved == true && before != null && after == before && Kept090 > kept,
                 $"saved {saved}, picture {(before == null ? "not read" : after == before ? "the same" : "changed")}, kept {kept} -> {Kept090}");
+        }
+
+        // Only = emptyshort (run 4, old game versions): there once with ten chairs and a save, and back.
+        private IEnumerator EmptyShort090()
+        {
+            var p = Net.LocalPlayers.FirstOrDefault();
+            if (p == null || !Net.IsAuthority || ModWorld.Kind != WorldKind.Island) { Check("empty: a local player on the island, on the authority", false, ModWorld.Kind.ToString()); yield break; }
+            yield return WaitFor(() => ModEmptyWorld.Available, 30f);
+            Check("empty: the game has the empty world", ModEmptyWorld.Available);
+            if (!ModEmptyWorld.Available) yield break;
+
+            yield return Wait(3f);
+            bool? saved = null;
+            ModSaves.SaveNow(this, ok => saved = ok);
+            yield return WaitFor(() => saved != null, 30f);
+            Check("empty: the game saved on the island before the trip", saved == true, $"{saved}");
+
+            Action<WorldKind> loaded = k => _e9Events.Add($"L {k} {ModWorld.Kind}");
+            Action<WorldKind> unloading = k => _e9Events.Add($"U {k} {ModWorld.Kind}");
+            ModWorld.Loaded += loaded;
+            ModWorld.Unloading += unloading;
+            try
+            {
+                var home = p.Position ?? Vector3.zero;
+                int chairs = Wo9Chairs(home);
+                yield return Trip090(false, 1);
+                if (ModWorld.Kind != WorldKind.Empty) yield break;
+                p = Net.LocalPlayers.FirstOrDefault();
+                var arrival = SaveContents090();
+                yield return Things090(p, new List<GameObject>(), 10);
+                yield return Picture090();
+                if (arrival != null) SaveSame090("after a SaveNow there", arrival, SaveContents090());
+                yield return Shot("empty-things");
+                yield return Trip090(true, 1);
+                if (ModWorld.Kind != WorldKind.Island) yield break;
+                if (arrival != null) SaveSame090("back on the island", arrival, SaveContents090());
+                yield return Wait(3f);
+                int now = Wo9Chairs(home);
+                Check("empty: back, no chair came along", now <= chairs, $"{chairs} chairs near the start before, {now} now");
+            }
+            finally
+            {
+                ModWorld.Loaded -= loaded;
+                ModWorld.Unloading -= unloading;
+            }
         }
 
         // In the empty world, with both patches throwing: the game's save goes through as without the toolkit.
