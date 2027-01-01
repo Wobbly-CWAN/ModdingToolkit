@@ -1,6 +1,7 @@
-// 0.9.0, a square whose old scene is still going, with a guest: last in the empty world's run, back on the island. The guest
-// stays at the far place while the host makes the trips. With the toolkit the guest lists the chairs it has; a guest without
-// mods watches for two on one spot (NetPartner's Trip.cs).
+// 0.9.0, a square whose old scene is still going, with a guest: last in the empty world's run, back on the island, or alone
+// with Only = squares. The guest waits at its own place, far from both of the host's, while the host makes the trips: the far
+// place is then not loaded when the host goes there, which keeps the game's queue busy. With the toolkit the guest lists the
+// chairs it has; a guest without mods watches for two on one spot (NetPartner's Trip.cs).
 using System;
 using System.Collections;
 using System.Linq;
@@ -13,21 +14,28 @@ namespace TwoPcTest
 {
     public partial class TwoPc
     {
+        private bool SquaresOnly => _only.Value.Trim().Equals("squares", StringComparison.OrdinalIgnoreCase);
+
         private IEnumerator EmSquares()
         {
+            yield return Until(() => Remote?.Position.HasValue == true, 60f);
             var p = Me;
             if (p == null || Remote == null || ModWorld.Kind != WorldKind.Island) { Check("squares: host and guest on the island", false, $"{ModWorld.Kind}"); yield break; }
             ModWorldObjects.Track(this, new[] { SquareTrips.Chair });
             var t = new SquareTrips(p, (to, done) => p.Teleport(this, to, null, true, done));
+            Vector3? g = null;
+            yield return t.Find(new Vector3(619f, 0f, -1167f), x => g = x);
+            Check("squares: ground at the guest's place", g.HasValue, $"{g}");
+            if (!g.HasValue) yield break;
             bool ready = false;
             yield return t.Prepare(x => ready = x);
             Check("squares: ground at the square and at the far place", ready, $"{t.C}, {t.F}");
             if (!ready) yield break;
-            // The guest stays far off: a player near the square would keep it loaded.
+            // Far off: a player near the square would keep it loaded, and one at the far place would keep that loaded.
             var theirs = new PlMove();
-            Remote.Teleport(this, t.F + Vector3.up * 0.1f, null, true, theirs.Done);
+            Remote.Teleport(this, g.Value + Vector3.up * 0.1f, null, true, theirs.Done);
             yield return PlAnswer(theirs);
-            Check("squares: the guest is at the far place", theirs.Ok, theirs.Show);
+            Check("squares: the guest is at its own far place", theirs.Ok, theirs.Show);
             yield return Until(() => { t.Keep(); return t.Made.Count > 0; }, 20f);
             Check("squares: a chair is on the square before the trips", t.Made.Count == 1, $"{t.Made.Count}");
             if (HasPartner) yield return EmSquareList(t, "before any trip", true, x => { });
@@ -41,7 +49,8 @@ namespace TwoPcTest
                 if (t.GapMet) gaps++;
                 if (HasPartner) yield return EmSquareList(t, $"after the trip with {seconds} s", true, x => { });
             }
-            Info($"squares: the gap was met in {gaps} of 5 trips");
+            if (gaps == 0) Skip("squares: the gap was met with the wait on", "0 of 5 trips: the rows above say nothing about the fix");
+            else Check("squares: the gap was met with the wait on", true, $"{gaps} of 5 trips");
             if (!HasPartner) yield break;
 
             // Last: this leaves a dead copy on the guest's PC.
@@ -67,6 +76,14 @@ namespace TwoPcTest
                     && d.networkObject != null && Vector2.Distance(new Vector2(d.transform.position.x, d.transform.position.z), new Vector2(at.x, at.z)) <= 60f)
                 .Select(d => d.networkObject.GetNetworkID().ToString()).OrderBy(x => x, StringComparer.Ordinal).ToArray());
 
+        // Every chair the guest has there, whatever the list's filter leaves out.
+        private static string EmChairsSeen(Vector3 at) =>
+            string.Join("; ", UnityEngine.Object.FindObjectsOfType<DynamicObject>(true)
+                .Where(d => (d.GetAssetIdRaw() ?? "").Replace("-", "").ToLowerInvariant() == EmChair
+                    && Vector2.Distance(new Vector2(d.transform.position.x, d.transform.position.z), new Vector2(at.x, at.z)) <= 60f)
+                .Select(d => $"{(d.networkObject != null ? d.networkObject.GetNetworkID().ToString() : "no id")} {d.transform.position.ToString("F2")} "
+                    + $"active {d.gameObject.activeInHierarchy} spawned {d.IsSpawnedObject()} scene {d.gameObject.scene.name}").ToArray());
+
         // The guest's chairs on the square against the host's. expectSame: a difference fails. more: the guest has one the host hasn't.
         private IEnumerator EmSquareList(SquareTrips t, string when, bool expectSame, Action<bool> more)
         {
@@ -76,9 +93,11 @@ namespace TwoPcTest
             var mine = EmChairs(t.C);
             var guest = call.Data ?? "";
             var host = mine.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-            more(call.Answered && guest.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Except(host).Any());
-            string detail = $"host [{mine}], guest [{guest}] {call.Error}";
-            if (expectSame) Check($"squares: {when}: the guest has the same chairs as the host", call.Answered && host.Length == 1 && guest == mine, detail);
+            bool listed = call.Answered && call.Ok && call.Data != null;
+            more(listed && guest.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Except(host).Any());
+            string detail = listed ? $"host [{mine}], guest [{guest}]" : $"host [{mine}], the guest made no list: {call.Error ?? call.Detail}";
+            if (!listed && !expectSame) Check($"squares: {when}: the guest makes its list", false, detail);
+            else if (expectSame) Check($"squares: {when}: the guest has the same chairs as the host", listed && host.Length == 1 && guest == mine, detail);
             else Info($"squares: {when}: {detail}");
         }
     }

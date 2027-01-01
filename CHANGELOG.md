@@ -18,6 +18,7 @@
 - **Known limit:** if the game of a friend without mods saves while they are in the empty world, their own save slot shows a picture of the lawn until the next save in another world. Only the picture changes.
 - **Known limit:** somebody who joined while the group was in the empty world starts at home on the island.
 - **Known limit:** whoever left from inside a house comes back at home.
+- **Known limit:** after several far teleports within seconds on a slow PC, a place can take over half a minute to load. The player is put there after 12 s, and the scenery follows.
 
 ## 0.8.0 (not released)
 

@@ -239,8 +239,9 @@ namespace ModdingToolkit
         /// Moves this player's character to <paramref name="position"/> (the feet), facing <paramref name="rotation"/> (null: as now). On
         /// the host for any player, their PC needs no mod; offline for this PC's players; an online client gets NotAuthority. A seated
         /// player is asked out of the seat first (a vehicle exit doesn't knock them out), the destination's chunks and terrain load on
-        /// this machine first (up to 12 s), and a PC with ModdingToolkit 0.6.0 or later loads the new area at once instead of bit by
-        /// bit. <paramref name="done"/> runs exactly once on the main thread: before this returns when it's refused at once, otherwise
+        /// this machine first (up to 12 s, then the move goes on even if the place isn't there yet), and a PC with ModdingToolkit
+        /// 0.6.0 or later loads the new area at once instead of bit by bit. <paramref name="done"/> runs
+        /// exactly once on the main thread: before this returns when it's refused at once, otherwise
         /// within about 25 s. Called from another thread, it answers Failed at once, on that thread. A rotation must be a valid
         /// quaternion (not default(Quaternion)); it's normalised. Never throws. Doesn't check <see cref="ModPermissions"/>, doesn't
         /// switch achievements off, doesn't tell the player: all of that is the caller's to decide. A job the player is in may fail or

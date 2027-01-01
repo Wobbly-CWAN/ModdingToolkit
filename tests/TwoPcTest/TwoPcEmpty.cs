@@ -449,7 +449,9 @@ namespace TwoPcTest
                     break;
                 case "sq-list":
                     var c = arg.Split('|');
-                    StepData(EmChairs(new Vector3(PlFloat(c[0]), 0f, PlFloat(c[1]))));
+                    var middle = new Vector3(PlFloat(c[0]), 0f, PlFloat(c[1]));
+                    Info($"empty guest: chairs near {middle}: {EmChairsSeen(middle)}");
+                    StepData(EmChairs(middle));
                     break;
                 case "em-save":
                     var written = SaveContents.SlotInfoWritten(_emDir);

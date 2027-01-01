@@ -73,7 +73,7 @@ namespace CwanTestShared
         }
 
         // There from high up, then onto the ground found once the place is loaded.
-        private IEnumerator Find(Vector3 column, Action<Vector3?> got)
+        internal IEnumerator Find(Vector3 column, Action<Vector3?> got)
         {
             yield return Go(column + Vector3.up * 150f);
             yield return Until(() => false, 3f);

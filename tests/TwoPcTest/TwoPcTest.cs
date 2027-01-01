@@ -84,7 +84,7 @@ namespace TwoPcTest
             Check("the old-client build only joins (NetRole = client)", false);
             yield break;
 #else
-            yield return OldPeer ? HostRunOld() : EmptyWanted ? HostEmpty() : _peerMode.Value == "oldclient" ? HostOldClient() : _peerMode.Value == "plain" ? HostPlain() : HostRun();
+            yield return OldPeer ? HostRunOld() : SquaresOnly ? EmSquares() : EmptyWanted ? HostEmpty() : _peerMode.Value == "oldclient" ? HostOldClient() : _peerMode.Value == "plain" ? HostPlain() : HostRun();
 #endif
         }
 

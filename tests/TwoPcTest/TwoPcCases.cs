@@ -554,7 +554,7 @@ namespace TwoPcTest
                 case "ownmark-clear": case "ownmark-set": case "ownmark-blocked": case "ownmark-restore":
                     yield return ClientOwnMark(name);
                     break;
-                case string n when n.StartsWith("em-", StringComparison.Ordinal):
+                case string n when n.StartsWith("em-", StringComparison.Ordinal) || n.StartsWith("sq-", StringComparison.Ordinal):
                     yield return EmClient(name, arg);
                     break;
                 case "leave":
