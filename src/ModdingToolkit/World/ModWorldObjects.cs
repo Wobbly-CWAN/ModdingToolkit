@@ -47,7 +47,11 @@ namespace ModdingToolkit
         /// </summary>
         public static bool CanChangeScenery => WorldObjectsFeature.Safe("ModWorldObjects.CanChangeScenery", () => WorldObjectsFeature.CanChangeScenery, false);
 
-        /// <summary>The tracked objects that exist now. Includes what other mods track: check <see cref="ModWorldOrigin.PrefabId"/>.</summary>
+        /// <summary>
+        /// The tracked objects that exist now. Includes what other mods track: check <see cref="ModWorldOrigin.PrefabId"/>.
+        /// Not in it: standing things (<see cref="SpawnStanding"/>), and what was given to <see cref="Adopt"/> except while
+        /// it's held.
+        /// </summary>
         public static IReadOnlyList<ModWorldObject> All => WorldObjectsFeature.All();
 
         /// <summary>
