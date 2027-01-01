@@ -27,7 +27,7 @@ namespace ModdingToolkit
             }
             if (!available) { if (Warned.Add("unavailable")) Warn("achievements can't be blocked on this game; " + Id(mod) + " asked to switch them off"); return false; }
             // A client's own world isn't written from the empty world either; none are given there anyway.
-            if (EmptyWorld.IsHere())
+            if (EmptyWorld.Protected())
             {
                 if (Warned.Add("empty")) Warn(Id(mod) + " asked to switch achievements off in the empty world; nothing was marked");
                 return false;

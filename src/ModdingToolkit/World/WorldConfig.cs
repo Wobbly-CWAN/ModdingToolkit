@@ -238,7 +238,8 @@ namespace ModdingToolkit
         /// Setting the value it already has does nothing. Set it from the main thread.
         /// </para>
         /// <para>
-        /// On a client, and outside a world, setting it does nothing except for a warning in the log, written once.
+        /// On a client, and outside a world, setting it does nothing except for a warning in the log, written once. The same in the
+        /// empty world (<see cref="WorldKind.Empty"/>), where it still reads the island's value.
         /// Check <see cref="WorldConfigFile.CanEdit"/> first when the player should get an answer.
         /// A value outside <see cref="AcceptableValues"/> is moved to an accepted one.
         /// </para>

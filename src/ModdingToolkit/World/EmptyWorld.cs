@@ -55,6 +55,17 @@ namespace ModdingToolkit
             catch { return false; }
         }
 
+        /// <summary>
+        /// Nothing done here may reach the real world: the scene is the empty world and it isn't the arcade's own sandbox
+        /// game, which uses the same scene and behaves as any arcade game. True when the arcade mode can't be read.
+        /// </summary>
+        internal static bool Protected()
+        {
+            if (!IsHere()) return false;
+            try { return KindRules.Protects(EmptyWorldGame.Mode()); }
+            catch { return true; }
+        }
+
         internal static bool Available
         {
             get
@@ -100,24 +111,36 @@ namespace ModdingToolkit
         }
 
         // A load started inside a Loaded handler would get its Unloading after the game's save (ModWorld.Unloading), so it
-        // waits one frame, and everything is asked again.
+        // waits one frame, and everything is asked again. A map square that started streaming meanwhile is no loading screen:
+        // it's waited out for up to 10 s.
         private static IEnumerator NextFrame(string who, bool leaving)
         {
-            yield return null;
-            pending = false;
-            try
+            float until = -1f;
+            while (true)
             {
-                var status = Now(leaving);
-                if (status != ModWorldTripStatus.Started)
-                    ModdingToolkitPlugin.LogSource?.LogWarning($"[empty world] {who}'s trip was dropped: {EmptyWorldRules.Answer(status, leaving).Reason}");
-                else
+                yield return null;
+                pending = false;
+                if (until < 0f) until = Time.realtimeSinceStartup + 10f;
+                try
                 {
-                    ModdingToolkitPlugin.LogSource?.LogInfo($"[empty world] {who}: " + (leaving ? "back to the island" : "to the empty world"));
-                    if (leaving) EmptyWorldGame.LoadIsland();
-                    else EmptyWorldGame.Load();
+                    var status = Now(leaving);
+                    if (status == ModWorldTripStatus.Loading && !WorldEvents.Loading && Time.realtimeSinceStartup < until)
+                    {
+                        pending = true;
+                        continue;
+                    }
+                    if (status != ModWorldTripStatus.Started)
+                        ModdingToolkitPlugin.LogSource?.LogWarning($"[empty world] {who}'s trip was dropped: {EmptyWorldRules.Answer(status, leaving).Reason}");
+                    else
+                    {
+                        ModdingToolkitPlugin.LogSource?.LogInfo($"[empty world] {who}: " + (leaving ? "back to the island" : "to the empty world"));
+                        if (leaving) EmptyWorldGame.LoadIsland();
+                        else EmptyWorldGame.Load();
+                    }
                 }
+                catch (Exception e) { Error("the world couldn't be loaded", e); }
+                yield break;
             }
-            catch (Exception e) { Error("the world couldn't be loaded", e); }
         }
 
         // Every second, not once per player: the menu is on again after a player rejoins.

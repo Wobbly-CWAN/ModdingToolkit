@@ -42,6 +42,16 @@ public class EmptyWorldTests
     public void UnnamedScenes(int mode, bool emptyHere, bool menuScene, WorldKind expected) =>
         Assert.Equal(expected, KindRules.Unnamed(mode, emptyHere, menuScene));
 
+    // Nothing may be written in the empty world; the arcade's own sandbox (mode Game) behaves as any arcade game.
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public void Protects(int mode, bool expected) => Assert.Equal(expected, KindRules.Protects(mode));
+
+    [Fact]
+    public void AnUnsetTripHasAReason() => Assert.Equal("The world couldn't be loaded.", default(ModWorldTrip).Reason);
+
     [Theory]
     [InlineData(0f, 0f, true)]
     [InlineData(1490f, -1490f, true)]

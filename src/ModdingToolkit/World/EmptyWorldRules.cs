@@ -22,20 +22,25 @@ namespace ModdingToolkit
     /// <summary>The answer of <see cref="ModEmptyWorld.Go"/> and <see cref="ModEmptyWorld.Leave"/>. May still change.</summary>
     public readonly struct ModWorldTrip
     {
+        private readonly string reason;
+
         internal ModWorldTrip(ModWorldTripStatus status, string reason)
         {
             Status = status;
-            Reason = reason;
+            this.reason = reason;
         }
 
-        /// <summary>The trip started. A world that then fails to load is only logged: watch <see cref="ModWorld.Loaded"/>.</summary>
+        /// <summary>
+        /// The trip started. A world that then fails to load is only logged: watch <see cref="ModWorld.Loaded"/>. If it's
+        /// dropped after all, that's logged and no <see cref="ModWorld.Unloading"/> comes.
+        /// </summary>
         public bool Started => Status == ModWorldTripStatus.Started;
 
         /// <summary>What happened.</summary>
         public ModWorldTripStatus Status { get; }
 
         /// <summary>Why not, to show the player. Null when <see cref="Started"/>.</summary>
-        public string Reason { get; }
+        public string Reason => Started ? null : reason ?? "The world couldn't be loaded.";
     }
 
     /// <summary>The empty world's rules without game or Unity types: the offline tests compile this file.</summary>

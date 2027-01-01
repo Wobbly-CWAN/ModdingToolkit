@@ -126,7 +126,7 @@ namespace ModdingToolkit
                     return false;
                 }
                 // Before the world's mark is read: nothing done in the empty world counts, marked world or not.
-                if (EmptyWorld.IsHere())
+                if (EmptyWorld.Protected())
                 {
                     Suppressed++;
                     Log($"held back {name}: no achievements in the empty world");
@@ -177,7 +177,11 @@ namespace ModdingToolkit
                 return;
             }
             var file = offBy.File;
-            if (!file.CanEdit) { Warn(Id(mod) + " asked to switch achievements off with no world loaded; nothing was marked"); return; }
+            if (!file.CanEdit)
+            {
+                Warn(Id(mod) + " asked to switch achievements off " + (EmptyWorld.Protected() ? "in the empty world" : "with no world loaded") + "; nothing was marked");
+                return;
+            }
 
             var id = Id(mod);
             var current = offBy.Value ?? "";

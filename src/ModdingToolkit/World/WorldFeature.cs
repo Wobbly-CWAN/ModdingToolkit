@@ -133,7 +133,7 @@ namespace ModdingToolkit
         internal static bool IsLoaded(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) && st.Active;
 
         // Not in the empty world: the loaded values are still the island's there, and nothing done there belongs in them.
-        internal static bool CanEdit(WorldConfigFile f) => IsLoaded(f) && NetFeature.IsAuthority() && !EmptyWorld.IsHere();
+        internal static bool CanEdit(WorldConfigFile f) => IsLoaded(f) && NetFeature.IsAuthority() && !EmptyWorld.Protected();
 
         internal static WorldSetting<bool> UseActivation(WorldConfigFile f, string label, string confirmOn)
         {
@@ -222,7 +222,7 @@ namespace ModdingToolkit
                 return;
             }
             // Refused, not unloaded: mods keep reading the island's values. A value set on the island just before still flushes.
-            if (EmptyWorld.IsHere())
+            if (EmptyWorld.Protected())
             {
                 if (st.Warned.Add(id + "\u0001empty")) Warn($"{st.Guid}: {s.Section}.{s.Key} was set in the empty world, where per-world settings can only be read; the value is ignored");
                 return;

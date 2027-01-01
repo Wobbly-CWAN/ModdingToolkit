@@ -52,11 +52,14 @@ namespace ModdingToolkit
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static bool NoArcade()
+        internal static bool NoArcade() => Mode() == (int)ArcadeMode.None;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static int Mode()
         {
             var arcade = UnitySingleton<ArcadeInstance>.GetRawInstance();
             var lobby = arcade ? arcade.GetLobbyInstance() : null;
-            return !lobby || lobby.GetArcadeMode() == ArcadeMode.None;
+            return (int)(lobby ? lobby.GetArcadeMode() : ArcadeMode.None);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -80,12 +83,22 @@ namespace ModdingToolkit
         {
             var gi = UnitySingleton<GameInstance>.GetRawInstance();
             if (!gi) return;
+            Exception failed = null;
             foreach (var pc in gi.GetPlayerControllers())
             {
-                if (!pc) continue;
-                var moddable = ModInterop.As<ModdablePlayerController>(pc);
-                if (moddable) moddable.ServerSetSandboxUIEnabled(false);
+                // Each on its own: one that throws doesn't keep the menu on for those after it.
+                try { MenuOff(pc); }
+                catch (Exception e) { failed = e; }
             }
+            if (failed != null) throw failed;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void MenuOff(PlayerController pc)
+        {
+            if (!pc) return;
+            var moddable = ModInterop.As<ModdablePlayerController>(pc);
+            if (moddable) moddable.ServerSetSandboxUIEnabled(false);
         }
     }
 }

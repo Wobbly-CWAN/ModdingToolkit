@@ -31,6 +31,9 @@ namespace ModdingToolkit
 
         internal static bool Playable(WorldKind k) => FreeRoam(k) || k == WorldKind.Empty;
 
+        /// <summary>Whether the empty world's scene, played in this arcade mode, may not write anything to the real world.</summary>
+        internal static bool Protects(int mode) => Unnamed(mode, true, false) == WorldKind.Empty;
+
         /// <summary>The kind of a scene the game has no LoadScene name for (arcade games, the empty sandbox, some menus).</summary>
         internal static WorldKind Unnamed(int mode, bool emptyHere, bool menuScene)
         {
