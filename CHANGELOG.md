@@ -36,6 +36,14 @@
 - **Log files:** in the toolkit's own log lines, save paths start after the account folder, without Steam ID or Windows user name. The line that says where saves go keeps the whole path, with `...` in place of the user name.
 - **ModdingToolkit.Testing:** `KitProbe.MoneyForceNoTake`.
 - **Seats and vehicle changes:** `ModPlayer.EnterVehicle` puts a player into a vehicle, and `ModVehicles.MovePlayers` moves everyone from one vehicle into another; those for whom there is no seat get out. With a speed, the new vehicle goes on that fast, planes included. Friends without mods can be moved. `ModVehicles.Available`, `ModVehicleSeat`, `ModVehicleMoveResult`, `ModMoveResult.Vehicle`, and new statuses `VehicleGone`, `SeatTaken`, `SeatRefused` and `NotAVehicle`.
+- **Known limits:**
+  - Not tried yet: swapping vehicles with more than one joined player, over Epic (Crossplay, and friends on Game Pass), with passengers in planes, helicopters or balloons, or with a car on its roof.
+  - A car loses about 2.5 m/s right after a swap.
+  - A joined player who has a menu open during a swap may have to open and close a menu once after getting out before they can walk. The game does this by itself.
+  - Shaders need files made with Unity 2022.3, so game 1.1 or newer, unless the mod also ships files for Unity 2020.3.
+  - Game 0.9.6.5 doesn't say who is in a cutscene: `ModPlayer.InCutscene` is null, and `ModPlayer.Teleport` and `ModPlayer.Respawn` aren't refused during one.
+  - On game 0.9.6.5, `ReportedPlatform` is empty.
+  - On games 1.0.0.3 and 0.9.6.5, hosting was tested; joining another player's game wasn't.
 
 ## 0.7.2 (2026-12-31)
 

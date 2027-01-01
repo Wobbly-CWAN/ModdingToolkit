@@ -14,13 +14,49 @@ namespace ToolkitSelfTest
     {
         // ================================================================== landing
 
+        // The game's cars push a player who stands in a lane and break a lamp post: none while these sections run.
+        private IEnumerator Traffic080(bool on)
+        {
+            if (!Net.IsAuthority || !UnitySingleton<TrafficManager>.InstanceExists) yield break;
+            var t = UnitySingleton<TrafficManager>.Instance;
+            t.SetTrafficEnabled(on);
+            if (on) yield break;
+            yield return Wait(2f);          // one may still have been loading
+            t.SetTrafficEnabled(false);
+            yield return Wait(0.5f);
+            Info($"traffic off, {t.GetTrafficCount()} cars left");
+        }
+
+        // The yaw the toolkit set them down with, once it has moved them; null until then.
+        private static float? Lt8UsedYaw(ModPlayer p)
+        {
+            const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static
+                | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+            var pending = typeof(ModPlayer).Assembly.GetType("ModdingToolkit.PlayerMoves")?.GetField("Pending", any)?.GetValue(null) as IDictionary;
+            var move = pending?[p.NetworkId];
+            if (move == null || !(move.GetType().GetField("Acted", any)?.GetValue(move) is bool acted) || !acted) return null;
+            return move.GetType().GetField("Landing", any)?.GetValue(move) is Quaternion landing ? landing.eulerAngles.y : (float?)null;
+        }
+
         private IEnumerator LandingChecks080()
         {
             var p = Net.LocalPlayers.FirstOrDefault();
             if (p == null || !Net.IsAuthority || !p.Position.HasValue) { Check("landing: a local player on the authority", false); yield break; }
             yield return Pm6Ready(p);
+            var before = p.Position.Value;
+            // A place where a full run had spot B in a traffic lane, so that every run tests it.
+            yield return Pm6Answer(Pm6Teleport(p, new Vector3(333f, 24f, 199.7f)), 8f);
+            yield return Wait(1f);
             var start = p.Position.Value;
             var ground = Lt8Spots(start);
+            if (ground == null)
+            {
+                yield return Pm6Ready(p);
+                yield return Pm6Answer(Pm6Teleport(p, before), 8f);
+                yield return Wait(1f);
+                start = p.Position.Value;
+                ground = Lt8Spots(start);
+            }
             if (ground == null) { Check("landing: two flat spots near the start", false); yield break; }
             HawkNetworking.HawkNetworkBehaviour car = null;
             try
@@ -39,7 +75,21 @@ namespace ToolkitSelfTest
                         // As they face: the yaw the call promises to keep. None when lying exactly upright or head down.
                         float? facing = rotated ? 90f : p.Yaw;
                         var move = Lt8Land(p, at, rotated ? Quaternion.Euler(0f, 90f, 0f) : (Quaternion?)null);
-                        yield return Pm6Answer(move, 8f);
+                        float? asked = facing;
+                        // A lying body can roll while the area loads, up to the move itself: take the yaw the toolkit used.
+                        bool lies = !rotated && state != "standing";
+                        float? used = null;
+                        for (float t0 = Time.realtimeSinceStartup; move.Result == null && Time.realtimeSinceStartup - t0 < 8f; )
+                        {
+                            if (lies && !used.HasValue) used = Lt8UsedYaw(p);
+                            yield return null;
+                        }
+                        if (lies)
+                        {
+                            if (!used.HasValue) Check("landing: " + state + ", spot " + (spot == 0 ? "A" : "B") + ": the toolkit's yaw", false, "the toolkit's yaw wasn't read");
+                            facing = used;
+                            Info($"landing: yaw {asked:0} when asked, {used:0} used by the toolkit");
+                        }
                         yield return Wait(1f);
                         Lt8Stands(p, "landing: " + state + (rotated ? ", rotated" : ", as they face") + ", spot " + (spot == 0 ? "A" : "B")
                             + (facing.HasValue ? "" : " (no yaw before, facing not checked)"),
@@ -216,9 +266,17 @@ namespace ToolkitSelfTest
             float hip = ch.GetHipRigidbody().position.y - feet.y;
             float off = new Vector2(feet.x - at.x, feet.z - at.z).magnitude;
             bool turned = !yaw.HasValue || Mathf.Abs(Mathf.DeltaAngle(Pm6Yaw(p), yaw.Value)) <= 10f;
-            Check(what, move.Is(ModMoveStatus.Done) && move.Calls == 1 && ch.GetRagdollController().IsActiveRagdoll() && hip >= 0.35f
-                && feet.y >= at.y - 0.1f && feet.y <= at.y + 0.1f && off <= within && turned,
+            bool ok = move.Is(ModMoveStatus.Done) && move.Calls == 1 && ch.GetRagdollController().IsActiveRagdoll() && hip >= 0.35f
+                && feet.y >= at.y - 0.1f && feet.y <= at.y + 0.1f && off <= within && turned;
+            Check(what, ok,
                 $"{move.Show}, hip {hip:0.00} m over the feet, feet {feet.y - at.y + 0.05f:0.00} m over the ground, {off:0.00} m off ({Lt8Offset(feet, at, yaw ?? Pm6Yaw(p))}), yaw {Pm6Yaw(p):0} want {yaw:0}");
+            if (ok) return;
+            foreach (var v in UnityEngine.Object.FindObjectsOfType<PlayerVehicle>().Where(v => Vector3.Distance(v.transform.position, feet) <= 8f))
+            {
+                var drive = v.GetComponentInChildren<PlayerVehicleMovement>(true);
+                var body = drive ? drive.GetRigidbody() : null;
+                Info($"{what}: vehicle near: {v.name} at {v.transform.position.ToString("F2")}, {(body ? body.velocity.magnitude.ToString("0.0") : "?")} m/s");
+            }
         }
 
         // ================================================================== seats

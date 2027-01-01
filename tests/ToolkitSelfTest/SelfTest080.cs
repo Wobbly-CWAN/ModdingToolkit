@@ -532,6 +532,20 @@ namespace ToolkitSelfTest
         {
             const string Name = "CwanSelfTest/Flat";
             L.LogInfo($"{Prefix}0.8.0 shaders: Unity {Application.unityVersion}, {SystemInfo.graphicsDeviceName}");
+            // The test DLL only has a 2022.3 shader file: on a 2020.3 game null and a log line are right.
+            if (Application.unityVersion.StartsWith("2020.", StringComparison.Ordinal))
+            {
+                var old = new LogCapture(true);
+                try
+                {
+                    var shader = ModAssets.LoadShader(this, Name);
+                    var fill = ModAssets.LoadComputeShader(this, "CwanFill");
+                    Check("0.8.0 shaders: with no file for this Unity both loads give null and the log says so",
+                        !shader && !fill && old.Lines.Any(l => l.Contains("no shaders for Unity 2020.3")), string.Join(" | ", old.Lines.ToArray()));
+                }
+                finally { old.Dispose(); }
+                yield break;
+            }
             var first = ModAssets.LoadShader(this, Name);
             Check("0.8.0 shaders: Flat loads, and is the same object on a second call", first && ReferenceEquals(first, ModAssets.LoadShader(this, Name)));
             var compute = ModAssets.LoadComputeShader(this, "CwanFill");
