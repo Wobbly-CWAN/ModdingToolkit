@@ -18,6 +18,9 @@ namespace NetPartner
         private const string EmptyScene = "Arcade/Sandbox/Scenes/Sandbox_Empty.unity";   // the toolkit's EmptyWorldGame.Address
         private const string Chair = "5503a82a781bf4a418e9412b2ed7b202";                 // Prop_Chair_02, as TwoPcEmpty
         private const float RejoinX = -600f, RejoinZ = 600f;                             // as TwoPcEmpty
+        private const float SquareX = -1114f, SquareZ = 703f;                            // as SquareTrip090's C
+
+        private bool _squareChairSeen, _chairTwice;
 
         private ConfigEntry<bool> _trip;
         private bool _islandNow;
@@ -93,6 +96,7 @@ namespace NetPartner
                         signal = -1f;
                     }
                 }
+                if (!empty && _islandNow) WatchSquare();
                 yield return Wait(0.5f);
             }
             bool ended = _menuAgain || !Connected();
@@ -106,8 +110,28 @@ namespace NetPartner
             Check("net partner: trip, the empty world three times (join, rejoin, again) and the island after it twice",
                 rejoins == 1 && empties >= 3 && backs >= 2, $"{empties} times there, {backs} back, {rejoins} rejoins");
             Check("net partner: trip, a chair within 10 m while far out", chairSeen);
+            Check("net partner: trip, saw a chair on the island's square", _squareChairSeen);
+            Check("net partner: trip, never saw a chair twice there", !_chairTwice);
             yield return Wait(10f);
             TripSave(saved);
+        }
+
+        // The host's squares test: two spawned chairs on one spot means one of them is a dead copy.
+        private void WatchSquare()
+        {
+            var chairs = UnityEngine.Object.FindObjectsOfType<DynamicObject>()
+                .Where(d => (d.GetAssetIdRaw() ?? "").Replace("-", "").ToLowerInvariant() == Chair && d.IsSpawnedObject()
+                    && Vector2.Distance(new Vector2(d.transform.position.x, d.transform.position.z), new Vector2(SquareX, SquareZ)) <= 60f)
+                .Select(d => d.transform.position).ToList();
+            _squareChairSeen |= chairs.Count > 0;
+            for (int i = 0; i < chairs.Count && !_chairTwice; i++)
+                for (int j = i + 1; j < chairs.Count; j++)
+                    if (Vector3.Distance(chairs[i], chairs[j]) < 0.05f)
+                    {
+                        _chairTwice = true;
+                        Say($"trip: two chairs on one spot at {chairs[i]}");
+                        break;
+                    }
         }
 
         private IEnumerator Rejoin(bool[] ok)

@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <Compile Include="../SaveContents090.cs" Link="SaveContents090.cs" Condition="'$(TargetFramework)' == 'net472'" />
+    <Compile Include="../SquareTrip090.cs" Link="SquareTrip090.cs" />
   </ItemGroup>
 
   <ItemGroup>

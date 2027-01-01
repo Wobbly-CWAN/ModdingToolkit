@@ -178,6 +178,7 @@ namespace TwoPcTest
             int? after = null;
             yield return EmHome("second trip back", m => after = m);
             Check("empty: the guest's money is as before the second visit", money.HasValue && after == money, $"{money} -> {after}");
+            yield return EmSquares();   // last: it leaves a dead copy on the guest's PC
         }
 
         private IEnumerator EmTrip(bool leave, string what)
@@ -445,6 +446,10 @@ namespace TwoPcTest
                     yield return Until(() => UnityEngine.Object.FindObjectsOfType<DynamicObject>().Any(d =>
                         (d.GetAssetIdRaw() ?? "").Replace("-", "").ToLowerInvariant() == EmChair && Vector3.Distance(d.transform.position, at) < 3f), 10f, o);
                     Check("empty guest: the chair is where the host has it", o.Ok, $"{at}");
+                    break;
+                case "sq-list":
+                    var c = arg.Split('|');
+                    StepData(EmChairs(new Vector3(PlFloat(c[0]), 0f, PlFloat(c[1]))));
                     break;
                 case "em-save":
                     var written = SaveContents.SlotInfoWritten(_emDir);
