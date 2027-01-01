@@ -46,6 +46,17 @@ namespace ModdingToolkit
         /// </summary>
         public bool PassThrough { get; set; }
 
+        /// <summary>
+        /// The character stays where it stood at the start: the host moves it back when it's more than 1.5 m away, looked at
+        /// twice a second. The camera lives on when the character dies or respawns, and holds the new one at the same place;
+        /// <see cref="Range"/> is measured from that place. It doesn't end when the character is seated, in a cutscene, or the
+        /// game gives the camera something else to follow either (the character isn't moved while seated or in a cutscene).
+        /// What ends it is <see cref="ModFlyCamera.Stop"/>, a world change, the mod being unloaded, the player leaving or an
+        /// error. Stop it before you move the character elsewhere. It doesn't keep the character from harm, and on a joined
+        /// player's machine nothing is held. (0.9.0, may still change)
+        /// </summary>
+        public bool HoldBody { get; set; }
+
         /// <summary>Called once when a camera that started ends, for any reason, after everything is back as it was.</summary>
         public Action<ModFlyEnd> Ended { get; set; }
     }
@@ -60,7 +71,9 @@ namespace ModdingToolkit
     {
         internal readonly PluginBase Mod;
         internal readonly float Range;
-        internal readonly bool OwnInput, PassThrough;
+        internal readonly bool OwnInput, PassThrough, HoldBody;
+        internal FlyHold Hold;               // HoldBody only
+        internal bool WarnedHold;
         internal readonly FlyDrive Driven = new FlyDrive();
         internal bool WarnedGoTo;
         internal readonly Action<ModFlyEnd> Ended;
@@ -84,6 +97,7 @@ namespace ModdingToolkit
             Ended = options?.Ended;
             OwnInput = options?.OwnInput ?? false;
             PassThrough = options?.PassThrough ?? false;
+            HoldBody = options?.HoldBody ?? false;
         }
 
         /// <summary>

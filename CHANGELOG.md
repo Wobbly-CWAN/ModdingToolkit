@@ -2,7 +2,7 @@
 
 ## 0.9.0 (not released)
 
-- **Fly camera steered by a mod** (new, may still change): `ModFlyOptions.OwnInput` leaves the camera to the mod, which moves it with `ModFlyCamera.Drive` and sets `Speed` (1 to 200 m/s). `PassThrough` flies through things and stays above the ground. Every fly camera now has `Position`, `Yaw`, `Pitch` and `GoTo`. Without the new options it works as before.
+- **Fly camera steered by a mod** (new, may still change): `ModFlyOptions.OwnInput` leaves the camera to the mod, which moves it with `ModFlyCamera.Drive` and sets `Speed` (1 to 200 m/s). `PassThrough` flies through things and stays above the ground. `HoldBody` keeps the character where it stood, also a new one after a death or respawn, and the camera lives on. Every fly camera now has `Position`, `Yaw`, `Pitch` and `GoTo`. Without the new options it works as before.
 
 ## 0.8.0 (not released)
 
