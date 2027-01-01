@@ -17,7 +17,7 @@ namespace ModdingToolkit
     /// </summary>
     internal static partial class WorldFeature
     {
-        private interface IBound { string Section { get; } string Key { get; } string Description { get; } void Apply(string raw, bool loaded, List<Action> fire); string CurrentRaw(); }
+        private interface IBound { string Section { get; } string Key { get; } string Description { get; } void Apply(string raw, bool loaded, List<Action> fire); string CurrentRaw(); bool Drop(List<Action> fire); }
 
         private sealed class FileState
         {
@@ -133,7 +133,69 @@ namespace ModdingToolkit
         internal static bool IsLoaded(WorldConfigFile f) => ByFile.TryGetValue(f, out var st) && st.Active;
 
         // Not in the empty world: the loaded values are still the island's there, and nothing done there belongs in them.
-        internal static bool CanEdit(WorldConfigFile f) => IsLoaded(f) && NetFeature.IsAuthority() && !EmptyWorld.Protected();
+        internal static bool CanEdit(WorldConfigFile f) => IsLoaded(f) && NetFeature.IsAuthority() && !Guarded() && !Closed();
+
+        internal static bool CanEdit<T>(WorldSetting<T> s) =>
+            IsLoaded(s.File) && NetFeature.IsAuthority() && TargetOf(ByFile[s.File], s) != SettingTarget.Refused;
+
+        // The kind covers a build without the pre-load hook, where the scene can be gone before the world has ended.
+        private static bool Guarded() => EmptyWorld.Protected() || WorldEvents.Current == WorldKind.Empty;
+
+        private static bool Closed() => tripClosed && WorldEvents.Loading;
+
+        private static SettingTarget TargetOf<T>(FileState st, WorldSetting<T> s) =>
+            SettingRules.Target(Guarded(), Closed(), WorldEvents.Ready, s.Allowed && !Kept(st, s));
+
+        /// <summary>A setting no mod may change in the empty world: the toolkit's own, its bookkeeping and the cheats switch.</summary>
+        internal static bool KeptByToolkit<T>(WorldSetting<T> s) => Kept(ByFile[s.File], s);
+
+        private static bool Kept<T>(FileState st, WorldSetting<T> s) =>
+            st.Guid == ModdingToolkitPlugin.PluginGuid || s.ReadOnly || (st.CheatsSwitch && ReferenceEquals(s, st.Activation));
+
+        // ---- values that were only changed in the empty world ----
+
+        private static bool tripClosed;
+        private static readonly List<KeyValuePair<FileState, string>> dropped = new List<KeyValuePair<FileState, string>>();
+
+        /// <summary>
+        /// Leaving the empty world: the world's own values are back and nothing more is taken until the next world is in. Called
+        /// after every Unloading handler (WorldEvents.BeginUnload). The file never held the other values.
+        /// </summary>
+        internal static void DropMemory()
+        {
+            tripClosed = true;
+            var fire = new List<Action>();
+            foreach (var st in ByGuid.Values)
+                foreach (var kv in st.BoundById)
+                {
+                    try
+                    {
+                        if (!kv.Value.Drop(fire)) continue;
+                        HostSendDelta(st, kv.Key);
+                        dropped.Add(new KeyValuePair<FileState, string>(st, kv.Key));
+                    }
+                    catch (Exception e) { Warn($"{st.Guid}: putting a value back after the empty world failed: {e.Message}"); }
+                }
+            // A held edit in the Mods window would be saved by an Apply on the island.
+            try { SettingsFeature.DiscardWorld(); }
+            catch (Exception e) { Warn("dropping held edits failed: " + e.Message); }
+            try { PermissionsFeature.MarkDirty(); }
+            catch (Exception e) { Warn("updating the permissions failed: " + e.Message); }
+            foreach (var a in fire)
+            {
+                try { a(); }
+                catch (Exception e) { Warn("a Changed handler failed: " + e); }
+            }
+        }
+
+        /// <summary>The next world is in: values are taken again.</summary>
+        internal static void TripOver()
+        {
+            tripClosed = false;
+            // Once more: over Epic and direct IP a message from before the trip's end can arrive after it (WorldSync).
+            foreach (var kv in dropped) HostSendDelta(kv.Key, kv.Value);
+            dropped.Clear();
+        }
 
         internal static WorldSetting<bool> UseActivation(WorldConfigFile f, string label, string confirmOn)
         {
@@ -222,15 +284,25 @@ namespace ModdingToolkit
                 return;
             }
             // Refused, not unloaded: mods keep reading the island's values. A value set on the island just before still flushes.
-            if (EmptyWorld.Protected())
+            var target = TargetOf(st, s);
+            if (target == SettingTarget.Refused)
             {
-                if (st.Warned.Add(id + "\u0001empty")) Warn($"{st.Guid}: {s.Section}.{s.Key} was set in the empty world, where per-world settings can only be read; the value is ignored");
+                if (st.Warned.Add(id + "\u0001empty")) Warn($"{st.Guid}: {s.Section}.{s.Key} was set in the empty world or while leaving it, where it can only be read; the value is ignored");
                 return;
             }
             if (EqualityComparer<T>.Default.Equals(s.Current, v)) return;
-            s.Current = v;
-            st.Raw[id] = TomlTypeConverter.ConvertToString(v, typeof(T));
-            st.Dirty = true;
+            if (target == SettingTarget.Memory)
+            {
+                // Only Current changes: the file's text and Dirty stay the island's.
+                if (!s.InMemory) { s.Kept = s.Current; s.InMemory = true; }
+                s.Current = v;
+            }
+            else
+            {
+                s.Current = v;
+                st.Raw[id] = TomlTypeConverter.ConvertToString(v, typeof(T));
+                st.Dirty = true;
+            }
             HostSendDelta(st, id);
             s.RaiseChanged(v);
             try { SettingSet?.Invoke(s); }
@@ -258,8 +330,21 @@ namespace ModdingToolkit
             public string Description => s.Description;
             public string CurrentRaw() => TomlTypeConverter.ConvertToString(s.Current, typeof(T));
 
+            // Kept, not the file's text: a default taken from a config entry may have changed meanwhile.
+            public bool Drop(List<Action> fire)
+            {
+                if (!s.InMemory) return false;
+                s.InMemory = false;
+                var v = s.Kept;
+                if (EqualityComparer<T>.Default.Equals(s.Current, v)) return false;
+                s.Current = v;
+                fire.Add(() => s.RaiseChanged(v));
+                return true;
+            }
+
             public void Apply(string raw, bool loaded, List<Action> fire)
             {
+                s.InMemory = false;   // a slot change or an unload forgets the memory too
                 T v;
                 if (!loaded || raw == null) v = SafeDefault(s);
                 else

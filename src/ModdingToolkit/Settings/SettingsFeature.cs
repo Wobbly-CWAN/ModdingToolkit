@@ -172,6 +172,8 @@ namespace ModdingToolkit
             foreach (var g in ModPatches.Of(e.Owner))
                 if (!g.Active && (g.Parent == null || g.Parent.Active))
                     page.Rows.Add(new SettingsRow(SettingsRowKind.Note, ModPatches.OffText(g), null, null, 0, 0));
+            if (e.IsWorld && EmptyWorld.Protected())
+                page.Rows.Add(new SettingsRow(SettingsRowKind.Note, "Changes here last until you leave the empty world.", null, null, 0, 0));
             if (e.Activation != null)
                 page.Rows.Add(new SettingsRow(SettingsRowKind.Toggle, e.ActivationLabel, null, null, 0, 0) { World = e.Activation });
             if (e.Build != null) Callbacks.Guard(e.Owner, $"settings page '{e.Title}'", () => e.Build(page));
@@ -222,6 +224,13 @@ namespace ModdingToolkit
 
         internal static void DiscardAll() => pending.Clear();
 
+        /// <summary>Drops the held edits of per-world settings.</summary>
+        internal static void DiscardWorld()
+        {
+            foreach (var key in new List<object>(pending.Keys))
+                if (key is IWorldSetting) pending.Remove(key);
+        }
+
         /// <summary>A mod to ask about before Apply: its name and its <see cref="WorldConfigFile.UseActivation(string, string)"/> text.</summary>
         internal sealed class Confirmation { internal string Name, Text; internal bool TurnsOn; }
 
@@ -238,7 +247,7 @@ namespace ModdingToolkit
             {
                 if (!(kv.Key is IWorldSetting ws)) continue;
                 var file = ws.File;
-                if (file == null || !file.CanEdit) continue;
+                if (file == null || !ws.CanEdit) continue;
                 bool isActivation = ReferenceEquals(file.Activation, ws);
                 string on = null, change = null;
                 if (isActivation)
@@ -277,7 +286,7 @@ namespace ModdingToolkit
             {
                 if (row == null) continue;
                 if (row.Entry != null) SetPending(owner, row, row.Entry.DefaultValue);
-                else if (row.World != null && !ReferenceEquals(row.World, activation) && row.World.File.CanEdit)
+                else if (row.World != null && !ReferenceEquals(row.World, activation) && row.World.CanEdit)
                 {
                     var world = row.World;
                     bool ok = true;

@@ -148,7 +148,8 @@ namespace ModdingToolkit
         /// <summary>True when a value set here is stored: a world's values are loaded and this PC is the host or plays offline.</summary>
         /// <remarks>
         /// False on the main menu, during the first moment in a world before the file is loaded, always on a client, and in the empty
-        /// world (<see cref="WorldKind.Empty"/>), where the loaded values can only be read.
+        /// world (<see cref="WorldKind.Empty"/>), where the loaded values can only be read. A setting with
+        /// <see cref="WorldSetting{T}.AllowChangesInEmptyWorld"/> has its own <see cref="WorldSetting{T}.CanEdit"/>.
         /// It is the same for every split-screen player on the PC; to let only player 1 change rules, check <see cref="ModPlayer.CanChangeHostRules"/>.
         /// </remarks>
         /// <example><code>
@@ -197,6 +198,7 @@ namespace ModdingToolkit
         string Description { get; }
         bool ReadOnly { get; }
         AcceptableValueBase AcceptableValues { get; }
+        bool CanEdit { get; }
     }
 
     /// <summary>A setting that belongs to one world, made with <see cref="WorldConfigFile.Bind{T}(string, string, T, string)"/>.</summary>
@@ -231,6 +233,45 @@ namespace ModdingToolkit
         /// <summary>The toolkit's own bookkeeping (the achievements mark): shown by config, never written by it.</summary>
         internal bool ReadOnly;
 
+        // Opted in to changes in the empty world; InMemory while such a change is there, with the world's own value in Kept.
+        internal bool Allowed, InMemory;
+        internal T Kept;
+
+        /// <summary>
+        /// In the empty world this setting can be changed for the visit: everybody gets the value, it's never saved, and the
+        /// island's value is back on leaving.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Call it where you call <c>Bind</c>; it returns the same setting, and calling it twice is harmless. Players who joined get
+        /// the value if they have your mod and ModdingToolkit.
+        /// </para>
+        /// <para>
+        /// On the host, leaving goes in this order: every mod's <see cref="ModWorld.Unloading"/> handlers have finished, also when
+        /// one of them throws, then the island's value is back and <see cref="Changed"/> fires, and only then the island loads. A
+        /// value set from that point until <see cref="ModWorld.Loaded"/> is ignored. On a joined player the host's value can arrive
+        /// shortly before or after their own <see cref="ModWorld.Unloading"/>, so don't rely on the order there.
+        /// </para>
+        /// </remarks>
+        /// <example><code>
+        /// mode = WorldConfig.For(this).Bind("Rules", "Mode", "none", "The game mode in this world.").AllowChangesInEmptyWorld();
+        /// </code></example>
+        /// <exception cref="InvalidOperationException">A setting that ModdingToolkit keeps: one in its own file, one it only
+        /// shows, or the switch of <see cref="WorldConfigFile.UseCheatsSwitch"/>.</exception>
+        public WorldSetting<T> AllowChangesInEmptyWorld()
+        {
+            if (WorldFeature.KeptByToolkit(this)) throw new InvalidOperationException($"{Section}.{Key} is kept by ModdingToolkit: it can't be changed in the empty world");
+            Allowed = true;
+            return this;
+        }
+
+        /// <summary>A value set now takes effect.</summary>
+        /// <remarks>
+        /// As <see cref="WorldConfigFile.CanEdit"/>, and also true in the empty world for a setting with
+        /// <see cref="AllowChangesInEmptyWorld"/>, on the host or when playing offline.
+        /// </remarks>
+        public bool CanEdit => WorldFeature.CanEdit(this);
+
         /// <summary>The value in the loaded world. Outside a world it is the default.</summary>
         /// <remarks>
         /// <para>
@@ -239,8 +280,9 @@ namespace ModdingToolkit
         /// </para>
         /// <para>
         /// On a client, and outside a world, setting it does nothing except for a warning in the log, written once. The same in the
-        /// empty world (<see cref="WorldKind.Empty"/>), where it still reads the island's value.
-        /// Check <see cref="WorldConfigFile.CanEdit"/> first when the player should get an answer.
+        /// empty world (<see cref="WorldKind.Empty"/>), where it still reads the island's value, unless the setting has
+        /// <see cref="AllowChangesInEmptyWorld"/>: then the value set there is used until the host leaves, and never saved.
+        /// Check <see cref="CanEdit"/> first when the player should get an answer.
         /// A value outside <see cref="AcceptableValues"/> is moved to an accepted one.
         /// </para>
         /// </remarks>
@@ -262,6 +304,11 @@ namespace ModdingToolkit
         bool IWorldSetting.ReadOnly => ReadOnly;
 
         /// <summary>The value changed: set by code or a player, a different world loaded, or (on a client) the host sent a new value.</summary>
+        /// <remarks>
+        /// Leaving the empty world, it fires on the host for a value that was changed there, after every mod's
+        /// <see cref="ModWorld.Unloading"/> handlers and before <see cref="ModWorld.Loaded"/>, also when a handler throws. A joined
+        /// player can get it shortly before or after their own <see cref="ModWorld.Unloading"/>.
+        /// </remarks>
         public event Action<T> Changed;
         internal void RaiseChanged(T v) => Callbacks.Guard(File.Owner, "WorldSetting " + Key, () => Changed?.Invoke(v));
     }

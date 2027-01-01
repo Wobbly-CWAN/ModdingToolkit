@@ -573,7 +573,7 @@ namespace ModdingToolkit
         private Selectable BuildRow(PluginBase owner, SettingsRow row)
         {
             var value = SettingsFeature.Current(row);
-            bool editable = row.World == null || row.World.File.CanEdit;
+            bool editable = row.World == null || row.World.CanEdit;
             string label = GameFont.Clean(row.Label ?? "");
             var type = row.Entry != null ? row.Entry.SettingType : row.World.ValueType;
             UIOptionsMenuSettingBase made = null;

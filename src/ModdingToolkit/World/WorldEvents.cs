@@ -131,7 +131,12 @@ namespace ModdingToolkit
             if (unloadingNow) return;   // a load started from an Unloading handler or an undo
             loading = true; loadStartedAt = Time.realtimeSinceStartup; singleLoadedAt = -1f;
             var was = Current;
-            if (was == WorldKind.None) return;
+            if (was == WorldKind.None)
+            {
+                // A load that broke off before Loaded, in the empty world: no handlers heard of that world.
+                if (EmptyWorld.Protected()) DropMemory();
+                return;
+            }
             unloadingNow = true;
             try
             {
@@ -144,11 +149,19 @@ namespace ModdingToolkit
             }
             finally
             {
+                // After every Unloading handler (each is caught on its own in Raise), and also when something above threw.
+                if (was == WorldKind.Empty) DropMemory();
                 Current = WorldKind.None;
                 Freemode = false;
                 unloadingNow = false;
             }
             Here.Check();
+        }
+
+        private static void DropMemory()
+        {
+            try { WorldFeature.DropMemory(); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] putting the island's values back failed: " + e); }
         }
 
         private static IEnumerator Pump()
@@ -210,6 +223,8 @@ namespace ModdingToolkit
             nextLiveCheck = now + 0.5f;
             Freemode = ReadFreemode();
             nextFreemodeCheck = now + 1f;
+            try { WorldFeature.TripOver(); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] taking values again failed: " + e); }
             EnterDispatch();
             try
             {
