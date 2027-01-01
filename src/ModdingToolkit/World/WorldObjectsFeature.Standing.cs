@@ -445,6 +445,8 @@ namespace ModdingToolkit
             }
             var copy = h.Stand.Copy;
             Place(copy.transform, null, h.HeldFrom, h.HeldFromRotation);
+            // The real thing isn't made in a scene on its way out: the pump tries again.
+            if (h.Stand.Works && SquareWatch.Leaving(SquareAt(h.HeldFrom))) { h.Cancelling = true; return; }
             SetColliders(h, true);
             StepAside(copy, h, mayStepAside);
             // Someone may stand there now. Wait without colliders (the pump retries).

@@ -15,6 +15,10 @@ namespace ModdingToolkit.Testing
         public static int MoveChunkHolders() => PlayerMoves.ChunkHolders;
         /// <summary>The last move with a destination waited for a valid chunk.</summary>
         public static bool MoveLastWaitedChunk() => PlayerMoves.LastWaitedChunk;
+        /// <summary>False: a square whose old scene is still being removed counts as loaded, as before 0.9.0.</summary>
+        public static bool SquareWait { get => SquareWatch.Wait; set => SquareWatch.Wait = value; }
+        /// <summary>Scenes noted as queued for removal.</summary>
+        public static int SquaresGoing => SquareWatch.Count;
         /// <summary>The destination's chunk was loaded when the last Teleport moved.</summary>
         public static bool MoveLastChunkLoaded() => PlayerMoves.LastChunkLoaded;
         /// <summary>Seconds between the host's loading-delay skip and the last Teleport's move; -1 before one.</summary>

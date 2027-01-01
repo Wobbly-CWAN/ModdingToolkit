@@ -13,6 +13,7 @@
 - **Your save slot keeps its picture:** a save made in the empty world doesn't replace the slot's picture with one of the lawn. A new slot that has no picture yet gets the game's.
 - **Back to the place you left:** after `ModEmptyWorld.Leave`, players, friends without mods too, start on the island where they left it from, on foot. Where that isn't possible, and for who left from inside a house, a cave or a sewer, they start at the game's own place. `ModEmptyWorld.LeftFrom` tells a mod on the host where a player's feet were then, also on a floor built by a mod.
 - **Lists:** the search field's help text is now "Type to search", and `MenuListOptions.SearchHelp` sets your own. Mods built against older versions work as before.
+- **Fixed:** when everybody left a place and somebody came straight back, things a mod made there could vanish again, and friends could see them twice until they joined again. `ModWorld.AreaAt` is now null there until the place has loaded again, and `Teleport`, `Respawn` and `EnterVehicle` wait for it.
 - **Console:** the refusal for aiming a command at another player also says to host from World, Custom Game.
 - **Known limit:** if the game of a friend without mods saves while they are in the empty world, their own save slot shows a picture of the lawn until the next save in another world. Only the picture changes.
 - **Known limit:** somebody who joined while the group was in the empty world starts at home on the island.

@@ -53,7 +53,9 @@ namespace ModdingToolkit
         public static float WaterDepth(UnityEngine.Vector3 feet) => WorldObjectsFeature.Safe("ModWorld.WaterDepth", () => DeepWater.Over(feet), float.MaxValue);
 
         /// <summary>
-        /// The name of the loaded map square at this place, or null. Outside the map's grid (more than 1500 m out) there are no
+        /// The name of the loaded map square at this place, or null. Null too while the game is still removing the square's old
+        /// scene, when everybody left and somebody is back within moments: what is made there then would go with it. Ask again
+        /// a moment later. Outside the map's grid (more than 1500 m out) there are no
         /// squares: on the island it's the active scene's name there, and nothing the game unloads takes what's put there.
         /// Only the host's game keeps the list of loaded squares: on a guest's PC this is null inside the grid, also where
         /// the player stands. The empty world has no squares: there it's the active scene's name on every PC, up to 1490 m
@@ -64,7 +66,8 @@ namespace ModdingToolkit
 
         /// <summary>
         /// Adds the grid's loaded squares to <paramref name="into"/>. Square (x, y) spans x * 100 to (x + 1) * 100 metres along
-        /// X, and y the same along Z. Only the host's game keeps this list: on a guest's PC nothing is added.
+        /// X, and y the same along Z. Only the host's game keeps this list: on a guest's PC nothing is added. A square is in the
+        /// list before its scene is there, and while an old one is still being removed: for placing things ask <see cref="AreaAt"/>.
         /// </summary>
         public static void LoadedSquares(ICollection<Vector2Int> into) =>
             WorldObjectsFeature.Safe("ModWorld.LoadedSquares", () => { WorldObjectsFeature.LoadedSquares(into); return true; }, false);

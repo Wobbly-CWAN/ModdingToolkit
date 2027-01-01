@@ -41,6 +41,7 @@ namespace ModdingToolkit
             Start("console commands", () => ConsoleFeature.Init(plugin));
             Start("direct IP commands", () => DirectIpFeature.Init(plugin));
             Start("world stores", () => ModWorldStore.Init(plugin));
+            Start("squares going", () => SquareWatch.Init(plugin));
             Start("world objects", () => WorldObjectsFeature.Init(plugin));
             Start("fly camera", () => FlyCameraFeature.Init(plugin));
             Start("respawn places", () => RespawnFeature.Init(plugin));

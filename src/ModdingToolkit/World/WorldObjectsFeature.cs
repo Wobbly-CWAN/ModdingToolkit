@@ -173,7 +173,7 @@ namespace ModdingToolkit
         private static bool SceneIsLoaded(string name)
         {
             var s = SceneManager.GetSceneByName(name);
-            return s.IsValid() && s.isLoaded;
+            return s.IsValid() && s.isLoaded && !SquareWatch.Leaving(s);
         }
 
         internal static int SceneLoad(string scene) =>
@@ -435,10 +435,20 @@ namespace ModdingToolkit
                 var active = SceneManager.GetActiveScene();
                 return active.IsValid() && active.isLoaded ? active.name : null;
             }
-            // Loaded says yes before the scene is there; the scene stays loaded while the square unloads.
+            // Loaded says yes before the scene is there; the scene stays loaded while the square unloads. Both can be true
+            // together, for a scene on its way out when somebody is back at once: SquareWatch knows those.
             if (!world.IsChunkLoaded(chunk)) return null;
             var scene = world.GetSceneByChunk(chunk);
-            return scene.IsValid() && scene.isLoaded ? scene.name : null;
+            return scene.IsValid() && scene.isLoaded && !SquareWatch.Leaving(scene) ? scene.name : null;
+        }
+
+        // The scene of the grid square there; none in the empty world, without a WorldManager and outside the grid.
+        private static Scene SquareAt(Vector3 position)
+        {
+            if (ModWorld.Kind == WorldKind.Empty || !UnitySingleton<WorldManager>.InstanceExists) return default;
+            var world = UnitySingleton<WorldManager>.Instance;
+            var chunk = WorldManager.WorldToChunkSpace(position);
+            return world.IsChunkValid(chunk) ? world.GetSceneByChunk(chunk) : default;
         }
 
         /// <summary>The loaded squares of the grid, added to <paramref name="into"/>.</summary>
@@ -721,6 +731,8 @@ namespace ModdingToolkit
             h.BlockedBy = null;
             if (!h.Held || h.Cancelling || !CanChange(o, out var d, out var body)) return ModRespawnResult.Failed;
             if (!InHomeArea(o, position)) return ModRespawnResult.Blocked;
+            // A tracked piece would be moved into its own square's scene while that one is still being removed.
+            if (!h.Spawned && SquareWatch.Leaving(SceneManager.GetSceneByName(h.Origin.Scene))) return ModRespawnResult.Blocked;
             var t = h.Wdo.gameObject.transform;
             var from = t.position;
             var fromRotation = t.rotation;

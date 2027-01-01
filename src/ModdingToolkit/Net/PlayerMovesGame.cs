@@ -400,7 +400,9 @@ namespace ModdingToolkit
         internal static bool ChunkLoaded(object chunks, Vector3 position)
         {
             var w = (WorldManager)chunks;
-            return !w || w.IsSceneChunkLoaded(WorldManager.WorldToChunkSpace(new Vector3(position.x, 0f, position.z)));
+            if (!w) return true;
+            var chunk = WorldManager.WorldToChunkSpace(new Vector3(position.x, 0f, position.z));
+            return w.IsSceneChunkLoaded(chunk) && !SquareWatch.Leaving(w.GetSceneByChunk(chunk));
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

@@ -56,7 +56,7 @@ namespace ModdingToolkit
         /// </summary>
         public static IReadOnlyList<ModWorldOrigin> Origins(string scene) => WorldObjectsFeature.Origins(scene);
 
-        /// <summary>A new number each time the scene loads; 0 when it isn't loaded.</summary>
+        /// <summary>A new number each time the scene loads; 0 when it isn't loaded or is being removed.</summary>
         public static int SceneLoad(string scene) => WorldObjectsFeature.SceneLoad(scene);
 
         /// <summary>
@@ -153,7 +153,8 @@ namespace ModdingToolkit
         /// <see cref="ModWorldObject.PutDown"/> or <see cref="ModWorldObject.Delete"/> it: <see cref="ModWorldObject.CancelHold"/>
         /// does nothing before it was put down once. <paramref name="done"/> is as in <see cref="Respawn"/>, with the object for
         /// <see cref="ModRespawnResult.Done"/>; <see cref="Appeared"/> isn't raised for it. <see cref="ModRespawnResult.Failed"/>
-        /// when no loaded square is at <paramref name="position"/>. The game destroys it when its square unloads. Its
+        /// when no loaded square is at <paramref name="position"/> (<see cref="ModWorld.AreaAt"/> is null there). If the square
+        /// is in <see cref="ModWorld.LoadedSquares"/>, it's on its way: try again in a moment. The game destroys it when its square unloads. Its
         /// <see cref="ModWorldOrigin.Scene"/> is empty, and its <see cref="ModWorldObject.InHomeArea"/> is true wherever a
         /// square is loaded.
         /// </summary>
