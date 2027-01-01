@@ -148,6 +148,7 @@ public class MyMod : ToolkitMod
 - **`CarriesOn(this)`** says your mod knows about modes and changes nothing in them.
 - **Taking control** is for the mod that runs the game mode, on the host: `var hold = ModGameMode.Begin(this, new ModGameModeOptions { Name = "Race", LeaveOn = new[] { "disasters" } }, out var whyNot)`. `hold.Change` goes on to the next mode without free roam in between, `hold.Dispose` lets go. A world unload ends it too. Only one mod has control at a time.
 - **Cheats** are off during a mode: a capability that needs cheats is refused, and `ActiveHere` is false for files that call `UseCheatsSwitch`. `ModCheats.On` still says what the world allows (true on the host, false on joined PCs), and `player.AddMoney` from a mod still works: for something a player does, ask `ModPermissions.Can` or `ActiveHere`. So `player:has_permission("moddingtoolkit.money")` in a script answers false during a mode. A capability with `needsCheats: false`, such as moderation, is not affected.
+- **Online:** the host's state goes to joined PCs, so `Running`, `Current` and `Changed` work there too and their mods step back by themselves. `OwnerName` there is the name of the installed mod, or its GUID. A joined PC with ModdingToolkit 0.8.0 or older is told that cheats are off for as long as the mode runs, and its message doesn't name the mode. Players without mods play as usual.
 - **A window that closes for a mode** can keep what was being typed: `window.KeepTyped()` takes the text as Enter does.
 
 ### The Tab menu
