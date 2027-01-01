@@ -70,6 +70,7 @@ namespace TwoPcTest
             });
             _cap.On(TCapBig, m => _capBig = true);
             _cap.On(TCapSmall, m => _capSmall = true);
+            EmSetUp();
         }
 
         private static byte[] Bytes(int seed, int len)
@@ -90,6 +91,7 @@ namespace TwoPcTest
             StartCoroutine(WatchGuests());
             // For the spawnpos case's late joiner: made while nobody is in.
             if (!OldPeer && _peerMode.Value != "oldclient" && _peerMode.Value != "plain" && Want("spawnpos")) yield return SpawnStill(-2f, o => _spawnedBefore = o);
+            if (EmptyWanted && !OldPeer) yield return EmBeforeJoin();
         }
 
         private bool _guestEarly;
@@ -551,6 +553,9 @@ namespace TwoPcTest
                     break;
                 case "ownmark-clear": case "ownmark-set": case "ownmark-blocked": case "ownmark-restore":
                     yield return ClientOwnMark(name);
+                    break;
+                case string n when n.StartsWith("em-", StringComparison.Ordinal):
+                    yield return EmClient(name, arg);
                     break;
                 case "leave":
                     _expectKick = arg == "kick";

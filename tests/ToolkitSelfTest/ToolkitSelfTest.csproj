@@ -24,6 +24,10 @@
   </Target>
 
   <ItemGroup>
+    <Compile Include="../SaveContents090.cs" Link="SaveContents090.cs" Condition="'$(TargetFramework)' == 'net472'" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- A small icon for ModIcon.FromResource's self-test. -->
     <EmbeddedResource Include="st-icon.png" LogicalName="ToolkitSelfTest.st-icon.png" />
     <!-- ModAssets' self-test: Shaders/, built with tools/shaders/build-shaders.sh Shaders Shaders/Built. -->

@@ -4,6 +4,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using HarmonyLib;
 using ModdingToolkit;
@@ -14,6 +15,7 @@ namespace ToolkitSelfTest
     public partial class SelfTest
     {
         private bool EmptyWanted => (_only?.Value ?? "").Contains("empty");
+        private bool EmptyShort => (_only?.Value ?? "").Contains("emptyshort");
 
         private readonly List<string> _e9Events = new List<string>();
         private float _e9Arrived;
@@ -22,9 +24,14 @@ namespace ToolkitSelfTest
         private readonly List<ModFlyEnd> _e9CameraEnds = new List<ModFlyEnd>();
         private const string E9Setting = "Mods/cwan.toolkitselftest.cfg:[St090]Value";
         private const string E9Mem = "Mods/cwan.toolkitselftest.cfg:[St090]Mem";
+        private const string E9DateKey = "SlotInfo.sav/.dateTime", E9PictureKey = "SlotInfo.sav/.smallImageData";
         // The one setting that may be changed in the empty world, and what happened around its change back.
         private WorldSetting<int> _e9Mem;
+        // A second one, which its handler puts back itself while leaving (a game mode resetting): no Changed of the toolkit's.
+        private WorldSetting<int> _e9Own;
+        private int _e9OwnRaised;
         private readonly List<string> _e9Order = new List<string>();
+        private Vector3 _e9Place;   // what the offered start place answers
 
         private IEnumerator EmptyWorld090()
         {
@@ -43,6 +50,8 @@ namespace ToolkitSelfTest
             setting.Value = 1;
             _e9Mem = _wc.Bind("St090", "Mem", 0, "Self-test: can be changed in the empty world, for the visit.").AllowChangesInEmptyWorld();
             _e9Mem.Value = 1;
+            _e9Own = _wc.Bind("St090", "Own", 0, "Self-test: changed there and put back by its own handler.").AllowChangesInEmptyWorld();
+            _e9Own.Value = 1;
             var store = ModWorldStore.For(this, Guid + ".st090", t => ModWorldStoreVerdict.Good);
             yield return Wait(3f);
 
@@ -51,6 +60,8 @@ namespace ToolkitSelfTest
             ModSaves.SaveNow(this, ok => saved = ok);
             yield return WaitFor(() => saved != null, 30f);
             Check("empty: the game saved on the island before the trip", saved == true, $"{saved}");
+            // The game refuses a save for 1 s after one: wait, so its own save on the way out runs, as it does for a player.
+            yield return Wait(2f);
 
             _e9Trip = 0;
             Action<WorldKind> loaded = k => _e9Events.Add($"L {k} {ModWorld.Kind}");
@@ -60,11 +71,16 @@ namespace ToolkitSelfTest
                 _e9Events.Add($"U {k} {ModWorld.Kind}");
                 if (_e9Trip != 1) return;
                 setting.Value = k == WorldKind.Island ? 3 : 9;
-                if (k == WorldKind.Empty) _e9Mem.Value = 6;
+                if (k != WorldKind.Empty) return;
+                _e9Mem.Value = 6;
+                _e9OwnRaised = 0;
+                _e9Own.Value = 7;
+                _e9Own.Value = 1;
             };
             ModWorld.Loaded += loaded;
             ModWorld.Unloading += unloading;
             int money = p.Money ?? 0;
+            ModStartPlaces quiet = null, offered = null;
             try
             {
                 var before = SaveContents090();
@@ -76,36 +92,64 @@ namespace ToolkitSelfTest
                 SlotPicture090("island-before-trip");
                 var home = p.Position ?? Vector3.zero;
                 int chairs = Wo9Chairs(home);
+                Vector3? start = null;   // beside the game's own arrival place, found on trip 1
+                bool atOffered = false;   // trip 3's place says something only after trip 2's was the offered one
                 for (int trip = 1; trip <= 3; trip++)
                 {
                     _e9Trip = trip;
+                    if (trip == 2 && start.HasValue)
+                    {
+                        _e9Place = start.Value;
+                        quiet = ModEmptyWorld.OfferStart(this, who => null);
+                        offered = ModEmptyWorld.OfferStart(this, who => new ModPlayerPlace { Position = _e9Place, Yaw = 90f });
+                        Check("empty: two start places are offered", quiet.Active && offered.Active && offered.Error == null, $"{offered.Active}, {offered.Error}");
+                    }
+                    float clock = ModTime.TimeOfDay;
                     yield return Trip090(false, trip);
                     if (ModWorld.Kind != WorldKind.Empty) yield break;
                     p = Net.LocalPlayers.FirstOrDefault();
+                    if (trip == 1 && p?.Position is Vector3 arrived) start = Pm6Ground(arrived + new Vector3(40f, 0f, 0f));
+                    if (trip == 2)
+                    {
+                        atOffered = start.HasValue && p?.Position is Vector3 here && Flat090(here, start.Value) < 5f;
+                        Check("empty: arrival is at the offered start place, past an offer with nothing to say", atOffered, $"{p?.Position}, offered {start}");
+                    }
+                    if (trip == 3 && !atOffered) Skip("empty: with the offers taken back, arrival is at the game's place", "the offered place wasn't used");
+                    else if (trip == 3)
+                        Check("empty: with the offers taken back, arrival is at the game's place",
+                            start.HasValue && p?.Position is Vector3 own && Flat090(own, start.Value) > 10f, $"{p?.Position}, offered before {start}");
                     if (trip == 1)
                     {
                         _e9Arrived = Time.realtimeSinceStartup;
                         yield return Wait(10f);
                     }
-                    var arrival = trip == 1 ? SaveContents090() : null;
-                    var written = trip == 1 ? SlotInfoWritten090() : null;
+                    // Trip 1: the baseline is taken after a save there. The first save there writes what the island held at its
+                    // last moment (its clock and weather), which the file from before the trip doesn't have yet.
+                    Dictionary<string, string> arrival = null;
+                    DateTime? written = null;
+                    int keptThere = 0;
                     if (trip == 1)
                     {
-                        if (before == null) Skip("empty: the save's contents", "not read on Game Pass");
-                        else
-                        {
-                            Info("empty: save, the island to arrival (the island's own save on the way): " + Differences090(before, arrival, out _));
-                            var touched = Touched090(before, arrival);
-                            Check("empty: the way in and the first 10 s leave player data, missions and mods' files as they were", touched.Length == 0, touched);
-                            KeepSlot090("at-arrival");
-                            if (touched.Length != 0) { KeepSlot090("differs"); yield break; }
-                        }
                         yield return Shot("empty-arrival");
+                        yield return Picture090();
+                        arrival = SaveContents090();
+                        written = SlotInfoWritten090();
+                        keptThere = Kept090;
+                        if (before == null) Skip("empty: the save's contents", "not read on Game Pass");
+                        else if (!FirstSaveThere090(before, arrival)) yield break;
                     }
                     var made = new List<GameObject>();
                     yield return Rules090(p, setting, store, trip == 1);
                     yield return Things090(p, made, trip == 1 ? 100 : 3);
                     if (trip == 1) yield return Shot("empty-things");
+                    if (trip == 2 && offered != null)
+                    {
+                        yield return Moves090(p, start.Value, offered);
+                        quiet.Dispose();
+                        offered.Dispose();
+                        offered.Dispose();
+                        Check("empty: a start place taken back twice is off", !offered.Active && !quiet.Active);
+                    }
                     if (trip == 1)
                     {
                         while (Time.realtimeSinceStartup - _e9Arrived < 360f)
@@ -121,8 +165,7 @@ namespace ToolkitSelfTest
                             if (!SaveSame090("after 6 minutes there (one autosave)", arrival, SaveContents090())) yield break;
                         }
                         SlotPicture090("empty-after-autosave");
-                        int pictures = (int)AccessTools.Property(SlotPictureType090, "Kept").GetValue(null);
-                        Check("empty: the autosave there kept the slot's picture", pictures > 0, pictures + " kept");
+                        Check("empty: the autosave there kept the slot's picture", Kept090 > keptThere, $"{keptThere} -> {Kept090} kept");
                     }
                     if (trip == 2) yield return CameraThere090(p);
                     if (trip == 3) yield return FailingPicture090();
@@ -134,7 +177,11 @@ namespace ToolkitSelfTest
                     }
                     else yield return Trip090(true, trip);
                     if (ModWorld.Kind != WorldKind.Island) yield break;
-                    if (trip == 1) Left090();
+                    if (trip == 1)
+                    {
+                        Clock090(clock, "back after trip 1");
+                        Left090();
+                    }
                     if (arrival != null && !SaveSame090("back on the island", arrival, SaveContents090())) yield break;
                     yield return Wait(3f);
                     if (trip == 2) CameraAfter090();
@@ -157,9 +204,11 @@ namespace ToolkitSelfTest
                 }
 
                 bool? home3 = null;
+                var written3 = SlotInfoWritten090();
                 ModSaves.SaveNow(this, ok => home3 = ok);
                 yield return WaitFor(() => home3 != null, 30f);
-                Check("empty: a save on the island after the failing patch", home3 == true, $"{home3}");
+                var later3 = SlotInfoWritten090();   // null on Game Pass: only the answer there
+                Check("empty: a save on the island after the failing patch", home3 == true && (written3 == null || later3 > written3), $"{home3}, SlotInfo.sav written {written3:HH:mm:ss}, then {later3:HH:mm:ss}");
 
                 _e9Trip = 0;
                 Check("empty: back, the setting kept the value from leaving the island and can be changed", setting.Value == 3 && _wc.CanEdit, $"{setting.Value}, {_wc.CanEdit}");
@@ -179,6 +228,8 @@ namespace ToolkitSelfTest
             {
                 ModWorld.Loaded -= loaded;
                 ModWorld.Unloading -= unloading;
+                quiet?.Dispose();
+                offered?.Dispose();
                 _e9Camera?.Stop();
             }
         }
@@ -220,6 +271,96 @@ namespace ToolkitSelfTest
                 input && input.IsGameplayInputEnabled() && own && own.GetCameraFocus() && own.GetCameraFocus().enabled);
         }
 
+        private static float Flat090(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).magnitude;
+
+        private static bool Fresh090(ModPlayer p, int old) => Pm6CharacterId(p) != 0 && Pm6CharacterId(p) != old && p.IsDead == false;
+
+        // Moving players there: teleport, landing, seats, respawn, death and falling below a height.
+        private IEnumerator Moves090(ModPlayer p, Vector3 start, ModStartPlaces offered)
+        {
+            var far = Pm6Ground(start + new Vector3(200f, 0f, 0f));
+            if (!far.HasValue) { Check("empty: ground 200 m from the start place", false); yield break; }
+            var move = new Pm6Move();
+            p.Teleport(this, far.Value, null, true, move.Done);
+            yield return Pm6Answer(move, 20f);
+            Check("empty: teleport 200 m with landOnFeet", move.Is(ModMoveStatus.Done) && Pm6Near(p, far.Value), $"{move.Show}, {p.Position}");
+
+            var prefab = St5Cars.Select(P5Prefab).FirstOrDefault(x => x != null);
+            var cars = new List<GameObject>();
+            if (prefab == null) Skip("empty: seats and swaps", "no car prefab");
+            else
+            {
+                GameObject a = null, b = null;
+                yield return Lt8Spawn(prefab, far.Value + new Vector3(0f, 2f, 7f), cars, x => a = x);
+                yield return Lt8Spawn(prefab, far.Value + new Vector3(7f, 2f, 7f), cars, x => b = x);
+                if (!a || !b) Check("empty: two cars spawn", false);
+                else
+                {
+                    var sit = Lt8Enter(p, a, ModVehicleSeat.Driver);
+                    yield return Pm6Answer(sit, 10f);
+                    Check("empty: EnterVehicle seats the player", sit.Is(ModMoveStatus.Done) && p.IsSeated == true, sit.Show);
+                    if (sit.Is(ModMoveStatus.Done))
+                    {
+                        var swap = new Lt8Swap();
+                        ModVehicles.MovePlayers(this, sit.Result.Vehicle, b, swap.Done);
+                        yield return WaitFor(() => swap.Result != null, 15f);
+                        Check("empty: MovePlayers swaps the vehicle", swap.Result?.Status == ModMoveStatus.Done && p.IsSeated == true, swap.Show);
+                        foreach (var v in new[] { sit.Result.Vehicle, swap.Result?.Vehicle })
+                            if (v && !cars.Contains(v)) cars.Add(v);
+                    }
+                    var off = Pm6Teleport(p, far.Value);
+                    yield return Pm6Answer(off, 20f);
+                    Check("empty: teleport out of the seat", off.Is(ModMoveStatus.Done) && p.IsSeated == false, off.Show);
+                }
+            }
+            foreach (var car in cars) Lt8Remove(car);
+            yield return Wait(1f);
+
+            int old = Pm6CharacterId(p);
+            var back = new Pm6Move();
+            p.Respawn(this, back.Done);
+            yield return Pm6Answer(back, 20f);
+            yield return Wait(2f);
+            Check("empty: Respawn comes back at the start place",
+                back.Is(ModMoveStatus.Done) && Fresh090(p, old) && p.Position is Vector3 a1 && Flat090(a1, start) < 5f, $"{back.Show}, {p.Position}");
+
+            yield return Pm6Answer(Pm6Teleport(p, far.Value), 20f);
+            yield return Wait(2f);
+            old = Pm6CharacterId(p);
+            float died = Time.realtimeSinceStartup;
+            var victim = Pm6Character(p);
+            if (victim) victim.Kill(1f);
+            else Check("empty: the player has a character to die with", false);
+            yield return WaitFor(() => Fresh090(p, old), 90f);
+            yield return Wait(2f);
+            Check("empty: after a death the player comes back at the start place",
+                Fresh090(p, old) && p.Position is Vector3 a2 && Flat090(a2, start) < 5f, $"{p.Position}, {Time.realtimeSinceStartup - died:F0} s");
+
+            // A floor 200 m up, as a map builds one, with the start place on it.
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.transform.position = start + Vector3.up * 200f;
+            floor.transform.localScale = new Vector3(20f, 1f, 20f);
+            var top = floor.transform.position + Vector3.up * 0.5f;
+            _e9Place = top + Vector3.up * 0.5f;
+            var up = Pm6Teleport(p, _e9Place);
+            yield return Pm6Answer(up, 20f);
+            offered.Below = top.y - 20f;
+            old = Pm6CharacterId(p);
+            yield return Wait(6f);
+            Check("empty: standing above Below, nobody is brought back", up.Is(ModMoveStatus.Done) && Pm6CharacterId(p) == old, $"{up.Show}, {p.Position}");
+            yield return Pm6Answer(Pm6Teleport(p, _e9Place + new Vector3(30f, 0f, 0f)), 20f);
+            yield return WaitFor(() => Fresh090(p, old), 30f);
+            yield return Wait(3f);
+            Check("empty: who falls below Below comes back at the start place with a new character",
+                Fresh090(p, old) && p.Position is Vector3 a3 && Vector3.Distance(a3, _e9Place) < 4f && p.IsKnockedOut == false,
+                $"{p.Position}, wanted {_e9Place}, knocked out {p.IsKnockedOut}");
+            offered.Below = null;
+            _e9Place = start;
+            yield return Pm6Answer(Pm6Teleport(p, start), 20f);
+            UnityEngine.Object.Destroy(floor);
+            yield return Wait(1f);
+        }
+
         // Leaving on trip 1: two Unloading handlers after the one that sets values, the first of them throws.
         private Action WatchLeaving090()
         {
@@ -240,12 +381,15 @@ namespace ToolkitSelfTest
             ModWorld.Unloading += second;
             ModWorld.Loaded += loaded;
             _e9Mem.Changed += changed;
+            Action<int> own = v => _e9OwnRaised++;
+            _e9Own.Changed += own;
             return () =>
             {
                 ModWorld.Unloading -= first;
                 ModWorld.Unloading -= second;
                 ModWorld.Loaded -= loaded;
                 _e9Mem.Changed -= changed;
+                _e9Own.Changed -= own;
             };
         }
 
@@ -253,6 +397,7 @@ namespace ToolkitSelfTest
         {
             Check("empty: every Unloading handler ran, one of them throwing, before the island's value came back, and that before Loaded",
                 _e9Order.SequenceEqual(new[] { "changed 6", "first", "second", "changed 1", "loaded Island" }), string.Join("; ", _e9Order));
+            Check("empty: back, a value its mod put back itself raises Changed twice and no more", _e9Own.Value == 1 && _e9OwnRaised == 2, $"{_e9Own.Value}, {_e9OwnRaised}");
             var now = SaveContents090();
             Check("empty: back, the value changed there is the island's again, in the file too",
                 _e9Mem.Value == 1 && (now == null || now.TryGetValue(E9Mem, out var v) && v == "1"), $"{_e9Mem.Value}");
@@ -281,10 +426,90 @@ namespace ToolkitSelfTest
             catch (InvalidOperationException) { refused = true; }
             Check("empty: the toolkit's own setting can't ask for it", refused);
             var set = (bool)AccessTools.Method(cheats, "SetOn").Invoke(null, new object[] { true, "the self-test" });
-            Check("empty: cheats stay locked", !set, $"{set}");
+            // Also false when the switch never started, so that is asked too.
+            bool started = AccessTools.Field(cheats, "cheatsOn").GetValue(null) != null && own.IsLoaded;
+            Check("empty: cheats stay locked", started && !set, $"set {set}, the switch started {started}");
         }
 
         private static Type SlotPictureType090 => typeof(Achievements).Assembly.GetType("ModdingToolkit.SlotPicture");
+
+        private static int Kept090 => (int)AccessTools.Property(SlotPictureType090, "Kept").GetValue(null);
+
+        // A save asked for there leaves the slot's picture as it was. Fails when the picture can't be read.
+        private IEnumerator Picture090()
+        {
+            var before = SlotPicture090("empty-before-save");
+            int kept = Kept090;
+            bool? saved = null;
+            ModSaves.SaveNow(this, ok => saved = ok);
+            yield return WaitFor(() => saved != null, 30f);
+            var after = SlotPicture090("empty-after-save");
+            Check("empty: a SaveNow there keeps the slot's picture", saved == true && before != null && after == before && Kept090 > kept,
+                $"saved {saved}, picture {(before == null ? "not read" : after == before ? "the same" : "changed")}, kept {kept} -> {Kept090}");
+        }
+
+        // Only = emptyshort (run 4, old game versions): there once with ten chairs and a save, and back.
+        private IEnumerator EmptyShort090()
+        {
+            var p = Net.LocalPlayers.FirstOrDefault();
+            if (p == null || !Net.IsAuthority || ModWorld.Kind != WorldKind.Island) { Check("empty: a local player on the island, on the authority", false, ModWorld.Kind.ToString()); yield break; }
+            yield return WaitFor(() => ModEmptyWorld.Available, 30f);
+            Check("empty: the game has the empty world", ModEmptyWorld.Available);
+            if (!ModEmptyWorld.Available) yield break;
+
+            yield return Wait(3f);
+            bool? saved = null;
+            ModSaves.SaveNow(this, ok => saved = ok);
+            yield return WaitFor(() => saved != null, 30f);
+            Check("empty: the game saved on the island before the trip", saved == true, $"{saved}");
+            var before = SaveContents090();
+
+            Action<WorldKind> loaded = k => _e9Events.Add($"L {k} {ModWorld.Kind}");
+            Action<WorldKind> unloading = k => _e9Events.Add($"U {k} {ModWorld.Kind}");
+            ModWorld.Loaded += loaded;
+            ModWorld.Unloading += unloading;
+            // A start place offered before the trip, so the arrival itself asks it. The lawn is at 20.0 everywhere.
+            var start = new Vector3(40f, 20.3f, 0f);
+            _e9Place = start;
+            var offered = ModEmptyWorld.OfferStart(this, who => new ModPlayerPlace { Position = _e9Place, Yaw = 90f });
+            try
+            {
+                Check("empty: a start place is offered", offered.Active, offered.Error ?? "");
+                var home = p.Position ?? Vector3.zero;
+                int chairs = Wo9Chairs(home);
+                float clock = ModTime.TimeOfDay;
+                yield return Trip090(false, 1);
+                if (ModWorld.Kind != WorldKind.Empty) yield break;
+                p = Net.LocalPlayers.FirstOrDefault();
+                Check("empty: arrival is at the offered start place", p?.Position is Vector3 here && Flat090(here, start) < 5f, $"{p?.Position}, offered {start}");
+                yield return Picture090();
+                var arrival = SaveContents090();
+                if (before == null) Skip("empty: the save's contents", "not read on Game Pass");
+                else if (!FirstSaveThere090(before, arrival)) yield break;
+                yield return Things090(p, new List<GameObject>(), 10);
+                bool? there = null;
+                ModSaves.SaveNow(this, ok => there = ok);
+                yield return WaitFor(() => there != null, 30f);
+                Check("empty: the game saved there again", there == true, $"{there}");
+                if (arrival != null && !SaveSame090("after a SaveNow there", arrival, SaveContents090())) yield break;
+                yield return Shot("empty-things");
+                yield return Moves090(p, start, offered);
+                offered.Dispose();
+                yield return Trip090(true, 1);
+                if (ModWorld.Kind != WorldKind.Island) yield break;
+                Clock090(clock, "back");
+                if (arrival != null && !SaveSame090("back on the island", arrival, SaveContents090())) yield break;
+                yield return Wait(3f);
+                int now = Wo9Chairs(home);
+                Check("empty: back, no chair came along", now <= chairs, $"{chairs} chairs near the start before, {now} now");
+            }
+            finally
+            {
+                offered.Dispose();
+                ModWorld.Loaded -= loaded;
+                ModWorld.Unloading -= unloading;
+            }
+        }
 
         // In the empty world, with both patches throwing: the game's save goes through as without the toolkit.
         private IEnumerator FailingPicture090()
@@ -445,29 +670,74 @@ namespace ToolkitSelfTest
             UnityEngine.Object.FindObjectsOfType<DynamicObject>()
                 .Count(d => (d.GetAssetIdRaw() ?? "").Replace("-", "").ToLowerInvariant() == Wo6Chair && Vector3.Distance(d.gameObject.transform.position, at) <= 60f);
 
-        // False: something changed that shouldn't have. The test stops there, with a copy of the slot as it was then.
+        // False: something changed that shouldn't have, and the test stops there, with a copy of the slot as it was then.
+        // A difference in the slot's picture alone fails its row and goes on.
         private bool SaveSame090(string when, Dictionary<string, string> arrival, Dictionary<string, string> now)
         {
             var all = Differences090(arrival, now, out int real);
             bool same = arrival.Count > 0 && real == 0;
             Check($"empty: the save's contents {when} are as at arrival (date in SlotInfo aside)", same, $"{arrival.Count} values; {all}");
-            if (!same) KeepSlot090("differs");
-            return same;
+            if (same) return true;
+            arrival.TryGetValue(E9PictureKey, out var x);
+            now.TryGetValue(E9PictureKey, out var y);
+            bool pictureOnly = arrival.Count > 0 && real == 1 && x != y;
+            KeepSlot090(pictureOnly ? "picture-differs" : "differs");
+            return pictureOnly;
         }
 
-        // The keys of player data, missions and mods' files that differ, the one setting written on the way aside.
-        private static string Touched090(Dictionary<string, string> a, Dictionary<string, string> b)
+        // What moved between the island's save before the trip and the first save there. False stops the test.
+        private bool FirstSaveThere090(Dictionary<string, string> before, Dictionary<string, string> baseline)
+        {
+            Info("empty: save, the island to the first save there: " + Differences090(before, baseline, out _));
+            var moved = Moved090(before, baseline);
+            bool ok = baseline.Count > 0 && moved.Length == 0;
+            Check("empty: from the island's save to the first save there, only the island's clock, weather and picture moved", ok, moved);
+            KeepSlot090("at-arrival");
+            if (!ok) KeepSlot090("differs");
+            return ok;
+        }
+
+        // The keys that differ and may not: all but the one setting written on the way, SlotInfo's date and picture (the game's
+        // save on the way out takes a last island picture), and the island's own weather and a small step of its clock.
+        private static string Moved090(Dictionary<string, string> before, Dictionary<string, string> baseline)
         {
             var diff = new List<string>();
-            foreach (var key in a.Keys.Union(b.Keys).OrderBy(k => k, StringComparer.Ordinal))
+            foreach (var key in before.Keys.Union(baseline.Keys).OrderBy(k => k, StringComparer.Ordinal))
             {
-                if (key == E9Setting || !(key.StartsWith("PlayerData_", StringComparison.Ordinal)
-                    || key.StartsWith("MissionData.sav/", StringComparison.Ordinal) || key.StartsWith("Mods/", StringComparison.Ordinal))) continue;
-                a.TryGetValue(key, out var x);
-                b.TryGetValue(key, out var y);
-                if (x != y) diff.Add($"{key}: {Short090(x)} -> {Short090(y)}");
+                before.TryGetValue(key, out var x);
+                baseline.TryGetValue(key, out var y);
+                if (x == y || key == E9Setting) continue;
+                if (x != null && y != null && (key == E9DateKey || key == E9PictureKey)) continue;
+                if (x != null && y != null && IslandMoves090(before, baseline, key, x, y)) continue;
+                diff.Add($"{key}: {Short090(x)} -> {Short090(y)}");
             }
             return diff.Count == 0 ? "" : diff.Count + " differences: " + string.Join(" | ", diff.Take(20));
+        }
+
+        private static bool IslandMoves090(Dictionary<string, string> before, Dictionary<string, string> baseline, string key, string x, string y)
+        {
+            const string prefix = "WorldData.sav/.dataScenes[";
+            if (!key.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            int end = key.IndexOf(']');
+            if (end < 0) return false;
+            var entry = key.Substring(0, end + 1);
+            if (!before.TryGetValue(entry + ".loadScene", out var a) || a != "WobblyIsland"
+                || !baseline.TryGetValue(entry + ".loadScene", out var b) || b != "WobblyIsland") return false;
+            var field = key.Substring(end + 1);
+            if (field == ".weatherIndex") return true;
+            return field == ".timeOfDay"
+                && float.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var from)
+                && float.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out var to)
+                && ClockStep090(from, to) <= 5f;
+        }
+
+        // Forward steps of the clock, in degrees: 5 are 33 s of game time.
+        private static float ClockStep090(float from, float to) => ((to - from) % 360f + 360f) % 360f;
+
+        private void Clock090(float from, string when)
+        {
+            float now = ModTime.TimeOfDay;
+            Check($"empty: {when}, the island's clock goes on from where it stopped", ClockStep090(from, now) <= 5f, $"{from:F2} -> {now:F2}");
         }
 
         // Keys are "file/path.to.value". real counts all differences but SlotInfo's date, which every save renews. The picture
@@ -481,7 +751,7 @@ namespace ToolkitSelfTest
                 a.TryGetValue(key, out var x);
                 b.TryGetValue(key, out var y);
                 if (x == y) continue;
-                if (key == "SlotInfo.sav/.dateTime" && x != null && y != null) renewed++;
+                if (key == E9DateKey && x != null && y != null) renewed++;
                 else diff.Add($"{key}: {Short090(x)} -> {Short090(y)}");
             }
             real = diff.Count;

@@ -52,6 +52,7 @@ namespace ModdingToolkit
     /// <summary>
     /// Where a local player who died comes back. It counts only for a death in free play, on the machine that owns the
     /// world: not for the pause menu's Respawn, missions, races or jobs. Whatever goes wrong, the game's own place stays.
+    /// In the empty world it isn't asked: see <see cref="ModEmptyWorld.OfferStart"/>.
     /// This only answers where someone who died comes back. To respawn a player now, use <see cref="ModPlayer.Respawn(PluginBase, UnityEngine.Vector3, UnityEngine.Quaternion?, System.Action{ModMoveResult})"/>.
     /// </summary>
     public static class ModPlayerRespawns

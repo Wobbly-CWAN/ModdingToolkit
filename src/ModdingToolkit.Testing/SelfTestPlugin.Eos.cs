@@ -476,7 +476,7 @@ namespace ModdingToolkit.Testing
             float lastPress = -10f;
             while (Time.realtimeSinceStartup - t0 < timeout)
             {
-                if (IslandLoaded && GameReady.LocalCharacter(0) != null) { result.Ok = true; break; }
+                if ((IslandLoaded || (!host && InEmptyWorld)) && GameReady.LocalCharacter(0) != null) { result.Ok = true; break; }
                 if (host && IslandLoaded && Time.realtimeSinceStartup - lastPress >= 1f)
                 {
                     lastPress = Time.realtimeSinceStartup;

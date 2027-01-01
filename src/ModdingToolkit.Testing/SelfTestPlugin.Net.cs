@@ -782,6 +782,16 @@ namespace ModdingToolkit.Testing
             Finish();
         }
 
+        /// <summary>A joined client's host is in the empty world (toolkit 0.9.0): no island loads there.</summary>
+        private static bool InEmptyWorld
+        {
+            get { try { return KindIsEmpty(); } catch (Exception e) when (e is TypeLoadException || e is MissingMemberException) { return false; } }
+        }
+
+        // Its own method, so the kit still runs on a toolkit without ModWorld.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool KindIsEmpty() => ModWorld.Kind == WorldKind.Empty;
+
         private IEnumerator EnterOnline(bool host)
         {
             if (NetOverEos) { var r = new Outcome(); yield return EosEnter(host, r); _eosEntered = r.Ok; yield break; }
@@ -792,10 +802,11 @@ namespace ModdingToolkit.Testing
             try { DirectIp.Enter(host, slot, NetHostIp.Value, NetPort.Value); }
             catch (Exception e) { Check(host ? "host: hosting starts" : "client: joining starts", false, e.ToString()); yield break; }
             var o = new Outcome();
-            yield return Until(() => IslandLoaded && GameReady.LocalCharacter(0) != null, host ? 180f : 300f, o);
+            yield return Until(() => (IslandLoaded || (!host && InEmptyWorld)) && GameReady.LocalCharacter(0) != null, host ? 180f : 300f, o);
             Check(host ? "host: the island and a local character load, online" : "client: joins the host and the island and a local character load", o.Ok, $"{o.Seconds:F0} s");
             if (!o.Ok) yield break;
-            yield return Until(() => DocksLoaded, 30f);
+            if (!host && InEmptyWorld) Info("the host is in the empty world");
+            else yield return Until(() => DocksLoaded, 30f);
             yield return Wait(10f);
             yield return SkipDialogs();
             NetCheckRole(host);
@@ -918,7 +929,7 @@ namespace ModdingToolkit.Testing
         private IEnumerator NetClientRun(List<SelfTestPlugin> tests)
         {
             yield return EnterOnline(false);
-            if (!IslandLoaded || !NetIsOnlineClient()) yield break;
+            if (!(IslandLoaded || InEmptyWorld) || !NetIsOnlineClient()) yield break;
             // The host's toolkit answers the client's hello with its mods and channels, or there is no toolkit there.
             var o = new Outcome();
             yield return Until(() => NetHostToolkitKnown(), 90f, o);
@@ -1038,11 +1049,11 @@ namespace ModdingToolkit.Testing
             yield return StartJoinAgain(false, joining);
             if (!joining.Ok) yield break;
             var o = new Outcome();
-            yield return Until(() => IslandLoaded && GameReady.LocalCharacter(0) != null && NetIsOnlineClient(), 300f, o);
+            yield return Until(() => (IslandLoaded || InEmptyWorld) && GameReady.LocalCharacter(0) != null && NetIsOnlineClient(), 300f, o);
             if (!o.Ok) { Check("client rejoin: joins the host again", false, $"{o.Seconds:F0} s"); yield break; }
             if (!quick)
             {
-                yield return Until(() => DocksLoaded, 30f);
+                if (!InEmptyWorld) yield return Until(() => DocksLoaded, 30f);
                 yield return Wait(5f);
             }
             yield return SkipDialogs();

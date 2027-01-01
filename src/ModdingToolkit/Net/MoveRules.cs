@@ -67,7 +67,7 @@ namespace ModdingToolkit
         internal const string Unavailable = "Moving players doesn't work on this game version (see the log).";
         internal const string Left = "That player has left.";
         internal const string NotAuthority = "Only the host can move players in an online game.";
-        internal const string NotInWorld = "Not in a free-roam world.";
+        internal const string NotInWorld = "Not in a world where players can be moved.";
         internal const string BadNumber = "That position or rotation isn't a valid number.";
         internal const string RespawnByMode = "Respawning isn't possible in this game mode.";
         internal const string WorldChanged = "The world changed before the move finished.";

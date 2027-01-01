@@ -172,7 +172,8 @@ namespace ModdingToolkit
             foreach (var g in ModPatches.Of(e.Owner))
                 if (!g.Active && (g.Parent == null || g.Parent.Active))
                     page.Rows.Add(new SettingsRow(SettingsRowKind.Note, ModPatches.OffText(g), null, null, 0, 0));
-            if (e.IsWorld && EmptyWorld.Protected())
+            // Only on a page that has something to change there: another mod's rows are greyed, and nothing of theirs is undone.
+            if (e.IsWorld && EmptyWorld.Protected() && WorldFeature.SettingsOf(e.Owner).Exists(s => s.CanEdit))
                 page.Rows.Add(new SettingsRow(SettingsRowKind.Note, "Changes here last until you leave the empty world.", null, null, 0, 0));
             if (e.Activation != null)
                 page.Rows.Add(new SettingsRow(SettingsRowKind.Toggle, e.ActivationLabel, null, null, 0, 0) { World = e.Activation });

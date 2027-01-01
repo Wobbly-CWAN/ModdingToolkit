@@ -247,7 +247,7 @@ namespace NetLayerTests
                 (MoveRules.Unavailable, "Moving players doesn't work on this game version (see the log)."),
                 (MoveRules.Left, "That player has left."),
                 (MoveRules.NotAuthority, "Only the host can move players in an online game."),
-                (MoveRules.NotInWorld, "Not in a free-roam world."),
+                (MoveRules.NotInWorld, "Not in a world where players can be moved."),
                 (MoveRules.BadNumber, "That position or rotation isn't a valid number."),
                 (MoveRules.Busy(n, "Mod B"), "Anna is already being moved by Mod B."),
                 (MoveRules.Dead(n), "Anna is dead; the game respawns them by itself."),
