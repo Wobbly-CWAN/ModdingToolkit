@@ -63,6 +63,11 @@ Builds a mod's shaders into `shaders.<major.minor>.bundle` for `ModAssets` (READ
 project that is removed afterwards. `UNITY=` picks the editor. `--check` compares the sources with `sources.sha256` and
 builds nothing.
 
+The bundle keeps the fog versions (linear and exponential) of your shaders. The build fails if a shader with
+`multi_compile_fog`, or a surface shader without `nofog`, ends up with none. Bundles built with the script from 0.8.0
+have no fog: build them again (`--check` doesn't notice, your sources are the same). Unity still leaves out lightmap
+and instancing versions.
+
 ## selftest/run (one runner for every mod, both editions, both machines)
 
     tools/selftest/run <test.dll | test project> [--on desktop|laptop|<pc>] [--edition steam|gp|both] [options]

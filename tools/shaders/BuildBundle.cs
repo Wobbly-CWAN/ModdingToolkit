@@ -1,7 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Rendering;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -16,6 +20,15 @@ public static class CwanBuildBundle
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneWindows64, false);
         PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneWindows64, new[] { GraphicsDeviceType.Direct3D11 });
 
+        // Unity leaves out a shader's fog variants because this project has no scene with fog, and the game has fog.
+        // Its two modes are linear and exponential.
+        var graphics = new SerializedObject(GraphicsSettings.GetGraphicsSettings());
+        graphics.FindProperty("m_FogStripping").intValue = 1;      // 1 is "Custom"
+        graphics.FindProperty("m_FogKeepLinear").boolValue = true;
+        graphics.FindProperty("m_FogKeepExp").boolValue = true;
+        graphics.FindProperty("m_FogKeepExp2").boolValue = false;
+        graphics.ApplyModifiedPropertiesWithoutUndo();
+
         var folder = Environment.GetEnvironmentVariable("CWAN_SHADERS");
         // Every shader and compute shader in the folder (the .cginc files are included by them).
         var assets = Directory.GetFiles("Assets/" + folder)
@@ -29,8 +42,39 @@ public static class CwanBuildBundle
             BuildAssetBundleOptions.ChunkBasedCompression | BuildAssetBundleOptions.ForceRebuildAssetBundle,
             BuildTarget.StandaloneWindows64);
         if (manifest == null) { Debug.LogError("CWAN: bundle build failed"); EditorApplication.Exit(1); return; }
+        var noFog = assets.Where(a => a.EndsWith(".shader") && AsksForFog(File.ReadAllText(a)))
+            .Select(a => AssetDatabase.LoadAssetAtPath<Shader>(a).name)
+            .Where(n => !CwanFogCount.Shaders.Contains(n)).ToArray();
+        if (noFog.Length > 0)
+        {
+            Debug.LogError("CWAN: fog variants are missing, so the game's fog would not show on: " + string.Join(", ", noFog));
+            EditorApplication.Exit(1);
+            return;
+        }
         var version = Application.unityVersion.Split('.');
         File.WriteAllText("built-as.txt", "shaders." + version[0] + "." + version[1] + ".bundle");
         Debug.Log("CWAN: built " + string.Join(", ", manifest.GetAllAssetBundles()) + " from " + string.Join(", ", assets));
+    }
+
+    // multi_compile_fog, or a surface shader (Unity adds fog to it unless it says nofog).
+    static bool AsksForFog(string source)
+    {
+        var code = Regex.Replace(source, @"//[^\n]*|/\*.*?\*/", "", RegexOptions.Singleline);
+        return Regex.IsMatch(code, @"#pragma[ \t]+(multi_compile_fog\b|surface\b(?![^\n]*\bnofog\b))");
+    }
+}
+
+// Notes which shaders keep at least one fog variant, after Unity's own stripping.
+class CwanFogCount : IPreprocessShaders
+{
+    public static readonly HashSet<string> Shaders = new HashSet<string>();
+
+    public int callbackOrder => 0;
+
+    public void OnProcessShader(Shader shader, ShaderSnippetData snippet, IList<ShaderCompilerData> data)
+    {
+        var linear = new ShaderKeyword("FOG_LINEAR");
+        var exp = new ShaderKeyword("FOG_EXP");
+        if (data.Any(d => d.shaderKeywordSet.IsEnabled(linear) || d.shaderKeywordSet.IsEnabled(exp))) Shaders.Add(shader.name);
     }
 }
