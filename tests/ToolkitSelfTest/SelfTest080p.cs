@@ -39,7 +39,14 @@ namespace ToolkitSelfTest
                         // As they face: the yaw the call promises to keep. None when lying exactly upright or head down.
                         float? facing = rotated ? 90f : p.Yaw;
                         var move = Lt8Land(p, at, rotated ? Quaternion.Euler(0f, 90f, 0f) : (Quaternion?)null);
-                        yield return Pm6Answer(move, 8f);
+                        float? asked = facing;
+                        for (float t0 = Time.realtimeSinceStartup; move.Result == null && Time.realtimeSinceStartup - t0 < 8f; )
+                        {
+                            // The way they face right before the move: a lying body can roll while the area loads. Awake = moved.
+                            if (!rotated && state != "standing" && !ragdoll.IsActiveRagdoll()) facing = p.Yaw;
+                            yield return null;
+                        }
+                        if (facing != asked) Info($"landing: yaw {asked:0} when asked, {facing:0} right before the move");
                         yield return Wait(1f);
                         Lt8Stands(p, "landing: " + state + (rotated ? ", rotated" : ", as they face") + ", spot " + (spot == 0 ? "A" : "B")
                             + (facing.HasValue ? "" : " (no yaw before, facing not checked)"),
