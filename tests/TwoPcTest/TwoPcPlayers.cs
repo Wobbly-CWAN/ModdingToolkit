@@ -265,6 +265,7 @@ namespace TwoPcTest
             Check("players seats: a swap takes the client and the host along", swap?.Status == ModMoveStatus.Done && swap.Moved.Count == 2
                 && swap.LeftOut.Count == 0 && swap.Moved[0].Equals(client), $"{swap}");
             yield return PlInVehicle(swap?.Vehicle);
+            if (swap?.Vehicle) yield return PlManySwaps(client, swap.Vehicle, from);
 
             var spot = PlGround(near + new Vector3(0f, 0f, -8f)) ?? near;
             var out1 = PlTeleport(me, spot + new Vector3(4f, 0f, 0f));
@@ -290,6 +291,101 @@ namespace TwoPcTest
                 else UnityEngine.Object.Destroy(car.gameObject);
             }
             yield return Wait(1f);
+        }
+
+        // What the host told the joined PCs the client's controller follows: one entry per message.
+        private sealed class PlSent
+        {
+            internal long Stamp, After;   // the timestep read before and after the send; equal: that one was sent
+            internal string Follows;
+            internal bool Again;          // the toolkit's second message
+        }
+
+        private static readonly System.Collections.Generic.List<PlSent> PlSends = new System.Collections.Generic.List<PlSent>();
+        private static PlayerController _plRecorded;
+
+        private static void PlSendPrefix(PlayerController __instance, out PlSent __state)
+        {
+            __state = null;
+            if (__instance != _plRecorded) return;
+            var t = __instance.GetPlayerTransform();
+            var nb = t ? t.GetComponentInParent<HawkNetworkBehaviour>() : null;
+            __state = new PlSent
+            {
+                Stamp = (long)HawkNetworkManager.DefaultInstance.GetTimestep(),
+                Follows = nb && nb.networkObject != null ? nb.networkObject.GetNetworkID().ToString() : "none",
+                Again = new System.Diagnostics.StackTrace().ToString().Contains("TellTransform")
+            };
+        }
+
+        private static void PlSendPostfix(PlSent __state)
+        {
+            if (__state == null) return;
+            __state.After = (long)HawkNetworkManager.DefaultInstance.GetTimestep();
+            PlSends.Add(__state);
+        }
+
+        // The client's rule: a message is taken only with a higher timestep than the last one taken.
+        private static string PlTaken(System.Collections.Generic.IEnumerable<PlSent> sends)
+        {
+            long last = long.MinValue;
+            string follows = "";
+            foreach (var s in sends)
+            {
+                if (s.Stamp <= last) continue;
+                last = s.Stamp;
+                follows = s.Follows;
+            }
+            return follows;
+        }
+
+        // Swaps back and forth until the two messages of a swap have shared a millisecond 3 times (30 to 60 swaps).
+        private IEnumerator PlManySwaps(ModPlayer client, GameObject occupied, GameObject empty)
+        {
+            var target = HarmonyLib.AccessTools.Method(typeof(PlayerController), "ServerInformPlayerTransform");
+            if (target == null) { Check("rows: many swaps: the game's ServerInformPlayerTransform is found", false); yield break; }
+            var harmony = new HarmonyLib.Harmony("cwan.twopctest.transform");
+            _plRecorded = (PlayerController)client.GameController;
+            harmony.Patch(target, new HarmonyLib.HarmonyMethod(typeof(TwoPc), nameof(PlSendPrefix)),
+                new HarmonyLib.HarmonyMethod(typeof(TwoPc), nameof(PlSendPostfix)));
+            int swaps = 0, done = 0, right = 0, same = 0, lost = 0, again = 0, split = 0;
+            while (swaps < 60 && (swaps < 30 || lost < 3))
+            {
+                var veh = empty ? empty.GetComponentInChildren<PlayerVehicle>(true) : null;
+                if (!occupied || !veh) break;
+                veh.ServerSetGameObjectActive(true);
+                yield return Wait(0.5f);
+                PlSends.Clear();
+                ModVehicleMoveResult r = null;
+                ModVehicles.MovePlayers(this, occupied, empty, x => r = x);
+                yield return Until(() => r != null, 30f);
+                swaps++;
+                if (r?.Status != ModMoveStatus.Done || !r.Vehicle) { Info($"rows: many swaps: {swaps}: {r}"); break; }
+                done++;
+                var id = PlVehicleId(r.Vehicle);
+                var sends = PlSends.ToList();
+                var game = sends.Where(x => !x.Again).ToList();
+                bool shared = game.Count >= 2 && game[game.Count - 1].Stamp == game[game.Count - 2].Stamp;
+                bool without = PlTaken(game) != id, with = PlTaken(sends) == id;
+                if (shared) same++;
+                if (without) lost++;
+                if (with) right++;
+                if (sends.Any(x => x.Again)) again++;
+                if (sends.Any(x => x.Stamp != x.After)) split++;
+                Info($"rows: many swaps: {swaps}, vehicle {id}, sent {string.Join(", ", sends.Select(x => $"{x.Stamp}{(x.After != x.Stamp ? "-" + x.After : "")}:{x.Follows}{(x.Again ? " (again)" : "")}").ToArray())}; "
+                    + $"taken {PlTaken(sends)}, without the second {PlTaken(game)}");
+                if (client.Peer != null) yield return Step("pl-seated", id);   // a plain client's own log has follows=
+                yield return Wait(0.7f);
+                empty = occupied;
+                occupied = r.Vehicle;
+            }
+            harmony.UnpatchSelf();
+            _plRecorded = null;
+            var said = $"{swaps} swaps, {done} Done, second message sent {again}, same millisecond: {same} of {swaps}; "
+                + $"without the second message wrong: {lost}; with it wrong: {done - right}; stamps that changed during a send: {split}";
+            Check("rows: many swaps: every swap is Done and the client's rule ends on the new vehicle", done == swaps && swaps >= 30 && right == swaps && again == swaps, said);
+            if (lost == 0) Skip("rows: many swaps: a lost message is made good", "the case never came up: " + said);
+            else Check("rows: many swaps: a lost message is made good", right == swaps, said);
         }
 
         private IEnumerator PlRespawns(ModPlayer client, Vector3 near)

@@ -49,6 +49,14 @@ public class WiringTests
 
     [Theory]
     [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
+    public void ASeatIsToldToTheOtherPcsAgain(string edition)
+    {
+        Assert.Contains("PlayerMovesGame::TellTransform", Toolkit.Uses(edition, "PlayerMoves", "Sat"));
+        Assert.Contains("PlayerMoves::Sat", Toolkit.Uses(edition, "PlayerMoves", "VerifySeat"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Toolkit.Editions), MemberType = typeof(Toolkit))]
     public void ATakeNeverGoesThroughTheHostsCopy(string edition)
     {
         foreach (var method in new[] { "TakeMoney", "Take", "TakeHere" })

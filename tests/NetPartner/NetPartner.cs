@@ -281,12 +281,22 @@ namespace NetPartner
             var vehicle = action ? action.GetComponentInParent<PlayerVehicle>() : null;
             var feet = ch.GetPlayerCharacterMovement().GetCenterFeetPosition();
             var ragdoll = ch.GetRagdollController();
-            string now = string.Format(CultureInfo.InvariantCulture, "feet=({0:F2}, {1:F2}, {2:F2}) seated={3} awake={4} vehicle={5}",
+            string now = string.Format(CultureInfo.InvariantCulture, "feet=({0:F2}, {1:F2}, {2:F2}) seated={3} awake={4} vehicle={5} follows={6}",
                 feet.x, feet.y, feet.z, action != null, ragdoll && ragdoll.IsActiveRagdoll(),
-                vehicle && vehicle.networkObject != null ? vehicle.networkObject.GetNetworkID().ToString() : "none");
+                vehicle && vehicle.networkObject != null ? vehicle.networkObject.GetNetworkID().ToString() : "none", Follows(pc, ch));
             if (last.TryGetValue("body", out var was) && was == now) return;
             last["body"] = now;
             Say($"observe: body {now} utc={DateTime.UtcNow.ToString("HHmmss.fff", CultureInfo.InvariantCulture)}");
+        }
+
+        // What this PC thinks the controller follows: a vehicle's network ID, "body" or "none".
+        private static string Follows(PlayerController pc, PlayerCharacter ch)
+        {
+            var t = pc.GetPlayerTransform();
+            if (!t) return "none";
+            if (t == ch.GetPlayerTransform()) return "body";
+            var nb = t.GetComponentInParent<HawkNetworkBehaviour>();
+            return nb && nb.networkObject != null ? nb.networkObject.GetNetworkID().ToString() : "none";
         }
 
         /// <summary>Each fact by its own key, so one failing read doesn't hide the rest.</summary>
