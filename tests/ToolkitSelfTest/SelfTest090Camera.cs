@@ -11,6 +11,22 @@ namespace ToolkitSelfTest
 {
     public partial class SelfTest
     {
+        private static bool TerrainAt090(Vector3 at, out float height)
+        {
+            height = 0f;
+            bool any = false;
+            foreach (var t in Terrain.activeTerrains)
+            {
+                if (!t || !t.terrainData) continue;
+                Vector3 corner = t.transform.position, size = t.terrainData.size;
+                if (at.x < corner.x || at.z < corner.z || at.x > corner.x + size.x || at.z > corner.z + size.z) continue;
+                float top = corner.y + t.SampleHeight(at);
+                if (!any || top > height) height = top;
+                any = true;
+            }
+            return any;
+        }
+
         private IEnumerator FlySteerChecks()
         {
             var player = Net.LocalPlayers.FirstOrDefault();
@@ -85,7 +101,8 @@ namespace ToolkitSelfTest
                 Check("flysteer: GoTo to no place does nothing", Vector3.Distance(camera.Position, stood + new Vector3(30f, 25f, 30f)) < 0.1f);
 
                 for (float t = 0f; t < 3f; t += Time.deltaTime) { camera.Drive(Vector3.down, Vector2.zero, true); yield return null; }
-                bool found = ModWorldObjects.Ground(camera.Position, 30f, out float ground);
+                // The terrain itself: PassThrough's floor is the terrain by design, and it goes through everything else.
+                bool found = TerrainAt090(camera.Position, out float ground);
                 Check("flysteer: PassThrough stops above the ground", found && camera.Position.y > ground + 0.4f && camera.Position.y < ground + 3f,
                     $"camera {camera.Position.y:F2}, ground {(found ? ground.ToString("F2") : "none below")}");
 
