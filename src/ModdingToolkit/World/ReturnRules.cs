@@ -15,7 +15,21 @@ namespace ModdingToolkit
 
         internal static bool SameHeight(bool found, float ground, float left) => found && Math.Abs(ground - left) <= HeightSlack;
 
-        internal static bool Kept(bool dead, bool cutscene, bool race, float water) => !dead && !cutscene && !race && !(water > DeepAbove);
+        /// <summary>A player's body needs this much room, flat, from where another one was put.</summary>
+        internal const float OwnRoom = 0.95f;
+
+        /// <summary>In water, with more than <see cref="DeepAbove"/> of it above the ground.</summary>
+        internal static bool Swimming(float overFeet, float overGround) => overFeet > 0f && overGround > DeepAbove;
+
+        /// <summary>Whether where the player left from is remembered at all, for LeftFrom.</summary>
+        internal static bool Kept(bool dead, bool cutscene, bool race, bool inside, bool swimming)
+            => !dead && !cutscene && !race && !inside && !swimming;
+
+        /// <summary>Whether a remembered player is put back: there's ground below, and no deep water over it.</summary>
+        internal static bool PutBack(bool ground, float water) => ground && !(water > DeepAbove);
+
+        /// <summary>This far from another player's given place, a place isn't free.</summary>
+        internal static bool SameSpot(float dx, float dy, float dz) => dx * dx + dz * dz < OwnRoom * OwnRoom && Math.Abs(dy) < 2f;
 
         /// <summary>The place itself, then 8 directions at 1, 2 and 3 m.</summary>
         internal static IEnumerable<(float x, float z)> Offsets()
@@ -51,7 +65,7 @@ namespace ModdingToolkit
             private sealed class Entry
             {
                 internal T Place;
-                internal bool Asked, Used;
+                internal bool Back, Asked, Used;
             }
 
             private readonly Dictionary<(bool local, uint connection, int player), Entry> entries =
@@ -59,7 +73,9 @@ namespace ModdingToolkit
 
             internal int Count => entries.Count;
 
-            internal void Add((bool local, uint connection, int player) who, T place) => entries[who] = new Entry { Place = place };
+            /// <summary>Without <paramref name="back"/> the place is only readable: the player is never put there.</summary>
+            internal void Add((bool local, uint connection, int player) who, T place, bool back = true)
+                => entries[who] = new Entry { Place = place, Back = back };
 
             /// <summary>A guest's connection is gone, and with it every place of its players.</summary>
             internal void Gone(uint connection)
@@ -71,7 +87,7 @@ namespace ModdingToolkit
             internal bool TryAsk((bool local, uint connection, int player) who, out T place)
             {
                 place = default;
-                if (!entries.TryGetValue(who, out var e) || e.Used) return false;
+                if (!entries.TryGetValue(who, out var e) || !e.Back || e.Used) return false;
                 e.Asked = true;
                 place = e.Place;
                 return true;
@@ -93,7 +109,7 @@ namespace ModdingToolkit
             }
 
             /// <summary>The places still to spawn at.</summary>
-            internal List<T> Waiting() => entries.Values.Where(e => !e.Used).Select(e => e.Place).ToList();
+            internal List<T> Waiting() => entries.Values.Where(e => e.Back && !e.Used).Select(e => e.Place).ToList();
 
             /// <summary>Nobody spawns at a place any more; where they left from stays readable.</summary>
             internal void Expire()

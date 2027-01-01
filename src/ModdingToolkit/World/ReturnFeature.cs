@@ -15,15 +15,17 @@ namespace ModdingToolkit
     internal static class ReturnFeature
     {
         private const string Log = "[empty world] ";
-        private const float GroundReach = 100f, KeptMost = 120f, KeptAlive = 5f;
+        private const float GroundReach = 100f, KeptMost = 120f, KeptAlive = 5f, KeepAround = 4f;
 
         private struct Spot
         {
-            internal Vector3 At;
+            internal Vector3 At;     // on the ground: where the player is put back
+            internal Vector3 Feet;   // where they stood, also on a mod's floor: LeftFrom's answer
             internal float Yaw;
         }
 
         private static readonly ReturnRules.Book<Spot> Book = new ReturnRules.Book<Spot>();
+        private static readonly Dictionary<(bool, uint, int), Vector3> Given = new Dictionary<(bool, uint, int), Vector3>();
         private static readonly Dictionary<(bool, uint, int), PlayerCharacterSpawnPoint> Points = new Dictionary<(bool, uint, int), PlayerCharacterSpawnPoint>();
         private static readonly List<Vector2Int> Squares = new List<Vector2Int>();
         private static readonly HashSet<(bool, uint, int)> Told = new HashSet<(bool, uint, int)>();
@@ -50,7 +52,7 @@ namespace ModdingToolkit
         {
             if (player == null) throw new ArgumentNullException(nameof(player));
             if (!NetFeature.OnMain || !Net.IsAuthority || !Book.TryLeft(Of(player), out var spot)) return null;
-            return new ModPlayerPlace { Position = spot.At, Yaw = spot.Yaw };
+            return new ModPlayerPlace { Position = spot.Feet, Yaw = spot.Yaw };
         }
 
         // ------------------------------------------------------------------ leaving the island
@@ -103,26 +105,36 @@ namespace ModdingToolkit
             var character = controller ? controller.GetPlayerCharacter() : null;
             if (!character) return;
             var hips = character.GetPlayerPosition();
-            if (!WorldObjectsFeature.Ground(hips + Vector3.up * 0.5f, GroundReach, out float height))
-            {
-                ModdingToolkitPlugin.LogSource?.LogInfo(Log + player.Name + "'s place isn't remembered: no ground under " + hips.ToString("F1"));
-                return;
-            }
-            var ground = new Vector3(hips.x, height, hips.z);
-            // A swimmer: the water's surface over the ground. The sea's trigger ends above the sea floor, so both are asked.
             var feet = character.GetCenterFeetPosition();
+            bool found = WorldObjectsFeature.Ground(hips + Vector3.up * 0.5f, GroundReach, out float height);
+            var ground = new Vector3(hips.x, found ? height : feet.y, hips.z);
+            // The water's surface over the ground. The sea's trigger ends above the sea floor, so both are asked.
             float here = DeepWater.Over(feet);
-            float water = Mathf.Max(DeepWater.Over(ground), here > 0f ? feet.y + here - height : 0f);
+            float water = found ? Mathf.Max(DeepWater.Over(ground), here > 0f ? feet.y + here - height : 0f)
+                : here > 0f ? float.MaxValue : 0f;
             bool dead = player.IsDead == true, cutscene = player.InCutscene == true, race = controller.GetRespawnSystem() != null;
-            if (!ReturnRules.Kept(dead, cutscene, race, water))
+            bool inside = Inside(hips + Vector3.up * 0.6f), swimming = ReturnRules.Swimming(here, water);
+            if (!ReturnRules.Kept(dead, cutscene, race, inside, swimming))
             {
                 ModdingToolkitPlugin.LogSource?.LogInfo(Log + player.Name + "'s place isn't remembered"
-                    + (dead ? ": dead" : cutscene ? ": in a cutscene" : race ? ": in a race" : ": in deep water"));
+                    + (dead ? ": dead" : cutscene ? ": in a cutscene" : race ? ": in a race" : inside ? ": inside" : ": swimming"));
                 return;
             }
+            bool back = ReturnRules.PutBack(found, water);
             float yaw = character.GetPlayerRotation().eulerAngles.y;
-            Book.Add(Of(player), new Spot { At = ground, Yaw = yaw });
-            ModdingToolkitPlugin.LogSource?.LogInfo(Log + player.Name + " (" + player.Id + ") leaves from " + ground.ToString("F1"));
+            Book.Add(Of(player), new Spot { At = ground, Feet = feet, Yaw = yaw }, back);
+            ModdingToolkitPlugin.LogSource?.LogInfo(Log + player.Name + " (" + player.Id + ") leaves from " + feet.ToString("F1")
+                + (back ? ", ground at " + height.ToString("F1") : ", not put back there: " + (found ? "deep water below" : "no ground below")));
+        }
+
+        // A house, a cave or a sewer: the game's own volume for their light is at the head. Its floor is often not loaded
+        // when the player spawns, and the walls then load around them.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool Inside(Vector3 head)
+        {
+            foreach (var c in Physics.OverlapSphere(head, 0.2f, ~0, QueryTriggerInteraction.Collide))
+                if (c && c.GetComponent<AmbientTrigger>()) return true;
+            return false;
         }
 
         // ------------------------------------------------------------------ loads
@@ -167,11 +179,16 @@ namespace ModdingToolkit
                 return;
             }
             var world = UnitySingleton<WorldManager>.Instance;
-            var square = WorldManager.WorldToChunkSpace(place);
-            if (Squares.Contains(square) || !world.IsChunkValid(square)) return;
-            // Noted first: the add is the call's first step, so it needs its remove even if the loading throws.
-            Squares.Add(square);
-            world.AddKeepChunkLoaded(square);
+            // The places up to 3 m aside can lie in the next square: a wall there has to be in before the spawn too.
+            for (int x = -1; x <= 1; x++)
+                for (int z = -1; z <= 1; z++)
+                {
+                    var square = WorldManager.WorldToChunkSpace(place + new Vector3(x * KeepAround, 0f, z * KeepAround));
+                    if (Squares.Contains(square) || !world.IsChunkValid(square)) continue;
+                    // Noted first: the add is the call's first step, so it needs its remove even if the loading throws.
+                    Squares.Add(square);
+                    world.AddKeepChunkLoaded(square);
+                }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -220,23 +237,24 @@ namespace ModdingToolkit
                 var who = Of(player);
                 if (PlayerMovesGame.HasCharacter(player.GameController) && Book.Spawned(who)) return;
                 if (!Book.TryAsk(who, out var spot)) return;
-                if (!Free(spot.At, out var at))
+                if (!Free(who, spot.At, out var at))
                 {
                     if (Told.Add(who))
                         ModdingToolkitPlugin.LogSource?.LogInfo(Log + player.Name + " (" + player.Id + "): nothing free at " + spot.At.ToString("F1")
-                            + ", so the game's own place (logged once)");
+                            + " yet; the game's own place unless a later ask finds room (logged once)");
                     return;
                 }
                 var point = Point(who, at, spot.Yaw);
                 if (point == null) return;
                 __result = point;
+                Given[who] = at;
                 ModdingToolkitPlugin.LogSource?.LogInfo(Log + player.Name + " (" + player.Id + ") comes back at " + at.ToString("F1"));
             }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogOnce("return:postfix", Log + "the game's own place stays (logged once): " + e); }
         }
 
         // Ground at the remembered height with room to stand, at the place itself or up to 3 m aside with no wall between.
-        private static bool Free(Vector3 left, out Vector3 at)
+        private static bool Free((bool, uint, int) who, Vector3 left, out Vector3 at)
         {
             left.y += TestLift;
             foreach (var (x, z) in ReturnRules.Offsets())
@@ -245,6 +263,8 @@ namespace ModdingToolkit
                 bool found = WorldObjectsFeature.Ground(spot + Vector3.up * 0.6f, 1.2f, out float height);
                 if (!ReturnRules.SameHeight(found, height, left.y)) continue;
                 spot.y = height;
+                // The game spawns everybody in one frame, so the check for room doesn't see the player before.
+                if (Given.Any(g => !g.Key.Equals(who) && ReturnRules.SameSpot(g.Value.x - spot.x, g.Value.y - spot.y, g.Value.z - spot.z))) continue;
                 if (!WorldObjectsFeature.StandingRoom(spot)) continue;
                 if ((x != 0f || z != 0f) && WorldObjectsFeature.WallBetween(left + Vector3.up, spot + Vector3.up)) continue;
                 at = spot + Vector3.up * 0.1f;
@@ -289,6 +309,7 @@ namespace ModdingToolkit
             sceneIn = false;
             Book.Clear();
             Told.Clear();
+            Given.Clear();
             Unload();
         }
     }

@@ -30,14 +30,54 @@ public class ReturnRulesTests
         => Assert.Equal(same, ReturnRules.SameHeight(found, ground, left));
 
     [Theory]
-    [InlineData(false, false, false, 0f, true)]
-    [InlineData(false, false, false, 1.5f, true)]
-    [InlineData(false, false, false, 1.6f, false)]
-    [InlineData(true, false, false, 0f, false)]
-    [InlineData(false, true, false, 0f, false)]
-    [InlineData(false, false, true, 0f, false)]
-    public void Dead_a_cutscene_a_race_or_deep_water_is_not_remembered(bool dead, bool cutscene, bool race, float water, bool kept)
-        => Assert.Equal(kept, ReturnRules.Kept(dead, cutscene, race, water));
+    [InlineData(false, false, false, false, false, true)]
+    [InlineData(true, false, false, false, false, false)]
+    [InlineData(false, true, false, false, false, false)]
+    [InlineData(false, false, true, false, false, false)]
+    [InlineData(false, false, false, true, false, false)]
+    [InlineData(false, false, false, false, true, false)]
+    public void Dead_a_cutscene_a_race_inside_or_swimming_is_not_remembered(bool dead, bool cutscene, bool race, bool inside, bool swimming, bool kept)
+        => Assert.Equal(kept, ReturnRules.Kept(dead, cutscene, race, inside, swimming));
+
+    [Theory]
+    [InlineData(true, 0f, true, false)]
+    [InlineData(true, 1.5f, true, false)]
+    [InlineData(true, 1.6f, false, false)]   // on a floor over deep water: readable, not put back
+    [InlineData(false, 0f, false, false)]    // nothing below within reach: the same
+    public void Only_ground_without_deep_water_takes_a_player_back(bool ground, float water, bool back, bool swimming)
+    {
+        Assert.Equal(back, ReturnRules.PutBack(ground, water));
+        Assert.Equal(swimming, ReturnRules.Swimming(0f, water));
+    }
+
+    [Theory]
+    [InlineData(0.4f, 1.6f, true)]
+    [InlineData(0.4f, 1.5f, false)]
+    [InlineData(0f, 5f, false)]
+    public void Swimming_takes_water_at_the_feet_and_depth(float overFeet, float overGround, bool swimming)
+        => Assert.Equal(swimming, ReturnRules.Swimming(overFeet, overGround));
+
+    [Theory]
+    [InlineData(0f, 0f, 0f, true)]
+    [InlineData(0.9f, 0f, 0f, true)]
+    [InlineData(0.7f, 0f, 0.7f, false)]
+    [InlineData(1f, 0f, 0f, false)]
+    [InlineData(0f, 1.9f, 0f, true)]
+    [InlineData(0f, -2.1f, 0f, false)]
+    public void Another_players_place_is_not_free(float dx, float dy, float dz, bool same)
+        => Assert.Equal(same, ReturnRules.SameSpot(dx, dy, dz));
+
+    [Fact]
+    public void A_place_that_is_only_readable_is_never_asked_for()
+    {
+        var book = new ReturnRules.Book<string>();
+        book.Add(Host, "floor", back: false);
+        Assert.False(book.TryAsk(Host, out _));
+        Assert.Empty(book.Waiting());
+        Assert.False(book.Spawned(Host));
+        Assert.True(book.TryLeft(Host, out var left));
+        Assert.Equal("floor", left);
+    }
 
     [Fact]
     public void The_place_first_then_eight_directions_at_1_2_and_3_m()

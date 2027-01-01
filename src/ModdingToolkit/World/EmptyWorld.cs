@@ -28,20 +28,21 @@ namespace ModdingToolkit
         /// <summary>
         /// Takes everybody from the empty world to the island. As <see cref="Go"/>. After a trip made with <see cref="Go"/>,
         /// players start on the island where they left it from, on foot, friends without mods too. Who left from a vehicle or
-        /// from the air stands on the ground below, and who left from a floor built by a mod on the ground under it. Who joined
-        /// there, and who left dead, in deep water, in a cutscene or in a race, starts at the game's own place, and so does
-        /// everybody whose place isn't free. A mod that wants another place teleports after <see cref="ModWorld.Loaded"/>.
+        /// from the air stands on the ground below, and who left from a floor built by a mod on the ground under it; higher
+        /// than 100 m above the ground, they start at the game's own place. So does who joined there, who left dead, swimming
+        /// in deep water, over deep water, in a cutscene, in a race or inside a house, a cave or a sewer, and everybody whose
+        /// place isn't free. A mod that wants another place teleports after <see cref="ModWorld.Loaded"/>.
         /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="mod"/> is null.</exception>
         public static ModWorldTrip Leave(PluginBase mod) => EmptyWorld.Go(mod, true);
 
         /// <summary>
-        /// Where this player left the island from with <see cref="Go"/>: the ground under them then, and the way they looked.
-        /// The answer stays when they couldn't be put there and started elsewhere, for example because a floor built by a mod
-        /// isn't standing yet. Null: on a PC that isn't the host, for a player who joined or joined again in the empty world,
-        /// and for one who left dead, in deep water, in a cutscene, in a race or with no ground below. A place inside a house
-        /// or a cave is answered like any other. Kept until the next trip starts or the island they came back to is unloaded;
-        /// never written to a file. Main thread: null from any other.
+        /// Where this player's feet were when they left the island with <see cref="Go"/>, and the way they looked. On a floor
+        /// built by a mod that is the floor's height. Nothing may be standing there now: move a player there only when your own
+        /// floor is right under the place, otherwise leave them where they are. Null: on a PC that isn't the host, for a player
+        /// who joined or joined again in the empty world, for one who left dead, swimming in deep water, in a cutscene or in a
+        /// race, and for one who left inside a house, a cave or a sewer. Kept until the next trip starts or the island they came
+        /// back to is unloaded; never written to a file. Main thread: null from any other.
         /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="player"/> is null.</exception>
         public static ModPlayerPlace? LeftFrom(ModPlayer player) => ReturnFeature.LeftFrom(player);
