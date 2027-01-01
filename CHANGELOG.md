@@ -24,7 +24,7 @@
 - **Known limit:** whoever left from inside a house comes back at home.
 - **Known limit:** after several far teleports within seconds on a slow PC, a place can take over half a minute to load. The player is put there after 12 s, and the scenery follows.
 
-## 0.8.0 (not released)
+## 0.8.0 (2027-01-01)
 
 - **Fixed:** a click or key tap shorter than one frame was lost in the fly camera.
 - **New:** hints for any key: `ModHint(KeyCode, text)` shows the game's picture of the key or a square with its name, and can name a pad button.
@@ -38,7 +38,7 @@
 - **`ModPlayer.TakeMoney`:** takes the whole amount or nothing, checked by the player's own PC. New status `ModMoneyStatus.NotEnough`. A player on another PC needs this version there; `ModPlayer.CanTakeMoney` says whether it can reach them.
 - **Out of a seat** with `landOnFeet`, a player's feet land on the spot instead of beside it.
 - **Log files:** in the toolkit's own log lines, save paths start after the account folder, without Steam ID or Windows user name. The line that says where saves go keeps the whole path, with `...` in place of the user name.
-- **ModdingToolkit.Testing:** `KitProbe.MoneyForceNoTake`.
+- **ModdingToolkit.Testing:** `KitProbe.MoneyForceNoTake` and `KitProbe.IsolationRoot`.
 - **Seats and vehicle changes:** `ModPlayer.EnterVehicle` puts a player into a vehicle, and `ModVehicles.MovePlayers` moves everyone from one vehicle into another; those for whom there is no seat get out. With a speed, the new vehicle goes on that fast, planes included. Friends without mods can be moved. `ModVehicles.Available`, `ModVehicleSeat`, `ModVehicleMoveResult`, `ModMoveResult.Vehicle`, and new statuses `VehicleGone`, `SeatTaken`, `SeatRefused` and `NotAVehicle`.
 - **Known limits:**
   - Not tried yet: swapping vehicles with more than one joined player, over Epic (Crossplay, and friends on Game Pass), with passengers in planes, helicopters or balloons, or with a car on its roof.
