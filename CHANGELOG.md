@@ -14,6 +14,9 @@
 - **Back to the place you left:** after `ModEmptyWorld.Leave`, players, friends without mods too, start on the island where they left it from, on foot. Where that isn't possible, and for who left from inside a house, a cave or a sewer, they start at the game's own place. `ModEmptyWorld.LeftFrom` tells a mod on the host where a player's feet were then, also on a floor built by a mod.
 - **Lists:** the search field's help text is now "Type to search", and `MenuListOptions.SearchHelp` sets your own. Mods built against older versions work as before.
 - **Console:** the refusal for aiming a command at another player also says to host from World, Custom Game.
+- **Known limit:** if the game of a friend without mods saves while they are in the empty world, their own save slot shows a picture of the lawn until the next save in another world. Only the picture changes.
+- **Known limit:** somebody who joined while the group was in the empty world starts at home on the island.
+- **Known limit:** whoever left from inside a house comes back at home.
 
 ## 0.8.0 (not released)
 

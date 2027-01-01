@@ -369,22 +369,24 @@ namespace TwoPcTest
             if (chair == null) yield break;
             yield return Wait(1f);
             var aside = spot + new Vector3(0f, 0f, 2f);
-            bool held = chair.Hold() && chair.MoveHeld(aside, Quaternion.identity);
+            bool arrived = chair.IsHeld && !chair.Hold();   // Spawn hands it over held, so Hold refuses
+            bool moved1 = chair.MoveHeld(aside, Quaternion.identity);
             yield return Wait(0.5f);
             ModRespawnResult? put = null;
             chair.PutDown(aside, Quaternion.identity, x => put = x);
             yield return Wait(2f);
             var there = chair.GameObject ? chair.GameObject.transform.position : Vector3.zero;
-            Check("empty: far: it is picked up, moved and put down", held && put == ModRespawnResult.Done && Vector3.Distance(there, aside) < 1.5f,
-                $"held {held}, {put}, {there}, wanted {aside}");
-            bool again = chair.Hold() && chair.MoveHeld(aside + new Vector3(0f, 1f, 3f), Quaternion.identity);
+            Check("empty: far: it arrives held, is moved and put down", arrived && moved1 && put == ModRespawnResult.Done && Vector3.Distance(there, aside) < 1.5f,
+                $"arrived held {arrived}, moved {moved1}, {put}, {there}, wanted {aside}");
+            bool picked = chair.Hold();
+            bool again = picked && chair.MoveHeld(aside + new Vector3(0f, 1f, 3f), Quaternion.identity);
             yield return Wait(0.5f);
             var away = chair.GameObject ? chair.GameObject.transform.position : Vector3.zero;
             chair.CancelHold();
             yield return Wait(2f);
             var back = chair.GameObject ? chair.GameObject.transform.position : Vector3.zero;
             Check("empty: far: picked up, moved away and brought back", again && Vector3.Distance(away, there) > 1.5f && Vector3.Distance(back, there) < 0.5f,
-                $"{there} -> {away} -> {back}");
+                $"picked {picked}, {there} -> {away} -> {back}");
             if (HasPartner)
                 yield return Step("em-thing", PlText(back.x, back.y, back.z), 30f);
             yield return Wait(10f);   // a guest without mods looks around and saves
