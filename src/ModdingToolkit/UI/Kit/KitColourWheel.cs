@@ -80,6 +80,7 @@ namespace ModdingToolkit
         private readonly List<Color32> recent = new List<Color32>();
         private Texture2D disc, shades;
         private Selectable cursor;
+        private ScrollRect still;   // the page's scrolling, off while the disc or the bar is dragged
         private byte[] pixels, shadePixels;
 
         internal Color32 Now => now;
@@ -111,6 +112,7 @@ namespace ModdingToolkit
                 w.recent.Clear();
                 var last = options.Recent;
                 for (int i = 0; last != null && i < last.Count && i < KitWheelLayout.MostCells; i++) w.recent.Add(last[i]);
+                if (w.cellAt >= w.recent.Count || (w.cellAt >= 0 && !Same(w.recent[w.cellAt], w.now))) w.cellAt = -1;
                 if (spec.Enabled) on.Wheel = w;
                 w.Arrange();
                 w.Draw();
@@ -264,7 +266,8 @@ namespace ModdingToolkit
             var sb = scroll.verticalScrollbar;
             if (sb) w -= ((RectTransform)sb.transform).rect.width + Mathf.Max(0f, scroll.verticalScrollbarSpacing);
             if (w > 10f) width = Mathf.Min(width, w);
-            if (view.height > 10f) height = view.height - 2f * Edge;
+            // The rows above and below count, but a long list under the wheel doesn't make it tiny: the page scrolls then.
+            if (view.height > 10f) height = Mathf.Max(0.6f * view.height, view.height - host.OtherRows(spec)) - 2f * Edge;
         }
 
         private int Kind()
@@ -408,14 +411,15 @@ namespace ModdingToolkit
             if (step != discStep)
             {
                 discStep = step;
-                if (shape == null) shape = KitColour.DiscShape(Size);   // once, for every wheel
                 var clock = System.Diagnostics.Stopwatch.StartNew();
+                bool first = shape == null;
+                if (first) shape = KitColour.DiscShape(Size);   // once, for every wheel
                 if (pixels == null) pixels = new byte[Size * Size * 4];
                 KitColour.Disc(pixels, shape, step / (float)Lights);
                 disc.LoadRawTextureData(pixels);
                 disc.Apply(false);
                 double ms = clock.Elapsed.TotalMilliseconds;
-                if (ms > SlowestDisc) SlowestDisc = ms;
+                if (!first && ms > SlowestDisc) SlowestDisc = ms;   // the first one is in the log, with the shape
                 if (!timeLogged)
                 {
                     timeLogged = true;
@@ -497,7 +501,10 @@ namespace ModdingToolkit
         /// <summary>The pad's Y and the keyboard's Tab: the next of the last colours, newest first, round at the end.</summary>
         private void Next()
         {
-            if (HasCells) Pick((cellAt + 1) % layout.Cells.Length);
+            if (!HasCells) return;
+            // The first press starts from the colour on the wheel, so it always shows another one.
+            int from = cellAt >= 0 ? cellAt : recent.FindIndex(c => Same(c, now));
+            Pick((from + 1) % layout.Cells.Length);
         }
 
         private void Take(Color32 c)
@@ -543,7 +550,7 @@ namespace ModdingToolkit
             host = h;
             // The view can change while the wheel shows (a player joins): the parts move, the colour stays.
             if (layout != null && spec != null && !spec.Expired && (RoomChanged() || laidCells != recent.Count)) h.Redraw(spec);
-            if (h.Wheel != this || !onTop) { pressed = false; drag = held = NoPart; return; }
+            if (h.Wheel != this || !onTop) { pressed = false; Release(); return; }
             if (capsPad != h.PadActive()) { Arrange(); Draw(); }
             // A click on the plate moves the cursor off; the pad's cursor belongs on the wheel.
             if (cursor && h.Selected != cursor.gameObject && !Input.GetMouseButton(0) && !Input.GetMouseButtonUp(0)) h.Select(cursor.gameObject, false);
@@ -630,9 +637,22 @@ namespace ModdingToolkit
         /// <summary>The button went down at this point: a drag on the disc or the bar starts, or a press on something to click.</summary>
         private void Down(float px, float py)
         {
+            Release();
             int part = PartAt(px, py);
             drag = part == DiscPart || part == BarPart ? part : NoPart;
             held = drag == NoPart ? part : NoPart;
+            if (drag == NoPart || !block) return;
+            // The disc has no drag handler of its own, so the page would take the drag too and move along.
+            var scroll = block.GetComponentInParent<ScrollRect>();
+            if (scroll && scroll.vertical) { still = scroll; still.vertical = false; }
+        }
+
+        /// <summary>Nothing is held or dragged, and the page scrolls again.</summary>
+        private void Release()
+        {
+            drag = held = NoPart;
+            if (still) still.vertical = true;
+            still = null;
         }
 
         private void Drag(float px, float py)
@@ -653,7 +673,7 @@ namespace ModdingToolkit
         private void Up(float px, float py)
         {
             int was = held;
-            drag = held = NoPart;
+            Release();
             if (was == NoPart || PartAt(px, py) != was) return;
             if (was == UsePart) Leave(true);
             else if (was == BackPart) Leave(false);
@@ -664,7 +684,7 @@ namespace ModdingToolkit
         {
             if (!area || layout == null) return;
             bool down = Input.GetMouseButtonDown(0), up = Input.GetMouseButtonUp(0);
-            if (!down && !up && !Input.GetMouseButton(0)) { drag = held = NoPart; return; }
+            if (!down && !up && !Input.GetMouseButton(0)) { Release(); return; }
             var canvas = block.GetComponentInParent<Canvas>();
             if (!canvas) return;
             var cam = CameraOf(canvas);
@@ -710,8 +730,13 @@ namespace ModdingToolkit
         }
 
         /// <summary>The test seam: the layout in a line.</summary>
-        internal string Describe() => layout == null ? "not laid out"
-            : FormattableString.Invariant($"disc={layout.Disc.W:0} cells={layout.Cells.Length} scale={layout.Scale:0.00} block={layout.Width:0}x{layout.Height:0} room={roomW:0}x{roomH:0} view={viewKind} ms={SlowestDisc:0.0}");
+        internal string Describe()
+        {
+            if (layout == null) return "not laid out";
+            var scroll = block ? block.GetComponentInParent<ScrollRect>() : null;
+            float page = scroll ? ((RectTransform)scroll.transform).rect.height : 0f;
+            return FormattableString.Invariant($"disc={layout.Disc.W:0} cells={layout.Cells.Length} scale={layout.Scale:0.00} block={layout.Width:0}x{layout.Height:0} room={roomW:0}x{roomH:0} page={page:0} view={viewKind} ms={SlowestDisc:0.0}");
+        }
 
         internal static Camera CameraOf(Canvas canvas)
         {
@@ -722,6 +747,7 @@ namespace ModdingToolkit
         internal override void Gone()
         {
             if (host != null && host.Wheel == this) host.Wheel = null;
+            Release();
             if (disc) UnityEngine.Object.Destroy(disc);
             if (shades) UnityEngine.Object.Destroy(shades);
             disc = shades = null;

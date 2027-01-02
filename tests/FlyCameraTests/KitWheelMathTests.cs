@@ -12,6 +12,9 @@ public class KitWheelMathTests
         {
             (1430f, 800f, false, false, false), (1430f, 560f, true, false, true), (500f, 600f, false, false, false),
             (900f, 1500f, true, false, false), (1700f, 600f, true, false, true), (760f, 420f, true, true, false),
+            // The real rooms: top or bottom half, left or right half, quarter, whole.
+            (3500f, 640f, true, false, true), (1700f, 1700f, true, false, false), (1700f, 740f, true, true, false),
+            (1430f, 765f, false, false, false),
         };
         foreach (var v in views)
             foreach (int recent in new[] { 0, 8 })
@@ -66,6 +69,20 @@ public class KitWheelMathTests
     {
         var at = KitWheelLayout.Of(1430f, 600f, false, false, false, 8);
         Assert.True(at.Height <= 600.5f && at.Scale < 1f);
+    }
+
+    [Theory]
+    [InlineData(3500f, 640f, false, true)]
+    [InlineData(1700f, 1700f, false, false)]
+    [InlineData(1700f, 740f, true, false)]
+    public void A_split_view_is_filled(float width, float height, bool quarter, bool low)
+    {
+        foreach (int recent in new[] { 0, 8 })
+        {
+            var at = KitWheelLayout.Of(width, height, true, quarter, low, recent);
+            Assert.True(at.Width >= 0.85f * width || at.Height >= 0.85f * height || Math.Abs(at.Scale - 2f) < 0.001f,
+                $"{recent} colours: {at.Width}x{at.Height} at {at.Scale} in {width}x{height}");
+        }
     }
 
     [Fact]

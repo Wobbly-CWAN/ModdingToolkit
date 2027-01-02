@@ -23,13 +23,13 @@ namespace ModdingToolkit
 
     /// <summary>
     /// Where the colour wheel's parts are for the room the page has: a wide block (the disc, the bar, and a column with Before
-    /// and Now, the last colours and the two buttons), the same for a low half with a smaller disc, a quarter's without the
+    /// and Now, the last colours and the two buttons), one for a low half with a smaller disc and the last colours at the right, a quarter's without the
     /// last colours, and a narrow one with everything under the disc.
     /// </summary>
     internal sealed class KitWheelLayout
     {
         internal float Width, Height;
-        /// <summary>How much texts, outlines and the dot shrink with the block.</summary>
+        /// <summary>How much texts, outlines and the dot shrink or grow with the block.</summary>
         internal float Scale;
         internal KitWheelRect Frame, Disc, Bar, BeforeLabel, Before, Arrow, NowLabel, Now, CellsLabel, Use, Back, Name;
         internal KitWheelRect[] Cells;
@@ -46,10 +46,31 @@ namespace ModdingToolkit
             int cells = quarter ? 0 : Math.Max(0, Math.Min(MostCells, recent));
             if (!(width > 0f)) width = NarrowFrame + BarGap + BarW;
             if (!(height > 0f)) height = float.MaxValue;
-            if (quarter) return Fit(Quarter(), width, height);
-            if (low) return Fit(Side(430f, cells), width, height);
+            // In split screen a unit is half a pixel (or the view is a small one), so the block also grows into its room.
+            if (quarter) return Fit(Quarter(), width, height, 2f);
+            if (low) return Fit(Low(cells), width, height, 2f);
             if (width >= WideWidth && !split) return Fit(Side(740f, cells), width, height);
+            if (split)
+            {
+                var tall = Narrow(NarrowFrame + BarGap + BarW, float.MaxValue, cells);
+                if (width > tall.Width && height > tall.Height) return Fit(tall, width, height, 2f);
+            }
             return Narrow(width, height, cells);
+        }
+
+        /// <summary>A low half: Before, Now and the buttons beside the disc, the last colours at their right.</summary>
+        private static KitWheelLayout Low(int cells)
+        {
+            const float cell = 112f, gap = 12f;
+            var at = Side(430f, 0);
+            if (cells == 0) return at;
+            float x = at.Width + 40f;
+            at.CellsLabel = new KitWheelRect(x, 0f, 484f, 40f);
+            at.Cells = new KitWheelRect[cells];
+            for (int i = 0; i < cells; i++) at.Cells[i] = new KitWheelRect(x + (i % 4) * (cell + gap), 46f + (i / 4) * (cell + gap), cell, cell);
+            at.Width = x + 484f;
+            at.Name.W = at.Width;
+            return at;
         }
 
         private static KitWheelLayout Framed(float frame, float left)
@@ -159,22 +180,25 @@ namespace ModdingToolkit
             at.Name = new KitWheelRect(0f, y + button + NameGap, w, NameH);
             at.Height = at.Name.Bottom;
             // Narrower than the least disc and its bar: everything shrinks, the disc included.
-            if (w > width) at.Shrink(width / w);
+            if (w > width) at.Resize(width / w);
             return at;
         }
 
         private static float CellSide(float width, int cells) => Math.Min(84f, (width - (cells - 1) * 8f) / cells);
 
-        /// <summary>Shrinks the block to the room, but never so far that the disc is under its least: the page scrolls then.</summary>
-        private static KitWheelLayout Fit(KitWheelLayout at, float width, float height)
+        /// <summary>
+        /// Sizes the block to the room, up to <paramref name="most"/> times, but never so far down that the disc is under its
+        /// least: the page scrolls then.
+        /// </summary>
+        private static KitWheelLayout Fit(KitWheelLayout at, float width, float height, float most = 1f)
         {
-            float k = Math.Min(1f, Math.Min(width / at.Width, height / at.Height));
+            float k = Math.Min(most, Math.Min(width / at.Width, height / at.Height));
             k = Math.Max(k, LeastDisc / at.Disc.W);
-            if (k < 1f) at.Shrink(k);
+            if (Math.Abs(k - 1f) > 0.001f) at.Resize(k);
             return at;
         }
 
-        private void Shrink(float k)
+        private void Resize(float k)
         {
             Scale *= k;
             Width *= k; Height *= k;

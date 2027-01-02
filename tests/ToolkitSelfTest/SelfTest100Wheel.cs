@@ -1,5 +1,5 @@
 // ToolkitSelfTest "0.10.0 wheel" (--only wheel): the bigger colour wheel in a wide window, a docked Small one, split screen
-// for two and four, with the mouse's captions and the pad's. Clicks go through the probe into the block's own hit tests, so
+// for two (both ways) and four, with the mouse's captions and the pad's. Clicks go through the probe into the block's own hit tests, so
 // the layout's rects are what is tested; Tab and Y step through the last colours. The pictures are judged against the
 // mock-up the owner chose (colour-wheel-1.png, variant A).
 using System;
@@ -7,6 +7,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using HarmonyLib;
 using ModdingToolkit;
 using ModdingToolkit.Testing;
 using UnityEngine;
@@ -27,9 +28,22 @@ namespace ToolkitSelfTest
 
         private void WhRoot(MenuPage p)
         {
-            p.AddSubMenu("ST Wheel", w => w.AddColorWheel("st100", WhBefore, c => { }, c => _whTaken = c, () => _whBacks++,
-                new MenuColorWheelOptions { Recent = WhRecent, Name = c => $"ST colour #{c.r:X2}{c.g:X2}{c.b:X2}" }));
-            p.AddSubMenu("ST Plain wheel", w => w.AddColorWheel("st100plain", WhBefore, c => { }, c => _whTaken = c, () => _whBacks++));
+            // The header is what Build Mode's paint window has above its wheel: the block has to leave it room.
+            p.AddSubMenu("ST Wheel", w => WhPage(w, "st100", WhBefore));
+            p.AddSubMenu("ST Plain wheel", w =>
+            {
+                w.AddHeader("Colour 1");
+                w.AddColorWheel("st100plain", WhBefore, c => { }, c => _whTaken = c, () => _whBacks++);
+            });
+            // Opens on the newest of the last colours, as a paint window often does.
+            p.AddSubMenu("ST Recent wheel", w => WhPage(w, "st100recent", WhRecent[0]));
+        }
+
+        private void WhPage(MenuPage w, string key, Color32 before)
+        {
+            w.AddHeader("Colour 1");
+            w.AddColorWheel(key, before, c => { }, c => _whTaken = c, () => _whBacks++,
+                new MenuColorWheelOptions { Recent = WhRecent, Name = c => $"ST colour #{c.r:X2}{c.g:X2}{c.b:X2}" });
         }
 
         /// <summary>A number out of the wheel's line ("disc=660 cells=8 ..."), -1 without it.</summary>
@@ -37,6 +51,37 @@ namespace ToolkitSelfTest
         {
             var word = (KitProbe.WheelState(p) ?? "").Split(' ').FirstOrDefault(w => w.StartsWith(name + "=", StringComparison.Ordinal));
             return word != null && float.TryParse(word.Substring(name.Length + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : -1f;
+        }
+
+        /// <summary>The block, the header (50) and the block's edges (8) fit in the rows' view: the page doesn't scroll.</summary>
+        private void WhFits(ModPlayer p, string layout)
+        {
+            string line = KitProbe.WheelState(p) ?? "";
+            var size = line.Split(' ').FirstOrDefault(w => w.StartsWith("block=", StringComparison.Ordinal));
+            float high = size != null && float.TryParse(size.Substring(size.IndexOf('x') + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : -1f;
+            float page = WhNumber(p, "page");
+            Check($"wheel {layout}: the block fits under the header", high > 0f && page > 0f && high + 50f + 8f <= page + 1f, line);
+        }
+
+        private SplitscreenMode? _whSplit;   // the player's own, while the test has changed it
+
+        /// <summary>The screen split as this setting does it: the game's options in memory and its cameras. The options aren't saved.</summary>
+        private bool WhSplitMode(SplitscreenMode mode)
+        {
+            var data = SaveGameManager.InstanceRaw ? SaveGameManager.InstanceRaw.GetOptionsData() : null;
+            var apply = AccessTools.Method(typeof(GameplayCameraManager), "UpdateCamerasViewRect");
+            if (data == null || apply == null) return false;
+            if (_whSplit == null) _whSplit = data.splitScreenMode;
+            data.splitScreenMode = mode;
+            apply.Invoke(UnitySingleton<GameplayCameraManager>.Instance, null);
+            return true;
+        }
+
+        private void WhSplitBack()
+        {
+            if (_whSplit == null) return;
+            WhSplitMode(_whSplit.Value);
+            _whSplit = null;
         }
 
         private IEnumerator WhOpen(ModPlayer p, string row = "ST Wheel")
@@ -73,6 +118,7 @@ namespace ToolkitSelfTest
                 yield return WhOpen(p1);
                 Info($"wheel wide: {KitProbe.WheelState(p1)}, screen {Screen.width}x{Screen.height}");
                 Check("wheel wide: a disc of 500 or more and eight last colours", WhNumber(p1, "disc") >= 500f && WhNumber(p1, "cells") == 8f, KitProbe.WheelState(p1));
+                WhFits(p1, "wide");
                 yield return WhShots(p1, "wide");
 
                 Check("wheel: a click on the bar's middle", KitProbe.WheelClick(p1, "bar", 0.5f));
@@ -104,6 +150,13 @@ namespace ToolkitSelfTest
                 yield return Frames(5);
                 Check("wheel: and a press of Back leaves", _whBacks == 2 && KitProbe.WheelColor(p1) == null, $"backs {_whBacks}");
 
+                yield return WhOpen(p1, "ST Recent wheel");
+                KitProbe.FeedPad(p1, "Y");
+                yield return Frames(3);
+                Check("wheel: opened on the newest colour, the first Y takes the next one", ClHex(KitProbe.WheelColor(p1)) == ClHex(WhRecent[1]), ClHex(KitProbe.WheelColor(p1)));
+                KitProbe.WheelClick(p1, "back");
+                yield return Frames(5);
+
                 // The five-argument call, as mods built against older versions make it.
                 yield return WhOpen(p1, "ST Plain wheel");
                 Check("wheel: the released call has the new look without last colours", WhNumber(p1, "disc") >= 500f && WhNumber(p1, "cells") == 0f, KitProbe.WheelState(p1));
@@ -120,6 +173,7 @@ namespace ToolkitSelfTest
                 yield return WhOpen(p1);
                 Info($"wheel narrow: {KitProbe.WheelState(p1)}");
                 Check("wheel narrow: the disc is 240 or more, with the cells", WhNumber(p1, "disc") >= 239f && WhNumber(p1, "cells") == 8f, KitProbe.WheelState(p1));
+                WhFits(p1, "narrow");
                 yield return WhShots(p1, "narrow");
                 Check("wheel narrow: a click on a cell", KitProbe.WheelClick(p1, "cell", 4f) && ClHex(KitProbe.WheelColor(p1)) == ClHex(WhRecent[4]), ClHex(KitProbe.WheelColor(p1)));
                 docked.Close();
@@ -142,9 +196,17 @@ namespace ToolkitSelfTest
                     var other = WhWindow(p2, ModWindowSize.ExtraWide);
                     yield return Frames(10);
                     yield return WhOpen(p2);
-                    Info($"wheel split 2: player 1 {KitProbe.WheelState(p1)}; player 2 {KitProbe.WheelState(p2)}");
-                    Check("wheel split 2: each player's disc is 240 or more", WhNumber(p1, "disc") >= 239f && WhNumber(p2, "disc") >= 239f);
-                    yield return WhShots(p1, "split2");
+                    // Both ways, with the wheels open: one above the other (low halves), then side by side (tall ones).
+                    foreach (var (mode, name, rects) in new[] { (SplitscreenMode.Horizontal, "split2-low", "1x0.5"), (SplitscreenMode.Vertical, "split2-tall", "0.5x1") })
+                    {
+                        bool set = WhSplitMode(mode);
+                        yield return Wait(1f);
+                        Check($"wheel {name}: the screen is split that way", set && ViewportRects().Contains(rects), ViewportRects());
+                        Info($"wheel {name}: player 1 {KitProbe.WheelState(p1)}; player 2 {KitProbe.WheelState(p2)}");
+                        Check($"wheel {name}: each player's disc is 240 or more", WhNumber(p1, "disc") >= 239f && WhNumber(p2, "disc") >= 239f);
+                        WhFits(p1, name);
+                        yield return WhShots(p1, name);
+                    }
                     KitProbe.FeedPad(p2, "Y");
                     yield return Frames(3);
                     Check("wheel split 2: Y on player 2's pad changes player 2's colour only", ClHex(KitProbe.WheelColor(p2)) == ClHex(WhRecent[0]) && ClHex(KitProbe.WheelColor(p1)) == ClHex(kept),
@@ -163,6 +225,7 @@ namespace ToolkitSelfTest
                     {
                         Info($"wheel quarter: {KitProbe.WheelState(p1)}");
                         Check("wheel quarter: no last colours, the disc 240 or more", WhNumber(p1, "cells") == 0f && WhNumber(p1, "disc") >= 239f, KitProbe.WheelState(p1));
+                        WhFits(p1, "quarter");
                         yield return WhShots(p1, "quarter");
                     }
                     else Check($"wheel quarter: local players join ({LocalPcs().Count} of 4)", false);
@@ -171,7 +234,7 @@ namespace ToolkitSelfTest
                 wide.Close();
                 yield return Frames(3);
             }
-            finally { KitProbe.ForcePad(null); }
+            finally { KitProbe.ForcePad(null); WhSplitBack(); }
             yield return DropJoinedPlayers();
         }
     }

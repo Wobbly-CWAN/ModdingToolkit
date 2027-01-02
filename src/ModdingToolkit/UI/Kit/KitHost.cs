@@ -79,6 +79,15 @@ namespace ModdingToolkit
         /// <summary>What kind of view of the screen this host is in (a window knows; the Tab menu has no wheel).</summary>
         internal virtual void ViewKind(out bool split, out bool quarter, out bool low) { split = quarter = low = false; }
 
+        /// <summary>The height the page's other scrolling rows take.</summary>
+        internal float OtherRows(RowSpec but)
+        {
+            float sum = 0f;
+            foreach (var v in views)
+                if (v.Root && v.Root.gameObject.activeSelf && v.Spec != null && v.Spec != but && !v.Spec.Pinned && !v.Spec.Side) sum += v.Root.rect.height;
+            return sum;
+        }
+
         /// <summary>The wheel was left with A or B; <paramref name="call"/> tells the mod.</summary>
         internal virtual void LeaveWheel(Action call) => call();
         /// <summary>Links the navigation again (a list's body drew other rows).</summary>
