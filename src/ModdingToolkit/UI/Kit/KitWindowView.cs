@@ -587,7 +587,7 @@ namespace ModdingToolkit
         {
             if (Wheel == null) return KitHints.WindowLine(Pc, pad, arrows, HasTabs, Depth > 1, out asset);
             asset = null;
-            return KitHints.WheelLine(pad);
+            return KitHints.WheelLine(pad, Wheel.HasCells);
         }
 
         /// <summary>
@@ -1096,6 +1096,14 @@ namespace ModdingToolkit
 
         /// <summary>A view under this share of the screen's width or height is a split screen's.</summary>
         private const float SplitShare = 0.75f;
+
+        internal override void ViewKind(out bool split, out bool quarter, out bool low)
+        {
+            var share = ViewShare();
+            split = share.x < SplitShare || share.y < SplitShare;
+            quarter = share.x < SplitShare && share.y < SplitShare;
+            low = KitExtra.IsLow(share.x, share.y, SplitShare);
+        }
 
         /// <summary>The share of the screen's width and height the view takes (1, 1 when it can't be told).</summary>
         private Vector2 ViewShare()

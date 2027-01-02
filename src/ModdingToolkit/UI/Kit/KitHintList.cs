@@ -9,7 +9,7 @@ namespace ModdingToolkit
     /// </summary>
     internal static class KitHintList
     {
-        internal const string Choose = "Choose", Close = "Close", Back = "Back", Search = "Search", Colour = "Colour", Light = "Light", Use = "Use";
+        internal const string Choose = "Choose", Close = "Close", Back = "Back", Search = "Search", Colour = "Colour", Light = "Light", Use = "Use", LastColours = "Last colours";
 
         /// <summary>One key of a group: its picture's name (null: always a cap) and the cap's word.</summary>
         internal struct Key
@@ -53,14 +53,16 @@ namespace ModdingToolkit
         }
 
         /// <summary>While the colour wheel has the input: its words, all as caps.</summary>
-        internal static List<Group> Wheel(bool pad)
+        internal static List<Group> Wheel(bool pad, bool lastColours = false)
         {
             Key Cap(string word) => new Key(null, word);
             var back = Of(Back, Cap(pad ? "B" : "Esc"));
             back.Keep = true;
-            return pad
+            var groups = pad
                 ? new List<Group> { Of(Colour, Cap("Stick")), Of(Light, Cap("LT"), Cap("RT")), Of(Use, Cap("A")), back }
                 : new List<Group> { Of(Colour, Cap("Arrows")), Of(Light, Cap("Q"), Cap("E")), Of(Use, Cap("Enter")), back };
+            if (lastColours) groups.Insert(2, Of(LastColours, Cap(pad ? "Y" : "Tab")));
+            return groups;
         }
 
         /// <summary>

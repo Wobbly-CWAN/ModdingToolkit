@@ -36,6 +36,10 @@ namespace ModdingToolkit
                 var info = MenuCanvases.RowInfo(v, selected, list.Count);
                 if (info == null) continue;
                 list.Add(info);
+                // The colour wheel's two buttons, each as a row of its own.
+                if (v is CustomRowView && v.Spec.CustomState is KitColourWheel wheel)
+                    foreach (var label in new[] { wheel.UseText, wheel.BackText })
+                        list.Add(new KitProbeInfo { Index = list.Count, Kind = "button", Label = GameFont.Clean(label), Value = "", Enabled = v.Spec.Enabled, Greyed = !v.Spec.Enabled });
                 // The buttons beside a swatch grid, each as a row of its own.
                 if (v is CustomRowView && v.Spec.CustomState is KitSwatches s)
                     foreach (var tile in s.Tiles)
@@ -176,6 +180,12 @@ namespace ModdingToolkit
                 if (action == "focus") { w.Select(w.FooterButton.gameObject); return w.Selected == w.FooterButton.gameObject; }
                 return false;
             }
+            if (view == null && action == "press" && w.Wheel != null)
+            {
+                string wanted = GameFont.Clean(label ?? "");
+                if (wanted == GameFont.Clean(w.Wheel.UseText)) { w.Wheel.Leave(true); return true; }
+                if (wanted == GameFont.Clean(w.Wheel.BackText)) { w.Wheel.Leave(false); return true; }
+            }
             if (view == null)
             {
                 var tile = FindTile(w, label);
@@ -255,6 +265,10 @@ namespace ModdingToolkit
             var w = Top(p)?.Wheel;
             return w != null ? w.Now : (Color32?)null;
         }
+
+        internal static bool WheelClick(ModPlayer p, string part, float x, float y) => Top(p)?.Wheel?.Click(part, x, y) ?? false;
+
+        internal static string WheelState(ModPlayer p) => Top(p)?.Wheel?.Describe();
 
         /// <summary>The input row's field is open for typing.</summary>
         internal static bool FieldOpen(string label) => KitField.EditingSpec != null && KitField.EditingSpec.Label == label;

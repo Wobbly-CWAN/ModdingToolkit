@@ -21,7 +21,7 @@ namespace ModdingToolkit
         private float bottom, height, textSize, room;
 
         // What it was built for.
-        private bool built, pad, wheel, pictures, search, deeper, tabCloses;
+        private bool built, pad, wheel, lastColours, pictures, search, deeper, tabCloses;
         private readonly List<string> missing = new List<string>();   // pictures the game didn't have: caps instead
         private static bool missingLogged;
         private string pick, options, tabs;
@@ -49,7 +49,7 @@ namespace ModdingToolkit
             root.sizeDelta = new Vector2(root.sizeDelta.x, height);
         }
 
-        internal void Show(PlayerController pc, bool onPad, bool onWheel, bool grid, string pickText, string optionsText, string tabsText, bool hasSearch, bool goesBack, bool closesOnTab)
+        internal void Show(PlayerController pc, bool onPad, bool onWheel, bool grid, string pickText, string optionsText, string tabsText, bool hasSearch, bool goesBack, bool closesOnTab, bool wheelColours = false)
         {
             if (!root || height <= 0f) return;
             Player rp = null;
@@ -64,10 +64,10 @@ namespace ModdingToolkit
                 }
                 catch (Exception) { rp = null; }
             }
-            if (built && pad == onPad && wheel == onWheel && pictures == grid && pick == pickText && options == optionsText && tabs == tabsText
+            if (built && pad == onPad && wheel == onWheel && lastColours == wheelColours && pictures == grid && pick == pickText && options == optionsText && tabs == tabsText
                 && search == hasSearch && deeper == goesBack && tabCloses == closesOnTab && builtRoom == room && builtText == textSize && builtController == controller
                 && !Found(rp)) return;
-            built = true; pad = onPad; wheel = onWheel; pictures = grid; pick = pickText; options = optionsText; tabs = tabsText;
+            built = true; pad = onPad; wheel = onWheel; lastColours = wheelColours; pictures = grid; pick = pickText; options = optionsText; tabs = tabsText;
             search = hasSearch; deeper = goesBack; tabCloses = closesOnTab; builtRoom = room; builtText = textSize; builtController = controller;
             Build(rp);
         }
@@ -86,7 +86,7 @@ namespace ModdingToolkit
             missing.Clear();
             nextTry = Time.unscaledTime + 1f;
             for (int i = root.childCount - 1; i >= 0; i--) UnityEngine.Object.DestroyImmediate(root.GetChild(i).gameObject);
-            var groups = wheel ? KitHintList.Wheel(pad) : KitHintList.Page(pad, pictures, pick ?? "", options, tabs, search, deeper, tabCloses);
+            var groups = wheel ? KitHintList.Wheel(pad, lastColours) : KitHintList.Page(pad, pictures, pick ?? "", options, tabs, search, deeper, tabCloses);
             var parts = new List<RectTransform>();
             var widths = new List<float>();
             foreach (var g in groups)
