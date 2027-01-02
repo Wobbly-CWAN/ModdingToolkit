@@ -33,6 +33,7 @@ namespace ModdingToolkit
         /// loop may call it. A fixed number of seconds starts the clock again at each call.
         /// Host: any player. Joined PC or offline: this PC's players only.
         /// RanHere: a local player. Queued: on its way to another PC; the toolkit repeats it until that PC answers.
+        /// Failed: also a local player the display can't be drawn for, as <see cref="CanShow"/> says.
         /// </summary>
         public static ModSendResult Show(PluginBase mod, ModPlayer player, ModHudCard card) => HudFeature.Show(mod, player, card);
 

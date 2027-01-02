@@ -22,8 +22,12 @@ namespace ModdingToolkit
         private const int MostFailures = 3;
         private const double NoParentAfter = 10d;
 
-        /// <summary>The strength of the outline and shadow, 0 to 2, for the first pictures. Goes once one is picked.</summary>
-        internal static int Look = 1;
+        /// <summary>
+        /// The dark edge, for the pictures it is picked from: 0 outlined letters over an outlined copy, 1 the same but stronger,
+        /// 2 plain letters over a widened dark copy. Goes once one is picked.
+        /// </summary>
+        internal static int Look = 0;
+        private const int Looks = 3, Layered = 2;
 
         private static readonly Color Gold = new Color32(0xFF, 0xD8, 0x4D, 255), LastSeconds = new Color32(0xFF, 0x9A, 0x3D, 255),
             White = new Color32(255, 255, 255, 255), Cream = new Color32(0xFF, 0xE9, 0xC2, 255),
@@ -40,6 +44,7 @@ namespace ModdingToolkit
         {
             internal HudBook.Card Card;
             internal string Guid;
+            internal PluginBase Mod;   // this PC's slot only
             internal long Changed;
         }
 
@@ -50,8 +55,8 @@ namespace ModdingToolkit
             internal GameObject Root;
             internal TextMeshProUGUI[] Texts, Shadows;
             internal int Look = -1;
-            internal bool Dirty = true, Broken, Split, TopLeft;
-            internal int Failures;
+            internal bool Dirty = true, Broken, TopLeft;
+            internal int Failures, Views = 1;
             internal double NoParentSince = -1d, NextLook, FreeSince = -1d;
             internal float Unit, Width, Top = HudLayout.TopEdge;
             internal long Shown = -1;
@@ -65,7 +70,7 @@ namespace ModdingToolkit
         private static readonly Dictionary<object, Hud> Huds = new Dictionary<object, Hud>();
         private static readonly HashSet<string> Announced = new HashSet<string>();
         private static readonly Vector3[] Corners = new Vector3[4];
-        private static readonly Material[] Materials = new Material[3];
+        private static readonly Material[] Materials = new Material[Looks * 2];   // per look: the letters', the copy's
         private static TMP_FontAsset materialFont;
         private static long changes;
         private static int errors;
@@ -116,9 +121,10 @@ namespace ModdingToolkit
                 ModSendResult r;
                 if (!player.IsLocal) r = HudNet.Show(player, made, guid);
                 else if (!player.IsValid) return ModSendResult.NoPeer;
+                else if (Broken(player.GameController)) return ModSendResult.Failed;
                 else
                 {
-                    Put(player.GameController, Here, made, guid);
+                    Put(player.GameController, Here, made, guid, mod);
                     r = ModSendResult.RanHere;
                 }
                 if (r == ModSendResult.RanHere || r == ModSendResult.Queued) Announce(mod, guid, made);
@@ -204,10 +210,11 @@ namespace ModdingToolkit
         }
 
         /// <summary>A card into one of the two slots; the same card again changes nothing.</summary>
-        internal static void Put(object controller, int from, HudBook.Card card, string guid)
+        internal static void Put(object controller, int from, HudBook.Card card, string guid, PluginBase mod = null)
         {
             var hud = Of(controller);
             var slot = hud.Slots[from];
+            slot.Mod = mod;
             if (slot.Guid == guid && card.Same(slot.Card)) return;
             slot.Card = card;
             slot.Guid = guid;
@@ -233,6 +240,7 @@ namespace ModdingToolkit
             if (hud.Slots[from].Card == null) return;
             hud.Slots[from].Card = null;
             hud.Slots[from].Guid = null;
+            hud.Slots[from].Mod = null;
             hud.Dirty = true;
         }
 
@@ -253,7 +261,12 @@ namespace ModdingToolkit
         {
             try { HudNet.Unloading(); }
             catch (Exception e) { Fail("the world's end", e); }
-            foreach (var hud in Huds.Values) { Drop(hud, Here); Drop(hud, FromHost); Hide(hud); }
+            foreach (var hud in Huds.Values)
+            {
+                Drop(hud, Here); Drop(hud, FromHost); Hide(hud);
+                // The next world gets a fresh try.
+                hud.Failures = 0; hud.Broken = false; hud.NoParentSince = -1d;
+            }
         }
 
         /// <summary>For the self-test: what is drawn for this player, or null.</summary>
@@ -278,6 +291,8 @@ namespace ModdingToolkit
                 try
                 {
                     if (!NotifyGame.Alive(hud.Controller)) { Remove(hud); Huds.Remove(kv.Key); continue; }
+                    // A mod that has been destroyed can't clear its card any more.
+                    if ((object)hud.Slots[Here].Mod is UnityEngine.Object mod && !mod) Drop(hud, Here);
                     if (!hud.Broken) Draw(hud);
                 }
                 catch (Exception e)
@@ -335,10 +350,10 @@ namespace ModdingToolkit
                 float width = root.rect.width, height = root.rect.height, scale = canvas.scaleFactor;
                 if (width <= 0f || height <= 0f || scale <= 0f) { hud.NextLook = now; return; }   // not laid out yet
                 float unit = Screen.height / 1080f / scale;
-                bool split = width * scale < Screen.width * 0.75f || height * scale < Screen.height * 0.75f;
+                int views = HudLayout.Views(width * scale / Screen.width, height * scale / Screen.height);
                 bool topLeft = TopLeft(root, canvas);
-                if (unit != hud.Unit || width != hud.Width || split != hud.Split || topLeft != hud.TopLeft) write = true;
-                hud.Unit = unit; hud.Width = width; hud.Split = split; hud.TopLeft = topLeft;
+                if (unit != hud.Unit || width != hud.Width || views != hud.Views || topLeft != hud.TopLeft) write = true;
+                hud.Unit = unit; hud.Width = width; hud.Views = views; hud.TopLeft = topLeft;
                 FindObstacles(hud, root, canvas);
             }
             if (hud.Unit <= 0f) return;
@@ -359,7 +374,7 @@ namespace ModdingToolkit
 
         private static void Write(Hud hud, HudBook.Card card, long shown, bool down)
         {
-            float unit = hud.Unit, size = HudLayout.Text(hud.Split), small = HudLayout.Details(hud.Split);
+            float unit = hud.Unit, size = HudLayout.Text(hud.Views), small = HudLayout.Details(hud.Views);
             float view = hud.Width / unit;
             HudLayout.Room(view, hud.TopLeft, out float from, out float to);
             bool clock = card.Kind != HudBook.Clock.None;
@@ -420,8 +435,10 @@ namespace ModdingToolkit
             Put(hud.Texts[part], text, colour, x, y, width, height, hud.Unit);
             var shadow = hud.Shadows[part];
             if (!shadow) return;
-            bool strong = hud.Look >= 2;
-            Put(shadow, text, Shade, x + (strong ? 3f : 2f), y + (strong ? 4f : 3f), width, height, hud.Unit);
+            // The same size as the letters: TextMeshPro's own default would lay the copy out wider or narrower than them.
+            shadow.fontSize = hud.Texts[part].fontSize;
+            float right = hud.Look == 0 ? 2f : hud.Look == 1 ? 3f : 1f, lower = hud.Look == 0 ? 3f : hud.Look == 1 ? 4f : 2f;
+            Put(shadow, text, hud.Look == Layered ? Edge : Shade, x + right, y + lower, width, height, hud.Unit);
         }
 
         private static void Put(TextMeshProUGUI t, string text, Color colour, float x, float y, float width, float height, float unit)
@@ -515,6 +532,8 @@ namespace ModdingToolkit
                 return false;
             }
             hud.NoParentSince = -1d;
+            // Made under a hidden canvas, TextMeshPro would put its own defaults back later (clicks caught among them).
+            if (!parent.gameObject.activeInHierarchy) return false;
             var go = GameTypes.NewObject($"ModHud P{NotifyGame.LocalId(hud.Controller) + 1}{ButtonCloner.Suffix}", typeof(RectTransform));
             hud.Root = go;
             go.layer = parent.gameObject.layer;
@@ -533,12 +552,11 @@ namespace ModdingToolkit
 
             hud.Look = Look;
             var font = NotifyGame.Font();
-            var material = MaterialFor(font, hud.Look);
+            Material material = MaterialFor(font, hud.Look, false), behind = MaterialFor(font, hud.Look, true);
             hud.Texts = new TextMeshProUGUI[Parts];
             hud.Shadows = new TextMeshProUGUI[Parts];
             // Every shadow first, so all of them are behind all letters.
-            if (hud.Look > 0 || !material)
-                for (int i = 0; i < Parts; i++) hud.Shadows[i] = NewText(g, i, " shadow", font, material);
+            for (int i = 0; i < Parts; i++) hud.Shadows[i] = NewText(g, i, " shadow", font, behind);
             for (int i = 0; i < Parts; i++) hud.Texts[i] = NewText(g, i, "", font, material);
             hud.ClockSlot = null;
             hud.Dirty = true;
@@ -558,6 +576,7 @@ namespace ModdingToolkit
             var t = go.AddComponent<TextMeshProUGUI>();
             t.font = font;
             t.richText = false;
+            t.parseCtrlCharacters = false;   // a typed \n or \t stays two characters
             t.raycastTarget = false;
             t.alignment = part == ClockPart ? TextAlignmentOptions.TopLeft : TextAlignmentOptions.Top;
             t.enableWordWrapping = part == MainPart;
@@ -570,22 +589,41 @@ namespace ModdingToolkit
             return t;
         }
 
-        /// <summary>The font's own material with a dark outline, our own copy so that no other text changes. Null when it can't be made.</summary>
-        private static Material MaterialFor(TMP_FontAsset font, int look)
+        /// <summary>
+        /// Our own copy of the font's material, so that no other text changes: for the letters, or for the dark copy behind
+        /// them. Null when it can't be made.
+        /// </summary>
+        private static Material MaterialFor(TMP_FontAsset font, int look, bool back)
         {
             if (!font || !font.material) return null;
             if (materialFont != font) { Array.Clear(Materials, 0, Materials.Length); materialFont = font; }
-            look = Mathf.Clamp(look, 0, Materials.Length - 1);
-            if (Materials[look]) return Materials[look];
+            look = Mathf.Clamp(look, 0, Looks - 1);
+            if (look != Layered) back = false;   // outlined letters and their copy share one
+            int at = look * 2 + (back ? 1 : 0);
+            if (Materials[at]) return Materials[at];
             try
             {
-                var m = new Material(font.material) { name = font.material.name + " (ModHud " + look.ToString(CultureInfo.InvariantCulture) + ")", hideFlags = HideFlags.DontSave };
-                m.EnableKeyword(ShaderUtilities.Keyword_Outline);
-                m.SetFloat(ShaderUtilities.ID_OutlineWidth, look == 0 ? 0.22f : look == 1 ? 0.30f : 0.36f);
-                m.SetColor(ShaderUtilities.ID_OutlineColor, Edge);
-                // A thicker outline eats into the letters; the face grows to match.
-                if (look > 0) m.SetFloat(ShaderUtilities.ID_FaceDilate, look == 1 ? 0.15f : 0.22f);
-                return Materials[look] = GameAssets.Keep(m);
+                var m = new Material(font.material) { name = font.material.name + " (ModHud " + at.ToString(CultureInfo.InvariantCulture) + ")", hideFlags = HideFlags.DontSave };
+                if (look == Layered)
+                {
+                    // No outline on either: a letter's edge is in the copy behind, so it never lies on the letter beside it.
+                    m.DisableKeyword(ShaderUtilities.Keyword_Outline);
+                    m.SetFloat(ShaderUtilities.ID_OutlineWidth, 0f);
+                    if (back)
+                    {
+                        m.SetColor(ShaderUtilities.ID_FaceColor, Color.white);   // the text's colour is the edge's
+                        m.SetFloat(ShaderUtilities.ID_FaceDilate, 0.45f);
+                    }
+                }
+                else
+                {
+                    m.EnableKeyword(ShaderUtilities.Keyword_Outline);
+                    m.SetFloat(ShaderUtilities.ID_OutlineWidth, look == 0 ? 0.30f : 0.36f);
+                    m.SetColor(ShaderUtilities.ID_OutlineColor, Edge);
+                    // A thicker outline eats into the letters; the face grows to match.
+                    m.SetFloat(ShaderUtilities.ID_FaceDilate, look == 0 ? 0.15f : 0.22f);
+                }
+                return Materials[at] = GameAssets.Keep(m);
             }
             catch (Exception e)
             {

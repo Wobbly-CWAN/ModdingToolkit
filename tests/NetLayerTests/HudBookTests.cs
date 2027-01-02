@@ -15,12 +15,14 @@ public class HudBookTests
         internal HudBook.Card Shown;
         internal readonly List<HudBook.State> Sent = new List<HudBook.State>();
         private readonly List<(double At, HudBook.State State)> states = new List<(double, HudBook.State)>();
-        private readonly List<uint[]> answers = new List<uint[]>();
+        private readonly List<(double At, uint Seq, byte Result)> answers = new List<(double, uint, byte)>();
 
         internal Func<int, bool> LoseState = _ => false;   // by the send's number, from 0
         internal Func<int, double> Delay = _ => 0;
+        internal Func<bool> LoseAnswer = () => false;
         internal bool LoseAnswers, CanDraw = true, Loading, Left;
         internal int Answered;
+        internal double AnswerDelay;
 
         internal Link()
         {
@@ -43,7 +45,7 @@ public class HudBookTests
             byte a = Guest.Receive(7, "p", s, Loading, CanDraw);
             if (a == 0) return;
             Answered++;
-            if (!LoseAnswers) answers.Add(new[] { s.Seq, a });
+            if (!LoseAnswers && !LoseAnswer()) answers.Add((Now + AnswerDelay, s.Seq, a));
         }
 
         internal void Run(double seconds)
@@ -53,8 +55,7 @@ public class HudBookTests
                 Now += Math.Min(0.05, end - Now);
                 Host.Tick();
                 foreach (var m in states.Where(m => m.At <= Now + 1e-9).ToList()) { states.Remove(m); Deliver(m.State); }
-                foreach (var a in answers) Host.Answer(a[0], (byte)a[1], p => true);
-                answers.Clear();
+                foreach (var a in answers.Where(a => a.At <= Now + 1e-9).ToList()) { answers.Remove(a); Host.Answer(a.Seq, a.Result, p => true); }
             }
         }
     }
@@ -302,6 +303,72 @@ public class HudBookTests
         Assert.Equal(names.Length, names.Select(NetWire.Hash).Distinct().Count());
     }
 
+    // A PC that never answers, while the card keeps changing: a change each second, or more often than one can be sent.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0.05)]
+    public void HN16_ADeafPcIsNoWithin10SecondsWhileTheCardChanges(double every)
+    {
+        var l = new Link { LoseState = _ => true };
+        for (int i = 0; l.Now < 10.5; i++) { l.Show("score " + i); l.Run(every); }
+        Assert.True(l.Blocked);
+        Assert.Equal(0, l.Sent.Last().Flags);
+    }
+
+    [Fact]
+    public void HN17_LateAnswersKeepAPcWithAChangingCardYes()
+    {
+        var l = new Link { AnswerDelay = 2 };
+        for (int i = 0; i < 120; i++)
+        {
+            l.Show("score " + i);
+            l.Run(0.5);
+            Assert.False(l.Blocked);
+        }
+        Assert.Equal("score 119", l.Shown.Text);
+    }
+
+    [Fact]
+    public void HN18_AnOldAnswerDoesntEndAClear()
+    {
+        var l = new Link { AnswerDelay = 2 };
+        l.Show("Lap 1");
+        l.Run(0.5);
+        l.LoseState = _ => true;
+        l.Host.Clear(7, "mode");
+        l.Run(2);                       // the card's answer arrives during the Clear
+        Assert.Equal(1, l.Host.Count);
+        Assert.Equal("Lap 1", l.Shown.Text);
+        l.LoseState = _ => false;
+        l.Run(3.5);
+        Assert.Null(l.Shown);
+        Assert.Equal(0, l.Host.Count);
+    }
+
+    [Fact]
+    public void HN19_TwoPlayersOfOnePcDontAnswerForEachOther()
+    {
+        var sent = new List<(object Player, HudBook.State State)>();
+        double now = 0;
+        var host = new HudBook.Host(() => now, (p, s) => sent.Add((p, s)), p => true);
+        void Run(double seconds) { for (double end = now + seconds; now < end - 1e-9;) { now += 0.05; host.Tick(); } }
+        HudBook.Card Card(string text) => HudBook.Card.Of(text, null, HudBook.Clock.None, 0, now);
+        host.Show(1, "a", "mode", Card("one"));
+        host.Show(2, "b", "mode", Card("two"));
+        Run(1);
+        // Only the first player's answers arrive, each for the card before the one just sent.
+        for (int i = 0; i < 12; i++)
+        {
+            uint older = sent.Last(m => (string)m.Player == "a").State.Seq;
+            host.Show(1, "a", "mode", Card("one " + i));
+            host.Show(2, "b", "mode", Card("two " + i));
+            Run(1);
+            host.Answer(older, HudBook.Taken, p => true);
+        }
+        Assert.False(host.Blocked(1));
+        Assert.True(host.Blocked(2));
+    }
+
     // A PC that loads for longer than the 10 s: its card is hidden meanwhile, not lost.
     private static Link Loaded15s()
     {
@@ -334,5 +401,59 @@ public class HudBookTests
         l.Run(6);
         Assert.Null(l.Shown);
         Assert.Equal(0, l.Host.Count);
+    }
+
+    // Every pace of a card against every line: a change each second, each 0.25 s and every frame of the link (0.05 s);
+    // 200, 400 and 800 ms there and back; none or one message in ten lost each way (always the same ones).
+    public static IEnumerable<object[]> Lines() =>
+        from every in new[] { 1, 0.5, 0.25, 0.05 }
+        from back in new[] { 0.2, 0.4, 0.8 }
+        from lost in new[] { 0, 0.1 }
+        select new object[] { every, back, lost };
+
+    private static Link Line(double back, double lost)
+    {
+        var l = new Link { AnswerDelay = back / 2, Delay = _ => back / 2 };
+        var states = new Random(1);
+        var answers = new Random(2);
+        l.LoseState = _ => states.NextDouble() < lost;
+        l.LoseAnswer = () => answers.NextDouble() < lost;
+        return l;
+    }
+
+    // Shows a new card every <paramref name="every"/> seconds, and looks at each change.
+    private static void Changing(Link l, double every, double seconds, Action look = null)
+    {
+        for (double end = l.Now + seconds; l.Now < end - 1e-9;)
+        {
+            l.Show("at " + l.Now.ToString("F2"));
+            l.Run(every);
+            look?.Invoke();
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Lines))]
+    public void HN20_APcThatAnswersStaysYes(double every, double back, double lost)
+    {
+        var l = Line(back, lost);
+        Changing(l, every, 120, () => Assert.False(l.Blocked, "No at " + l.Now.ToString("F2")));
+        Assert.NotNull(l.Shown);
+    }
+
+    [Theory]
+    [MemberData(nameof(Lines))]
+    public void HN21_AHangDoesntLoseAFastCard(double every, double back, double lost)
+    {
+        var l = Line(back, lost);
+        var line = l.LoseState;
+        Changing(l, every, 20);
+        l.LoseState = _ => true;
+        Changing(l, every, 12);
+        Assert.True(l.Blocked);
+        l.LoseState = line;
+        Changing(l, every, 5);
+        Assert.False(l.Blocked);
+        Assert.NotNull(l.Shown);
     }
 }

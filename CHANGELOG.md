@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0
+
+- **Fixed:** the dark edge of the `ModHud` display no longer smears over the letters beside it, and the line below the clock has its edge too.
+- **Bigger in split screen:** the `ModHud` display is easier to read with two to four players on one PC.
+- **Fixed:** a friend's PC that stops answering is noticed also while the clock's text keeps changing. When it answers again, the clock comes back.
+- **Fixed:** `ModHud.Show` answers `Failed` for a player the display can't be drawn for, and a new world gets a fresh try.
+- **Fixed:** a typed `\n` or `\t` in a name stays as typed, in the display and in `ModNotify` messages. A card goes away when its mod is destroyed.
+
 ## 0.9.0 (2027-01-02)
 
 - **New: a clock and text on screen for game modes.** `ModHud.Show` puts a display at the top of a player's view: a clock that counts down or up by itself, a text and a smaller line below. Text only, in the game's font. Friends with this version see it too, each PC counting on its own; `ModHud.CanShow` says whether a player's PC can, so a mod can tell the others another way. Friends without mods see nothing of it.

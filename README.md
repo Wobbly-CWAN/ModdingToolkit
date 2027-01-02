@@ -166,7 +166,7 @@ ModHud.Clear(this, player);
 - **Who sees it:** the host can show it to any player, a joined PC only to its own. Each PC counts the clock itself, so nothing is sent every second.
 - **`CanShow`:** `Yes`, `No` or `NotYet` (just joined, ask again in a second). No means no toolkit there, one without this display, or a PC that doesn't answer. Ask before the first `Show` and again while it's up, and tell those players another way, for example with `ModNotify.Banner`. The card comes back by itself when that PC answers again; call `Clear` if it shouldn't.
 - **It goes away** with `Clear`, a world change, the end of the session or the player leaving. The clock stays at 0:00 and does nothing else by itself.
-- A PC that stops answering is noticed at the next change of the card, or later if the card changes more often than every 10 seconds.
+- A PC that stops answering is noticed about 10 seconds after the next change of the card, also when the card changes all the time.
 
 ### The Tab menu
 

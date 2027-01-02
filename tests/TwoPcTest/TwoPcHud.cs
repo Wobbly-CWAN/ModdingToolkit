@@ -14,9 +14,10 @@ namespace TwoPcTest
 {
     public partial class TwoPc
     {
-        private static string HudUp(string part)
+        private static string HudUp(string part, ModPlayer player = null)
         {
-            var root = Me == null ? null : KitProbe.HudRoot(Me);
+            player = player ?? Me;
+            var root = player == null ? null : KitProbe.HudRoot(player);
             if (!root || !root.activeSelf) return null;
             var t = root.transform.Find("Group/" + part);
             return t && t.gameObject.activeSelf ? t.GetComponent<TMP_Text>().text : null;
@@ -112,6 +113,8 @@ namespace TwoPcTest
             Check("hud: Clear to the guest is queued", cleared == ModSendResult.Queued, $"{cleared}");
             yield return Step("hud-none");
 
+            yield return HostHudSplit();
+
             if (_only.Value.Trim() != "hud") yield break;
             // The host leaves with a card up.
             ModHud.Show(this, Remote, Card("TPC bye"));
@@ -126,6 +129,38 @@ namespace TwoPcTest
             var gone = new Outcome();
             yield return Until(() => OnMainMenu, 120f, gone);
             Check("hud: the host is on the main menu", gone.Ok, $"{gone.Seconds:F0} s");
+        }
+
+        // A second player in split screen on the guest's PC: each of the two has a clock of their own.
+        private IEnumerator HostHudSplit()
+        {
+            yield return Step("hud-join", "", 200f);
+            Func<ModPlayer[]> theirs = () => Net.Players.Where(p => !p.IsLocal && p.Position.HasValue).OrderBy(p => p.LocalPlayerId).ToArray();
+            yield return WaitFor(() => theirs().Length == 2 && theirs().All(p => ModHud.CanShow(p) == ModHudReach.Yes), 60f);
+            var two = theirs();
+            Check("hud: a second player on the guest's PC, and CanShow says Yes for both",
+                two.Length == 2 && two.All(p => ModHud.CanShow(p) == ModHudReach.Yes), string.Join(", ", two.Select(p => $"{ModHud.CanShow(p)}").ToArray()));
+            if (two.Length == 2)
+            {
+                float start = Time.realtimeSinceStartup;
+                Func<float> first = () => 600f - (Time.realtimeSinceStartup - start), second = () => 120f - (Time.realtimeSinceStartup - start);
+                var a = ModHud.Show(this, two[0], new ModHudCard { Text = "TPC one", SecondsLeft = first() });
+                var b = ModHud.Show(this, two[1], new ModHudCard { Text = "TPC two", SecondsLeft = second() });
+                Check("hud: a Show to each of the two is queued", a == ModSendResult.Queued && b == ModSendResult.Queued, $"{a}, {b}");
+                var call = new StepCall { Arg = "TPC one|TPC two", Timeout = 30f, Check = false };
+                yield return Step("hud-two", call);
+                float one = first(), other = second();
+                var said = (call.Data ?? "").Split('|').Select(x => int.TryParse(x, out int n) ? n : -1).ToArray();
+                Check("hud: each of the two shows their own text and clock",
+                    call.Ok && said.Length == 2 && Mathf.Abs(said[0] - one) <= 1.2f && Mathf.Abs(said[1] - other) <= 1.2f,
+                    $"guest {call.Data}, host {one:F1} and {other:F1}, {call.Error ?? call.Detail}");
+                var c = ModHud.Clear(this, two[0]);
+                var d = ModHud.Clear(this, two[1]);
+                Check("hud: a Clear to each of the two is queued", c == ModSendResult.Queued && d == ModSendResult.Queued, $"{c}, {d}");
+                yield return Step("hud-two-none");
+            }
+            yield return Step("hud-drop", "", 120f);
+            yield return WaitFor(() => theirs().Length == 1, 10f);
         }
 
         /// <summary>PeerMode = oldhud: the guest has a toolkit without ModHud.</summary>
@@ -157,6 +192,36 @@ namespace TwoPcTest
                 case "hud-none":
                     yield return WaitFor(() => HudUp("Text") == null, 10f);
                     Check("client hud: nothing is up", HudUp("Text") == null, HudUp("Text") ?? "");
+                    break;
+                case "hud-join":
+                {
+                    var joined = new Outcome();
+                    yield return JoinLocalPlayer(joined);
+                    Check("client hud: a second player joins", joined.Ok);
+                    break;
+                }
+                case "hud-two":
+                {
+                    var texts = arg.Split('|');
+                    Func<ModPlayer[]> mine = () => Net.Players.Where(p => p.IsLocal).OrderBy(p => p.LocalPlayerId).ToArray();
+                    Func<bool> up = () => mine().Length == 2 && HudUp("Text", mine()[0]) == texts[0] && HudUp("Text", mine()[1]) == texts[1];
+                    yield return WaitFor(up, 10f);
+                    var said = string.Join(", ", mine().Select(p => HudUp("Text", p) ?? "nothing").ToArray());
+                    Check("client hud: each of the two players has their own card up", up(), said);
+                    StepData(string.Join("|", mine().Select(p => HudSeconds(HudUp("Clock", p)).ToString(CultureInfo.InvariantCulture)).ToArray()));
+                    break;
+                }
+                case "hud-two-none":
+                {
+                    Func<bool> gone = () => Net.Players.Where(p => p.IsLocal).All(p => HudUp("Text", p) == null);
+                    yield return WaitFor(gone, 10f);
+                    Check("client hud: both cards are gone", Net.Players.Count(p => p.IsLocal) == 2 && gone());
+                    break;
+                }
+                case "hud-drop":
+                    yield return DropJoinedPlayers();
+                    yield return WaitFor(() => LocalPcs().Count == 1, 5f);
+                    Check("client hud: the second player is gone", LocalPcs().Count == 1, $"{LocalPcs().Count}");
                     break;
                 case "hud-deaf":
                     StartCoroutine(HudDeafFor(float.Parse(arg, CultureInfo.InvariantCulture)));
