@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 (not released)
+## 0.9.0 (2027-01-02)
 
 - **New: a clock and text on screen for game modes.** `ModHud.Show` puts a display at the top of a player's view: a clock that counts down or up by itself, a text and a smaller line below. Text only, in the game's font. Friends with this version see it too, each PC counting on its own; `ModHud.CanShow` says whether a player's PC can, so a mod can tell the others another way. Friends without mods see nothing of it.
 - **Changed:** a `ModNotify` headline (`UpperCenter`) moves below that display while one is up.
@@ -27,6 +27,7 @@
 - **Known limit:** after several far teleports within seconds on a slow PC, a place can take over half a minute to load. The player is put there after 12 s, and the scenery follows.
 - **Fixed:** `build-shaders.sh` left fog out of mods' shaders. Build your shaders again to get it.
 - **Fixed:** `build-shaders.sh` left GPU instancing out of mods' shaders too. Building again brings it back.
+- **Known limit:** on games 1.1, 1.0.0.3 and 0.9.6.5, game modes, the clock and text on screen and the fix for things vanishing after everybody left a place weren't tried. The empty world was tried on 1.0.0.3 and 0.9.6.5 with an earlier build, not on 1.1.
 
 ## 0.8.0 (2027-01-01)
 
