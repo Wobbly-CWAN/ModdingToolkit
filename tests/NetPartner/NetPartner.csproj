@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <Compile Include="../SaveContents090.cs" Link="SaveContents090.cs" />
+    <Compile Include="../RaceNodes.cs" Link="RaceNodes.cs" />
   </ItemGroup>
 
   <ItemGroup>

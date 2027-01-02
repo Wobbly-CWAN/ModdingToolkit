@@ -141,6 +141,7 @@ namespace TwoPcTest
             Check("old hud: Show and Clear answer NoChannel", sent == ModSendResult.NoChannel && cleared == ModSendResult.NoChannel, $"{sent}, {cleared}");
             yield return Wait(12f);
             Check("old hud: still No later, and the guest is still there", ModHud.CanShow(Remote) == ModHudReach.No && Net.HasGuests);
+            yield return HostOldMarkers();
         }
 
         // ================================================================== guest
