@@ -1,7 +1,7 @@
 // TwoPcTest's race marker rows (0.10.0, Only = markers). The guest's PC reads its own node list. The rows marked [0279]
 // say what a player a column is hidden from doesn't see, which run 0279 has to show first; they repeat it on this code.
-// With PeerMode = oldhud the guest is tests/NetPartner with an older toolkit: it watches for the markers by itself
-// (NetPartner/Markers.cs, [Markers] Expect = true) and its own result says what it saw.
+// With PeerMode = oldhud the guest is tests/NetPartner with an older toolkit, with PeerMode = nomods it has none: it watches
+// for the markers by itself (NetPartner/Markers.cs, [Markers] Expect = true) and its own result says what it saw.
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -107,19 +107,40 @@ namespace TwoPcTest
             yield return Step("mk-none");
         }
 
-        /// <summary>After the old clock rows: a column and a ring for a guest whose toolkit doesn't know them.</summary>
-        private IEnumerator HostOldMarkers()
+        /// <summary>PeerMode = nomods: the guest is NetPartner with no toolkit at all, a friend without mods.</summary>
+        private IEnumerator HostNoMods()
         {
-            if (Me?.Position == null || Remote == null) { Check("old markers: the host and the guest are there", false); yield break; }
+            yield return WaitFor(() => Remote?.Position.HasValue == true, 60f);
+            yield return Wait(20f);   // the guest settles for 10 s before it starts to look
+            Check("no mods: the guest has no toolkit", Remote != null && Remote.Peer == null, $"{Remote?.Peer}");
+            yield return HostOldMarkers(true);
+        }
+
+        /// <summary>A column and a ring for a guest that doesn't run this test: its toolkit is older, or it has none.</summary>
+        private IEnumerator HostOldMarkers(bool hide = false)
+        {
+            if (Me?.Position == null || Remote == null) { Check("partner markers: the host and the guest are there", false); yield break; }
+            MkBaseline();
             var at = Me.Position.Value + new Vector3(0f, 0f, 25f);
             var column = ModRaceMarkers.Add(this, ModRaceMarkerKind.Column, at, out var why);
             var ring = ModRaceMarkers.Add(this, ModRaceMarkerKind.Ring, at + new Vector3(35f, 14f, 0f), out var ringWhy);
-            Check("old markers: the host adds a column and a ring", column != null && ring != null, $"{why}, {ringWhy}");
+            Check("partner markers: the host adds a column and a ring", column != null && ring != null, $"{why}, {ringWhy}");
             if (column != null && ring != null)
             {
                 yield return WaitFor(() => column.IsReady && ring.IsReady, 30f);
-                Check("old markers: both stand", column.IsReady && ring.IsReady);
-                yield return Wait(25f);   // the guest looks twice a second; a look is repeated after 3 and 10 s
+                Check("partner markers: both stand", column.IsReady && ring.IsReady);
+                yield return Wait(hide ? 15f : 25f);   // the guest looks twice a second; a look is repeated after 3 and 10 s
+                if (hide)
+                {
+                    // The guest's own result says whether it saw Green, Hidden, Green.
+                    column.SetLook(Remote, ModRaceMarkerLook.Hidden);
+                    yield return Wait(5f);
+                    Check("partner markers: [0279] hidden from the friend, the host sees it", MkLooks() == "Green", MkLooks());
+                    column.SetLook(Remote, null);
+                    column.SetLook(Me, ModRaceMarkerLook.Hidden);
+                    yield return Wait(5f);
+                    Check("partner markers: hidden from the host, which sees none", MkLooks() == "Hidden", MkLooks());
+                }
             }
             column?.Remove();
             ring?.Remove();
