@@ -180,10 +180,15 @@ namespace ToolkitSelfTest
             ModMenu.Refresh(p1);
             yield return Frames(8);
             Check("menu entry: the cursor's row gone, the one in its place has it", !MeListed(p1, "ME Action") && MeFocused(p1) == "ME After", MeFocused(p1));
+            var log = new A070Log();
             _meThrows = true;
             ModMenu.Refresh(p1);
             yield return Frames(8);
             Check("menu entry: a shown that throws counts as shown", MeListed(p1, "ME Action"), string.Join(" | ", KitProbe.Labels(p1)));
+            yield return new WaitForSecondsRealtime(3f);
+            int said = log.Lines.Count(l => l.Contains("menu entry 'ME Action' (shown) failed"));
+            log.Dispose();
+            Check("menu entry: a shown that keeps throwing is logged once", said == 1, $"{said} lines");
             _meThrows = false; _meAction = true;
             yield return new WaitForSecondsRealtime(1.5f);
 

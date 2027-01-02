@@ -23,6 +23,7 @@ namespace ModdingToolkit
             internal ModIcon Icon;
             internal Action<ModPlayer> Run;             // or an action: the menu closes first
             internal Func<ModPlayer, bool> Shown;       // null: always listed
+            internal bool ShownFailed;                  // its Shown threw and that's in the log
         }
 
         private static ModIcon actionIcon;
@@ -122,7 +123,17 @@ namespace ModdingToolkit
         {
             var list = new List<Registration>(entries.Count);
             foreach (var r in entries)
-                if (r.Shown == null || Callbacks.Guard(r.Owner, "menu entry shown", () => r.Shown(player), true)) list.Add(r);
+            {
+                bool on = true;
+                if (r.Shown != null)
+                    try { on = r.Shown(player); }
+                    catch (Exception e)
+                    {
+                        // Asked about once a second, so the log gets it once.
+                        if (!r.ShownFailed) { r.ShownFailed = true; ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"[{Callbacks.Name(r.Owner)}] menu entry '{r.Title}' (shown) failed, so it's listed (said once): {e}")); }
+                    }
+                if (on) list.Add(r);
+            }
             return list;
         }
 
