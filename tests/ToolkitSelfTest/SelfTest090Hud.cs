@@ -1,5 +1,6 @@
-// 0.9.0: ModHud. --only hud: the display itself. --only hudlook: pictures for picking its outline and shadow (day, snow as a
-// white wall, night, split screen in two and four); runs only when asked for by name.
+// 0.9.0: ModHud. --only hud: the display itself. --only hudlook: pictures for picking its dark edge, 0.10.0 (s0: outlined,
+// s1: outlined and stronger, s2: plain letters over a widened copy; day, snow as a white wall, night, split screen in two
+// and four); runs only when asked for by name.
 // One source for both editions; run it as the host, on foot.
 using System;
 using System.Collections;
@@ -61,6 +62,22 @@ namespace ToolkitSelfTest
                 $"{otherName} {Show090(other)}; hud {string.Join(" ", mine.Select(Show090))}");
         }
 
+        // Every dark copy is laid out like its letters (0.9.0's wasn't, and smeared over them).
+        private static void Copies090(string what, ModPlayer p)
+        {
+            var seen = new List<string>();
+            bool same = true;
+            foreach (var n in new[] { "Clock", "Text", "Details" })
+            {
+                var t = HudPart(p, n);
+                if (t == null) continue;
+                var copy = HudPart(p, n + " shadow");
+                same &= copy != null && Mathf.Approximately(copy.fontSize, t.fontSize) && copy.text == t.text;
+                seen.Add($"{n} {t.fontSize:F1}/{(copy != null ? copy.fontSize.ToString("F1") : "none")}");
+            }
+            Check($"hud: each dark copy has its text's size ({what})", seen.Count > 0 && same, string.Join(", ", seen));
+        }
+
         // Inside this player's view, on screen.
         private static void Inside090(string what, ModPlayer p)
         {
@@ -111,6 +128,7 @@ namespace ToolkitSelfTest
             var shadow = root ? root.transform.Find("Group/Text shadow") : null;
             var letters = HudPart(me, "Text");
             Info($"hud: material {letters?.fontSharedMaterial?.name}, shadow {(shadow ? "yes" : "no")}, screen {Screen.width}x{Screen.height}, hud {string.Join(" ", HudRects(me).Select(Show090))}");
+            Copies090("whole screen", me);
             yield return Shot("hud-countdown");
 
             int worst = 0, frames = 0;
@@ -265,11 +283,24 @@ namespace ToolkitSelfTest
                 for (int i = 0; i < players.Count; i++) ModHud.Show(this, players[i], i % 2 == 0 ? Race090() : Tag090(60f));
                 yield return Wait(1.3f);
                 foreach (var p in players) Inside090($"{views} views, P{p.LocalPlayerId + 1}", p);
+                foreach (var p in players) Copies090($"{views} views, P{p.LocalPlayerId + 1}", p);
                 var one = players.FirstOrDefault(p => p.LocalPlayerId == 0);
                 var left = HudRects(one);
                 Check($"hud: {views} views, the top left view starts beside the banner", left.Count > 0 && left.Min(r => r.xMin) >= 464f * Screen.height / 1080f - 2f,
                     string.Join(" ", left.Select(Show090)));
                 yield return Shot("hud-split-" + views);
+                if (views == 4)
+                {
+                    // The longest text and details in a quarter.
+                    ModHud.Show(this, one, new ModHudCard { Text = string.Join(" ", Enumerable.Repeat("Wobbly", 40)).Substring(0, 200), Details = new string('m', 80), SecondsLeft = 3700f });
+                    yield return Wait(0.8f);
+                    var root = KitProbe.HudRoot(one);
+                    var high = HudRects(one);
+                    float view = root ? KitProbe.ScreenRect((RectTransform)root.transform).height : 0f;
+                    float used = high.Count > 0 ? high.Max(r => r.yMax) - high.Min(r => r.yMin) : 0f;
+                    Check("hud: at its longest it stays under 30 % of a quarter's height", high.Count == 3 && used < 0.3f * view, $"{used:F0} of {view:F0}");
+                    yield return Shot("hud-split-4-long");
+                }
                 foreach (var p in players) ModHud.Clear(this, p);
             }
             yield return DropJoinedPlayers();
