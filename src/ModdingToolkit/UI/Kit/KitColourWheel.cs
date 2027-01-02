@@ -66,6 +66,7 @@ namespace ModdingToolkit
         private int submitId = -2, horizontal = -2, vertical = -2;
 
         private KitWheelLayout layout;
+        private float leastText;   // no text of the block is smaller; 0 unless the layout is squeezed
         private float roomW, roomH;
         private int viewKind = -1, laidCells = -1;
         private bool capsPad;
@@ -291,6 +292,7 @@ namespace ModdingToolkit
             layout = KitWheelLayout.Of(roomW, roomH, (viewKind & 1) != 0, (viewKind & 2) != 0, (viewKind & 4) != 0, recent.Count);
             var at = layout;
             float s = at.Scale, outline = 8f * s;
+            leastText = at.Squeezed ? host.HintSize : 0f;
             spec.CustomHeight = at.Height + 2f * Edge;
             area.sizeDelta = new Vector2(at.Width, at.Height);
 
@@ -313,8 +315,8 @@ namespace ModdingToolkit
             markerWhite.anchorMin = Vector2.zero; markerWhite.anchorMax = Vector2.one;
             markerWhite.offsetMin = new Vector2(6f * s, 6f * s); markerWhite.offsetMax = new Vector2(-6f * s, -6f * s);
 
-            Label(beforeLabel, at.BeforeLabel, options.BeforeText, 30f * s);
-            Label(nowLabel, at.NowLabel, options.NowText, 30f * s);
+            Label(beforeLabel, at.BeforeLabel, options.BeforeText, TextSize(30f * s));
+            Label(nowLabel, at.NowLabel, options.NowText, TextSize(30f * s));
             Shape(beforeBox, at.Before, outline, 18f * s);
             Shape(nowBox, at.Now, outline, 18f * s);
             arrow.gameObject.SetActive(at.Arrow.Shown);
@@ -325,14 +327,17 @@ namespace ModdingToolkit
             capsPad = host.PadActive();
             ArrangeButton(use, at.Use, options.UseText, capsPad ? "A" : "Enter", Green, s);
             ArrangeButton(backButton, at.Back, options.BackText, capsPad ? "B" : "Esc", FrameFill, s);
-            Label(nameLine, at.Name, null, 40f * s);
+            Label(nameLine, at.Name, null, TextSize(40f * s));
         }
+
+        private float TextSize(float scaled) => Mathf.Max(scaled, leastText);
 
         private static void Label(TextMeshProUGUI text, KitWheelRect at, string words, float size)
         {
             text.gameObject.SetActive(at.Shown);
             if (!at.Shown) return;
-            Put(text.rectTransform, at);
+            float high = Mathf.Max(at.H, size * 1.3f);
+            Put(text.rectTransform, at.X, at.Y - (high - at.H) / 2f, at.W, high);
             text.fontSize = size;
             if (words != null) text.text = GameFont.Clean(words);
         }
@@ -367,30 +372,34 @@ namespace ModdingToolkit
             cellsNext.gameObject.SetActive(shown);
             if (!shown) return;
             var label = at.CellsLabel;
-            float size = 28f * s;
+            float size = TextSize(28f * s), high = Mathf.Max(label.H, size * 1.3f), top = label.Y - (high - label.H) / 2f;
             cellsLabel.fontSize = size;
             cellsLabel.text = "Last colours";
             float words = Mathf.Ceil(cellsLabel.GetPreferredValues(cellsLabel.text).x) + 2f;
-            Put(cellsLabel.rectTransform, label.X, label.Y, words, label.H);
-            var cap = KitCap.Fill(cellsKey, host.PadActive() ? "Y" : "Tab", size);
-            Put(cellsCap, label.X + words + 12f * s, label.Y + (label.H - cap.y) / 2f, cap.x, cap.y);
-            cellsNext.fontSize = size * 0.85f;
+            // The cap's letters are 0.8 of the size it is asked for.
+            var cap = KitCap.Fill(cellsKey, host.PadActive() ? "Y" : "Tab", Mathf.Max(28f * s, leastText / 0.8f));
+            cellsNext.fontSize = TextSize(size * 0.85f);
             cellsNext.text = "next";
-            Put(cellsNext.rectTransform, label.X + words + cap.x + 20f * s, label.Y, 90f * s, label.H);
+            float next = Mathf.Max(90f * s, Mathf.Ceil(cellsNext.GetPreferredValues(cellsNext.text).x) + 2f);
+            // Short of room, the caption's box gives way, not its letters.
+            if (leastText > 0f) words = Mathf.Min(words, Mathf.Max(1f, label.W - cap.x - next - 20f * s));
+            Put(cellsLabel.rectTransform, label.X, top, words, high);
+            Put(cellsCap, label.X + words + 12f * s, label.Y + (label.H - cap.y) / 2f, cap.x, cap.y);
+            Put(cellsNext.rectTransform, label.X + words + cap.x + 20f * s, top, next, high);
         }
 
         private void ArrangeButton(Button b, KitWheelRect at, string words, string key, Color fill, float s)
         {
             Shape(b.Box, at, 7f * s, 18f * s);
             b.Box.Fill.color = fill;
-            var cap = KitCap.Fill(b.Key, key, 28f * s);
+            var cap = KitCap.Fill(b.Key, key, Mathf.Max(28f * s, leastText / 0.8f));
             b.Cap.sizeDelta = cap;
             b.Cap.anchoredPosition = new Vector2(14f * s, 0f);
             float from = 14f * s + cap.x + 6f * s;
             Put(b.Text.rectTransform, from, 0f, Mathf.Max(1f, at.W - from - 10f * s), at.H);
             b.Text.enableAutoSizing = true;
-            b.Text.fontSizeMin = 10f;
-            b.Text.fontSizeMax = 32f * s;
+            b.Text.fontSizeMin = Mathf.Max(10f, leastText);
+            b.Text.fontSizeMax = TextSize(32f * s);
             b.Text.text = GameFont.Clean(words ?? "");
         }
 

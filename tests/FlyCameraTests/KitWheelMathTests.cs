@@ -15,6 +15,8 @@ public class KitWheelMathTests
             // The real rooms: top or bottom half, left or right half, quarter, whole.
             (3500f, 640f, true, false, true), (1700f, 1700f, true, false, false), (1700f, 740f, true, true, false),
             (1430f, 765f, false, false, false),
+            // A docked window's rooms.
+            (779f, 499f, false, false, false), (779f, 700f, false, false, false), (500f, 499f, false, false, false), (500f, 900f, false, false, false),
         };
         foreach (var v in views)
             foreach (int recent in new[] { 0, 8 })
@@ -83,6 +85,22 @@ public class KitWheelMathTests
             Assert.True(at.Width >= 0.85f * width || at.Height >= 0.85f * height || Math.Abs(at.Scale - 2f) < 0.001f,
                 $"{recent} colours: {at.Width}x{at.Height} at {at.Scale} in {width}x{height}");
         }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    public void A_low_narrow_room_has_the_column_beside_the_disc(int recent)
+    {
+        var at = KitWheelLayout.Of(779f, 499f, false, false, false, recent);
+        Assert.True(at.Squeezed && at.Height <= 499.5f, $"{at.Width}x{at.Height}");
+        Assert.InRange(at.Disc.W, 370f, 380f);
+        Assert.True(at.Before.X > at.Bar.Right);
+        Assert.False(KitWheelLayout.Of(779f, 700f, false, false, false, recent).Squeezed);
+        Assert.False(KitWheelLayout.Of(500f, 900f, false, false, false, recent).Squeezed);
+        // Too narrow for a disc of 240 beside the column: under it, and the page scrolls.
+        var narrow = KitWheelLayout.Of(480f, 499f, false, false, false, recent);
+        Assert.True(!narrow.Squeezed && narrow.Height > 499f && narrow.Disc.W >= KitWheelLayout.LeastDisc - 0.5f);
     }
 
     [Fact]

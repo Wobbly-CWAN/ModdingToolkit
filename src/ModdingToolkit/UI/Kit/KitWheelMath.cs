@@ -33,6 +33,8 @@ namespace ModdingToolkit
         internal float Scale;
         internal KitWheelRect Frame, Disc, Bar, BeforeLabel, Before, Arrow, NowLabel, Now, CellsLabel, Use, Back, Name;
         internal KitWheelRect[] Cells;
+        /// <summary>The wide block, shrunk for a narrow room too low for the narrow one: its texts have a least size.</summary>
+        internal bool Squeezed;
 
         internal const int MostCells = 8;
         internal const float LeastDisc = 240f, WideWidth = 1100f;
@@ -55,7 +57,15 @@ namespace ModdingToolkit
                 var tall = Narrow(NarrowFrame + BarGap + BarW, float.MaxValue, cells);
                 if (width > tall.Width && height > tall.Height) return Fit(tall, width, height, 2f);
             }
-            return Narrow(width, height, cells);
+            var narrow = Narrow(width, height, cells);
+            if (narrow.Height <= height + 0.5f) return narrow;
+            // Too low for everything under the disc: the column goes beside it, unless that takes the disc under its least.
+            var beside = Side(740f, cells, true);
+            float k = Math.Min(1f, Math.Min(width / beside.Width, height / beside.Height));
+            if (beside.Disc.W * k < LeastDisc) return narrow;
+            beside.Resize(k);
+            beside.Squeezed = true;
+            return beside;
         }
 
         /// <summary>A low half: Before, Now and the buttons beside the disc, the last colours at their right.</summary>
@@ -83,8 +93,9 @@ namespace ModdingToolkit
             return at;
         }
 
-        /// <summary>The disc on the left, the column beside it.</summary>
-        private static KitWheelLayout Side(float frame, int cells)
+        /// <summary>The disc on the left, the column beside it. <paramref name="stacked"/>: the buttons one above the other, each
+        /// the column's width, so their words still fit when the block is small and the words aren't.</summary>
+        private static KitWheelLayout Side(float frame, int cells, bool stacked = false)
         {
             const float column = 500f, cell = 112f, gap = 12f;
             var at = Framed(frame, 0f);
@@ -93,7 +104,7 @@ namespace ModdingToolkit
             int lines = (cells + 3) / 4;
             float cellsHigh = lines > 0 ? 46f + lines * cell + (lines - 1) * gap : 0f;
             // Before and Now, the cells, the buttons.
-            float high = 214f + (lines > 0 ? 20f + cellsHigh : 0f) + 50f + 90f;
+            float high = 214f + (lines > 0 ? 20f + cellsHigh : 0f) + 50f + 90f + (stacked ? 102f : 0f);
             float all = Math.Max(frame, high);
             float y = (all - high) / 2f;
 
@@ -112,8 +123,8 @@ namespace ModdingToolkit
                 y += cellsHigh;
             }
             y += 50f;
-            at.Use = new KitWheelRect(x, y, 314f, 90f);
-            at.Back = new KitWheelRect(x + column - 176f, y, 176f, 90f);
+            at.Use = new KitWheelRect(x, y, stacked ? column : 314f, 90f);
+            at.Back = stacked ? new KitWheelRect(x, y + 102f, column, 90f) : new KitWheelRect(x + column - 176f, y, 176f, 90f);
 
             at.Width = x + column;
             float top = (all - frame) / 2f;

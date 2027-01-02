@@ -79,6 +79,9 @@ namespace ModdingToolkit
         /// <summary>What kind of view of the screen this host is in (a window knows; the Tab menu has no wheel).</summary>
         internal virtual void ViewKind(out bool split, out bool quarter, out bool low) { split = quarter = low = false; }
 
+        /// <summary>The text size of the key hints: the line under the page, or an ExtraWide window's pill.</summary>
+        internal float HintSize => Extra?.HintText ?? KitLayout.HintsSize;
+
         /// <summary>The height the page's other scrolling rows take.</summary>
         internal float OtherRows(RowSpec but)
         {
