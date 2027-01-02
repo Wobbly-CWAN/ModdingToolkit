@@ -396,6 +396,8 @@ namespace ToolkitSelfTest
             var home = ModEmptyWorld.Leave(this);
             yield return WaitFor(() => ModWorld.Kind == WorldKind.Island, 120f);
             Check("markers: back on the island from the empty world", home.Started && ModWorld.Kind == WorldKind.Island, $"{home.Status}, {ModWorld.Kind}");
+            // The island is in before the player's character is: the sections after this one need it.
+            yield return WaitFor(() => Net.LocalPlayers.FirstOrDefault()?.Position.HasValue == true, 30f);
             yield return Wait(3f);
         }
     }

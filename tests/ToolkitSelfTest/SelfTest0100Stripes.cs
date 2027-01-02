@@ -24,17 +24,25 @@ namespace ToolkitSelfTest
                 yield break;
             }
             Check("0.10.0 stripes: the shader loads", shader);
-            var view = ModCameras.All.FirstOrDefault();
-            var cam = view?.Camera;
-            Check("0.10.0 stripes: a gameplay camera", cam);
-            if (!shader || !cam) yield break;
+            // After a world trip the island is in before the player's character is (the section before this one comes back
+            // from the empty world): both are taken only once they're there.
+            PlayerCharacter body = null;
+            CameraFocusPlayerCharacter focus = null;
+            Camera cam = null;
+            yield return WaitFor(() =>
+            {
+                body = St0100Body();
+                focus = body ? body.GetComponent<CameraFocusPlayerCharacter>() : null;
+                cam = ModCameras.All.FirstOrDefault()?.Camera;
+                return focus && cam;
+            }, 30f);
+            Check("0.10.0 stripes: a gameplay camera", cam, cam ? "" : "no gameplay camera after 30 s");
+            Check("0.10.0 stripes: the player's camera can be turned", focus,
+                focus ? "" : !body ? "no character of the local player after 30 s" : "the character has no CameraFocusPlayerCharacter after 30 s");
+            if (!shader || !cam || !focus) yield break;
 
             var cycle = DayNightCycle.InstanceExists ? DayNightCycle.Instance : null;
             float was = cycle ? ModTime.TimeOfDay : 0f;
-            var body = Pm6Character(Net.LocalPlayers.First());
-            var focus = body ? body.GetComponent<CameraFocusPlayerCharacter>() : null;
-            Check("0.10.0 stripes: the player's camera can be turned", focus);
-            if (!focus) yield break;
             var axis = focus.GetRotationAxis();
             var path = cam.renderingPath;
             var material = new Material(shader);
@@ -125,6 +133,12 @@ namespace ToolkitSelfTest
                 UnityEngine.Object.Destroy(material);
                 if (cycle) cycle.SetTimeOfDay(was);
             }
+        }
+
+        private static PlayerCharacter St0100Body()
+        {
+            var me = Net.LocalPlayers.FirstOrDefault();
+            return me?.GameController != null ? Pm6Character(me) : null;
         }
 
         // Above the horizon and not far from the middle: fog counts depth, and at the picture's edge 60 m away is less deep.
