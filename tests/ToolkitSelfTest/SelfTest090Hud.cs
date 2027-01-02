@@ -1,6 +1,5 @@
-// 0.9.0: ModHud. --only hud: the display itself. --only hudlook: pictures for picking its dark edge, 0.10.0 (s0: outlined,
-// s1: outlined and stronger, s2: plain letters over a widened copy; day, snow as a white wall, night, split screen in two
-// and four); runs only when asked for by name.
+// 0.9.0: ModHud. --only hud: the display itself. --only hudlook: pictures of its dark edge (day, snow as a white wall,
+// night, split screen in two and four); runs only when asked for by name.
 // One source for both editions; run it as the host, on foot.
 using System;
 using System.Collections;
@@ -250,7 +249,6 @@ namespace ToolkitSelfTest
             if (tick == null || !parent) { Check("hud hidden: its Tick and the canvas are found", false, $"tick {tick != null}, canvas {(bool)parent}"); yield break; }
             var harmony = new HarmonyLib.Harmony("cwan.toolkitselftest.hud");
             var ms = new double[3];
-            int look = KitProbe.HudLook;
             var card = new ModHudCard { Text = "ST HUD hidden", SecondsPassed = 0f };
             try
             {
@@ -262,7 +260,7 @@ namespace ToolkitSelfTest
                 yield return Wait(1f);
                 yield return HdMeasure(ms, 1);
                 parent.SetActive(false);
-                KitProbe.HudLook = look == 0 ? 1 : 0;   // the display is made again, and can't be while the canvas is hidden
+                UnityEngine.Object.Destroy(root);   // the display is made again, and can't be while the canvas is hidden
                 yield return Wait(1f);
                 bool waiting = !KitProbe.HudRoot(me);
                 yield return HdMeasure(ms, 2);
@@ -274,7 +272,6 @@ namespace ToolkitSelfTest
             finally
             {
                 if (parent) parent.SetActive(true);
-                KitProbe.HudLook = look;
                 harmony.Unpatch(tick, HarmonyLib.HarmonyPatchType.All, "cwan.toolkitselftest.hud");
                 ModHud.Clear(this, me);
             }
@@ -369,7 +366,7 @@ namespace ToolkitSelfTest
             yield return Wait(2f);
         }
 
-        // ================================================================== the pictures to pick from
+        // ================================================================== the pictures
 
         // The owner's brightness and contrast come with the copy; pictures are judged without them.
         private static void Neutral090()
@@ -420,7 +417,6 @@ namespace ToolkitSelfTest
             Neutral090();
             var cycle = DayNightCycle.InstanceExists ? DayNightCycle.Instance : null;
             float was = cycle ? ModTime.TimeOfDay : 0f;
-            int look = KitProbe.HudLook;
             GameObject wall = null;
             try
             {
@@ -429,18 +425,14 @@ namespace ToolkitSelfTest
                     if (cycle) cycle.SetTimeOfDay(time);
                     if (scene == "snow") Check("hud look: a white wall before the camera", wall = Wall090());
                     yield return Wait(3f);
-                    for (int strength = 0; strength <= 2; strength++)
-                    {
-                        KitProbe.HudLook = strength;
-                        ModHud.Show(this, me, Race090());
-                        yield return Wait(0.8f);
-                        Check($"hud look: {scene}, strength {strength}, race", HudText(me, "Clock") != null);
-                        yield return Shot($"hud-{scene}-race-s{strength}");
-                        ModHud.Show(this, me, Tag090());
-                        yield return Wait(0.8f);
-                        Check($"hud look: {scene}, strength {strength}, last seconds", HudText(me, "Clock") != null);
-                        yield return Shot($"hud-{scene}-tag-s{strength}");
-                    }
+                    ModHud.Show(this, me, Race090());
+                    yield return Wait(0.8f);
+                    Check($"hud look: {scene}, race", HudText(me, "Clock") != null);
+                    yield return Shot($"hud-{scene}-race");
+                    ModHud.Show(this, me, Tag090());
+                    yield return Wait(0.8f);
+                    Check($"hud look: {scene}, last seconds", HudText(me, "Clock") != null);
+                    yield return Shot($"hud-{scene}-tag");
                     if (wall) { UnityEngine.Object.Destroy(wall); wall = null; }
                 }
                 if (cycle) cycle.SetTimeOfDay(90f);
@@ -452,19 +444,14 @@ namespace ToolkitSelfTest
                     yield return Wait(3f);
                     if (views == 3) continue;
                     var players = Net.LocalPlayers.OrderBy(p => p.LocalPlayerId).ToList();
-                    for (int strength = 0; strength <= 2; strength++)
-                    {
-                        KitProbe.HudLook = strength;
-                        for (int i = 0; i < players.Count; i++) ModHud.Show(this, players[i], i % 2 == 0 ? Race090() : Tag090());
-                        yield return Wait(0.8f);
-                        yield return Shot($"hud-split{views}-s{strength}");
-                    }
+                    for (int i = 0; i < players.Count; i++) ModHud.Show(this, players[i], i % 2 == 0 ? Race090() : Tag090());
+                    yield return Wait(0.8f);
+                    yield return Shot($"hud-split{views}");
                     foreach (var p in players) ModHud.Clear(this, p);
                 }
             }
             finally
             {
-                KitProbe.HudLook = look;
                 if (wall) UnityEngine.Object.Destroy(wall);
                 if (cycle) cycle.SetTimeOfDay(was);
                 ModHud.Clear(this, Net.LocalPlayers.FirstOrDefault());

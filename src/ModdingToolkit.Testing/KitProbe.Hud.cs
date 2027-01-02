@@ -5,8 +5,8 @@ namespace ModdingToolkit.Testing
     // ModHud (0.9.0).
     public static partial class KitProbe
     {
-        /// <summary>The strength of ModHud's outline and shadow, 0 to 2, for the pictures it is picked from.</summary>
-        public static int HudLook { get => HudFeature.Look; set => HudFeature.Look = value; }
+        /// <summary>Released in 0.9.0, to compare looks of ModHud. There is one look since 0.10.0: a value set here changes nothing.</summary>
+        public static int HudLook { get; set; } = 1;
 
         /// <summary>True: this PC neither takes nor answers the host's ModHud messages.</summary>
         public static bool HudDeaf { get => HudNet.Deaf; set => HudNet.Deaf = value; }
