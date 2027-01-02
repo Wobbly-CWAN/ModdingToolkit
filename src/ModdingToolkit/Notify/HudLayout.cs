@@ -16,8 +16,16 @@ namespace ModdingToolkit
         internal const float FreeBeforeUp = 1f;     // seconds
         private const int Moves = 3;
 
-        internal static float Text(bool split) => split ? 32f : 38f;
-        internal static float Details(bool split) => split ? 24f : 26f;
+        // By how a player's view is cut: 1 the whole screen, 2 a half, 4 a quarter.
+        internal static float Text(int views) => views >= 4 ? 40f : 38f;
+        internal static float Details(int views) => views >= 4 ? 30f : views >= 2 ? 28f : 26f;
+
+        /// <summary>1, 2 or 4, from the view's size as a part of the screen's.</summary>
+        internal static int Views(float width, float height)
+        {
+            bool narrow = width < 0.75f, low = height < 0.75f;
+            return narrow && low ? 4 : narrow || low ? 2 : 1;
+        }
 
         /// <summary>A box in the view: x from the left edge, y down from the top edge.</summary>
         internal struct Box

@@ -40,6 +40,19 @@ public class HudLayoutTests
         Assert.True(double.IsPositiveInfinity(HudLayout.NextChange(0, true)));
     }
 
+    // The view as a part of the screen: whole, side by side, on top of each other, a quarter.
+    [Theory]
+    [InlineData(1f, 1f, 1, 38f, 26f)]
+    [InlineData(0.5f, 1f, 2, 38f, 28f)]
+    [InlineData(1f, 0.5f, 2, 38f, 28f)]
+    [InlineData(0.5f, 0.5f, 4, 40f, 30f)]
+    public void HL5_SizesBySplit(float width, float height, int views, float text, float details)
+    {
+        Assert.Equal(views, HudLayout.Views(width, height));
+        Assert.Equal(text, HudLayout.Text(views));
+        Assert.Equal(details, HudLayout.Details(views));
+    }
+
     // View widths in 1080ths of the screen's height: one view, two side by side, two on top of each other, four.
     [Theory]
     [InlineData(1920, 1080)]

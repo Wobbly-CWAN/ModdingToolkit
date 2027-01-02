@@ -54,8 +54,8 @@ namespace ModdingToolkit
             internal GameObject Root;
             internal TextMeshProUGUI[] Texts, Shadows;
             internal int Look = -1;
-            internal bool Dirty = true, Broken, Split, TopLeft;
-            internal int Failures;
+            internal bool Dirty = true, Broken, TopLeft;
+            internal int Failures, Views = 1;
             internal double NoParentSince = -1d, NextLook, FreeSince = -1d;
             internal float Unit, Width, Top = HudLayout.TopEdge;
             internal long Shown = -1;
@@ -339,10 +339,10 @@ namespace ModdingToolkit
                 float width = root.rect.width, height = root.rect.height, scale = canvas.scaleFactor;
                 if (width <= 0f || height <= 0f || scale <= 0f) { hud.NextLook = now; return; }   // not laid out yet
                 float unit = Screen.height / 1080f / scale;
-                bool split = width * scale < Screen.width * 0.75f || height * scale < Screen.height * 0.75f;
+                int views = HudLayout.Views(width * scale / Screen.width, height * scale / Screen.height);
                 bool topLeft = TopLeft(root, canvas);
-                if (unit != hud.Unit || width != hud.Width || split != hud.Split || topLeft != hud.TopLeft) write = true;
-                hud.Unit = unit; hud.Width = width; hud.Split = split; hud.TopLeft = topLeft;
+                if (unit != hud.Unit || width != hud.Width || views != hud.Views || topLeft != hud.TopLeft) write = true;
+                hud.Unit = unit; hud.Width = width; hud.Views = views; hud.TopLeft = topLeft;
                 FindObstacles(hud, root, canvas);
             }
             if (hud.Unit <= 0f) return;
@@ -363,7 +363,7 @@ namespace ModdingToolkit
 
         private static void Write(Hud hud, HudBook.Card card, long shown, bool down)
         {
-            float unit = hud.Unit, size = HudLayout.Text(hud.Split), small = HudLayout.Details(hud.Split);
+            float unit = hud.Unit, size = HudLayout.Text(hud.Views), small = HudLayout.Details(hud.Views);
             float view = hud.Width / unit;
             HudLayout.Room(view, hud.TopLeft, out float from, out float to);
             bool clock = card.Kind != HudBook.Clock.None;
