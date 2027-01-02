@@ -31,6 +31,10 @@ namespace ToolkitSelfTest
 
         private static string HudText(ModPlayer p, string name) => HudPart(p, name)?.text;
 
+        // Every display that's drawn, whoever's it is: found by name, not through the toolkit's own list.
+        private static List<RectTransform> HudObjects() =>
+            UnityEngine.Object.FindObjectsOfType<RectTransform>().Where(t => t.name.StartsWith("ModHud P", StringComparison.Ordinal)).ToList();
+
         private static List<Rect> HudRects(ModPlayer p) =>
             new[] { "Clock", "Text", "Details" }.Select(n => HudPart(p, n)).Where(t => t != null)
                 .Select(t => KitProbe.ScreenRect(t.rectTransform)).ToList();
@@ -83,6 +87,18 @@ namespace ToolkitSelfTest
             Check("hud: ModHud is available", ModHud.Available);
             if (!ModHud.Available) yield break;
             Check("hud: CanShow says Yes for a local player", ModHud.CanShow(me) == ModHudReach.Yes, $"{ModHud.CanShow(me)}");
+
+            // One display per player: a change reuses it and Clear finds it (on Game Pass the player's key is a boxed number).
+            ModHud.Show(this, me, new ModHudCard { Text = "one" });
+            yield return Frames(2);
+            ModHud.Show(this, me, new ModHudCard { Text = "two" });
+            yield return Frames(2);
+            var up = HudObjects();
+            var texts = up.Select(r => { var t = r.transform.Find("Group/Text"); return t ? t.GetComponent<TMP_Text>().text : "?"; }).ToList();
+            Check("hud: two changes leave exactly one text", up.Count == 1 && texts[0] == "two", $"{up.Count}: {string.Join(", ", texts)}");
+            ModHud.Clear(this, me);
+            yield return Frames(2);
+            Check("hud: and Clear leaves none", HudObjects().Count == 0, $"{HudObjects().Count}");
 
             var sent = ModHud.Show(this, me, new ModHudCard { Text = "ST HUD race", Details = "Lap 1 of 3", SecondsLeft = 125f });
             float t0 = Time.realtimeSinceStartup;
@@ -362,6 +378,36 @@ namespace ToolkitSelfTest
             }
             yield return DropJoinedPlayers();
             yield return Wait(2f);
+            yield return HudMenus090();
+        }
+
+        // With the Mods window and the pause menu open.
+        private IEnumerator HudMenus090()
+        {
+            var me = Net.LocalPlayers.FirstOrDefault();
+            if (me == null) { Check("hud look: a player for the menus", false); yield break; }
+            var pc = (PlayerController)me.GameController;
+            ModHud.Show(this, me, Race090());
+            ModMenu.Open(me);
+            yield return WaitFor(() => ModMenu.IsOpen(me), 8f);
+            yield return Wait(1.3f);
+            Check("hud look: the Mods window is open", ModMenu.IsOpen(me));
+            yield return Shot("hud-mods-window");
+            ModMenu.Close(me);
+            yield return Wait(1.5f);
+            var pm = UnitySingleton<UIPauseMenuCanvas>.Instance;
+            if (!pm) Skip("hud look: the pause menu", "no pause canvas");
+            else
+            {
+                pm.TogglePauseMenu(pc);
+                yield return WaitFor(() => pm.IsShowingPauseMenu(), 5f);
+                yield return Wait(1.3f);
+                Check("hud look: the pause menu is open", pm.IsShowingPauseMenu());
+                yield return Shot("hud-pause-menu");
+                if (pm.IsShowingPauseMenu()) pm.HidePauseMenu(pm.playerController);
+                yield return Wait(1f);
+            }
+            ModHud.Clear(this, me);
         }
     }
 }

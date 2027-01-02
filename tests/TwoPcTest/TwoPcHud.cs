@@ -58,15 +58,26 @@ namespace TwoPcTest
             yield return Wait(8f);   // past the first refresh
             yield return HudSameClock("after the refresh", "TPC race", left);
 
-            // The guest leaves and comes back halfway.
+            // The guest leaves with that card up and comes back halfway. The card is shown once, as soon as it can be, while
+            // the guest's PC is still loading.
             var o = new Outcome();
-            yield return ClientRejoin(o, 5f);
-            Check("hud: the guest leaves with a card up and joins again", o.Ok, $"{o.Seconds:F0} s");
+            var shown = new Outcome();
+            float shownAt = 0f;
+            IEnumerator Once()
+            {
+                yield return Until(() => ModHud.CanShow(Remote) == ModHudReach.Yes, 60f, shown);
+                if (!shown.Ok) yield break;
+                shownAt = Time.realtimeSinceStartup;
+                var queued = ModHud.Show(this, Remote, Card("TPC back"));
+                shown.Ok = queued == ModSendResult.Queued;
+                shown.Detail = queued.ToString();
+            }
+            yield return ClientRejoin(o, 5f, null, Once);
+            Check("hud: the guest leaves with a card up and joins again", o.Ok, $"{o.Seconds:F0} s {o.Detail}");
             if (!o.Ok) yield break;
-            yield return Step("hud-none");
-            yield return WaitFor(() => ModHud.CanShow(Remote) == ModHudReach.Yes, 15f);
-            ModHud.Show(this, Remote, Card("TPC back"));
-            yield return HudSameClock("joined halfway", "TPC back", left);
+            Check("hud: joining halfway, one Show while it loads is queued", shown.Ok, $"{shown.Detail}, CanShow {ModHud.CanShow(Remote)}");
+            Info($"hud: the guest's self-test said hello {Time.realtimeSinceStartup - shownAt:F0} s after that Show (loading, then 5 s settling)");
+            yield return HudSameClock("joined halfway, shown once", "TPC back", left);
 
             // A world trip clears it on both sides.
             var trip = new Outcome();
@@ -95,8 +106,7 @@ namespace TwoPcTest
             var yes = new Outcome();
             yield return Until(() => ModHud.CanShow(Remote) == ModHudReach.Yes, 15f, yes);
             Check("hud: and back to Yes when it answers again", yes.Ok, $"{Time.realtimeSinceStartup - deaf:F1} s after it went deaf");
-            ModHud.Show(this, Remote, Card("TPC heard"));
-            yield return HudSameClock("after the silence", "TPC heard", left);
+            yield return HudSameClock("after the silence the same card is back by itself", "TPC deaf", left);
 
             var cleared = ModHud.Clear(this, Remote);
             Check("hud: Clear to the guest is queued", cleared == ModSendResult.Queued, $"{cleared}");
