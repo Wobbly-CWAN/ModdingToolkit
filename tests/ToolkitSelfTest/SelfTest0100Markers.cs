@@ -301,7 +301,8 @@ namespace ToolkitSelfTest
             var why = ModRaceMarkerResult.Done;
             bool? validInHandler = null;
             column.Gone += m => { gone++; why = m.Why; };
-            Action<WorldKind> unloading = _ => validInHandler = column.IsValid;
+            // Leaving goes through the main menu, whose own Unloading comes after the marker has ended.
+            Action<WorldKind> unloading = kind => { if (kind == WorldKind.Island) validInHandler = column.IsValid; };
             ModWorld.Unloading += unloading;
             var again = new Outcome();
             try { yield return ReloadWorld(again); }
@@ -348,7 +349,7 @@ namespace ToolkitSelfTest
             {
                 var there = new Outcome();
                 yield return TravelAll(WorldKind.Space, there);
-                if (!there.Ok) Skip("markers: in Space", "the trip didn't work: " + there.Detail);
+                if (!there.Ok) Skip("markers: in Space", "the trip didn't work (needs a save with the astronaut training: Steam slot 5): " + there.Detail);
                 else
                 {
                     yield return MarkerHere0100("Space");

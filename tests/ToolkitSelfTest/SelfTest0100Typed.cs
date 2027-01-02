@@ -46,6 +46,7 @@ namespace ToolkitSelfTest
             var p1 = Net.LocalPlayers.FirstOrDefault();
             if (p1 == null) { Check("typed: a local player", false); yield break; }
             KitProbe.ForcePad(false);
+            if (_wsActive != null) _wsActive.Value = true;   // the mod's entries show only where it's on; don't depend on earlier sections
             string[] ways = { "another field", "another tab", "Close()", "the X button", "Esc", "B", "text that isn't valid" };
             // 0: neither option, 1: the row's, 2: the window's.
             for (int option = 0; option < 3; option++)
@@ -154,10 +155,11 @@ namespace ToolkitSelfTest
                 KitProbe.OpenEntry(p1, "ST typed entry");
                 yield return Frames(8);
                 yield return TyType(p1, "abc");
+                bool opened = KitProbe.FieldOpen("TY Name");
                 KitProbe.Back(p1);
                 yield return Frames(8);
-                Check($"typed: Back on a Tab menu page, option {(keeps ? "on" : "off")}", keeps ? _tyValue == "abc" && _tySets == 1 : _tyValue == "" && _tySets == 0,
-                    $"value '{_tyValue}', sets {_tySets}");
+                Check($"typed: Back on a Tab menu page, option {(keeps ? "on" : "off")}", opened && (keeps ? _tyValue == "abc" && _tySets == 1 : _tyValue == "" && _tySets == 0),
+                    $"opened {opened}, value '{_tyValue}', sets {_tySets}");
             }
             ModMenu.Close(p1);
             _tyEntryShown = false;
@@ -182,6 +184,7 @@ namespace ToolkitSelfTest
             var p1 = Net.LocalPlayers.FirstOrDefault();
             if (p1 == null) { Check("menu entry: a local player", false); yield break; }
             KitProbe.ForcePad(false);
+            if (_wsActive != null) _wsActive.Value = true;   // the mod's entries show only where it's on; don't depend on earlier sections
             _meFirst = _meAction = true; _meThrows = false; _meOnlyFor = null;
             ModMenu.Add(this, "ME Entry", null, MePage, p => _meFirst && (_meOnlyFor == null || _meOnlyFor.Equals(p)));
             ModMenu.AddAction(this, "ME Action", null, _ => { }, _ => _meThrows ? throw new InvalidOperationException("ST: shown throws (expected)") : _meAction);

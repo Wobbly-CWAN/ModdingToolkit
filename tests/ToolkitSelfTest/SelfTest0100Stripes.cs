@@ -31,6 +31,11 @@ namespace ToolkitSelfTest
 
             var cycle = DayNightCycle.InstanceExists ? DayNightCycle.Instance : null;
             float was = cycle ? ModTime.TimeOfDay : 0f;
+            var body = Pm6Character(Net.LocalPlayers.First());
+            var focus = body ? body.GetComponent<CameraFocusPlayerCharacter>() : null;
+            Check("0.10.0 stripes: the player's camera can be turned", focus);
+            if (!focus) yield break;
+            var axis = focus.GetRotationAxis();
             var path = cam.renderingPath;
             var material = new Material(shader);
             GameObject near = null, far = null;
@@ -58,9 +63,19 @@ namespace ToolkitSelfTest
             {
                 if (cycle) cycle.SetTimeOfDay(90f);
                 yield return Wait(3f);
-                // Points of the screen, high up first, so buildings and the ground aren't in the way.
-                bool nearOk = St0100Place(cam, 6f, new[] { new Vector2(0.28f, 0.68f), new Vector2(0.22f, 0.76f), new Vector2(0.28f, 0.58f), new Vector2(0.18f, 0.68f) }, out var nearAt);
-                bool farOk = St0100Place(cam, 60f, new[] { new Vector2(0.68f, 0.68f), new Vector2(0.75f, 0.78f), new Vector2(0.82f, 0.7f), new Vector2(0.6f, 0.82f), new Vector2(0.68f, 0.9f) }, out var farAt);
+                // The game's camera looks down at the player: looking a little higher, in up to eight directions, until both places are free.
+                bool nearOk = false, farOk = false;
+                Vector3 nearAt = default, farAt = default;
+                string inWay = "";
+                for (int turn = 0; turn < 8 && !(nearOk && farOk); turn++)
+                {
+                    focus.SetRotationAxis(new Vector3(-10f, Mathf.Repeat(axis.y + turn * 45f, 360f), axis.z));
+                    yield return Wait(2f);   // the camera glides there
+                    nearOk = St0100Place(cam, 6f, new[] { new Vector2(0.28f, 0.68f), new Vector2(0.22f, 0.76f), new Vector2(0.28f, 0.58f), new Vector2(0.18f, 0.68f) }, out nearAt, out var nearHit);
+                    farOk = St0100Place(cam, 60f, St0100Far, out farAt, out var farHit);
+                    inWay += $" | {turn * 45}: near {(nearOk ? "free" : nearHit)}, far {(farOk ? "free" : farHit)}";
+                }
+                Info("0.10.0 stripes: looked" + inWay);
                 Check("0.10.0 stripes: a clear view to both places", nearOk && farOk, $"near {nearOk}, far {farOk}");
                 if (!nearOk || !farOk) yield break;
                 near = St0100Cube("near", cam, nearAt, material);
@@ -101,6 +116,7 @@ namespace ToolkitSelfTest
             }
             finally
             {
+                if (focus) focus.SetRotationAxis(axis);
                 cam.renderingPath = path;
                 before.Dispose();
                 after.Dispose();
@@ -111,16 +127,27 @@ namespace ToolkitSelfTest
             }
         }
 
+        // Above the horizon and not far from the middle: fog counts depth, and at the picture's edge 60 m away is less deep.
+        private static readonly Vector2[] St0100Far = new[] { 0.82f, 0.88f, 0.76f, 0.7f }.SelectMany(y => new[] { 0.64f, 0.69f, 0.74f }.Select(x => new Vector2(x, y))).ToArray();
+
         // The first of these screen points where nothing stands between the camera and the cube's front face.
-        private static bool St0100Place(Camera cam, float distance, Vector2[] points, out Vector3 at)
+        private static bool St0100Place(Camera cam, float distance, Vector2[] points, out Vector3 at, out string hit)
         {
             var eye = cam.transform.position;
+            hit = "";
             foreach (var p in points)
             {
                 at = cam.ViewportPointToRay(new Vector3(p.x, p.y, 0f)).GetPoint(distance);
                 var front = at - St0100Flat(cam, at) * 2f;
-                if (new[] { -1.5f, 0f, 1.5f }.All(up => !Physics.Linecast(eye, front + Vector3.up * up, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)))
-                    return true;
+                bool free = true;
+                foreach (var up in new[] { -1.5f, 0f, 1.5f })
+                    if (Physics.Linecast(eye, front + Vector3.up * up, out var what, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    {
+                        free = false;
+                        hit = $"{what.collider.name} at {what.distance:0} m";
+                        break;
+                    }
+                if (free) return true;
             }
             at = default;
             return false;
