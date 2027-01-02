@@ -25,6 +25,7 @@ namespace ModdingToolkit
         internal const double SameMoment = 0.25;
         internal const double ChangeEvery = 0.25, Again = 1, GiveUp = 10, SlowAgain = 5, FirstRefresh = 5, RefreshEvery = 60;
 
+        private const int MostWaiting = 64;
         internal const byte HasCard = 1, CountsLeft = 2, CountsPassed = 4;   // State's flags
         internal const byte Taken = 1, CantDraw = 2;                         // Answer's byte; 0: don't answer
 
@@ -109,6 +110,7 @@ namespace ModdingToolkit
             internal uint Seq;
             internal double SentAt, FirstTry, NextRefresh, LastChange = double.NegativeInfinity;
             internal bool Taken, Refused, Silent, Dirty, Removing;
+            internal readonly List<uint> Waiting = new List<uint>();   // sent and not answered yet, oldest first; FirstTry is the oldest's
         }
 
         /// <summary>What the host keeps for each player on another PC.</summary>
@@ -170,24 +172,29 @@ namespace ModdingToolkit
                 {
                     var r = remotes[id];
                     if (!valid(r.Player)) { remotes.Remove(id); continue; }
-                    if (r.Dirty)
+                    // Asked first: a card that changes all the time would otherwise never get here.
+                    if (!r.Silent && !r.Refused && r.Waiting.Count > 0 && t - r.FirstTry >= GiveUp)
+                    {
+                        r.Silent = true;
+                        r.Dirty = false;
+                        r.Waiting.Clear();
+                        r.Seq = ++next;
+                        Send(r);
+                    }
+                    else if (r.Dirty)
                     {
                         if (t - r.LastChange < ChangeEvery) continue;
                         r.Dirty = false;
                         r.Taken = false;
-                        r.FirstTry = r.LastChange = t;
+                        r.LastChange = t;
+                        if (r.Waiting.Count == 0) r.FirstTry = t;   // not again while an older one is still unanswered
+                        if (!r.Waiting.Contains(r.Seq)) r.Waiting.Add(r.Seq);
+                        if (r.Waiting.Count > MostWaiting) r.Waiting.RemoveAt(0);
                         Send(r);
                     }
                     else if (!r.Taken)
                     {
-                        if (r.Silent || r.Refused) { if (t - r.SentAt >= SlowAgain) Send(r); }
-                        else if (t - r.FirstTry >= GiveUp)
-                        {
-                            r.Silent = true;
-                            r.Seq = ++next;
-                            Send(r);
-                        }
-                        else if (t - r.SentAt >= Again) Send(r);
+                        if (t - r.SentAt >= (r.Silent || r.Refused ? SlowAgain : Again)) Send(r);
                     }
                     else if (r.Card != null && t >= r.NextRefresh)
                     {
@@ -218,8 +225,16 @@ namespace ModdingToolkit
                 foreach (var kv in remotes)
                 {
                     var r = kv.Value;
-                    if (r.Seq != seq) continue;
+                    if (r.Seq != seq && !r.Waiting.Contains(seq)) continue;
                     if (!fromItsPc(r.Player)) return;
+                    if (r.Seq != seq && result == Taken)
+                    {
+                        // An older one: that PC is alive, but hasn't said it has what's current.
+                        r.FirstTry = now();
+                        r.Waiting.RemoveAll(n => !Newer(n, seq));
+                        return;
+                    }
+                    if (result == Taken || result == CantDraw) r.Waiting.Clear();
                     if (result == CantDraw)
                     {
                         if (r.Refused) return;
@@ -251,6 +266,7 @@ namespace ModdingToolkit
                 {
                     if (!onThatPc(r.Player)) continue;
                     r.Refused = r.Silent = false;
+                    r.Waiting.Clear();
                     r.Dirty = true;
                 }
             }
