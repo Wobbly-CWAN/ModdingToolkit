@@ -62,6 +62,43 @@ namespace ModdingToolkit
         }
 
         /// <summary>
+        /// What of the disc doesn't change with the light: for each pixel, what each channel loses per unit of
+        /// min(light, 1 - light), and the alpha. With it a redraw is a few sums a pixel (a 384 disc is drawn while a trigger is held).
+        /// </summary>
+        internal static float[] DiscShape(int size)
+        {
+            var shape = new float[size * size * 4];
+            float half = size / 2f;
+            int at = 0;
+            for (int j = 0; j < size; j++)
+                for (int i = 0; i < size; i++, at += 4)
+                {
+                    float x = (i + 0.5f - half) / half, y = (j + 0.5f - half) / half;
+                    FromWheel(x, y, out float h, out float s);
+                    for (int c = 0; c < 3; c++)
+                    {
+                        float k = ((c == 0 ? 0f : c == 1 ? 8f : 4f) + h * 12f) % 12f;
+                        shape[at + c] = s * Math.Max(-1f, Math.Min(1f, Math.Min(k - 3f, 9f - k)));
+                    }
+                    shape[at + 3] = Clamp01(half - (float)Math.Sqrt(x * x + y * y) * half);
+                }
+            return shape;
+        }
+
+        /// <summary>The same bytes as <see cref="Disc(byte[], int, float)"/>, from the disc's <see cref="DiscShape"/>.</summary>
+        internal static void Disc(byte[] rgba, float[] shape, float light)
+        {
+            float most = Math.Min(light, 1f - light);
+            for (int at = 0; at < shape.Length; at += 4)
+            {
+                rgba[at] = Byte(light - most * shape[at]);
+                rgba[at + 1] = Byte(light - most * shape[at + 1]);
+                rgba[at + 2] = Byte(light - most * shape[at + 2]);
+                rgba[at + 3] = Byte(shape[at + 3]);
+            }
+        }
+
+        /// <summary>
         /// The wheel's disc at one light, as <paramref name="size"/> x <paramref name="size"/> RGBA bytes, the bottom line first;
         /// clear outside the circle, with a soft edge one pixel wide.
         /// </summary>

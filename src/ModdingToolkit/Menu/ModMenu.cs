@@ -335,19 +335,22 @@ namespace ModdingToolkit
         /// colour changes; A (Enter, "Use this colour") runs <paramref name="take"/>; B (Esc, "Back") runs
         /// <paramref name="back"/>. After either the window goes back a page, as B does; a mod that shows something else on the
         /// same page instead calls <see cref="ModWindow.Refresh"/> in the callback. It starts at <paramref name="before"/>,
-        /// shown beside the colour of now. Other players' windows go on working. (0.7.0)
+        /// shown beside the colour of now. It's as big as the page lets it be. Other players' windows go on working. (0.7.0)
         /// </summary>
         public MenuRow AddColorWheel(string key, Color32 before, Action<Color32> change, Action<Color32> take, Action back)
+            => AddColorWheel(key, before, change, take, back, null);
+
+        /// <summary>
+        /// <see cref="AddColorWheel(string, Color32, Action{Color32}, Action{Color32}, Action)"/> with the last colours, a name
+        /// line and the block's texts in <paramref name="options"/> (null: none of them). (0.10.0)
+        /// </summary>
+        public MenuRow AddColorWheel(string key, Color32 before, Action<Color32> change, Action<Color32> take, Action back, MenuColorWheelOptions options)
         {
             if (!(KitHost.BuildingHost is KitWindowView)) return AddNote("The colour wheel opens in a window.");
             if (inSide || sidePage) return RefuseSide("AddColorWheel");
             var spec = new RowSpec(this, RowKind.Custom) { Label = key ?? "", CustomKey = "wheel:" + key, CustomHeight = KitColourWheel.Height };
-            KitColourWheel.Wire(spec, KitHost.BuildingHost, before, change, take, back);
-            var row = Add(spec);
-            // For the mouse: the pad's cursor stays on the wheel.
-            AddButton("Use this colour", ModIcon.FromSprite(KitSwatches.TickSprite()), () => (spec.CustomState as KitColourWheel)?.Leave(true));
-            AddButton("Back", ModIcon.FromSprite(KitColourWheel.BackSprite()), () => (spec.CustomState as KitColourWheel)?.Leave(false));
-            return row;
+            KitColourWheel.Wire(spec, KitHost.BuildingHost, before, change, take, back, options ?? new MenuColorWheelOptions());
+            return Add(spec);
         }
 
         /// <summary>

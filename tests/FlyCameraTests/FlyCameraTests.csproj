@@ -28,6 +28,7 @@
     <Compile Include="../../src/ModdingToolkit/World/CarSpot.cs" Link="Engine/CarSpot.cs" />
     <Compile Include="../../src/ModdingToolkit/UI/Kit/KitGridMath.cs" Link="Engine/KitGridMath.cs" />
     <Compile Include="../../src/ModdingToolkit/UI/Kit/KitColour.cs" Link="Engine/KitColour.cs" />
+    <Compile Include="../../src/ModdingToolkit/UI/Kit/KitWheelMath.cs" Link="Engine/KitWheelMath.cs" />
     <Compile Include="../../src/ModdingToolkit/UI/Kit/KitTabMath.cs" Link="Engine/KitTabMath.cs" />
     <Compile Include="../../src/ModdingToolkit/UI/Kit/KitCursorKey.cs" Link="Engine/KitCursorKey.cs" />
     <Compile Include="../../src/ModdingToolkit/UI/Kit/KitPointer.cs" Link="Engine/KitPointer.cs" />

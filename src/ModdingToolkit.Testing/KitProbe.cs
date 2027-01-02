@@ -214,6 +214,16 @@ namespace ModdingToolkit.Testing
         /// <summary>The colour the wheel in the player's top window is on, or null without a wheel.</summary>
         public static Color32? WheelColor(ModPlayer player) => KitWindowProbe.WheelColor(player);
 
+        /// <summary>
+        /// A click on the colour wheel in the player's top window: "disc" (<paramref name="x"/> and <paramref name="y"/> from its
+        /// middle, 1 the rim, y up), "bar" (<paramref name="x"/> the light, 0 to 1), "cell" (number <paramref name="x"/>), "use" or
+        /// "back". False without a wheel or without that part.
+        /// </summary>
+        public static bool WheelClick(ModPlayer player, string part, float x = 0f, float y = 0f) => KitWindowProbe.WheelClick(player, part, x, y);
+
+        /// <summary>The wheel's layout and its slowest redraw of the disc in a line ("disc=660 cells=8 ... ms=4.2"), or null without a wheel.</summary>
+        public static string WheelState(ModPlayer player) => KitWindowProbe.WheelState(player);
+
         /// <summary>True while the input row labelled <paramref name="label"/> is open for typing.</summary>
         public static bool FieldOpen(string label) => KitWindowProbe.FieldOpen(label);
 

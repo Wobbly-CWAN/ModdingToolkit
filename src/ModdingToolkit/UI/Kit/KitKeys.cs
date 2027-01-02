@@ -73,7 +73,8 @@ namespace ModdingToolkit
             }
             lastMouse = mouse;
 
-            if (close != null && KitInput.Down(closeKey)) { close(); return; }
+            // On a wheel with last colours, Tab steps through them and doesn't close the window.
+            if (close != null && KitInput.Down(closeKey) && !(closeKey == KeyCode.Tab && kit.Wheel != null && kit.Wheel.HasCells)) { close(); return; }
             if (kit.Wheel != null) { kit.Wheel.Keys(); return; }   // arrows, Q / E, Enter and Esc are the wheel's
             if (KitInput.Down(KeyCode.Escape)) { kit.Escape(); return; }
             if (kit.HasTabs && KitInput.Down(KeyCode.Q)) { kit.SwitchTab(-1); return; }

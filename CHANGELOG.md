@@ -7,6 +7,8 @@
 - **Fixed:** a friend's PC that stops answering is noticed also while the clock's text keeps changing. When it answers again, the clock comes back.
 - **Fixed:** `ModHud.Show` answers `Failed` for a player the display can't be drawn for, and a new world gets a fresh try.
 - **Fixed:** a typed `\n` or `\t` in a name stays as typed, in the display and in `ModNotify` messages. A card goes away when its mod is destroyed.
+- **Bigger colour wheel:** `AddColorWheel` fills the window, with a framed disc, a light bar in the colour's own shades, large Before and Now squares and its own two buttons. Mods get the new look without a change.
+- **New:** `AddColorWheel` takes `MenuColorWheelOptions`: up to 8 last colours (pad Y or Tab steps through them), a name line and the block's texts.
 
 ## 0.9.0 (2027-01-02)
 

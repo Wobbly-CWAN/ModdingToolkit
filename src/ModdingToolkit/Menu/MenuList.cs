@@ -142,6 +142,28 @@ namespace ModdingToolkit
         public float Width { get; set; } = 420f;
     }
 
+    /// <summary>What <see cref="MenuPage.AddColorWheel(string, UnityEngine.Color32, System.Action{UnityEngine.Color32}, System.Action{UnityEngine.Color32}, System.Action, MenuColorWheelOptions)"/> can show besides the wheel. (0.10.0)</summary>
+    public sealed class MenuColorWheelOptions
+    {
+        /// <summary>The last colours, newest first, as squares to click; the pad's Y and the keyboard's Tab step through them. Up to 8, the rest is ignored. A quarter of the screen has no room for them. (0.10.0)</summary>
+        public IList<Color32> Recent { get; set; }
+
+        /// <summary>The line under the wheel for a colour, asked when the colour changes. Null, or a null answer: the hex code. (0.10.0)</summary>
+        public Func<Color32, string> Name { get; set; }
+
+        /// <summary>Over the colour the wheel started on. (0.10.0)</summary>
+        public string BeforeText { get; set; } = "Before";
+
+        /// <summary>Over the colour of now. (0.10.0)</summary>
+        public string NowText { get; set; } = "Now";
+
+        /// <summary>The button that takes the colour. (0.10.0)</summary>
+        public string UseText { get; set; } = "Use this colour";
+
+        /// <summary>The button that goes back without it. (0.10.0)</summary>
+        public string BackText { get; set; } = "Back";
+    }
+
     /// <summary>One chip of <see cref="MenuPage.AddChips"/> or of a search line. (0.7.0)</summary>
     public sealed class MenuChip
     {
