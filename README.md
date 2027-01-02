@@ -151,6 +151,23 @@ public class MyMod : ToolkitMod
 - **Online:** the host's state goes to joined PCs, so `Running`, `Current` and `Changed` work there too and their mods step back by themselves. `OwnerName` there is the name of the installed mod, or its GUID. A joined PC with ModdingToolkit 0.8.0 or older is told that cheats are off for as long as the mode runs, and its message doesn't name the mode. Players without mods play as usual.
 - **A window that closes for a mode** can keep what was being typed: `window.KeepTyped()` takes the text as Enter does.
 
+### A clock and text on screen
+
+`ModHud` shows one display per player at the top of their view: a clock that counts by itself, a text, and a smaller line below. It's made for game modes, where a time has to stay in sight.
+
+```csharp
+if (ModHud.CanShow(player) == ModHudReach.Yes)
+    ModHud.Show(this, player, new ModHudCard { Text = "Harbour sprint", Details = "Checkpoint 3 of 8", SecondsLeft = 125 });
+...
+ModHud.Clear(this, player);
+```
+
+- **Card:** `Text` (up to 200 characters, needed), `Details` (up to 80) and either `SecondsLeft` or `SecondsPassed`, or neither. Showing the same card again does nothing, so a loop may call it.
+- **Who sees it:** the host can show it to any player, a joined PC only to its own. Each PC counts the clock itself, so nothing is sent every second.
+- **`CanShow`:** `Yes`, `No` or `NotYet` (just joined, ask again in a second). No means no toolkit there, one without this display, or a PC that doesn't answer. Ask before the first `Show` and again while it's up, and tell those players another way, for example with `ModNotify.Banner`.
+- **It goes away** with `Clear`, a world change, the end of the session or the player leaving. The clock stays at 0:00 and does nothing else by itself.
+- A PC that stops answering is noticed at the next change of the card, or later if the card changes more often than every 10 seconds.
+
 ### The Tab menu
 
 The mods menu (R3 / Tab / F2) opens on a list of entries, one per `ModMenu.Add`. A mod can add several, each with its own title and icon. Pages draw rows like the game's Options screen: an optional icon at the left, the label, and a value at the right for on/off, choices and numbers.
