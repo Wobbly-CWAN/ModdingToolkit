@@ -353,6 +353,7 @@ namespace ModdingToolkit
         protected void BuildAndDraw(Func<List<string>, List<RowSpec>> build, bool samePage)
         {
             Expire();
+            if (this is KitWindowView gone && !gone.Window.Active) return;   // a kept field's setter closed the window
             Hovered = null;
             if (!samePage) pointer.Reset();
             infoLines.Clear();
@@ -419,6 +420,8 @@ namespace ModdingToolkit
 
         protected void Expire()
         {
+            // Before any row is marked Expired, else its setter is skipped. A field that drops its text ends in the loop below.
+            if (KitField.EditingHost == this && KitField.Keeps) KitField.Leave();
             Wheel = null;   // a wheel drawn again takes it back
             // A slider moved but not let go yet: its value lands before the rows go (a rebuild, the window closing).
             foreach (var v in views) if (v is SliderRowView sv) sv.CommitPending();
