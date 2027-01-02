@@ -63,6 +63,28 @@ namespace ToolkitSelfTest
             Check($"wheel {layout}: the block fits under the header", high > 0f && page > 0f && high + 50f + 8f <= page + 1f, line);
         }
 
+        /// <summary>The page can be scrolled down until the block's lower edge is in the rows' view (1 unit of slack). Back to the top after.</summary>
+        private IEnumerator WhScrollsToEnd(ModPlayer p, string layout, string key)
+        {
+            var block = KitProbe.CustomBlock(p, key);
+            var scroll = block ? block.GetComponentInParent<UnityEngine.UI.ScrollRect>() : null;
+            if (!scroll || !scroll.viewport || !scroll.vertical || !scroll.isActiveAndEnabled)
+            {
+                Check($"wheel {layout}: the page scrolls to the block's end", false, $"block {(bool)block}, scroll view {(bool)scroll}");
+                yield break;
+            }
+            float before = scroll.verticalNormalizedPosition;
+            scroll.verticalNormalizedPosition = 0f;
+            yield return Frames(3);
+            var rect = block.rect;
+            float low = scroll.viewport.InverseTransformPoint(block.TransformPoint(new Vector3(rect.xMin, rect.yMin, 0f))).y;
+            float edge = scroll.viewport.rect.yMin;
+            Check($"wheel {layout}: the page scrolls to the block's end", rect.height > 0f && low >= edge - 1f,
+                $"block's lower edge {low:F0}, view's {edge:F0}; {KitProbe.WheelState(p)}");
+            scroll.verticalNormalizedPosition = before;
+            yield return Frames(3);
+        }
+
         private SplitscreenMode? _whSplit;   // the player's own, while the test has changed it
 
         /// <summary>The screen split as this setting does it: the game's options in memory and its cameras. The options aren't saved.</summary>
@@ -173,7 +195,9 @@ namespace ToolkitSelfTest
                 yield return WhOpen(p1);
                 Info($"wheel narrow: {KitProbe.WheelState(p1)}");
                 Check("wheel narrow: the disc is 240 or more, with the cells", WhNumber(p1, "disc") >= 239f && WhNumber(p1, "cells") == 8f, KitProbe.WheelState(p1));
-                WhFits(p1, "narrow");
+                // On a 4:3 screen or narrower there is no room for the whole block: the page scrolls there.
+                if (Screen.width * 3 > Screen.height * 4) WhFits(p1, "narrow");
+                else yield return WhScrollsToEnd(p1, "narrow", "wheel:st100");
                 yield return WhShots(p1, "narrow");
                 Check("wheel narrow: a click on a cell", KitProbe.WheelClick(p1, "cell", 4f) && ClHex(KitProbe.WheelColor(p1)) == ClHex(WhRecent[4]), ClHex(KitProbe.WheelColor(p1)));
                 docked.Close();

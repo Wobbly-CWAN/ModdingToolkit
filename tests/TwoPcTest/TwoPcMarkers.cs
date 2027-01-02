@@ -16,7 +16,8 @@ namespace TwoPcTest
 {
     public partial class TwoPc
     {
-        // The game's objects that were there before the case: only what came since is ours.
+        // The game's objects that were there before the case: only what came since is ours. Ids are enough for columns, no
+        // scene has one. The island does have rings of its own, which MkGames leaves out.
         private static HashSet<int> _mkColumns = new HashSet<int>(), _mkRings = new HashSet<int>();
 
         private static void MkBaseline()
@@ -26,7 +27,24 @@ namespace TwoPcTest
         }
 
         private static List<RaceJobMission> MkColumns() => RaceNodes.Columns().Where(o => !_mkColumns.Contains(o.GetInstanceID())).ToList();
-        private static int MkRings() => RaceNodes.Rings().Count(o => !_mkRings.Contains(o.GetInstanceID()));
+        // The island's own 16, on the boat race's ramps. By name: joining again loads the world anew, and ids from before don't count.
+        private static bool MkGames(Component o)
+        {
+            for (var t = o.transform; t; t = t.parent) if (t.name == "BoatRace") return true;
+            return false;
+        }
+
+        private static string MkPath(Component o)
+        {
+            var path = o.name;
+            for (var t = o.transform.parent; t; t = t.parent) path = t.name + "/" + path;
+            return path;
+        }
+
+        private static List<RaceJobSpeedBoost> MkRingList() =>
+            RaceNodes.Rings().Where(o => !_mkRings.Contains(o.GetInstanceID()) && !MkGames(o)).ToList();
+        private static int MkRings() => MkRingList().Count;
+        private static string MkRingText() => $"{MkRings()} rings ({string.Join(", ", MkRingList().Take(3).Select(MkPath))}), the game's own {RaceNodes.Rings().Count(MkGames)}";
 
         // "Green,Yellow": what each player of this PC sees of the one column, first player first.
         private static string MkLooks()
@@ -128,7 +146,7 @@ namespace TwoPcTest
                 ring?.Remove();
             }
             yield return Wait(2f);
-            Check("markers: removed, none left on the host", MkColumns().Count == 0 && MkRings() == 0, $"{MkColumns().Count} columns, {MkRings()} rings");
+            Check("markers: removed, none left on the host", MkColumns().Count == 0 && MkRings() == 0, $"{MkColumns().Count} columns, {MkRingText()}");
             yield return Step("mk-none");
         }
 
@@ -235,15 +253,15 @@ namespace TwoPcTest
                 }
                 case "mk-ring":
                     yield return WaitFor(() => MkRings() == 1, 20f);
-                    Check("client markers: the ring is there", MkRings() == 1, $"{MkRings()}");
+                    Check("client markers: the ring is there", MkRings() == 1, MkRingText());
                     break;
                 case "mk-noring":
                     yield return Wait(5f);
-                    Check("client markers: the ring removed while loading isn't there", MkRings() == 0, $"{MkRings()} rings");
+                    Check("client markers: the ring removed while loading isn't there", MkRings() == 0, MkRingText());
                     break;
                 case "mk-none":
                     yield return WaitFor(() => MkColumns().Count == 0 && MkRings() == 0, 15f);
-                    Check("client markers: removed, none left on the guest", MkColumns().Count == 0 && MkRings() == 0, $"{MkColumns().Count} columns, {MkRings()} rings");
+                    Check("client markers: removed, none left on the guest", MkColumns().Count == 0 && MkRings() == 0, $"{MkColumns().Count} columns, {MkRingText()}");
                     break;
                 default:
                     Check($"client: knows the case '{name}'", false);

@@ -17,7 +17,7 @@ namespace ToolkitSelfTest
             var hips = LocalPc().GetPlayerTransform().position;
 
             float ground;
-            Check("orbit: Ground finds the ground under the player", ModWorldObjects.Ground(hips + Vector3.up * 10f, 30f, out ground) && ground < hips.y + 0.5f,
+            Check("orbit: Ground finds the ground under the player", ModWorldObjects.Ground(hips + Vector3.up, 30f, out ground) && ground < hips.y + 0.5f,
                 $"ground {ground:F2}, hips {hips.y:F2}");
 
             var camera = ModFlyCamera.Start(this, player);

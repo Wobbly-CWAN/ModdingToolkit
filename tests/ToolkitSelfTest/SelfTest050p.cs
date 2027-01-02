@@ -701,9 +701,16 @@ namespace ToolkitSelfTest
                 _nanStep = "F6";
                 yield return P5Drive(focus, 10f, 3f, frames, 1.5f);
                 int j = frames.FindIndex(f => f.Moved > 40f);
-                Check("camerafix F6: a 50 m jump resets on that frame and not from 0.5 s later",
-                    j >= 0 && frames[j].Reset && frames.Where(f => f.T > frames[j].T + 0.5f).All(f => !f.Reset),
-                    j < 0 ? "no jump seen" : $"jump frame reset {frames[j].Reset}, later resets {frames.Count(f => f.T > frames[j].T + 0.5f && f.Reset)}");
+                // After a jump the fix takes the speed from the body. The kinematic car reads as standing: a reset on that frame.
+                // Before 1.0 the car stays dynamic and keeps its 10 m/s, so it still counts as moving: no reset, then or later.
+                if (old)
+                    Check("camerafix F6: a 50 m jump of a moving car resets neither on that frame nor later",
+                        j >= 0 && frames.Skip(j).All(f => !f.Reset),
+                        j < 0 ? "no jump seen" : $"jump frame reset {frames[j].Reset}, resets from there {frames.Skip(j).Count(f => f.Reset)}");
+                else
+                    Check("camerafix F6: a 50 m jump resets on that frame and not from 0.5 s later",
+                        j >= 0 && frames[j].Reset && frames.Where(f => f.T > frames[j].T + 0.5f).All(f => !f.Reset),
+                        j < 0 ? "no jump seen" : $"jump frame reset {frames[j].Reset}, later resets {frames.Count(f => f.T > frames[j].T + 0.5f && f.Reset)}");
 
                 _nanStep = "F7";
                 rb.interpolation = RigidbodyInterpolation.Interpolate;

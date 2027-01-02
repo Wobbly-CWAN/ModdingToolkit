@@ -14,6 +14,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using HarmonyLib;
 using ModdingToolkit;
 using ModdingToolkit.Testing;
 using UnityEngine;
@@ -201,11 +202,27 @@ namespace ToolkitSelfTest
             NpNoExceptions();
         }
 
+        /// <summary>What the Steam client says, past the game's and the toolkit's managers: null when it isn't there to ask.</summary>
+        private static bool? NpSteamLoggedOn()
+        {
+            var client = AccessTools.TypeByName("Steamworks.SteamClient");
+            var valid = client == null ? null : AccessTools.Property(client, "IsValid");
+            var on = client == null ? null : AccessTools.Property(client, "IsLoggedOn");
+            if (valid == null || on == null || !(bool)valid.GetValue(null, null)) return null;
+            return (bool)on.GetValue(null, null);
+        }
+
         /// <summary>Hosts the slot through the game's own Host path over Steam lobbies, checks it, and leaves again.</summary>
         private IEnumerator NpSteamHost(string step, bool on)
         {
             if (!StNetProxy.SteamOnline())
             {
+                // Skipped only when the Steam client itself says it isn't logged on (offline mode). Logged on, or no answer: a fault.
+                if (NpSteamLoggedOn() == false)
+                {
+                    Skip($"net proxy {step}: hosting a Steam lobby", "Steam is offline (a lobby host needs it logged on)");
+                    yield break;
+                }
                 Check($"net proxy {step}: Steam is logged on (a lobby host needs it)", false, "the Steam transport says it's offline: is the Steam client running and logged on?");
                 yield break;
             }

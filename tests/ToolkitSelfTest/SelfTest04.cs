@@ -30,6 +30,7 @@ namespace ToolkitSelfTest
         private string _kindInMenuUndo;
         private WorldSetting<int> _wsOutOfRange, _wsGarbage, _wsInRange;
         private WorldSetting<string> _wsNotInList;
+        private bool _menuChecks04Ran;
         private ModScope _menuScope; private int _menuScopeUndos; private int _menuScopeEndedAt = -1;
         private int _activeTrue, _activeFalse;
         private bool _islandDocksAtLoaded;
@@ -116,6 +117,7 @@ namespace ToolkitSelfTest
 
         private IEnumerator MenuChecks04()
         {
+            _menuChecks04Ran = true;
             Check("ModWorld: Available", ModWorld.Available);
             yield return WaitFor(() => ModWorld.Kind == WorldKind.MainMenu, 10f);
             Check("ModWorld: Kind is MainMenu on the main menu", ModWorld.Kind == WorldKind.MainMenu, ModWorld.Kind.ToString());
@@ -153,7 +155,10 @@ namespace ToolkitSelfTest
             Check("ModWorld: SaveSlot is the loaded slot", ModWorld.SaveSlot == SaveSlot.Value, $"{ModWorld.SaveSlot} vs {SaveSlot.Value}");
             int um = _worldEvents.IndexOf("Unloading MainMenu"), li = _worldEvents.IndexOf("Loaded Island");
             Check("ModWorld: inside Unloading, Kind still reads the world that's ending", _kindInUnloading.Contains("MainMenu saw MainMenu") && _kindInUnloading.All(x => x.Split(' ')[0] == x.Split(' ')[2]), string.Join(", ", _kindInUnloading));
-            Check("ModWorld: a scope's undo at unload still sees the world that's ending", _kindInMenuUndo == "MainMenu", _kindInMenuUndo);
+            // The scope of these two rows is begun by "0.4 main menu", which a short section list leaves out.
+            const string noScope = "the \"0.4 main menu\" section didn't run, so no scope was begun there";
+            if (_menuChecks04Ran) Check("ModWorld: a scope's undo at unload still sees the world that's ending", _kindInMenuUndo == "MainMenu", _kindInMenuUndo);
+            else Skip("ModWorld: a scope's undo at unload still sees the world that's ending", noScope);
             // Since the last main menu: earlier sections (direct IP hosts a world and leaves it) add their own pairs before.
             var sinceMenu = _worldEvents.Skip(_worldEvents.LastIndexOf("Loaded MainMenu") + 1).ToList();
             Check("ModWorld: from the main menu, Unloading(MainMenu), then Loaded(Island), each once", sinceMenu.SequenceEqual(new[] { "Unloading MainMenu", "Loaded Island" }), string.Join(", ", _worldEvents));
@@ -161,7 +166,8 @@ namespace ToolkitSelfTest
             if (docks.IsValid() && docks.isLoaded) Check("ModWorld: Loaded(Island) came once the Docks scene was in", _islandDocksAtLoaded);
             else Info("0.4: no Docks scene on this build; Loaded(Island) came after the island's loading settled");
             Check("ModWorld: Loaded(Island) came once all the island's extra scenes were in (none arrived in the 3 s after)", _islandScenesAtLoaded > 0 && _islandScenesAtLoaded == _islandScenesLater, $"{_islandScenesAtLoaded} at Loaded, {_islandScenesLater} 3 s later");
-            Check("ModScope: a scope begun on the main menu ended at its Unloading, once", _menuScope != null && _menuScope.Ended && _menuScopeUndos == 1 && _menuScopeEndedAt == um + 1, $"undos {_menuScopeUndos}, at event {_menuScopeEndedAt} (unloading was {um})");
+            if (!_menuChecks04Ran) Skip("ModScope: a scope begun on the main menu ended at its Unloading, once", noScope);
+            else Check("ModScope: a scope begun on the main menu ended at its Unloading, once", _menuScope != null && _menuScope.Ended && _menuScopeUndos == 1 && _menuScopeEndedAt == um + 1, $"undos {_menuScopeUndos}, at event {_menuScopeEndedAt} (unloading was {um})");
             Skip("ModWorld: Kind in Space, the arcade lobby and arcade games");
 
             // ModScope by hand
