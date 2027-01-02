@@ -153,6 +153,7 @@ namespace ModdingToolkit
         internal static readonly HashSet<HawkNetworkBehaviour> Started = new HashSet<HawkNetworkBehaviour>();
         internal static bool IsKnown = true, Answers = true, Gives = true, Shows = true;
         internal static bool? Box = true;
+        internal static bool MeasureThrows, DestroyThrows;   // once each
 
         internal static void Reset()
         {
@@ -162,10 +163,16 @@ namespace ModdingToolkit
             Started.Clear();
             IsKnown = Answers = Gives = Shows = true;
             Box = true;
+            MeasureThrows = DestroyThrows = false;
         }
 
         internal static bool Known(ModRaceMarkerKind kind) => IsKnown;
-        internal static bool? Measured(ModRaceMarkerKind kind) => Box;
+        internal static bool? Measured(ModRaceMarkerKind kind)
+        {
+            if (!MeasureThrows) return Box;
+            MeasureThrows = false;
+            throw new InvalidOperationException("the game's fault");
+        }
 
         internal static void Spawn(ModRaceMarkerKind kind, Vector3 place, Quaternion turn, Action<HawkNetworkBehaviour> done)
         {
@@ -184,6 +191,11 @@ namespace ModdingToolkit
 
         internal static void Destroy(HawkNetworkBehaviour nb)
         {
+            if (DestroyThrows)
+            {
+                DestroyThrows = false;
+                throw new InvalidOperationException("another mod's listener");
+            }
             if (nb != null) Removed.Add(nb);
         }
 

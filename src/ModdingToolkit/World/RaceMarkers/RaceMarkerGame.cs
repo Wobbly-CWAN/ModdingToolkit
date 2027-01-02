@@ -164,7 +164,16 @@ namespace ModdingToolkit
         internal static void Destroy(HawkNetworkBehaviour nb)
         {
             if (nb == null || nb.networkObject == null) return;
+            try { TellLoading(nb.networkObject); }
+            catch (Exception) { }   // the plain removal below still goes out
             nb.networkObject.Destroy();
+        }
+
+        // A PC that's still loading forgets a plain removal after 15 s and then makes the object. This one it remembers.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void TellLoading(HawkNetworkObject o)
+        {
+            if (HawkNetworkManager.InstanceExists) HawkNetworkManager.DefaultInstance.DestroyNetworkObjectBatch(GameList.One(o));
         }
 
         /// <summary>Shows a column to one player with those node numbers. False: it couldn't be sent.</summary>

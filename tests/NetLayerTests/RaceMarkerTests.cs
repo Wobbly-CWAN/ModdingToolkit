@@ -543,6 +543,46 @@ namespace NetLayerTests
             Assert.Single(RaceMarkerGame.Removed);
         }
 
+        [Fact]
+        public void After_an_inner_error_the_waiting_end_and_Add_says_Unavailable()   // R3
+        {
+            var standing = Add();
+            Run(1f);
+            RaceMarkerGame.MeasureThrows = true;
+            var waiting = Add();
+            var results = new List<ModRaceMarkerResult>();
+            waiting.Gone += m => { results.Add(m.Why); results.Add(ModRaceMarkers.Check(ModRaceMarkerKind.Column, At)); };
+            Run(1f);
+            Assert.Equal(new[] { ModRaceMarkerResult.Failed, ModRaceMarkerResult.Unavailable }, results);
+            Assert.Single(errors);
+            Assert.Null(ModRaceMarkers.Add(mod, ModRaceMarkerKind.Column, At, out var why));
+            Assert.Equal(ModRaceMarkerResult.Unavailable, why);
+            Assert.True(standing.IsValid);
+            standing.Remove();
+            Assert.Single(RaceMarkerGame.Removed);
+            ModWorld.Unload();
+            var next = Add();
+            Run(1f);
+            Assert.True(next.IsReady);
+        }
+
+        [Fact]
+        public void A_removal_that_throws_at_the_worlds_end_carries_nothing_over()   // R4
+        {
+            var first = Add();
+            var second = Add();
+            Run(1f);
+            RaceMarkerGame.DestroyThrows = true;
+            ModWorld.Unload();
+            Assert.False(first.IsValid || second.IsValid);
+            Assert.Equal(0, ModRaceMarkers.Count);
+            Assert.Single(RaceMarkerGame.Removed);
+            Assert.Single(errors);
+            RaceMarkerGame.Spawns.Clear();
+            Run(3f);
+            Assert.Empty(RaceMarkerGame.Spawns);
+        }
+
         // ---- cost ----
 
         private void Columns(int count, int guests)
@@ -616,6 +656,15 @@ namespace NetLayerTests
             Assert.Contains("foreach (var c in nb.GetComponentsInChildren<Collider>(true)) c.enabled = false;", Source("World/RaceMarkers/RaceMarkerGame.cs"));
             foreach (var file in new[] { "ModRaceMarkers", "RaceMarkerGame", "RaceMarkerRules" })
                 Assert.DoesNotContain("StartJob(", Source("World/RaceMarkers/" + file + ".cs"));
+        }
+
+        [Fact]
+        public void A_removal_reaches_a_PC_that_is_still_loading_before_the_object_goes()   // R2
+        {
+            var game = Source("World/RaceMarkers/RaceMarkerGame.cs");
+            int told = game.IndexOf("TellLoading(nb.networkObject)", StringComparison.Ordinal);
+            Assert.True(told >= 0 && told < game.IndexOf("nb.networkObject.Destroy()", StringComparison.Ordinal));
+            Assert.Contains("DestroyNetworkObjectBatch(GameList.One(o))", game);
         }
 
         [Fact]

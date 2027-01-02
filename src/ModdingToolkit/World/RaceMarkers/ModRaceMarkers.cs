@@ -76,8 +76,8 @@ namespace ModdingToolkit
         /// <summary>The world is closing, after the mods' Unloading handlers and scopes: all end.</summary>
         internal static void EndAllForUnload()
         {
-            foreach (var marker in All.ToArray()) End(marker, ModRaceMarkerResult.NoWorld);
-            Forget();
+            try { foreach (var marker in All.ToArray()) End(marker, ModRaceMarkerResult.NoWorld); }
+            finally { Forget(); }
         }
 
         /// <summary>What <see cref="Add"/> would answer now. Done: it would make one. (0.10.0)</summary>
@@ -85,6 +85,7 @@ namespace ModdingToolkit
         {
             if (!Net.IsAuthority) return ModRaceMarkerResult.NotAuthority;
             if (WorldEvents.Unloading || !ModWorld.IsPlayable) return ModRaceMarkerResult.NoWorld;
+            if (broken) return ModRaceMarkerResult.Unavailable;
             if (NotHere.Contains(kind) || !RaceMarkerGame.Known(kind)) return ModRaceMarkerResult.Unavailable;
             if (All.Count >= RaceMarkerRules.Most) return ModRaceMarkerResult.TooMany;
             if (RaceMarkerRules.NeedsArea && areaAt(position) == null) return ModRaceMarkerResult.AreaNotLoaded;
@@ -142,6 +143,9 @@ namespace ModdingToolkit
             {
                 broken = true;
                 error?.Invoke("Stopped until the next world after an error: " + e);
+                // Those that stand stay, and Remove still works; the waiting ones would never be made.
+                foreach (var marker in All.ToArray())
+                    if (marker.Object is null) End(marker, ModRaceMarkerResult.Failed);
             }
         }
 
@@ -344,7 +348,9 @@ namespace ModdingToolkit
             Drop(marker);
             marker.Queued = false;
             dirty = true;
-            if (nb != null && Net.IsAuthority) RaceMarkerGame.Destroy(nb);
+            if (nb == null || !Net.IsAuthority) return;
+            try { RaceMarkerGame.Destroy(nb); }
+            catch (Exception e) { error?.Invoke($"Removing a {RaceMarkerRules.Name(marker.Kind)} for {nameOf(marker.Mod)} failed: {e}"); }
         }
 
         private static void End(ModRaceMarker marker, ModRaceMarkerResult why)

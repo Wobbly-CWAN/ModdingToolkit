@@ -62,8 +62,17 @@ namespace NetLayerTests
             Assert.Equal(ModRaceMarkerLook.Green, Due(0f, One(ModRaceMarkerLook.Green)).Single().Look);
             Assert.Equal(ModRaceMarkerLook.Red, Due(1f, One(ModRaceMarkerLook.Red)).Single().Look);
             Assert.Empty(Due(2f, One(ModRaceMarkerLook.Red)));
-            Assert.Equal(ModRaceMarkerLook.Red, Due(3f, One(ModRaceMarkerLook.Red)).Single().Look);
-            Assert.Equal(ModRaceMarkerLook.Red, Due(10f, One(ModRaceMarkerLook.Red)).Single().Look);
+            Assert.Empty(Due(3f, One(ModRaceMarkerLook.Red)));
+            Assert.Equal(ModRaceMarkerLook.Red, Due(4f, One(ModRaceMarkerLook.Red)).Single().Look);
+            Assert.Equal(ModRaceMarkerLook.Red, Due(11f, One(ModRaceMarkerLook.Red)).Single().Look);
+            Assert.Empty(Due(60f, One(ModRaceMarkerLook.Red)));
+        }
+
+        [Fact]
+        public void A_changed_look_gets_its_own_repeats()
+        {
+            Assert.Equal(new[] { 0f, 3f, 10f, 40f, 43f, 50f },
+                Times(now => One(now < 40f ? ModRaceMarkerLook.Green : ModRaceMarkerLook.Red), 100f));
         }
 
         [Fact]

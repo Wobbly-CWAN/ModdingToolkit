@@ -82,6 +82,7 @@ namespace ModdingToolkit
     internal static partial class GameList
     {
         internal static IList<T> Items<T>(IList<T> list) => list;
+        internal static List<T> One<T>(T item) => new List<T> { item };
         internal static bool Contains(GameObjectArray a, GameObject go) => Array.IndexOf(a, go) >= 0;
         /// <summary>Components of type T (an interface included) on the object and its parents.</summary>
         internal static List<T> InParent<T>(GameObject go, bool includeInactive) where T : class

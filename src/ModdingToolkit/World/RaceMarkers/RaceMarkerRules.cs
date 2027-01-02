@@ -20,7 +20,7 @@ namespace ModdingToolkit
         NotAuthority = 1,
         /// <summary>No free roam or empty world is loaded, or it's closing. (0.10.0)</summary>
         NoWorld = 2,
-        /// <summary>This game version hasn't got it. (0.10.0)</summary>
+        /// <summary>This game version hasn't got it, or the markers stopped after an error; the log says more. (0.10.0)</summary>
         Unavailable = 3,
         /// <summary>There are <see cref="ModRaceMarkers.Most"/> already, all mods together. (0.10.0)</summary>
         TooMany = 4,
@@ -41,7 +41,7 @@ namespace ModdingToolkit
         /// <summary>How many looks are sent in one frame.</summary>
         internal const int MostSends = 20;
 
-        /// <summary>A joined player gets an object's first look again this long after it, in seconds.</summary>
+        /// <summary>A joined player gets a new or changed look again this long after it, in seconds.</summary>
         internal static readonly float[] Again = { 3f, 10f };
 
         /// <summary>How long the game may take to make an object, in seconds.</summary>
@@ -121,8 +121,9 @@ namespace ModdingToolkit
         }
 
         /// <summary>
-        /// When a look is sent. A new or changed one at once; to a joined player the first of an object again after
-        /// <see cref="Again"/>, as their PC may still be loading it. Nothing for an object that's hidden from the start, to those who were there then.
+        /// When a look is sent. A new or changed one at once; to a joined player again after <see cref="Again"/>, as their PC
+        /// may still be loading the object, and the game plays waiting messages backwards, so the newest has to come once more.
+        /// Nothing for an object that's hidden from the start, to those who were there then.
         /// </summary>
         internal sealed class Sends
         {
@@ -174,7 +175,7 @@ namespace ModdingToolkit
                 if (due.Count > 0)
                     foreach (var (_, one, at) in due.OrderBy(d => d.Since).Take(MostSends))
                     {
-                        if (at.Look == null) at.First = now;
+                        if (at.Look != one.Look) { at.First = now; at.Repeats = 0; }   // a new or changed look: its own repeats
                         else
                             while (at.Repeats < Again.Length && now >= at.First + Again[at.Repeats]) at.Repeats++;
                         at.Look = one.Look;

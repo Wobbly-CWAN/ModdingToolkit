@@ -133,6 +133,12 @@ namespace ModdingToolkit
             for (int i = 0; i < n; i++) r.Add(list[i]);
             return r;
         }
+        internal static Il2CppSystem.Collections.Generic.List<T> One<T>(T item)
+        {
+            var r = new Il2CppSystem.Collections.Generic.List<T>();
+            r.Add(item);
+            return r;
+        }
         internal static bool Contains(GameObjectArray a, GameObject go)
         {
             if (a == null || go == null) return false;
