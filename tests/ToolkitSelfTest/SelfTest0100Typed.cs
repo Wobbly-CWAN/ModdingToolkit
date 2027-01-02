@@ -1,0 +1,223 @@
+// ToolkitSelfTest "0.10.0 typed" and "0.10.0 menu entry": text a field keeps when it's left (KeepOnLeave, KeepTypedText)
+// and F2 entries that hide while they have nothing to show (ModMenu.Add's shown).
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using ModdingToolkit;
+using ModdingToolkit.Testing;
+using UnityEngine;
+
+namespace ToolkitSelfTest
+{
+    public partial class SelfTest
+    {
+        private string _tyValue = "";
+        private int _tySets;
+        private bool _tyRowKeeps;
+        private Action _tyInSetter;
+
+        private void TyPage(MenuPage p)
+        {
+            p.AddInput("TY Name", () => _tyValue, t => { _tyValue = t; _tySets++; _tyInSetter?.Invoke(); },
+                new MenuInputOptions { KeepOnLeave = _tyRowKeeps, Validate = t => t.Contains("!") ? "No '!' here." : null });
+            p.AddInput("TY Other", () => "", t => { });
+        }
+
+        private ModWindow TyOpen(ModPlayer p, bool windowKeeps) =>
+            ModUI.OpenWindow(this, p, "ST Typed", new List<ModWindowTab> { new ModWindowTab("TY One", TyPage), new ModWindowTab("TY Two", x => x.AddButton("TY There", () => { })) },
+                null, new ModWindowOptions { KeepTypedText = windowKeeps });
+
+        private static IEnumerator TyType(ModPlayer p, string text)
+        {
+            KitProbe.Press(p, "TY Name");
+            yield return Frames(3);
+            KitProbe.FeedKeys(text);
+            yield return Frames(3);
+        }
+
+        private IEnumerator TypedLeaveChecks()
+        {
+            var p1 = Net.LocalPlayers.FirstOrDefault();
+            if (p1 == null) { Check("typed: a local player", false); yield break; }
+            KitProbe.ForcePad(false);
+            string[] ways = { "another field", "another tab", "Close()", "the X button", "Esc", "B", "text that isn't valid" };
+            // 0: neither option, 1: the row's, 2: the window's.
+            for (int option = 0; option < 3; option++)
+            {
+                foreach (var way in ways)
+                {
+                    _tyValue = ""; _tySets = 0; _tyInSetter = null;
+                    _tyRowKeeps = option == 1;
+                    var w = TyOpen(p1, option == 2);
+                    yield return Frames(8);
+                    yield return TyType(p1, way == "text that isn't valid" ? "no!" : "abc");
+                    bool opened = KitProbe.FieldOpen("TY Name");
+                    switch (way)
+                    {
+                        case "another field": case "text that isn't valid": KitProbe.Press(p1, "TY Other"); break;
+                        case "another tab": KitProbe.ClickTab(p1, 1); break;
+                        case "Close()": w.Close(); break;
+                        case "the X button": KitProbe.ClickClose(p1); break;
+                        case "Esc": KitProbe.FeedKeys("", KeyCode.Escape); break;
+                        case "B": KitProbe.FeedPad(p1, "B"); break;
+                    }
+                    yield return Frames(5);
+                    bool keeps = option != 0 && way != "Esc" && way != "B" && way != "text that isn't valid";
+                    Check($"typed: {new[] { "no option", "the row's option", "the window's option" }[option]}, {way}: {(keeps ? "kept, set once" : "dropped")}",
+                        opened && !KitProbe.FieldOpen("TY Name") && (keeps ? _tyValue == "abc" && _tySets == 1 : _tyValue == "" && _tySets == 0),
+                        $"opened {opened}, value '{_tyValue}', sets {_tySets}");
+                    w.Close();   // also ends a field another press left open
+                    yield return Frames(3);
+                }
+            }
+
+            _tyRowKeeps = true;
+            foreach (var way in new[] { "another field", "another tab" })
+            {
+                _tyValue = ""; _tySets = 0;
+                var w = TyOpen(p1, false);
+                _tyInSetter = () => w.Close();
+                yield return Frames(8);
+                yield return TyType(p1, "abc");
+                if (way == "another tab") KitProbe.ClickTab(p1, 1); else KitProbe.Press(p1, "TY Other");
+                yield return Frames(5);
+                Check($"typed: a setter that closes the window, by {way}", !w.Active && _tyValue == "abc" && _tySets == 1 && !KitProbe.FieldOpen("TY Other") && !KitProbe.KeyboardHeld,
+                    $"active {w.Active}, value '{_tyValue}', sets {_tySets}, keyboard held {KitProbe.KeyboardHeld}");
+
+                _tyValue = ""; _tySets = 0;
+                var r = TyOpen(p1, false);
+                _tyInSetter = () => r.Refresh();
+                yield return Frames(8);
+                yield return TyType(p1, "abc");
+                if (way == "another tab") KitProbe.ClickTab(p1, 1); else KitProbe.Press(p1, "TY Other");
+                yield return Frames(5);
+                Check($"typed: a setter that calls Refresh, by {way}", r.Active && _tyValue == "abc" && _tySets == 1 && r.Tab == (way == "another tab" ? 1 : 0),
+                    $"value '{_tyValue}', sets {_tySets}, tab {r.Tab}");
+                r.Close();
+                yield return Frames(3);
+            }
+
+            // The F2 menu's pages: Back leaves the page.
+            _tyInSetter = null;
+            ModMenu.Add(this, "ST typed entry", null, TyPage, _ => _tyEntryShown);
+            _tyEntryShown = true;
+            ModMenu.Open(p1);
+            yield return WaitFor(() => ModMenu.IsOpen(p1), 8f);
+            yield return new WaitForSecondsRealtime(0.8f);
+            foreach (var keeps in new[] { false, true })
+            {
+                _tyValue = ""; _tySets = 0; _tyRowKeeps = keeps;
+                KitProbe.OpenEntry(p1, "ST typed entry");
+                yield return Frames(8);
+                yield return TyType(p1, "abc");
+                KitProbe.Back(p1);
+                yield return Frames(8);
+                Check($"typed: Back on a Tab menu page, option {(keeps ? "on" : "off")}", keeps ? _tyValue == "abc" && _tySets == 1 : _tyValue == "" && _tySets == 0,
+                    $"value '{_tyValue}', sets {_tySets}");
+            }
+            ModMenu.Close(p1);
+            _tyEntryShown = false;
+            KitProbe.ForcePad(null);
+            yield return new WaitForSecondsRealtime(0.8f);
+        }
+
+        private bool _tyEntryShown;
+        private bool _meFirst, _meAction, _meThrows;
+        private ModPlayer _meOnlyFor;
+
+        private static bool MeListed(ModPlayer p, string title) => KitProbe.Labels(p).Contains(title);
+        private static string MeFocused(ModPlayer p) => KitProbe.Rows(p).FirstOrDefault(r => r.Focused)?.Label ?? "none";
+
+        private void MePage(MenuPage p)
+        {
+            p.AddSubMenu("ME Deeper", q => q.AddButton("ME Deep", () => { }));
+            p.AddInput("ME Field", () => "", t => { });
+        }
+
+        private IEnumerator MenuEntryChecks()
+        {
+            var p1 = Net.LocalPlayers.FirstOrDefault();
+            if (p1 == null) { Check("menu entry: a local player", false); yield break; }
+            KitProbe.ForcePad(false);
+            _meFirst = _meAction = true; _meThrows = false; _meOnlyFor = null;
+            ModMenu.Add(this, "ME Entry", null, MePage, p => _meFirst && (_meOnlyFor == null || _meOnlyFor.Equals(p)));
+            ModMenu.AddAction(this, "ME Action", null, _ => { }, _ => _meThrows ? throw new InvalidOperationException("ST: shown throws (expected)") : _meAction);
+            ModMenu.Add(this, "ME After", null, MePage, null);
+            ModMenu.Open(p1);
+            yield return WaitFor(() => ModMenu.IsOpen(p1), 8f);
+            yield return new WaitForSecondsRealtime(0.8f);
+            Check("menu entry: shown entries are listed", MeListed(p1, "ME Entry") && MeListed(p1, "ME Action") && MeListed(p1, "ME After"), string.Join(" | ", KitProbe.Labels(p1)));
+
+            KitProbe.Focus(p1, "ME After");
+            _meFirst = false;
+            ModMenu.Refresh(p1);
+            yield return Frames(8);
+            Check("menu entry: Refresh takes a hidden one away", !MeListed(p1, "ME Entry") && MeListed(p1, "ME Action"), string.Join(" | ", KitProbe.Labels(p1)));
+            Check("menu entry: the cursor stays on its row", MeFocused(p1) == "ME After", MeFocused(p1));
+            _meFirst = true;
+            yield return new WaitForSecondsRealtime(1.5f);
+            Check("menu entry: it's back within about a second", MeListed(p1, "ME Entry"), string.Join(" | ", KitProbe.Labels(p1)));
+
+            KitProbe.Focus(p1, "ME Action");
+            _meAction = false;
+            ModMenu.Refresh(p1);
+            yield return Frames(8);
+            Check("menu entry: the cursor's row gone, the one in its place has it", !MeListed(p1, "ME Action") && MeFocused(p1) == "ME After", MeFocused(p1));
+            _meThrows = true;
+            ModMenu.Refresh(p1);
+            yield return Frames(8);
+            Check("menu entry: a shown that throws counts as shown", MeListed(p1, "ME Action"), string.Join(" | ", KitProbe.Labels(p1)));
+            _meThrows = false; _meAction = true;
+            yield return new WaitForSecondsRealtime(1.5f);
+
+            foreach (var deeper in new[] { false, true })
+            {
+                string where = deeper ? "its sub-page" : "its page";
+                KitProbe.OpenEntry(p1, "ME Entry");
+                yield return Frames(8);
+                if (deeper) { KitProbe.Press(p1, "ME Deeper"); yield return Frames(8); }
+                _meFirst = false;
+                yield return new WaitForSecondsRealtime(1.5f);
+                Check($"menu entry: hidden while {where} is open, a fresh root", KitProbe.Title(p1) == "Mods" && !MeListed(p1, "ME Entry") && MeFocused(p1) == "ME Action",
+                    $"{KitProbe.Title(p1)}, cursor {MeFocused(p1)}");
+                _meFirst = true;
+                yield return new WaitForSecondsRealtime(1.5f);
+            }
+
+            KitProbe.OpenEntry(p1, "ME Entry");
+            yield return Frames(8);
+            KitProbe.Press(p1, "ME Field");
+            yield return Frames(3);
+            _meFirst = false;
+            yield return new WaitForSecondsRealtime(1.5f);
+            Check("menu entry: the page stays while its player types", KitProbe.Title(p1) == "ME Entry" && KitProbe.FieldOpen("ME Field"), KitProbe.Title(p1));
+            KitProbe.FeedKeys("", KeyCode.Escape);
+            yield return new WaitForSecondsRealtime(1.5f);
+            Check("menu entry: and goes after it", KitProbe.Title(p1) == "Mods" && !MeListed(p1, "ME Entry"), KitProbe.Title(p1));
+            ModMenu.Close(p1);
+            yield return new WaitForSecondsRealtime(0.8f);
+
+            _meFirst = true; _meOnlyFor = p1;
+            var joined = new Outcome();
+            yield return JoinLocalPlayer(joined);
+            var p2 = Net.LocalPlayers.Skip(1).FirstOrDefault();
+            Check("menu entry: a second player joins", joined.Ok && p2 != null);
+            if (p2 != null)
+            {
+                ModMenu.Open(p1); ModMenu.Open(p2);
+                yield return WaitFor(() => ModMenu.IsOpen(p1) && ModMenu.IsOpen(p2), 8f);
+                yield return new WaitForSecondsRealtime(1.5f);
+                Check("menu entry: two players with different answers have different lists", MeListed(p1, "ME Entry") && !MeListed(p2, "ME Entry") && MeListed(p2, "ME After"),
+                    string.Join(" | ", KitProbe.Labels(p1)) + " / " + string.Join(" | ", KitProbe.Labels(p2)));
+                ModMenu.Close(p1); ModMenu.Close(p2);
+                yield return new WaitForSecondsRealtime(0.8f);
+            }
+            yield return DropJoinedPlayers();
+            // Out of the way of later sections: the entries can't be taken back, only hidden.
+            _meFirst = _meAction = false; _meOnlyFor = null;
+            ModMenu.Add(this, "ME After", null, MePage, _ => false);
+            KitProbe.ForcePad(null);
+        }
+    }
+}

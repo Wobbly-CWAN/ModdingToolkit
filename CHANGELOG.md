@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+
+- **New: typed text can stay.** A text field (`MenuInputOptions.KeepOnLeave`) or a whole window (`ModWindowOptions.KeepTypedText`) keeps valid text when the player moves to another field or page or closes the window. Esc and B still drop it.
+- **New:** `ModMenu.Add` and `ModMenu.AddAction` take a `shown` callback, for a mods menu entry that only shows while it has something to offer.
+
 ## 0.9.0 (2027-01-02)
 
 - **New: a clock and text on screen for game modes.** `ModHud.Show` puts a display at the top of a player's view: a clock that counts down or up by itself, a text and a smaller line below. Text only, in the game's font. Friends with this version see it too, each PC counting on its own; `ModHud.CanShow` says whether a player's PC can, so a mod can tell the others another way. Friends without mods see nothing of it.
