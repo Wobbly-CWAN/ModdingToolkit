@@ -198,6 +198,8 @@ ModMenu.AddGamePage(this, "Spawn props", player => MakeSpawnerMenu(player));   /
 - Keyboard: the arrow keys move and change values, Enter selects, Esc goes back (at the root it closes), Page Up/Down scroll the text, and the Sandbox key (Tab, or whatever the player bound it to) or F2 closes. This holds on the game's own pages (`AddGamePage`) too. While the menu is on top it takes the keyboard, so Esc never opens the pause menu behind it. A prompt over the menu (a `Confirm`, a `ModNotify.Prompt`, the on-screen keyboard) gets the keys until it closes, and a `Refresh` asked meanwhile waits until the menu is on top again, so the row a `Confirm` is asking about still answers Yes. On a pad, Start closes the menu instead of pausing.
 - `MenuPage.Button`, `Toggle`, `Choice`, `Stepper`, `Text`, `SubMenu` and `GamePage` from earlier versions still work and draw the same rows.
 - 0.4.7 rows: `AddCheckbox`, `AddSlider` (writes once when let go, on its step), `AddInput` (with `MenuInputOptions`: `MaxLength`, `NumbersOnly`, `Placeholder`, `Validate`) and `AddList` (`MenuListItem`s with columns, badges, a checkbox, a sub-page; `onPick` runs on a press).
+- A text field (`MenuInputOptions.KeepOnLeave`), or every text field of a window (`ModWindowOptions.KeepTypedText`), can keep valid typed text when the player moves to another field or page, uses another row or closes the window. Esc and B drop it, as does text `Validate` refuses. Off unless the mod asks for it.
+- `ModMenu.Add` and `ModMenu.AddAction` can take `shown`: the entry is listed only while it answers true, asked per player when the menu opens, at `ModMenu.Refresh()` and about once a second while the list is on screen. An open page stays when its entry hides; Back leads to the list without it.
 
 ### Windows (0.4.7)
 
@@ -559,6 +561,22 @@ void SettingChanged() => filter.Refresh();          // ask the rule again
 - **Lifetime:** a filter lasts across worlds until you `Dispose` it. A rule that throws ends its filter (`Error`), and its icons come back.
 - `EntryAdded` and `EntryRemoved` say when icons come and go.
 - **Both maps at once:** a filter hides an icon on the minimap and the full map together; there's no minimap-only hide. The to-do list's "View on map" can still move the full map to a hidden mission's spot.
+
+## Light columns and the race ring (`ModRaceMarkers`)
+
+The game's own race markers, for any mod: a column of light (24 m wide, 26 m high) and a green ring (29 m across). Everybody sees them, friends without mods too. The host makes them, in free roam or the empty world, at most 32 at once for all mods together. A column can be green, yellow, red, chequered or hidden, for everybody or for one player. This works for a player who joined, too.
+
+```csharp
+var column = ModRaceMarkers.Add(this, ModRaceMarkerKind.Column, place, out var why);
+if (column == null) Logger.LogWarning(ModRaceMarkers.Words(why));
+else
+{
+    column.SetLook(player, ModRaceMarkerLook.Yellow);
+    scope.OnEnd(column.Remove);   // a ModScope: gone when your feature ends
+}
+```
+
+No race starts and nobody bumps into them. A marker can't be moved: remove it and add another. Nothing tells you who goes through; check that yourself. Keep checkpoints at most 150 m apart with columns, 100 m with rings.
 
 ## Shaders
 
