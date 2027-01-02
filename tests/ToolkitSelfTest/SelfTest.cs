@@ -263,6 +263,7 @@ namespace ToolkitSelfTest
             yield return Guard("0.9.0 gamemode", GameModeChecks(), 600f);
             if (HudLookWanted) yield return Guard("0.9.0 hudlook", HudLooks090(), 600f);   // pictures, only with Only = hudlook
             yield return Guard("0.9.0 hud", HudChecks090(), 600f);
+            yield return Guard("0.10.0 stripes", StripesChecks0100(), 120f);
             if (NanProbeWanted && Old)   // a probe, only with Only = nanprobe, and only before 1.0
             {
                 yield return Guard("nanprobe", NanProbe(), 120f);
