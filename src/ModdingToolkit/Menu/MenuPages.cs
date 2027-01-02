@@ -36,6 +36,11 @@ namespace ModdingToolkit
         private readonly List<MenuFeature.Registration> listed;   // the root: the entries it was made for
         private bool building;
 
+        /// <summary>The root entry this page was opened from, or null (the root, a sub-page).</summary>
+        internal MenuFeature.Registration Entry;
+        /// <summary>The root: the entries it lists, in row order.</summary>
+        internal IList<MenuFeature.Registration> Listed => listed;
+
         internal bool IsRoot { get; }
         internal PluginBase Owner => owner;
         /// <summary>The cursor's row (drawer and label) when another page was pushed over this one; Back puts it there again.</summary>
@@ -79,16 +84,16 @@ namespace ModdingToolkit
         }
 
         /// <summary>The root list: always shown, even with one entry.</summary>
-        internal static ToolkitMenuPage Root(UIPlayerBasedSandBoxMenuCanvas canvas, PlayerController pc) => new ToolkitMenuPage(canvas, pc, MenuFeature.ListedPages());
+        internal static ToolkitMenuPage Root(UIPlayerBasedSandBoxMenuCanvas canvas, PlayerController pc) => new ToolkitMenuPage(canvas, pc, MenuFeature.ListedPages(Players.For(pc)));
 
         /// <summary>
-        /// After an activation change: true when this root would list other entries now, or this mod's page belongs to a mod
-        /// that's no longer on. The menu then goes back to a fresh root.
+        /// After an activation change or when entries are asked again: true when this root would list other entries now, or this
+        /// mod's page belongs to a mod that's no longer on or to an entry that's hidden now. The menu then goes back to a fresh root.
         /// </summary>
         internal bool Stale()
         {
-            if (!IsRoot) return owner != null && !MenuFeature.Listed(owner);
-            var now = MenuFeature.ListedPages();
+            if (!IsRoot) return owner != null && (!MenuFeature.Listed(owner) || MenuFeature.Hidden(Entry, Players.For(pc)));
+            var now = MenuFeature.ListedPages(Players.For(pc));
             if (now.Count != listed.Count) return true;
             for (int i = 0; i < now.Count; i++) if (!ReferenceEquals(now[i], listed[i])) return true;
             return false;
@@ -109,7 +114,7 @@ namespace ModdingToolkit
                     info.Add(Net.IsOnlineClient ? GameModeTexts.MenuJoined(mode.Name)
                         : ModCheats.On ? GameModeTexts.MenuHostCheatsOn(mode.Name, mode.OwnerName)
                         : GameModeTexts.RunningLine(mode.Name, mode.OwnerName));
-                var regs = listed ?? MenuFeature.ListedPages();
+                var regs = listed ?? MenuFeature.ListedPages(Players.For(pc));
                 var titles = new Dictionary<string, int>();
                 foreach (var r in regs) { titles.TryGetValue(r.Title, out int n); titles[r.Title] = n + 1; }
                 foreach (var r in regs)

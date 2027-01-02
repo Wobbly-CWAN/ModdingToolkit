@@ -22,6 +22,7 @@ namespace ModdingToolkit
             internal Func<ModPlayer, object> Make;      // one of the game's own menus
             internal ModIcon Icon;
             internal Action<ModPlayer> Run;             // or an action: the menu closes first
+            internal Func<ModPlayer, bool> Shown;       // null: always listed
         }
 
         private static ModIcon actionIcon;
@@ -61,17 +62,18 @@ namespace ModdingToolkit
         private static void Install(ModdingToolkitPlugin plugin) => MenuCanvases.Install(plugin);
 
         /// <summary>A root entry, keyed by mod and title: a second call with the same key replaces the first.</summary>
-        internal static void Add(PluginBase mod, string title, ModIcon icon, Action<MenuPage> build, Func<ModPlayer, object> make)
+        internal static void Add(PluginBase mod, string title, ModIcon icon, Action<MenuPage> build, Func<ModPlayer, object> make,
+                                 Func<ModPlayer, bool> shown = null)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             if (build == null && make == null) throw new ArgumentNullException(nameof(build));
-            Put(new Registration { Owner = mod, Title = title, Build = build, Make = make, Icon = icon });
+            Put(new Registration { Owner = mod, Title = title, Build = build, Make = make, Icon = icon, Shown = shown });
         }
 
-        internal static void AddAction(PluginBase mod, string title, ModIcon icon, Action<ModPlayer> run)
+        internal static void AddAction(PluginBase mod, string title, ModIcon icon, Action<ModPlayer> run, Func<ModPlayer, bool> shown = null)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
-            Put(new Registration { Owner = mod, Title = title, Run = run, Icon = icon ?? ActionIcon });
+            Put(new Registration { Owner = mod, Title = title, Run = run, Icon = icon ?? ActionIcon, Shown = shown });
         }
 
         private static void Put(Registration entry)
@@ -107,12 +109,34 @@ namespace ModdingToolkit
             catch (Exception e) { Once("Listed", e); return true; }
         }
 
-        /// <summary>The registered pages whose mod is on in this world, in registration order.</summary>
-        internal static List<Registration> ListedPages()
+        /// <summary>The registered pages <paramref name="player"/>'s root lists (the mod is on, the entry is shown), in registration order.</summary>
+        internal static List<Registration> ListedPages(ModPlayer player)
         {
             var list = new List<Registration>(registrations.Count);
-            foreach (var r in registrations) if (Listed(r.Owner)) list.Add(r);
+            foreach (var r in registrations) if (Listed(r.Owner) && Shows(r, player)) list.Add(r);
             return list;
+        }
+
+        private static bool Shows(Registration r, ModPlayer player) =>
+            r.Shown == null || Callbacks.Guard(r.Owner, "menu entry shown", () => r.Shown(player), true);
+
+        /// <summary>The entry a page was opened from (or the one that replaced it, by mod and title) is hidden for <paramref name="player"/>.</summary>
+        internal static bool Hidden(Registration entry, ModPlayer player)
+        {
+            if (entry == null) return false;
+            foreach (var r in registrations)
+                if (r.Owner == entry.Owner && r.Title == entry.Title) return !Shows(r, player);
+            return false;
+        }
+
+        /// <summary>Some entry has a shown callback, so open menus are asked now and then.</summary>
+        internal static bool AnyShown
+        {
+            get
+            {
+                foreach (var r in registrations) if (r.Shown != null) return true;
+                return false;
+            }
         }
 
         /// <summary>

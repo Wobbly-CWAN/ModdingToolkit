@@ -28,6 +28,14 @@ namespace ModdingToolkit
         public static void Add(PluginBase mod, string title, ModIcon icon, Action<MenuPage> build) => MenuFeature.Add(mod, title, icon, build, null);
 
         /// <summary>
+        /// A root entry that's only listed while <paramref name="shown"/> says so: for a page that has nothing to show at times.
+        /// shown is asked for the player whose list is drawn, again at <see cref="Refresh"/> and about once a second while their
+        /// menu is open. Null: always shown. An error counts as shown. Keep it quick. (0.10.0)
+        /// </summary>
+        public static void Add(PluginBase mod, string title, ModIcon icon, Action<MenuPage> build, Func<ModPlayer, bool> shown)
+            => MenuFeature.Add(mod, title, icon, build, null, shown);
+
+        /// <summary>
         /// A root entry that does something instead of opening a page: a press closes the menu, then <paramref name="run"/>
         /// is called for the player who pressed it once the menu is gone. A null <paramref name="icon"/> draws the toolkit's
         /// default one. An entry with the same mod and title replaces the earlier one.
@@ -36,6 +44,17 @@ namespace ModdingToolkit
         {
             if (run == null) throw new ArgumentNullException(nameof(run));
             MenuFeature.AddAction(mod, title, icon, run);
+        }
+
+        /// <summary>
+        /// <see cref="AddAction(PluginBase, string, ModIcon, Action{ModPlayer})"/> for an entry that's only listed while
+        /// <paramref name="shown"/> says so. shown is asked for the player whose list is drawn, again at <see cref="Refresh"/>
+        /// and about once a second while their menu is open. Null: always shown. An error counts as shown. Keep it quick. (0.10.0)
+        /// </summary>
+        public static void AddAction(PluginBase mod, string title, ModIcon icon, Action<ModPlayer> run, Func<ModPlayer, bool> shown)
+        {
+            if (run == null) throw new ArgumentNullException(nameof(run));
+            MenuFeature.AddAction(mod, title, icon, run, shown);
         }
 
         /// <summary>
