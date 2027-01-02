@@ -28,6 +28,7 @@ namespace ModdingToolkit
         private static readonly Color Brown = new Color32(78, 39, 0, 255), FrameFill = new Color32(189, 125, 49, 255), Green = new Color32(52, 138, 58, 255);
         private static Sprite circle, backSprite;
         private static bool timeLogged;
+        private static float[] shape;
 
         /// <summary>The slowest redraw of a disc so far, in milliseconds (for the test seam).</summary>
         internal static double SlowestDisc;
@@ -407,9 +408,10 @@ namespace ModdingToolkit
             if (step != discStep)
             {
                 discStep = step;
+                if (shape == null) shape = KitColour.DiscShape(Size);   // once, for every wheel
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 if (pixels == null) pixels = new byte[Size * Size * 4];
-                KitColour.Disc(pixels, Size, step / (float)Lights);
+                KitColour.Disc(pixels, shape, step / (float)Lights);
                 disc.LoadRawTextureData(pixels);
                 disc.Apply(false);
                 double ms = clock.Elapsed.TotalMilliseconds;

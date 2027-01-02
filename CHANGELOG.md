@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+
+- **Bigger colour wheel:** `AddColorWheel` fills the window, with a framed disc, a light bar in the colour's own shades, large Before and Now squares and its own two buttons. Mods get the new look without a change.
+- **New:** `AddColorWheel` takes `MenuColorWheelOptions`: up to 8 last colours (pad Y or Tab steps through them), a name line and the block's texts.
+
 ## 0.9.0 (2027-01-02)
 
 - **New: a clock and text on screen for game modes.** `ModHud.Show` puts a display at the top of a player's view: a clock that counts down or up by itself, a text and a smaller line below. Text only, in the game's font. Friends with this version see it too, each PC counting on its own; `ModHud.CanShow` says whether a player's PC can, so a mod can tell the others another way. Friends without mods see nothing of it.

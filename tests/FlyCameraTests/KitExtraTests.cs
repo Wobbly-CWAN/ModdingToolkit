@@ -197,6 +197,8 @@ public class KitExtraTests
         Assert.Equal(new[] { "Mouse_Left", "Mouse_Right", "Q", "E", "Esc" }, keyboard);
         Assert.Equal("Arrows Colour, Q E Light, Enter Use, Esc Back", KitHintList.Words(KitHintList.Wheel(false)));
         Assert.Equal("Stick Colour, LT RT Light, A Use, B Back", KitHintList.Words(KitHintList.Wheel(true)));
+        Assert.Equal("Arrows Colour, Q E Light, Tab Last colours, Enter Use, Esc Back", KitHintList.Words(KitHintList.Wheel(false, true)));
+        Assert.Equal("Stick Colour, LT RT Light, Y Last colours, A Use, B Back", KitHintList.Words(KitHintList.Wheel(true, true)));
     }
 
     [Fact]

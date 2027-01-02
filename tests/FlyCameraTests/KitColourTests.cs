@@ -4,6 +4,20 @@ using Xunit;
 
 public class KitColourTests
 {
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(0.8125f)]
+    [InlineData(1f)]
+    public void The_disc_from_its_shape_is_the_disc(float light)
+    {
+        byte[] direct = new byte[64 * 64 * 4], fast = new byte[64 * 64 * 4];
+        KitColour.Disc(direct, 64, light);
+        KitColour.Disc(fast, KitColour.DiscShape(64), light);
+        for (int i = 0; i < direct.Length; i++) Assert.True(System.Math.Abs(direct[i] - fast[i]) <= 1, $"byte {i}: {direct[i]} and {fast[i]}");
+    }
+
     [Fact]
     public void HslThereAndBackIsTheSameColour()
     {
