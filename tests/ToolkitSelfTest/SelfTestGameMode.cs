@@ -162,7 +162,7 @@ namespace ToolkitSelfTest
                 }
 
                 var feed = new List<string>();
-                var grab = StGame.HookUnityLog((msg, st, type) => { if (msg.Contains("started")) feed.Add(msg); });
+                var grab = StGame.HookUnityLog((msg, st, type) => { if (msg.Contains("Off while")) feed.Add(msg); });
                 string why;
                 try { hold = ModGameMode.Begin(this, Gm("Race"), out why); }
                 finally { StGame.UnhookUnityLog(grab); }
