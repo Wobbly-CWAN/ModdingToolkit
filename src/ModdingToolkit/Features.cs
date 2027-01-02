@@ -47,7 +47,7 @@ namespace ModdingToolkit
             Start("fly camera", () => FlyCameraFeature.Init(plugin));
             Start("respawn places", () => RespawnFeature.Init(plugin));
             Start("hint bar", () => HintsFeature.Init());
-            Start("game mode display", () => HudFeature.Init());
+            Start("game mode display", () => HudFeature.Init(plugin));
         }
 
         // Each Init is a separate method so a missing game type fails only that feature's JIT, inside this try.

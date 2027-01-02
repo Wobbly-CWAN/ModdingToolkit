@@ -37,17 +37,6 @@ namespace ModdingToolkit
         public static ModSendResult Clear(PluginBase mod, ModPlayer player) => HudFeature.Clear(mod, player);
     }
 
-    /// <summary>Whether a player's PC can show <see cref="ModHud"/>. (0.9.0)</summary>
-    public enum ModHudReach
-    {
-        /// <summary>No toolkit there, one without this display, a game where it isn't available, or a PC that doesn't answer.</summary>
-        No = 0,
-        /// <summary>Just joined, its toolkit hasn't said hello yet: ask again in a second.</summary>
-        NotYet,
-        /// <summary>It can.</summary>
-        Yes,
-    }
-
     /// <summary>What <see cref="ModHud.Show"/> puts up. Copied when it's shown. (0.9.0)</summary>
     public sealed class ModHudCard
     {

@@ -1,0 +1,304 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using ModdingToolkit;
+using Xunit;
+
+// ModHud's host and joined PC against each other, with a link that can lose, delay and swap messages.
+public class HudBookTests
+{
+    private sealed class Link
+    {
+        internal double Now;
+        internal readonly HudBook.Host Host;
+        internal readonly HudBook.Guest Guest;
+        internal HudBook.Card Shown;
+        internal readonly List<HudBook.State> Sent = new List<HudBook.State>();
+        private readonly List<(double At, HudBook.State State)> states = new List<(double, HudBook.State)>();
+        private readonly List<uint[]> answers = new List<uint[]>();
+
+        internal Func<int, bool> LoseState = _ => false;   // by the send's number, from 0
+        internal Func<int, double> Delay = _ => 0;
+        internal bool LoseAnswers, CanDraw = true, Loading, Left;
+        internal int Answered;
+
+        internal Link()
+        {
+            Host = new HudBook.Host(() => Now, (p, s) =>
+            {
+                int n = Sent.Count;
+                Sent.Add(s);
+                if (!LoseState(n)) states.Add((Now + Delay(n), s));
+            }, p => !Left);
+            Guest = new HudBook.Guest(() => Now, (t, card) => Shown = card, (t, moment) => Shown.Moment = moment);
+        }
+
+        internal void Show(string text, double? left = null, string guid = "mode") =>
+            Host.Show(7, "p", guid, HudBook.Card.Of(text, null, left.HasValue ? HudBook.Clock.Left : HudBook.Clock.None, left ?? 0, Now));
+
+        internal bool Blocked => Host.Blocked(7);
+
+        internal void Deliver(HudBook.State s)
+        {
+            byte a = Guest.Receive(7, "p", s, Loading, CanDraw);
+            if (a == 0) return;
+            Answered++;
+            if (!LoseAnswers) answers.Add(new[] { s.Seq, a });
+        }
+
+        internal void Run(double seconds)
+        {
+            for (double end = Now + seconds; Now < end - 1e-9;)
+            {
+                Now += Math.Min(0.05, end - Now);
+                Host.Tick();
+                foreach (var m in states.Where(m => m.At <= Now + 1e-9).ToList()) { states.Remove(m); Deliver(m.State); }
+                foreach (var a in answers) Host.Answer(a[0], (byte)a[1], p => true);
+                answers.Clear();
+            }
+        }
+    }
+
+    [Fact]
+    public void HN1_ALostStateIsRepeatedUntilOneAnswer()
+    {
+        var l = new Link { LoseState = n => n % 2 == 0 };
+        l.Show("Lap 1");
+        l.Run(4);
+        Assert.Equal("Lap 1", l.Shown.Text);
+        Assert.Equal(2, l.Sent.Count);
+        Assert.Equal(1, l.Answered);
+    }
+
+    [Fact]
+    public void HN2_TheNewestWinsWhenTwoArriveSwapped()
+    {
+        var l = new Link { Delay = n => n == 0 ? 0.8 : 0 };
+        l.Show("old");
+        l.Run(0.4);
+        l.Show("new");
+        l.Run(2);
+        Assert.Equal("new", l.Shown.Text);
+    }
+
+    [Fact]
+    public void HN3_ALostClearIsRepeated()
+    {
+        var l = new Link();
+        l.Show("Lap 1");
+        l.Run(1);
+        int sent = l.Sent.Count;
+        l.LoseState = n => n < sent + 3;
+        l.Host.Clear(7, "mode");
+        l.Run(5);
+        Assert.Null(l.Shown);
+        Assert.Equal(0, l.Host.Count);
+    }
+
+    [Fact]
+    public void AnotherModsClearDoesNothing()
+    {
+        var l = new Link();
+        l.Show("Lap 1");
+        l.Run(1);
+        l.Host.Clear(7, "other");
+        l.Run(1);
+        Assert.Equal("Lap 1", l.Shown.Text);
+    }
+
+    [Fact]
+    public void HN4_NoAnswerFor10SecondsIsNoAndAnAnswerIsYesAgain()
+    {
+        var l = new Link { LoseState = _ => true };
+        l.Show("Lap 1");
+        l.Run(9.5);
+        Assert.False(l.Blocked);
+        l.Run(1);
+        Assert.True(l.Blocked);
+        Assert.Equal(0, l.Sent.Last().Flags);   // "nothing" goes out
+        int sent = l.Sent.Count;
+        l.Run(10);
+        Assert.Equal(sent + 2, l.Sent.Count);   // every 5 s
+        l.LoseState = _ => false;
+        l.Run(6);
+        Assert.False(l.Blocked);
+        Assert.Null(l.Shown);
+    }
+
+    [Fact]
+    public void HN5_LostAnswersTakeTheCardWithTheFirstNothingThatArrives()
+    {
+        var l = new Link { LoseAnswers = true };
+        l.Show("Lap 1");
+        l.Run(9);
+        Assert.Equal("Lap 1", l.Shown.Text);
+        l.Run(2);
+        Assert.True(l.Blocked);
+        Assert.Null(l.Shown);
+    }
+
+    [Fact]
+    public void HN6_ALateFirstMessageIsPutRightByTheRefresh()
+    {
+        // Only the first message arrives, 3 s late; those repeated meanwhile are lost.
+        var l = new Link { Delay = n => n == 0 ? 3 : 0, LoseState = n => n > 0 && n < 3 };
+        l.Show("Race", 60);
+        l.Run(3.1);
+        Assert.True(l.Shown.Seconds(l.Now) > 59);   // behind by the delay
+        l.Run(7);
+        Assert.InRange(l.Shown.Seconds(l.Now) - (60 - l.Now), -0.3, 0.3);
+    }
+
+    [Fact]
+    public void HN7_ARunningClockCostsAtMost15MessagesIn10Minutes()
+    {
+        var l = new Link();
+        for (int i = 0; i < 6000; i++) { l.Show("Race", 600 - l.Now); l.Run(0.1); }
+        Assert.InRange(l.Sent.Count, 2, 15);
+        Assert.InRange(l.Shown.Seconds(l.Now) - (600 - l.Now), -0.3, 0.3);
+    }
+
+    [Fact]
+    public void HN8_FiftyChangesInASecondSendAtMostFiveAndTheLastShows()
+    {
+        var l = new Link();
+        for (int i = 0; i < 50; i++) { l.Show("place " + i); l.Run(0.02); }
+        l.Run(1);
+        Assert.InRange(l.Sent.Count, 1, 6);
+        Assert.InRange(l.Sent.Select(s => s.Seq).Distinct().Count(), 1, 5);
+        Assert.Equal("place 49", l.Shown.Text);
+    }
+
+    [Fact]
+    public void HN9_AskAfterAWorldChangeBringsTheCardBack()
+    {
+        var l = new Link();
+        l.Show("Lap 1");
+        l.Run(1);
+        l.Guest.Unload();
+        l.Shown = null;
+        l.Host.Ask(p => true);
+        l.Run(1);
+        Assert.Equal("Lap 1", l.Shown.Text);
+    }
+
+    [Fact]
+    public void NothingIsTakenOrAnsweredWhileLoading()
+    {
+        var l = new Link { Loading = true };
+        l.Show("Lap 1");
+        l.Run(2);
+        Assert.Null(l.Shown);
+        Assert.Equal(0, l.Answered);
+        l.Loading = false;
+        l.Run(2);
+        Assert.Equal("Lap 1", l.Shown.Text);
+    }
+
+    [Fact]
+    public void HN10_ASessionChangeEmptiesBoth()
+    {
+        var l = new Link();
+        l.Show("Lap 1");
+        l.Run(1);
+        var old = l.Sent[0];
+        l.Host.Reset();
+        l.Guest.Reset();
+        l.Shown = null;
+        Assert.Equal(0, l.Host.Count);
+        l.Show("next session");
+        l.Run(1);
+        Assert.Equal(old.Seq, l.Sent.Last().Seq);   // numbering starts again
+        Assert.Equal("next session", l.Shown.Text);
+    }
+
+    [Fact]
+    public void TheHostsWorldEndSendsNothingOnce()
+    {
+        var l = new Link();
+        l.Show("Lap 1");
+        l.Run(1);
+        int sent = l.Sent.Count;
+        l.Host.Unload();
+        l.Run(1);
+        Assert.Equal(sent + 1, l.Sent.Count);
+        Assert.Null(l.Shown);
+        Assert.Equal(0, l.Host.Count);
+    }
+
+    [Fact]
+    public void APlayerWhoLeftIsForgotten()
+    {
+        var l = new Link();
+        l.Show("Lap 1");
+        l.Run(1);
+        l.Left = true;
+        l.Run(0.1);
+        Assert.Equal(0, l.Host.Count);
+    }
+
+    [Fact]
+    public void HN11_AnAnswerFromAnotherPcIsIgnored()
+    {
+        var l = new Link { LoseAnswers = true };
+        l.Show("Lap 1");
+        l.Run(1);
+        int sent = l.Sent.Count;
+        l.Host.Answer(l.Sent[0].Seq, HudBook.Taken, p => false);
+        l.Run(2);
+        Assert.Equal(sent + 2, l.Sent.Count);   // still repeated
+    }
+
+    [Fact]
+    public void HN12_CantDrawIsNoUntilAsk()
+    {
+        var l = new Link { CanDraw = false };
+        l.Show("Lap 1");
+        l.Run(1);
+        Assert.True(l.Blocked);
+        Assert.Equal(0, l.Sent.Last().Flags);
+        int sent = l.Sent.Count;
+        l.Run(20);
+        Assert.Equal(sent, l.Sent.Count);   // "nothing" was taken
+        Assert.True(l.Blocked);
+        Assert.False(l.Host.Show(7, "p", "mode", HudBook.Card.Of("again", null, HudBook.Clock.None, 0, l.Now)));
+        l.CanDraw = true;
+        l.Host.Ask(p => true);
+        Assert.False(l.Blocked);
+    }
+
+    private static HudBook.Facts Remote(HudBook.Peer peer) =>
+        new HudBook.Facts { Player = true, Valid = true, Session = true, Authority = true, Peer = peer };
+
+    [Fact]
+    public void HN13_WhoCanShowIt()
+    {
+        HudBook.Facts With(HudBook.Facts f, Func<HudBook.Facts, HudBook.Facts> change) => change(f);
+        var ready = Remote(HudBook.Peer.Ready);
+        var local = new HudBook.Facts { Player = true, Valid = true, Local = true, Draws = true };
+        var rows = new (string, HudBook.Facts, ModHudReach)[]
+        {
+            ("null or another thread", With(ready, f => { f.Player = false; return f; }), ModHudReach.No),
+            ("left", With(ready, f => { f.Valid = false; return f; }), ModHudReach.No),
+            ("a joined PC asking about another's player", With(ready, f => { f.Authority = false; return f; }), ModHudReach.No),
+            ("local", local, ModHudReach.Yes),
+            ("local, drawing failed", With(local, f => { f.Draws = false; return f; }), ModHudReach.No),
+            ("hello pending", Remote(HudBook.Peer.Pending), ModHudReach.NotYet),
+            ("no toolkit", Remote(HudBook.Peer.NoToolkit), ModHudReach.No),
+            ("no channel", Remote(HudBook.Peer.NoChannel), ModHudReach.No),
+            ("gone", Remote(HudBook.Peer.Gone), ModHudReach.No),
+            ("refused or silent", With(ready, f => { f.Blocked = true; return f; }), ModHudReach.No),
+            ("ready, before the first Show", ready, ModHudReach.Yes),
+        };
+        foreach (var (what, facts, expected) in rows) Assert.True(expected == HudBook.Decide(facts), what);
+    }
+
+    [Fact]
+    public void TheChannelsNameHashIsItsOwn()
+    {
+        // Every channel of the toolkit's own.
+        var names = new[] { "hud", "notify", "world", "cmd", "gamemode", "money", "money.take", "players", "rpc" }
+            .Select(n => "cwan.moddingtoolkit." + n).Append("cwan.moddingtoolkit").ToArray();
+        Assert.Equal(names.Length, names.Select(NetWire.Hash).Distinct().Count());
+    }
+}

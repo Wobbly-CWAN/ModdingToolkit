@@ -69,12 +69,14 @@ namespace ModdingToolkit
         private static long changes;
         private static int errors;
 
-        internal static void Init()
+        internal static void Init(ModdingToolkitPlugin plugin)
         {
             Probe();
             Stopwatch.Start();
             WorldEvents.UnloadingHandlers += _ => OnUnloading();
             Ready = true;
+            try { HudNet.Init(plugin); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("[hud] for other PCs' players it's off: " + e.GetType().Name + ": " + e.Message); }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -91,13 +93,14 @@ namespace ModdingToolkit
             if (!NetFeature.OnMain || !Ready || player == null) return ModHudReach.No;
             try
             {
-                if (!player.IsLocal || !player.IsValid) return ModHudReach.No;
-                return Broken(player.GameController) ? ModHudReach.No : ModHudReach.Yes;
+                if (!player.IsLocal) return HudNet.CanShow(player);
+                bool valid = player.IsValid;
+                return HudBook.Decide(new HudBook.Facts { Player = true, Valid = valid, Local = true, Draws = valid && !Broken(player.GameController) });
             }
             catch (Exception e) { Fail("asking about a player", e); return ModHudReach.No; }
         }
 
-        private static bool Broken(object controller) => Huds.TryGetValue(GameRef.Key(controller), out var hud) && hud.Broken;
+        internal static bool Broken(object controller) => Huds.TryGetValue(GameRef.Key(controller), out var hud) && hud.Broken;
 
         internal static ModSendResult Show(PluginBase mod, ModPlayer player, ModHudCard card)
         {
@@ -108,12 +111,17 @@ namespace ModdingToolkit
                 if (player == null) return ModSendResult.NoPeer;
                 var made = Make(mod, card);
                 if (made == null) return ModSendResult.Failed;
-                if (!player.IsLocal) return ModSendResult.Failed;
-                if (!player.IsValid) return ModSendResult.NoPeer;
                 string guid = NotifyFeature.Guid(mod);
-                Put(player.GameController, Here, made, guid);
-                Announce(mod, guid, made);
-                return ModSendResult.RanHere;
+                ModSendResult r;
+                if (!player.IsLocal) r = HudNet.Show(player, made, guid);
+                else if (!player.IsValid) return ModSendResult.NoPeer;
+                else
+                {
+                    Put(player.GameController, Here, made, guid);
+                    r = ModSendResult.RanHere;
+                }
+                if (r == ModSendResult.RanHere || r == ModSendResult.Queued) Announce(mod, guid, made);
+                return r;
             }
             catch (Exception e) { Fail("show", e); return ModSendResult.Failed; }
         }
@@ -125,7 +133,7 @@ namespace ModdingToolkit
             {
                 if (!Ready) return ModSendResult.Failed;
                 if (player == null) return ModSendResult.NoPeer;
-                if (!player.IsLocal) return ModSendResult.Failed;
+                if (!player.IsLocal) return HudNet.Clear(player, NotifyFeature.Guid(mod));
                 if (!player.IsValid) return ModSendResult.NoPeer;
                 if (Huds.TryGetValue(GameRef.Key(player.GameController), out var hud) && hud.Slots[Here].Guid == NotifyFeature.Guid(mod))
                     Drop(hud, Here);
@@ -163,10 +171,23 @@ namespace ModdingToolkit
             return HudBook.Card.Of(text, Line(mod, "details", card.Details, HudBook.MaxDetails), kind, Math.Max(0f, seconds), Now);
         }
 
-        private static string Line(PluginBase mod, string what, string s, int max)
+        // One line in the game's font's characters, "" for a blank one.
+        private static string Flat(string s)
         {
             s = NotifyFeature.CleanText((s ?? "").Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Replace('\t', ' '));
-            if (s.Trim().Length == 0) return "";
+            return s.Trim().Length == 0 ? "" : s;
+        }
+
+        /// <summary>The host's text, cleaned and cut again on this PC.</summary>
+        internal static string Arrived(string s, int max)
+        {
+            s = Flat(s);
+            return s.Length <= max ? s : s.Substring(0, max - 1) + "…";
+        }
+
+        private static string Line(PluginBase mod, string what, string s, int max)
+        {
+            s = Flat(s);
             if (s.Length <= max) return s;
             NotifyFeature.Once("hud-cut " + NotifyFeature.Guid(mod) + what, $"[{Callbacks.Name(mod)}] ModHud: a {what} over {max} characters was cut");
             return s.Substring(0, max - 1) + "…";
@@ -190,6 +211,14 @@ namespace ModdingToolkit
             slot.Card = card;
             slot.Guid = guid;
             slot.Changed = ++changes;
+            hud.Dirty = true;
+        }
+
+        /// <summary>The same card with a better time: not a change, so the other slot doesn't lose its place.</summary>
+        internal static void Retime(object controller, int from, double moment)
+        {
+            if (!Huds.TryGetValue(GameRef.Key(controller), out var hud) || hud.Slots[from].Card == null) return;
+            hud.Slots[from].Card.Moment = moment;
             hud.Dirty = true;
         }
 
@@ -221,6 +250,8 @@ namespace ModdingToolkit
 
         private static void OnUnloading()
         {
+            try { HudNet.Unloading(); }
+            catch (Exception e) { Fail("the world's end", e); }
             foreach (var hud in Huds.Values) { Drop(hud, Here); Drop(hud, FromHost); Hide(hud); }
         }
 
@@ -232,7 +263,10 @@ namespace ModdingToolkit
 
         internal static void Tick()
         {
-            if (!Ready || Huds.Count == 0) return;
+            if (!Ready) return;
+            try { HudNet.Tick(); }
+            catch (Exception e) { Fail("sending", e); }
+            if (Huds.Count == 0) return;
             foreach (var kv in Huds.ToList())
             {
                 var hud = kv.Value;
@@ -255,6 +289,8 @@ namespace ModdingToolkit
             hud.Broken = true;
             Remove(hud);
             ModdingToolkitPlugin.LogSource?.LogWarning("[hud] can't show it to a player of this PC: " + why);
+            try { HudNet.CantDraw(hud.Controller); }
+            catch (Exception e) { Fail("telling the host", e); }
         }
 
         private static void Remove(Hud hud)

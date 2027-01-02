@@ -471,6 +471,39 @@ namespace ModdingToolkit
             }, ModSendResult.Busy);
         }, ModSendResult.Failed);
 
+        /// <summary>
+        /// What's known about the PC of another PC's player, with <see cref="TypedToPlayer"/>'s checks in its order. Host and
+        /// main thread only, for a valid player.
+        /// </summary>
+        internal static HudBook.Peer Seen(ModChannel c, ModPlayer player)
+        {
+            var peer = Net.PeerOf(player);
+            if (peer == null)
+            {
+                if (!GameNet.HasRemote(player.ConnectionId)) return HudBook.Peer.Gone;
+                return Pending.ContainsKey(player.ConnectionId) ? HudBook.Peer.Pending : HudBook.Peer.NoToolkit;
+            }
+            var rec = core.Find(peer.ConnectionId);
+            if (rec == null || !(rec.Tag is PeerTag tag)) return HudBook.Peer.Gone;
+            return tag.Peer.HasChannel(c.Name) ? HudBook.Peer.Ready : HudBook.Peer.NoChannel;
+        }
+
+        /// <summary>Whether a player's PC has this channel, for <see cref="ModHud.CanShow"/>. Main thread only.</summary>
+        internal static ModHudReach Reach(ModChannel c, ModPlayer p)
+        {
+            var f = new HudBook.Facts { Player = p != null };
+            if (p != null && Ready && InSession())
+            {
+                f.Session = true;
+                f.Local = p.IsLocal;
+                f.Authority = IsAuthority();
+                f.Valid = p.IsValid;
+                f.Draws = f.Local;
+                if (!f.Local && f.Authority && f.Valid) f.Peer = Seen(c, p);
+            }
+            return HudBook.Decide(f);
+        }
+
         /// <summary>A channel's MaxMessageSize changed: peers get the new largest message in a fresh hello.</summary>
         internal static void CapsChanged() { if (Ready) RunOnMain(() => core.SendInfoToAll()); }
 

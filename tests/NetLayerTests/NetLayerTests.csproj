@@ -61,6 +61,8 @@
     <Compile Include="../../src/ModdingToolkit/World/StartRules.cs" Link="Engine/StartRules.cs" />
     <Compile Include="../../src/ModdingToolkit/World/ReturnRules.cs" Link="Engine/ReturnRules.cs" />
     <Compile Include="../../src/ModdingToolkit/World/SettingRules.cs" Link="Engine/SettingRules.cs" />
+    <!-- The game mode display's rules between PCs (HudBookTests.cs). -->
+    <Compile Include="../../src/ModdingToolkit/Notify/HudBook.cs" Link="Engine/HudBook.cs" />
   </ItemGroup>
 
   <ItemGroup>
