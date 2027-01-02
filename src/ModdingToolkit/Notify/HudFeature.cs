@@ -255,6 +255,10 @@ namespace ModdingToolkit
             foreach (var hud in Huds.Values) { Drop(hud, Here); Drop(hud, FromHost); Hide(hud); }
         }
 
+        /// <summary>For the self-test: what is drawn for this player, or null.</summary>
+        internal static GameObject RootOf(object controller) =>
+            controller != null && Huds.TryGetValue(GameRef.Key(controller), out var hud) ? hud.Root : null;
+
         /// <summary>The lower edge of this player's display, in canvas units below the view's top; 0 without one.</summary>
         internal static float Below(object controller) =>
             controller != null && Huds.TryGetValue(GameRef.Key(controller), out var hud) && hud.Root && hud.Root.activeSelf ? hud.Below : 0f;

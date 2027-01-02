@@ -15,6 +15,7 @@
   <ItemGroup>
     <Compile Include="../../src/ModdingToolkit/Player/FlyMotion.cs" Link="Engine/FlyMotion.cs" />
     <Compile Include="../../src/ModdingToolkit/Notify/HintLayout.cs" Link="Engine/HintLayout.cs" />
+    <Compile Include="../../src/ModdingToolkit/Notify/HudLayout.cs" Link="Engine/HudLayout.cs" />
     <Compile Include="../../src/ModdingToolkit/Notify/ModHint.cs" Link="Engine/ModHint.cs" />
     <Compile Include="../../src/ModdingToolkit/Notify/BannerText.cs" Link="Engine/BannerText.cs" />
     <Compile Include="../../src/ModdingToolkit/Notify/KeyCaps.cs" Link="Engine/KeyCaps.cs" />
