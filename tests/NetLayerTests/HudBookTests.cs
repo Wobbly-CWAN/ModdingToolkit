@@ -19,6 +19,7 @@ public class HudBookTests
 
         internal Func<int, bool> LoseState = _ => false;   // by the send's number, from 0
         internal Func<int, double> Delay = _ => 0;
+        internal Func<bool> LoseAnswer = () => false;
         internal bool LoseAnswers, CanDraw = true, Loading, Left;
         internal int Answered;
         internal double AnswerDelay;
@@ -44,7 +45,7 @@ public class HudBookTests
             byte a = Guest.Receive(7, "p", s, Loading, CanDraw);
             if (a == 0) return;
             Answered++;
-            if (!LoseAnswers) answers.Add((Now + AnswerDelay, s.Seq, a));
+            if (!LoseAnswers && !LoseAnswer()) answers.Add((Now + AnswerDelay, s.Seq, a));
         }
 
         internal void Run(double seconds)
@@ -400,5 +401,59 @@ public class HudBookTests
         l.Run(6);
         Assert.Null(l.Shown);
         Assert.Equal(0, l.Host.Count);
+    }
+
+    // Every pace of a card against every line: a change each second, each 0.25 s and every frame of the link (0.05 s);
+    // 200, 400 and 800 ms there and back; none or one message in ten lost each way (always the same ones).
+    public static IEnumerable<object[]> Lines() =>
+        from every in new[] { 1, 0.5, 0.25, 0.05 }
+        from back in new[] { 0.2, 0.4, 0.8 }
+        from lost in new[] { 0, 0.1 }
+        select new object[] { every, back, lost };
+
+    private static Link Line(double back, double lost)
+    {
+        var l = new Link { AnswerDelay = back / 2, Delay = _ => back / 2 };
+        var states = new Random(1);
+        var answers = new Random(2);
+        l.LoseState = _ => states.NextDouble() < lost;
+        l.LoseAnswer = () => answers.NextDouble() < lost;
+        return l;
+    }
+
+    // Shows a new card every <paramref name="every"/> seconds, and looks at each change.
+    private static void Changing(Link l, double every, double seconds, Action look = null)
+    {
+        for (double end = l.Now + seconds; l.Now < end - 1e-9;)
+        {
+            l.Show("at " + l.Now.ToString("F2"));
+            l.Run(every);
+            look?.Invoke();
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Lines))]
+    public void HN20_APcThatAnswersStaysYes(double every, double back, double lost)
+    {
+        var l = Line(back, lost);
+        Changing(l, every, 120, () => Assert.False(l.Blocked, "No at " + l.Now.ToString("F2")));
+        Assert.NotNull(l.Shown);
+    }
+
+    [Theory]
+    [MemberData(nameof(Lines))]
+    public void HN21_AHangDoesntLoseAFastCard(double every, double back, double lost)
+    {
+        var l = Line(back, lost);
+        var line = l.LoseState;
+        Changing(l, every, 20);
+        l.LoseState = _ => true;
+        Changing(l, every, 12);
+        Assert.True(l.Blocked);
+        l.LoseState = line;
+        Changing(l, every, 5);
+        Assert.False(l.Blocked);
+        Assert.NotNull(l.Shown);
     }
 }

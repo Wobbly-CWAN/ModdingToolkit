@@ -4,7 +4,7 @@
 
 - **Fixed:** the dark edge of the `ModHud` display no longer smears over the letters beside it, and the line below the clock has its edge too.
 - **Bigger in split screen:** the `ModHud` display is easier to read with two to four players on one PC.
-- **Fixed:** a friend's PC that stops answering is noticed also while the clock's text keeps changing.
+- **Fixed:** a friend's PC that stops answering is noticed also while the clock's text keeps changing. When it answers again, the clock comes back.
 - **Fixed:** `ModHud.Show` answers `Failed` for a player the display can't be drawn for, and a new world gets a fresh try.
 - **Fixed:** a typed `\n` or `\t` in a name stays as typed, in the display and in `ModNotify` messages. A card goes away when its mod is destroyed.
 

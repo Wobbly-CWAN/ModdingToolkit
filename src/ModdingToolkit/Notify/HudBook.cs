@@ -232,6 +232,12 @@ namespace ModdingToolkit
                         // An older one: that PC is alive, but hasn't said it has what's current.
                         r.FirstTry = now();
                         r.Waiting.RemoveAll(n => !Newer(n, seq));
+                        if (r.Silent)
+                        {
+                            // Giving up cleared the list, so this number was sent during the silence: the PC is back.
+                            r.Silent = false;
+                            if (r.Card != null) Changed(r);
+                        }
                         return;
                     }
                     if (result == Taken || result == CantDraw) r.Waiting.Clear();
