@@ -17,6 +17,7 @@ namespace ModdingToolkit
     {
         internal const string RootTitle = "Mods";
         internal const string NoneOn = "No mods are on in this world";
+        internal const string NothingNow = "Nothing to show here right now.";
         internal const string NothingHere = "Nothing here.";
         internal const string HostWithoutToolkit = "This host doesn't have ModdingToolkit, so mods can't be switched on here.";
 
@@ -128,8 +129,9 @@ namespace ModdingToolkit
                         Value = titles[r.Title] > 1 ? Callbacks.Name(r.Owner) : null,   // two entries share a title: the mod's name tells them apart
                     });
                 if (nearest != null && KitHost.BuildingHost != null) KitHost.BuildingHost.FocusNext = rows[regs.IndexOf(nearest)];
-                if (rows.Count == 0) info.Add(NoneOn);
-                if (rows.Count == 0 && HostLacksToolkit())
+                // Mods that are on and only hide their entries aren't "none on".
+                if (rows.Count == 0) info.Add(listed.Count > 0 ? NothingNow : NoneOn);
+                if (listed.Count == 0 && HostLacksToolkit())
                     info.Add(HostWithoutToolkit);
                 return rows;
             }
