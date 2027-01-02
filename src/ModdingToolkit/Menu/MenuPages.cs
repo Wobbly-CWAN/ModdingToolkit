@@ -17,6 +17,7 @@ namespace ModdingToolkit
     {
         internal const string RootTitle = "Mods";
         internal const string NoneOn = "No mods are on in this world";
+        internal const string NothingNow = "Nothing to show here right now.";
         internal const string NothingHere = "Nothing here.";
         internal const string HostWithoutToolkit = "This host doesn't have ModdingToolkit, so mods can't be switched on here.";
 
@@ -35,6 +36,9 @@ namespace ModdingToolkit
         private readonly Action<MenuPage> build;
         private readonly List<MenuFeature.Registration> listed;   // the root: the entries it was made for
         private bool building;
+        private List<MenuFeature.Registration> drawn;                // the root: those of them its last draw showed
+        /// <summary>The root: the entry last opened from it, until the next draw puts the cursor by it.</summary>
+        internal MenuFeature.Registration CursorEntry;
 
         internal bool IsRoot { get; }
         internal PluginBase Owner => owner;
@@ -94,6 +98,9 @@ namespace ModdingToolkit
             return false;
         }
 
+        /// <summary>The root: its entries' shown callbacks answer differently from its last draw.</summary>
+        internal bool ShownChanged() => IsRoot && drawn != null && MenuEntryRules.Changed(drawn, MenuFeature.Shown(listed, Players.For(pc)));
+
         /// <summary>
         /// Runs the build (or lists the root's entries) and returns the rows; the text area's lines go to <paramref name="info"/>:
         /// every Info line, and the Text lines before the first row. A later Text is a note where it stands.
@@ -109,7 +116,10 @@ namespace ModdingToolkit
                     info.Add(Net.IsOnlineClient ? GameModeTexts.MenuJoined(mode.Name)
                         : ModCheats.On ? GameModeTexts.MenuHostCheatsOn(mode.Name, mode.OwnerName)
                         : GameModeTexts.RunningLine(mode.Name, mode.OwnerName));
-                var regs = listed ?? MenuFeature.ListedPages();
+                var regs = drawn = MenuFeature.Shown(listed, Players.For(pc));
+                // Back from the page of an entry that has hidden since: the cursor goes to its neighbour.
+                var nearest = CursorEntry == null ? null : MenuEntryRules.Nearest(listed, regs, CursorEntry);
+                CursorEntry = null;
                 var titles = new Dictionary<string, int>();
                 foreach (var r in regs) { titles.TryGetValue(r.Title, out int n); titles[r.Title] = n + 1; }
                 foreach (var r in regs)
@@ -118,8 +128,10 @@ namespace ModdingToolkit
                         Label = r.Title, Icon = r.Icon, Entry = r,
                         Value = titles[r.Title] > 1 ? Callbacks.Name(r.Owner) : null,   // two entries share a title: the mod's name tells them apart
                     });
-                if (rows.Count == 0) info.Add(NoneOn);
-                if (rows.Count == 0 && HostLacksToolkit())
+                if (nearest != null && KitHost.BuildingHost != null) KitHost.BuildingHost.FocusNext = rows[regs.IndexOf(nearest)];
+                // Mods that are on and only hide their entries aren't "none on".
+                if (rows.Count == 0) info.Add(listed.Count > 0 ? NothingNow : NoneOn);
+                if (listed.Count == 0 && HostLacksToolkit())
                     info.Add(HostWithoutToolkit);
                 return rows;
             }

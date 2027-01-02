@@ -9,6 +9,8 @@
 - **Fixed:** a typed `\n` or `\t` in a name stays as typed, in the display and in `ModNotify` messages. A card goes away when its mod is destroyed.
 - **Bigger colour wheel:** `AddColorWheel` fills the window, with a framed disc, a light bar in the colour's own shades, large Before and Now squares and its own two buttons. Mods get the new look without a change.
 - **New:** `AddColorWheel` takes `MenuColorWheelOptions`: up to 8 last colours (pad Y or Tab steps through them), a name line and the block's texts.
+- **New: typed text can stay.** A text field (`MenuInputOptions.KeepOnLeave`) or a whole window (`ModWindowOptions.KeepTypedText`) keeps valid text when the player moves to another field or page, presses another row or closes the window. Esc and B still drop it.
+- **New:** `ModMenu.Add` and `ModMenu.AddAction` take a `shown` callback, for a mods menu entry that only shows while it has something to offer.
 
 ## 0.9.0 (2027-01-02)
 

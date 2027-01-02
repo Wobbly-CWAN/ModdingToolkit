@@ -191,6 +191,8 @@ namespace ToolkitSelfTest
             yield return Guard("0.4.7c restyle", RestyleChecks047c(), 300f);
             yield return Guard("pause menu", PauseChecks());
             yield return Guard("activation confirm", ConfirmChecks());
+            yield return Guard("0.10.0 typed", TypedLeaveChecks(), 240f);
+            yield return Guard("0.10.0 menu entry", MenuEntryChecks(), 120f);
             yield return Guard("console", ConsoleChecks());
             yield return Guard("debug screen", DebugChecks());
             yield return Guard("channel", ChannelChecks());

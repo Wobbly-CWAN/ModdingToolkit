@@ -29,6 +29,7 @@ namespace ModdingToolkit
             internal bool OpenWhenReady;
             internal float ClosedSince = -1f;
             internal KitPageView Kit;     // made the first time a kit page shows
+            internal float NextShownCheck;   // when the root's entries are asked again whether they're shown
             internal readonly MenuButtonWait Wait = new MenuButtonWait();
         }
 
@@ -509,6 +510,8 @@ namespace ModdingToolkit
         private static void Teardown(Instance inst)
         {
             instances.Remove(inst);
+            // The player or the world went: a field being typed in drops its text, as a window's does.
+            if (inst.Kit != null && KitField.EditingHost == inst.Kit) KitField.End(false);
             try { inst.Kit?.Destroy(); } catch (Exception e) { Once("kit teardown", "Removing the mods menu rows failed: " + e); }
             inst.Kit = null;
             var c = inst.Canvas;
@@ -588,6 +591,7 @@ namespace ModdingToolkit
                 }
                 else inst.ClosedSince = -1f;
                 if (inst.OpenWhenReady) OpenNow(inst);
+                if (open && now >= inst.NextShownCheck) CheckShown(inst, now);
                 if (inst.Kit != null)
                 {
                     if (!open) inst.Kit.EndHandles();
@@ -804,6 +808,21 @@ namespace ModdingToolkit
                 }
                 catch (Exception e) { Once("refresh roots", "Updating an open mods menu after an activation change failed: " + e); }
             }
+        }
+
+        /// <summary>
+        /// About once a second: a root on screen whose entries' shown callbacks answer differently is drawn again, the cursor
+        /// on the same entry, else in the same place. Any other page stays as it is, and its root is drawn afresh on Back.
+        /// </summary>
+        private static void CheckShown(Instance inst, float now)
+        {
+            inst.NextShownCheck = now + HookInterval;
+            try
+            {
+                var kit = inst.Kit;
+                if (MenuFeature.AnyShown && kit?.Shown != null && kit.Shown.ShownChanged()) kit.Dirty = true;
+            }
+            catch (Exception e) { Once("shown check", "Asking which mods menu entries to show failed: " + e); }
         }
 
         /// <summary>"Mods menu: R3 / Tab / F2" from the player's bindings; only the key when the Sandbox button path is off.</summary>

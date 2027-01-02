@@ -528,6 +528,7 @@ namespace ModdingToolkit
                     }
                 return specs;
             }, samePage);
+            if (!Window.Active) return;   // a kept field's setter closed the window: nothing left to lay out
             AskDim();
             if (!keepCursor && Content) Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 0f);
             UpdateFooter();

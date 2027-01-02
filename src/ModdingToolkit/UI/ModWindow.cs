@@ -88,7 +88,8 @@ namespace ModdingToolkit
         public void Close() => End(ModWindowEnd.Closed, null);
 
         /// <summary>
-        /// Takes the text being typed in this window, as Enter does: closing a window drops it otherwise. False: the text isn't
+        /// Takes the text being typed in this window, as Enter does: closing a window drops it otherwise, unless the field
+        /// or the window keeps it (<see cref="MenuInputOptions.KeepOnLeave"/>, <see cref="ModWindowOptions.KeepTypedText"/>). False: the text isn't
         /// valid, and the field stays open. True when there was nothing to take. With the game's on-screen keyboard up, its
         /// text is taken when it's valid and the field ends either way.
         /// </summary>
@@ -105,6 +106,8 @@ namespace ModdingToolkit
             Active = false;
             How = how;
             if (error != null) Error = error;
+            // Closed by the mod or the player: text a field keeps on leaving is taken while the window is still whole.
+            if ((how == ModWindowEnd.Closed || how == ModWindowEnd.ClosedByPlayer) && View != null && KitField.EditingHost == View) KitField.Leave();
             KitWindows.Forget(this);   // first: the view's Destroy looks at the windows still open
             try { View?.Destroy(); }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogWarning("Closing a kit window failed: " + e); }
@@ -193,6 +196,9 @@ namespace ModdingToolkit
         /// when the window lays out (it opens, or the view changes size). Other windows ignore it. (0.8.0)
         /// </summary>
         public float FreeBottom { get; set; }
+
+        /// <summary><see cref="MenuInputOptions.KeepOnLeave"/> for every text field of this window. Search fields aren't meant. (0.10.0)</summary>
+        public bool KeepTypedText { get; set; }
 
         /// <summary>The window's main action, in the footer beside the close button (which then reads "Cancel"). Toolkit-only for now (the custom game's Start).</summary>
         internal KitFooterAction Footer;

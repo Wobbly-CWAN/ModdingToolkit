@@ -145,6 +145,7 @@ namespace ModdingToolkit
         {
             var e = s.Entry;
             if (e == null) return;
+            if (Shown != null) Shown.CursorEntry = e;
             if (e.Run != null) MenuCanvases.RunAction(Pc, e);
             else if (e.Build != null) Canvas.DisplayMenu(new ToolkitMenuPage(Canvas, e.Title, e.Owner, Pc, e.Build).Menu);
             else OpenGamePage(e.Owner, e.Title, e.Make);

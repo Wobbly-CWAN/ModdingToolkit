@@ -22,6 +22,8 @@ namespace ModdingToolkit
             internal Func<ModPlayer, object> Make;      // one of the game's own menus
             internal ModIcon Icon;
             internal Action<ModPlayer> Run;             // or an action: the menu closes first
+            internal Func<ModPlayer, bool> Shown;       // null: always listed
+            internal bool ShownFailed;                  // its Shown threw and that's in the log
         }
 
         private static ModIcon actionIcon;
@@ -61,17 +63,18 @@ namespace ModdingToolkit
         private static void Install(ModdingToolkitPlugin plugin) => MenuCanvases.Install(plugin);
 
         /// <summary>A root entry, keyed by mod and title: a second call with the same key replaces the first.</summary>
-        internal static void Add(PluginBase mod, string title, ModIcon icon, Action<MenuPage> build, Func<ModPlayer, object> make)
+        internal static void Add(PluginBase mod, string title, ModIcon icon, Action<MenuPage> build, Func<ModPlayer, object> make,
+                                 Func<ModPlayer, bool> shown = null)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
             if (build == null && make == null) throw new ArgumentNullException(nameof(build));
-            Put(new Registration { Owner = mod, Title = title, Build = build, Make = make, Icon = icon });
+            Put(new Registration { Owner = mod, Title = title, Build = build, Make = make, Icon = icon, Shown = shown });
         }
 
-        internal static void AddAction(PluginBase mod, string title, ModIcon icon, Action<ModPlayer> run)
+        internal static void AddAction(PluginBase mod, string title, ModIcon icon, Action<ModPlayer> run, Func<ModPlayer, bool> shown = null)
         {
             if (mod == null) throw new ArgumentNullException(nameof(mod));
-            Put(new Registration { Owner = mod, Title = title, Run = run, Icon = icon ?? ActionIcon });
+            Put(new Registration { Owner = mod, Title = title, Run = run, Icon = icon ?? ActionIcon, Shown = shown });
         }
 
         private static void Put(Registration entry)
@@ -113,6 +116,35 @@ namespace ModdingToolkit
             var list = new List<Registration>(registrations.Count);
             foreach (var r in registrations) if (Listed(r.Owner)) list.Add(r);
             return list;
+        }
+
+        /// <summary>Those of <paramref name="entries"/> that are shown to <paramref name="player"/> now.</summary>
+        internal static List<Registration> Shown(List<Registration> entries, ModPlayer player)
+        {
+            var list = new List<Registration>(entries.Count);
+            foreach (var r in entries)
+            {
+                bool on = true;
+                if (r.Shown != null)
+                    try { on = r.Shown(player); }
+                    catch (Exception e)
+                    {
+                        // Asked about once a second, so the log gets it once.
+                        if (!r.ShownFailed) { r.ShownFailed = true; ModdingToolkitPlugin.LogSource?.LogError(LogPaths.Short($"[{Callbacks.Name(r.Owner)}] menu entry '{r.Title}' (shown) failed, so it's listed (said once): {e}")); }
+                    }
+                if (on) list.Add(r);
+            }
+            return list;
+        }
+
+        /// <summary>Some entry has a shown callback, so an open root is asked now and then.</summary>
+        internal static bool AnyShown
+        {
+            get
+            {
+                foreach (var r in registrations) if (r.Shown != null) return true;
+                return false;
+            }
         }
 
         /// <summary>

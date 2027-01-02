@@ -46,7 +46,12 @@ namespace ModdingToolkit
         {
             var s = view?.Spec;
             if (s == null || s.Expired || !s.Enabled || s.SetString == null) return;
-            if (EditingSpec != null) End(false);
+            if (EditingSpec != null)
+            {
+                Leave();
+                // The setter it may have run can have closed the window or rebuilt the page.
+                if (s.Expired || view.Spec != s || !view.Root) return;
+            }
             EditingHost = host; EditingSpec = s; EditingView = view;
             SetBuffer(Limit(KitValues.GetString(s), s.InputOptions), s.InputOptions);
             s.Error = null;
@@ -100,6 +105,47 @@ namespace ModdingToolkit
             // A search the mod filters itself: the page builds again with the new text.
             if (keep && s.Kind == RowKind.Search && s.Live == null && host != null) host.Dirty = true;
             return true;
+        }
+
+        /// <summary>The field being typed in keeps valid text when it's left (its own option or its window's).</summary>
+        internal static bool Keeps
+        {
+            get
+            {
+                var s = EditingSpec;
+                return s != null && s.Kind == RowKind.Input && !s.Expired
+                    && (s.InputOptions?.KeepOnLeave == true || (EditingHost is KitWindowView w && w.Window.Options.KeepTypedText));
+            }
+        }
+
+        /// <summary>
+        /// The field is left another way than Enter, Esc or B: a field that <see cref="Keeps"/> takes its valid text, any other
+        /// drops it. The field is closed before the mod's setter runs, so a setter that closes the window or opens a page
+        /// finds no open field.
+        /// </summary>
+        internal static void Leave()
+        {
+            var s = EditingSpec;
+            if (s == null) return;
+            if (!Keeps) { End(false); return; }
+            if (padKeyboard)
+            {
+                string typed = PadText();
+                if (typed == null) { End(false); return; }
+                SetBuffer(typed, s.InputOptions);
+            }
+            string text = buffer.ToString();
+            var opt = s.InputOptions;
+            string reason = opt?.Validate == null ? null : Callbacks.Guard(s.Owner, s.What + " (validate)", () => opt.Validate(text), null);
+            if (EditingSpec != s) return;
+            if (!string.IsNullOrEmpty(reason)) { End(false); return; }
+            var host = EditingHost;
+            var view = EditingView;
+            s.Error = null;
+            Stop();
+            Callbacks.Guard(s.Owner, s.What, () => s.SetString(text));
+            try { view?.Relabel(); } catch { }
+            host?.RelabelAll();
         }
 
         private static void Stop()
