@@ -214,24 +214,42 @@ namespace ToolkitSelfTest
         private sealed class Cost0100
         {
             internal double TickMs, FrameMs;
+            internal readonly List<double> Frames = new List<double>();
         }
 
-        // 300 frames: the mean time in ModRaceMarkers.Tick and the mean frame time.
+        private static double Median0100(IEnumerable<double> values)
+        {
+            var sorted = values.OrderBy(v => v).ToList();
+            if (sorted.Count == 0) return -1;
+            return (sorted[(sorted.Count - 1) / 2] + sorted[sorted.Count / 2]) / 2d;
+        }
+
+        // 300 frames: the mean time in ModRaceMarkers.Tick and the median frame time.
         private IEnumerator Measure0100(Cost0100 into)
         {
             _mkTickTotal = 0;
             _mkTicks = 0;
-            double frame = 0;
-            const int Frames300 = 300;
-            for (int i = 0; i < Frames300; i++)
+            for (int i = 0; i < 300; i++)
             {
                 yield return null;
-                frame += Time.unscaledDeltaTime;
+                into.Frames.Add(Time.unscaledDeltaTime * 1000d);
             }
             into.TickMs = _mkTicks == 0 ? -1 : _mkTickTotal * 1000d / Stopwatch.Frequency / _mkTicks;
-            into.FrameMs = frame * 1000d / Frames300;
+            into.FrameMs = Median0100(into.Frames);
         }
 
+        // 32 columns in front of the player, standing when this ends (or after a minute).
+        private IEnumerator Columns0100(Vector3 start, Vector3 forward, Vector3 right, List<ModRaceMarker> into)
+        {
+            for (int i = 0; i < 32; i++)
+            {
+                var column = Marker0100(ModRaceMarkerKind.Column, start + forward * (i / 8 * 30f) + right * ((i % 8 - 3.5f) * 26f));
+                if (column != null) into.Add(column);
+            }
+            yield return WaitFor(() => into.All(c => c.IsReady), 60f);
+        }
+
+        // Frame times drift by milliseconds within a run, so the blocks take turns: without, with, without, with, without.
         private IEnumerator MarkerCost0100(ModPlayer me)
         {
             var tick = typeof(ModRaceMarkers).GetMethod("Tick", BindingFlags.Static | BindingFlags.NonPublic);
@@ -239,7 +257,7 @@ namespace ToolkitSelfTest
             if (tick == null) yield break;
             var harmony = new Harmony("cwan.toolkitselftest.markers");
             int vsync = QualitySettings.vSyncCount, rate = Application.targetFrameRate;
-            Cost0100 none = new Cost0100(), full = new Cost0100(), after = new Cost0100();
+            var blocks = new[] { new Cost0100(), new Cost0100(), new Cost0100(), new Cost0100(), new Cost0100() };
             Ahead0100(out var forward, out var right);
             var start = me.Position.Value + forward * 40f;
             try
@@ -247,30 +265,38 @@ namespace ToolkitSelfTest
                 harmony.Patch(tick, new HarmonyMethod(typeof(SelfTest), nameof(MkTickFrom)), new HarmonyMethod(typeof(SelfTest), nameof(MkTickTo)));
                 QualitySettings.vSyncCount = 0;
                 Application.targetFrameRate = -1;
-                yield return Wait(3f);
-                yield return Measure0100(none);
 
-                var before = Ids0100(RaceNodes.Columns());
-                var columns = new List<ModRaceMarker>();
-                for (int i = 0; i < 32; i++)
-                {
-                    var column = Marker0100(ModRaceMarkerKind.Column, start + forward * (i / 8 * 30f) + right * ((i % 8 - 3.5f) * 26f));
-                    if (column != null) columns.Add(column);
-                }
-                var over = ModRaceMarkers.Check(ModRaceMarkerKind.Column, start);
-                var extra = ModRaceMarkers.Add(this, ModRaceMarkerKind.Column, start, out var why);
-                Check("markers: number 33 is TooMany", columns.Count == 32 && over == ModRaceMarkerResult.TooMany && extra == null && why == ModRaceMarkerResult.TooMany,
-                    $"{columns.Count} made, {over}, {why}");
-                extra?.Remove();
-                yield return WaitFor(() => columns.All(c => c.IsReady), 60f);
-                Check("markers: 32 columns stand", columns.All(c => c.IsReady) && New0100(RaceNodes.Columns(), before).Count == 32,
-                    $"{columns.Count(c => c.IsReady)} ready, {New0100(RaceNodes.Columns(), before).Count} objects");
-                yield return Wait(5f);
-                yield return Measure0100(full);
-                yield return Shot("markers-32");
+                // Warm-up: what the first columns load is not part of a block.
+                yield return Columns0100(start, forward, right, new List<ModRaceMarker>());
+                yield return Wait(3f);
                 RemoveMarkers0100();
                 yield return Wait(5f);
-                yield return Measure0100(after);
+
+                for (int block = 0; block < blocks.Length; block++)
+                {
+                    if (block % 2 == 0)
+                    {
+                        if (block > 0) { RemoveMarkers0100(); yield return Wait(5f); }
+                        yield return Measure0100(blocks[block]);
+                        continue;
+                    }
+                    var before = Ids0100(RaceNodes.Columns());
+                    var columns = new List<ModRaceMarker>();
+                    yield return Columns0100(start, forward, right, columns);
+                    if (block == 1)
+                    {
+                        var over = ModRaceMarkers.Check(ModRaceMarkerKind.Column, start);
+                        var extra = ModRaceMarkers.Add(this, ModRaceMarkerKind.Column, start, out var why);
+                        Check("markers: number 33 is TooMany", columns.Count == 32 && over == ModRaceMarkerResult.TooMany && extra == null && why == ModRaceMarkerResult.TooMany,
+                            $"{columns.Count} made, {over}, {why}");
+                        extra?.Remove();
+                    }
+                    Check($"markers: 32 columns stand (block {block + 1})", columns.Count == 32 && columns.All(c => c.IsReady) && New0100(RaceNodes.Columns(), before).Count == 32,
+                        $"{columns.Count(c => c.IsReady)} ready, {New0100(RaceNodes.Columns(), before).Count} objects");
+                    yield return Wait(5f);
+                    yield return Measure0100(blocks[block]);
+                    if (block == 1) yield return Shot("markers-32");
+                }
             }
             finally
             {
@@ -280,12 +306,13 @@ namespace ToolkitSelfTest
                 RemoveMarkers0100();
             }
             double limit = StGame.GamePass ? 0.10 : 0.05;
-            Info($"markers cost: Tick {none.TickMs:F4} ms with none, {full.TickMs:F4} ms with 32, {after.TickMs:F4} ms with none again");
-            Check($"markers cost: Tick with 32 columns takes at most {limit} ms a frame", full.TickMs >= 0 && full.TickMs <= limit, $"{full.TickMs:F4} ms");
-            Info($"markers cost: frame {none.FrameMs:F2} ms with none, {full.FrameMs:F2} ms with 32 drawn, {after.FrameMs:F2} ms with none again");
-            if (Math.Abs(none.FrameMs - after.FrameMs) <= 1d)
-                Info($"markers cost: drawing 32 columns adds {full.FrameMs - (none.FrameMs + after.FrameMs) / 2d:F2} ms a frame");
-            else Info("markers cost: the two readings with none differ by more than 1 ms, so the frame times say nothing");
+            double full = Median0100(new[] { blocks[1].TickMs, blocks[3].TickMs });
+            Info($"markers cost: Tick in the blocks {string.Join(", ", blocks.Select(b => b.TickMs.ToString("F4")))} ms (without, with 32, ...)");
+            Check($"markers cost: Tick with 32 columns takes at most {limit} ms a frame", blocks[1].TickMs >= 0 && blocks[3].TickMs >= 0 && full <= limit, $"{full:F4} ms");
+            double without = Median0100(blocks.Where((_, i) => i % 2 == 0).SelectMany(b => b.Frames));
+            double drawn = Median0100(blocks.Where((_, i) => i % 2 == 1).SelectMany(b => b.Frames));
+            Info($"markers cost: median frame in the blocks {string.Join(", ", blocks.Select(b => b.FrameMs.ToString("F2")))} ms");
+            Info($"markers cost: median frame {without:F2} ms without, {drawn:F2} ms with 32 drawn, difference {drawn - without:F2} ms (logged only, no limit)");
         }
 
         // ---- a world change ----
