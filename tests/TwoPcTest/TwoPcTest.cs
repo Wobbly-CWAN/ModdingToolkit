@@ -93,12 +93,16 @@ namespace TwoPcTest
 #if OLDCLIENT
             return OldClientStep(name, arg);
 #else
+            // The game mode case's trips leave the host's prompt answerer on here. Any other case, the leave step included,
+            // starts without it: it would answer that case's prompts.
+            if (!name.StartsWith("gm-", StringComparison.Ordinal)) StopClientAnswerers();
             return OldPeer ? OldClientStep(name, arg) : ClientCase(name, arg, detail);
 #endif
         }
 
         protected override IEnumerator ClientLeave()
         {
+            StopClientAnswerers();
             if (OldPeer) return ClientLeaveOld();
 #if !OLDCLIENT
             if (_expectKick) return ClientKicked();

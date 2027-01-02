@@ -554,6 +554,16 @@ namespace ModdingToolkit.Testing
         }
 
         /// <summary>
+        /// On a client: ends the prompt answerers the host started (<see cref="ClientAnswerPrompts"/>, also through
+        /// <see cref="TravelAll"/>). They'd otherwise run their full time and answer a later case's prompt.
+        /// </summary>
+        protected static void StopClientAnswerers()
+        {
+            foreach (var a in _clientAnswerers) a.Stop();
+            _clientAnswerers.Clear();
+        }
+
+        /// <summary>
         /// On the host: a trip between worlds for everyone, as a player would start it: the host's first player starts the
         /// game's trip (ModWorld.Travel; it refuses remote players by design), and the host and the client answer Yes on every
         /// vote prompt until it is done. Ok when this machine is in <paramref name="to"/> with a character and the client (if
@@ -688,6 +698,7 @@ namespace ModdingToolkit.Testing
         private static bool _partnerHello, _driverPartner;
         private static ModPeer _netPeer;
         private static List<ModPlayer> _clientPlayers = new List<ModPlayer>();
+        private static readonly List<PromptAnswerer> _clientAnswerers = new List<PromptAnswerer>();   // on the client: started by the host
         private static readonly Dictionary<string, (bool ok, string detail, string data)> _done = new Dictionary<string, (bool, string, string)>();
         private static readonly Queue<Go> _goes = new Queue<Go>();
         private static List<string> _failCapture;
@@ -994,7 +1005,7 @@ namespace ModdingToolkit.Testing
                     if (go.Name == KitAnswer)
                     {
                         var a = go.Arg.Split('|');
-                        AnswerPrompts(int.Parse(a[0]), PF(a[1]));
+                        _clientAnswerers.Add(AnswerPrompts(int.Parse(a[0]), PF(a[1])));
                         Reply(go, true, $"answering prompts with button {a[0]} for {a[1]} s");
                         lastGo = Time.realtimeSinceStartup; continue;
                     }
