@@ -132,7 +132,6 @@ namespace ToolkitSelfTest
         private void MePage(MenuPage p)
         {
             p.AddSubMenu("ME Deeper", q => q.AddButton("ME Deep", () => { }));
-            p.AddInput("ME Field", () => "", t => { });
         }
 
         private IEnumerator MenuEntryChecks()
@@ -171,6 +170,27 @@ namespace ToolkitSelfTest
             _meThrows = false; _meAction = true;
             yield return new WaitForSecondsRealtime(1.5f);
 
+            // On another entry's page: nothing happens there, and the root is drawn afresh on Back.
+            KitProbe.OpenEntry(p1, "ME After");
+            yield return Frames(8);
+            _meFirst = false;
+            ModMenu.Refresh(p1);
+            yield return new WaitForSecondsRealtime(1.5f);
+            Check("menu entry: on another entry's page, the player stays when one hides", KitProbe.Title(p1) == "ME After", KitProbe.Title(p1));
+            KitProbe.Back(p1);
+            yield return Frames(8);
+            Check("menu entry: Back shows the root without it, the cursor on the entry left", KitProbe.Title(p1) == "Mods" && !MeListed(p1, "ME Entry") && MeFocused(p1) == "ME After",
+                $"{KitProbe.Title(p1)}, cursor {MeFocused(p1)}");
+            KitProbe.OpenEntry(p1, "ME After");
+            yield return Frames(8);
+            _meFirst = true;
+            yield return new WaitForSecondsRealtime(1.5f);
+            Check("menu entry: and stays when one appears", KitProbe.Title(p1) == "ME After", KitProbe.Title(p1));
+            KitProbe.Back(p1);
+            yield return Frames(8);
+            Check("menu entry: Back shows it", MeListed(p1, "ME Entry") && MeFocused(p1) == "ME After", $"cursor {MeFocused(p1)}");
+
+            // On the page of the entry that hides: the page stays; Back leads to the root without it.
             foreach (var deeper in new[] { false, true })
             {
                 string where = deeper ? "its sub-page" : "its page";
@@ -178,23 +198,17 @@ namespace ToolkitSelfTest
                 yield return Frames(8);
                 if (deeper) { KitProbe.Press(p1, "ME Deeper"); yield return Frames(8); }
                 _meFirst = false;
+                ModMenu.Refresh(p1);
                 yield return new WaitForSecondsRealtime(1.5f);
-                Check($"menu entry: hidden while {where} is open, a fresh root", KitProbe.Title(p1) == "Mods" && !MeListed(p1, "ME Entry") && MeFocused(p1) == "ME Action",
+                Check($"menu entry: hidden while {where} is open, the page stays", KitProbe.Title(p1) == (deeper ? "ME Deeper" : "ME Entry"), KitProbe.Title(p1));
+                if (deeper) { KitProbe.Back(p1); yield return Frames(8); }
+                KitProbe.Back(p1);
+                yield return Frames(8);
+                Check($"menu entry: Back from {where} leads to the root without it, the cursor next to it", KitProbe.Title(p1) == "Mods" && !MeListed(p1, "ME Entry") && MeFocused(p1) == "ME Action",
                     $"{KitProbe.Title(p1)}, cursor {MeFocused(p1)}");
                 _meFirst = true;
                 yield return new WaitForSecondsRealtime(1.5f);
             }
-
-            KitProbe.OpenEntry(p1, "ME Entry");
-            yield return Frames(8);
-            KitProbe.Press(p1, "ME Field");
-            yield return Frames(3);
-            _meFirst = false;
-            yield return new WaitForSecondsRealtime(1.5f);
-            Check("menu entry: the page stays while its player types", KitProbe.Title(p1) == "ME Entry" && KitProbe.FieldOpen("ME Field"), KitProbe.Title(p1));
-            KitProbe.FeedKeys("", KeyCode.Escape);
-            yield return new WaitForSecondsRealtime(1.5f);
-            Check("menu entry: and goes after it", KitProbe.Title(p1) == "Mods" && !MeListed(p1, "ME Entry"), KitProbe.Title(p1));
             ModMenu.Close(p1);
             yield return new WaitForSecondsRealtime(0.8f);
 

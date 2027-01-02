@@ -22,6 +22,7 @@
     <Compile Include="../../src/ModdingToolkit/Net/NetCore.cs" Link="Engine/NetCore.cs" />
     <!-- The direct-IP commands' argument rules (DirectIpTests.cs). -->
     <Compile Include="../../src/ModdingToolkit/Net/DirectIpArgs.cs" Link="Engine/DirectIpArgs.cs" />
+    <Compile Include="../../src/ModdingToolkit/Menu/MenuEntryRules.cs" Link="Engine/MenuEntryRules.cs" />
     <!-- The console's own line parser (CommandLineTests.cs). -->
     <Compile Include="../../src/ModdingToolkit/Console/CommandLine.cs" Link="Engine/CommandLine.cs" />
     <!-- The save redirect's place in Awake (SaveGateTests.cs). -->

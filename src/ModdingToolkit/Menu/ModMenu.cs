@@ -30,7 +30,8 @@ namespace ModdingToolkit
         /// <summary>
         /// A root entry that's only listed while <paramref name="shown"/> says so: for a page that has nothing to show at times.
         /// shown is asked for the player whose list is drawn, again at <see cref="Refresh"/> and about once a second while their
-        /// menu is open. Null: always shown. An error counts as shown. Keep it quick. (0.10.0)
+        /// root list is on screen. A page already open stays when its entry hides (say there that there's nothing to show);
+        /// Back leads to the list without it. Null: always shown. An error counts as shown. Keep it quick. (0.10.0)
         /// </summary>
         public static void Add(PluginBase mod, string title, ModIcon icon, Action<MenuPage> build, Func<ModPlayer, bool> shown)
             => MenuFeature.Add(mod, title, icon, build, null, shown);
@@ -49,7 +50,7 @@ namespace ModdingToolkit
         /// <summary>
         /// <see cref="AddAction(PluginBase, string, ModIcon, Action{ModPlayer})"/> for an entry that's only listed while
         /// <paramref name="shown"/> says so. shown is asked for the player whose list is drawn, again at <see cref="Refresh"/>
-        /// and about once a second while their menu is open. Null: always shown. An error counts as shown. Keep it quick. (0.10.0)
+        /// and about once a second while their root list is on screen. Null: always shown. An error counts as shown. Keep it quick. (0.10.0)
         /// </summary>
         public static void AddAction(PluginBase mod, string title, ModIcon icon, Action<ModPlayer> run, Func<ModPlayer, bool> shown)
         {

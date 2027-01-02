@@ -109,27 +109,24 @@ namespace ModdingToolkit
             catch (Exception e) { Once("Listed", e); return true; }
         }
 
-        /// <summary>The registered pages <paramref name="player"/>'s root lists (the mod is on, the entry is shown), in registration order.</summary>
-        internal static List<Registration> ListedPages(ModPlayer player)
+        /// <summary>The registered pages whose mod is on in this world, in registration order.</summary>
+        internal static List<Registration> ListedPages()
         {
             var list = new List<Registration>(registrations.Count);
-            foreach (var r in registrations) if (Listed(r.Owner) && Shows(r, player)) list.Add(r);
+            foreach (var r in registrations) if (Listed(r.Owner)) list.Add(r);
             return list;
         }
 
-        private static bool Shows(Registration r, ModPlayer player) =>
-            r.Shown == null || Callbacks.Guard(r.Owner, "menu entry shown", () => r.Shown(player), true);
-
-        /// <summary>The entry a page was opened from (or the one that replaced it, by mod and title) is hidden for <paramref name="player"/>.</summary>
-        internal static bool Hidden(Registration entry, ModPlayer player)
+        /// <summary>Those of <paramref name="entries"/> that are shown to <paramref name="player"/> now.</summary>
+        internal static List<Registration> Shown(List<Registration> entries, ModPlayer player)
         {
-            if (entry == null) return false;
-            foreach (var r in registrations)
-                if (r.Owner == entry.Owner && r.Title == entry.Title) return !Shows(r, player);
-            return false;
+            var list = new List<Registration>(entries.Count);
+            foreach (var r in entries)
+                if (r.Shown == null || Callbacks.Guard(r.Owner, "menu entry shown", () => r.Shown(player), true)) list.Add(r);
+            return list;
         }
 
-        /// <summary>Some entry has a shown callback, so open menus are asked now and then.</summary>
+        /// <summary>Some entry has a shown callback, so an open root is asked now and then.</summary>
         internal static bool AnyShown
         {
             get

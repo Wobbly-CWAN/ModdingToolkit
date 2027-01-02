@@ -29,8 +29,7 @@ namespace ModdingToolkit
             internal bool OpenWhenReady;
             internal float ClosedSince = -1f;
             internal KitPageView Kit;     // made the first time a kit page shows
-            internal float NextShownCheck;   // when the entries' shown callbacks are asked again
-            internal bool AskShown;          // ModMenu.Refresh: ask them at the next chance
+            internal float NextShownCheck;   // when the root's entries are asked again whether they're shown
             internal readonly MenuButtonWait Wait = new MenuButtonWait();
         }
 
@@ -148,7 +147,6 @@ namespace ModdingToolkit
             foreach (var inst in instances)
             {
                 if (p != null && !ReferenceEquals(inst.Pc, p.GameController)) continue;
-                inst.AskShown = true;
                 if (inst.Kit != null && IsOpen(inst) && inst.Kit.Shown != null && !inst.Kit.Shown.Building) inst.Kit.Dirty = true;
             }
         }
@@ -593,7 +591,7 @@ namespace ModdingToolkit
                 }
                 else inst.ClosedSince = -1f;
                 if (inst.OpenWhenReady) OpenNow(inst);
-                if (open) CheckShown(inst, now);
+                if (open && now >= inst.NextShownCheck) CheckShown(inst, now);
                 if (inst.Kit != null)
                 {
                     if (!open) inst.Kit.EndHandles();
@@ -798,73 +796,33 @@ namespace ModdingToolkit
             {
                 try
                 {
-                    if (inst.Ready && IsOpen(inst)) RefreshRoot(inst);
+                    if (!inst.Ready || !IsOpen(inst)) continue;
+                    var c = inst.Canvas;
+                    // The page shown and every page Back can return to (the root included): one stale page means a fresh root,
+                    // or Back would show a mod that's off now, or miss one that's on.
+                    bool stale = ToolkitMenuPage.Of(canvasCurrentMenu[c]) is ToolkitMenuPage shown && shown.Stale();
+                    var history = canvasHistory[c];
+                    if (!stale && history != null)
+                        foreach (var h in history) if (ToolkitMenuPage.Of(h) is ToolkitMenuPage tp && tp.Stale()) { stale = true; break; }
+                    if (stale) ShowRoot(inst);
                 }
                 catch (Exception e) { Once("refresh roots", "Updating an open mods menu after an activation change failed: " + e); }
             }
         }
 
         /// <summary>
-        /// Asks the entries' shown callbacks for an open menu about once a second, and after ModMenu.Refresh. While its player
-        /// types or something is over the menu (a question), it waits for the end of that.
+        /// About once a second: a root on screen whose entries' shown callbacks answer differently is drawn again, the cursor
+        /// on the same entry, else in the same place. Any other page stays as it is, and its root is drawn afresh on Back.
         /// </summary>
         private static void CheckShown(Instance inst, float now)
         {
-            if (!inst.AskShown && now < inst.NextShownCheck) return;
+            inst.NextShownCheck = now + HookInterval;
             try
             {
-                if (!MenuFeature.AnyShown || !IsOpen(inst)) { inst.AskShown = false; inst.NextShownCheck = now + HookInterval; return; }
-                if ((inst.Kit != null && KitField.EditingHost == inst.Kit) || !KitStack.OnTop(inst.Canvas, inst.Pc)) return;
-                inst.AskShown = false;
-                inst.NextShownCheck = now + HookInterval;
-                RefreshRoot(inst);
+                var kit = inst.Kit;
+                if (MenuFeature.AnyShown && kit?.Shown != null && kit.Shown.ShownChanged()) kit.Dirty = true;
             }
-            catch (Exception e)
-            {
-                inst.NextShownCheck = now + HookInterval;
-                Once("shown check", "Asking which mods menu entries to show failed: " + e);
-            }
-        }
-
-        /// <summary>A fresh root when a page shown or in the history is stale; the root's cursor stays on its entry, else its place.</summary>
-        private static void RefreshRoot(Instance inst)
-        {
-            var c = inst.Canvas;
-            // The page shown and every page Back can return to (the root included): one stale page means a fresh root,
-            // or Back would show a mod that's off now, or miss one that's on.
-            var pagesBack = new List<ToolkitMenuPage>();
-            if (ToolkitMenuPage.Of(canvasCurrentMenu[c]) is ToolkitMenuPage shown) pagesBack.Add(shown);
-            var history = canvasHistory[c];
-            if (history != null)
-                foreach (var h in history) if (ToolkitMenuPage.Of(h) is ToolkitMenuPage tp) pagesBack.Add(tp);
-            bool stale = false;
-            foreach (var page in pagesBack) if (page.Stale()) { stale = true; break; }
-            if (!stale) return;
-
-            // The entry the cursor stands for: the root's focused row, or the entry whose page is open above it.
-            MenuFeature.Registration at = null;
-            ToolkitMenuPage root = null;
-            foreach (var page in pagesBack)
-            {
-                if (page.IsRoot) root = page;
-                else if (at == null) at = page.Entry;
-            }
-            if (inst.Kit != null && inst.Kit.Shown != null && inst.Kit.Shown.IsRoot) at = inst.Kit.ViewOf(c.GetSelected())?.Spec?.Entry;
-            int index = at != null && root?.Listed != null ? root.Listed.IndexOf(at) : -1;
-
-            ShowRoot(inst);
-            if (at != null && inst.Kit != null && inst.Kit.Shown != null) PlaceOnEntry(inst.Kit, at, index);
-        }
-
-        private static void PlaceOnEntry(KitPageView kit, MenuFeature.Registration entry, int index)
-        {
-            var rows = kit.Selectables();
-            if (rows.Count == 0) return;
-            KitRowView target = null;
-            foreach (var v in rows)
-                if (v.Spec?.Entry is MenuFeature.Registration r && r.Owner == entry.Owner && r.Title == entry.Title) { target = v; break; }
-            if (target == null && index >= 0) target = rows[Mathf.Clamp(index, 0, rows.Count - 1)];
-            if (target != null) kit.Select(target.Go);
+            catch (Exception e) { Once("shown check", "Asking which mods menu entries to show failed: " + e); }
         }
 
         /// <summary>"Mods menu: R3 / Tab / F2" from the player's bindings; only the key when the Sandbox button path is off.</summary>

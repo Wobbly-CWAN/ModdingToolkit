@@ -35,11 +35,9 @@ namespace ModdingToolkit
         private readonly Action<MenuPage> build;
         private readonly List<MenuFeature.Registration> listed;   // the root: the entries it was made for
         private bool building;
-
-        /// <summary>The root entry this page was opened from, or null (the root, a sub-page).</summary>
-        internal MenuFeature.Registration Entry;
-        /// <summary>The root: the entries it lists, in row order.</summary>
-        internal IList<MenuFeature.Registration> Listed => listed;
+        private List<MenuFeature.Registration> drawn;                // the root: those of them its last draw showed
+        /// <summary>The root: the entry last opened from it, until the next draw puts the cursor by it.</summary>
+        internal MenuFeature.Registration CursorEntry;
 
         internal bool IsRoot { get; }
         internal PluginBase Owner => owner;
@@ -84,20 +82,23 @@ namespace ModdingToolkit
         }
 
         /// <summary>The root list: always shown, even with one entry.</summary>
-        internal static ToolkitMenuPage Root(UIPlayerBasedSandBoxMenuCanvas canvas, PlayerController pc) => new ToolkitMenuPage(canvas, pc, MenuFeature.ListedPages(Players.For(pc)));
+        internal static ToolkitMenuPage Root(UIPlayerBasedSandBoxMenuCanvas canvas, PlayerController pc) => new ToolkitMenuPage(canvas, pc, MenuFeature.ListedPages());
 
         /// <summary>
-        /// After an activation change or when entries are asked again: true when this root would list other entries now, or this
-        /// mod's page belongs to a mod that's no longer on or to an entry that's hidden now. The menu then goes back to a fresh root.
+        /// After an activation change: true when this root would list other entries now, or this mod's page belongs to a mod
+        /// that's no longer on. The menu then goes back to a fresh root.
         /// </summary>
         internal bool Stale()
         {
-            if (!IsRoot) return owner != null && (!MenuFeature.Listed(owner) || MenuFeature.Hidden(Entry, Players.For(pc)));
-            var now = MenuFeature.ListedPages(Players.For(pc));
+            if (!IsRoot) return owner != null && !MenuFeature.Listed(owner);
+            var now = MenuFeature.ListedPages();
             if (now.Count != listed.Count) return true;
             for (int i = 0; i < now.Count; i++) if (!ReferenceEquals(now[i], listed[i])) return true;
             return false;
         }
+
+        /// <summary>The root: its entries' shown callbacks answer differently from its last draw.</summary>
+        internal bool ShownChanged() => IsRoot && drawn != null && MenuEntryRules.Changed(drawn, MenuFeature.Shown(listed, Players.For(pc)));
 
         /// <summary>
         /// Runs the build (or lists the root's entries) and returns the rows; the text area's lines go to <paramref name="info"/>:
@@ -114,7 +115,10 @@ namespace ModdingToolkit
                     info.Add(Net.IsOnlineClient ? GameModeTexts.MenuJoined(mode.Name)
                         : ModCheats.On ? GameModeTexts.MenuHostCheatsOn(mode.Name, mode.OwnerName)
                         : GameModeTexts.RunningLine(mode.Name, mode.OwnerName));
-                var regs = listed ?? MenuFeature.ListedPages(Players.For(pc));
+                var regs = drawn = MenuFeature.Shown(listed, Players.For(pc));
+                // Back from the page of an entry that has hidden since: the cursor goes to its neighbour.
+                var nearest = CursorEntry == null ? null : MenuEntryRules.Nearest(listed, regs, CursorEntry);
+                CursorEntry = null;
                 var titles = new Dictionary<string, int>();
                 foreach (var r in regs) { titles.TryGetValue(r.Title, out int n); titles[r.Title] = n + 1; }
                 foreach (var r in regs)
@@ -123,6 +127,7 @@ namespace ModdingToolkit
                         Label = r.Title, Icon = r.Icon, Entry = r,
                         Value = titles[r.Title] > 1 ? Callbacks.Name(r.Owner) : null,   // two entries share a title: the mod's name tells them apart
                     });
+                if (nearest != null && KitHost.BuildingHost != null) KitHost.BuildingHost.FocusNext = rows[regs.IndexOf(nearest)];
                 if (rows.Count == 0) info.Add(NoneOn);
                 if (rows.Count == 0 && HostLacksToolkit())
                     info.Add(HostWithoutToolkit);
