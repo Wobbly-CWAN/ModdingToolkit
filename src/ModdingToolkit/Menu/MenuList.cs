@@ -186,7 +186,7 @@ namespace ModdingToolkit
         /// <summary>Returns an error for the help line, or null when the text is fine. set isn't called while there's an error.</summary>
         public Func<string, string> Validate { get; set; }
 
-        /// <summary>Keeps valid text when the player leaves the field another way than Enter: another field, another page, the window closing. Esc and B still drop it, and so does text Validate refuses. (0.10.0)</summary>
+        /// <summary>Keeps valid text when the player leaves the field another way than Enter: another field, a press on another row, another page, the window closing. Esc and B still drop it, and so does text Validate refuses. With the game's on-screen keyboard only where its text can be read (1.2, in a world). (0.10.0)</summary>
         public bool KeepOnLeave { get; set; }
     }
 }

@@ -16,12 +16,14 @@ namespace ToolkitSelfTest
         private int _tySets;
         private bool _tyRowKeeps;
         private Action _tyInSetter;
+        private string _tySaved;
 
         private void TyPage(MenuPage p)
         {
             p.AddInput("TY Name", () => _tyValue, t => { _tyValue = t; _tySets++; _tyInSetter?.Invoke(); },
                 new MenuInputOptions { KeepOnLeave = _tyRowKeeps, Validate = t => t.Contains("!") ? "No '!' here." : null });
             p.AddInput("TY Other", () => "", t => { });
+            p.AddButton("TY Save", () => _tySaved = _tyValue);
         }
 
         private ModWindow TyOpen(ModPlayer p, bool windowKeeps) =>
@@ -70,6 +72,21 @@ namespace ToolkitSelfTest
                     w.Close();   // also ends a field another press left open
                     yield return Frames(3);
                 }
+            }
+
+            // A button pressed with the field still open gets the text the field keeps.
+            foreach (var keeps in new[] { false, true })
+            {
+                _tyValue = ""; _tySets = 0; _tySaved = null; _tyInSetter = null; _tyRowKeeps = keeps;
+                var w = TyOpen(p1, false);
+                yield return Frames(8);
+                yield return TyType(p1, "abc");
+                KitProbe.Press(p1, "TY Save");
+                yield return Frames(5);
+                Check($"typed: a button with the field open, option {(keeps ? "on: it has the new text, set once" : "off: it has the old text")}",
+                    keeps ? _tySaved == "abc" && _tySets == 1 : _tySaved == "" && _tySets == 0, $"saved '{_tySaved}', sets {_tySets}");
+                w.Close();
+                yield return Frames(3);
             }
 
             _tyRowKeeps = true;

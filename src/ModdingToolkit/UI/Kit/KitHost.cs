@@ -759,6 +759,12 @@ namespace ModdingToolkit
             {
                 var s = view?.Spec;
                 if (s == null || s.Expired || !s.Enabled || s.Asking || !HasPage) return;
+                // A field that keeps its text gives it before another row acts on it.
+                if (KitField.EditingHost == this && KitField.EditingSpec != s && KitField.Keeps)
+                {
+                    KitField.Leave();
+                    if (s.Expired || !s.Enabled || !HasPage) return;   // its setter may have closed the window or switched the row off
+                }
                 bool action = Opens(s);
                 // The side rows' own page: Back goes to the grid's cell, not to the row that opened it.
                 if (action) RememberCursor(s.SideDoor ? DoorCursor(view) : KeyOf(view));   // the game selects its Back before the next page shows: remember the row now

@@ -2,7 +2,7 @@
 
 ## 0.10.0
 
-- **New: typed text can stay.** A text field (`MenuInputOptions.KeepOnLeave`) or a whole window (`ModWindowOptions.KeepTypedText`) keeps valid text when the player moves to another field or page or closes the window. Esc and B still drop it.
+- **New: typed text can stay.** A text field (`MenuInputOptions.KeepOnLeave`) or a whole window (`ModWindowOptions.KeepTypedText`) keeps valid text when the player moves to another field or page, presses another row or closes the window. Esc and B still drop it.
 - **New:** `ModMenu.Add` and `ModMenu.AddAction` take a `shown` callback, for a mods menu entry that only shows while it has something to offer.
 
 ## 0.9.0 (2027-01-02)
