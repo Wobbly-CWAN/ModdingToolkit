@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.0
+## 0.10.0 (2027-01-02)
 
 - **Fixed:** the dark edge of the `ModHud` display no longer smears over the letters beside it, and the line below the clock has its edge too.
 - **Bigger in split screen:** the `ModHud` display is easier to read with two to four players on one PC.
@@ -11,7 +11,11 @@
 - **New:** `AddColorWheel` takes `MenuColorWheelOptions`: up to 8 last colours (pad Y or Tab steps through them), a name line and the block's texts.
 - **New: typed text can stay.** A text field (`MenuInputOptions.KeepOnLeave`) or a whole window (`ModWindowOptions.KeepTypedText`) keeps valid text when the player moves to another field or page, uses another row or closes the window. Esc and B still drop it.
 - **New:** `ModMenu.Add` and `ModMenu.AddAction` take a `shown` callback, for a mods menu entry that only shows while it has something to offer.
-- **New: the game's light columns and race ring for mods.** `ModRaceMarkers.Add` puts a column of light (green, yellow, red, chequered or hidden, for everybody or for one player) or a green ring into free roam or the empty world. The host makes them, at most 32 at once for all mods together. No race starts and nobody bumps into them. They don't notice who goes through, aren't saved, and are gone when the world closes. Everybody sees them, friends without mods too.
+- **New: the game's light columns and race ring for mods.** `ModRaceMarkers.Add` puts a column of light (green, yellow, red, chequered or hidden, for everybody or for one player) or a green ring into free roam or the empty world. Only the host can make them, at most 32 at once for all mods together. No race starts and nobody bumps into them. They don't notice who goes through, aren't saved, and are gone when the world closes. Everybody sees them, vanilla players (without mods) too.
+- **ModdingToolkit.Testing:** `KitProbe.WheelClick` and `KitProbe.WheelState`. `KitProbe.HudLook` stays and does nothing: `ModHud` has one look.
+- **Known limit:** in a narrow window on a 4:3 screen, the colour wheel is taller than the page, which scrolls.
+- **Known limit:** the new colour wheel wasn't tried on games 1.1 and 1.0.0.3.
+- **Known limit:** the race markers with joined players, vanilla players among them, were tried on Steam with game 1.2 only.
 
 ## 0.9.0 (2027-01-02)
 

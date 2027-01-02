@@ -564,7 +564,7 @@ void SettingChanged() => filter.Refresh();          // ask the rule again
 
 ## Light columns and the race ring (`ModRaceMarkers`)
 
-The game's own race markers, for any mod: a column of light (24 m wide, 26 m high) and a green ring (29 m across). Everybody sees them, friends without mods too. The host makes them, in free roam or the empty world, at most 32 at once for all mods together. A column can be green, yellow, red, chequered or hidden, for everybody or for one player. This works for a player who joined, too.
+The game's own race markers, for any mod: a column of light (24 m wide, 26 m high) and a green ring (29 m across). Everybody sees them, vanilla players (without mods) too. Only the host can make them, in free roam or the empty world, at most 32 at once for all mods together. A column can be green, yellow, red, chequered or hidden, for everybody or for one player. This works for a player who joined, too.
 
 ```csharp
 var column = ModRaceMarkers.Add(this, ModRaceMarkerKind.Column, place, out var why);
