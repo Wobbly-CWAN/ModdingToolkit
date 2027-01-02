@@ -61,7 +61,8 @@ namespace ModdingToolkit
             internal readonly List<HudLayout.Box> Obstacles = new List<HudLayout.Box>();
         }
 
-        private static readonly Dictionary<object, Hud> Huds = new Dictionary<object, Hud>(ReferenceComparer.Instance);
+        // By GameRef.Key: on Game Pass that's a boxed number, so the keys are compared by value (never ReferenceComparer).
+        private static readonly Dictionary<object, Hud> Huds = new Dictionary<object, Hud>();
         private static readonly HashSet<string> Announced = new HashSet<string>();
         private static readonly Vector3[] Corners = new Vector3[4];
         private static readonly Material[] Materials = new Material[3];

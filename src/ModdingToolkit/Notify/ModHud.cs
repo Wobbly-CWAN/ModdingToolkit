@@ -23,11 +23,14 @@ namespace ModdingToolkit
         /// <summary>
         /// Whether this player's PC can show the display. Ask before the first <see cref="Show"/> and again while it is up:
         /// a PC that stops answering turns from Yes to No, and back to Yes when it answers again.
+        /// The card comes back by itself then; call Clear if it shouldn't.
         /// </summary>
         public static ModHudReach CanShow(ModPlayer player) => HudFeature.CanShow(player);
 
         /// <summary>
-        /// Shows the card, or replaces what this player has. The same card again does nothing, so a loop may call it.
+        /// Shows the card, or replaces what this player has.
+        /// Calling it again with the same text and the seconds that are left (or passed) at that moment changes nothing, so a
+        /// loop may call it. A fixed number of seconds starts the clock again at each call.
         /// Host: any player. Joined PC or offline: this PC's players only.
         /// RanHere: a local player. Queued: on its way to another PC; the toolkit repeats it until that PC answers.
         /// </summary>

@@ -184,7 +184,6 @@ namespace ModdingToolkit
                         else if (t - r.FirstTry >= GiveUp)
                         {
                             r.Silent = true;
-                            r.Card = null;
                             r.Seq = ++next;
                             Send(r);
                         }
@@ -203,7 +202,7 @@ namespace ModdingToolkit
                 double t = now();
                 r.SentAt = t;
                 var s = new State { Seq = r.Seq, Text = "", Details = "" };
-                if (r.Card != null)
+                if (r.Card != null && !r.Silent)
                 {
                     s.Flags = (byte)(HasCard | (r.Card.Kind == Clock.Left ? CountsLeft : r.Card.Kind == Clock.Passed ? CountsPassed : 0));
                     s.Text = r.Card.Text;
@@ -233,9 +232,13 @@ namespace ModdingToolkit
                     else if (result == Taken)
                     {
                         if (r.Removing && !r.Refused) { remotes.Remove(kv.Key); return; }
+                        if (r.Silent)
+                        {
+                            r.Silent = false;
+                            if (r.Card != null) { Changed(r); return; }   // it's back: now the card itself, with the seconds of that moment
+                        }
                         if (!r.Taken) r.NextRefresh = now() + FirstRefresh;
                         r.Taken = true;
-                        r.Silent = false;
                     }
                     return;
                 }

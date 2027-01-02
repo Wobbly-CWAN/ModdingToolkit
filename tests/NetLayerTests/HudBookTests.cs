@@ -122,7 +122,7 @@ public class HudBookTests
         l.LoseState = _ => false;
         l.Run(6);
         Assert.False(l.Blocked);
-        Assert.Null(l.Shown);
+        Assert.Equal("Lap 1", l.Shown.Text);
     }
 
     [Fact]
@@ -300,5 +300,39 @@ public class HudBookTests
         var names = new[] { "hud", "notify", "world", "cmd", "gamemode", "money", "money.take", "players", "rpc" }
             .Select(n => "cwan.moddingtoolkit." + n).Append("cwan.moddingtoolkit").ToArray();
         Assert.Equal(names.Length, names.Select(NetWire.Hash).Distinct().Count());
+    }
+
+    // A PC that loads for longer than the 10 s: its card is hidden meanwhile, not lost.
+    private static Link Loaded15s()
+    {
+        var l = new Link { Loading = true };
+        l.Show("Race", 60);
+        l.Run(15);
+        Assert.True(l.Blocked);
+        l.Loading = false;
+        return l;
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 6)]
+    public void HN14_TheCardComesBackAfterASilence(bool asks, double run)
+    {
+        var l = Loaded15s();
+        if (asks) l.Host.Ask(p => true);
+        l.Run(run);
+        Assert.Equal("Race", l.Shown.Text);
+        Assert.InRange(l.Shown.Seconds(l.Now) - (60 - l.Now), -0.3, 0.3);
+        Assert.False(l.Blocked);
+    }
+
+    [Fact]
+    public void HN15_AClearDuringTheSilenceStays()
+    {
+        var l = Loaded15s();
+        l.Host.Clear(7, "mode");
+        l.Run(6);
+        Assert.Null(l.Shown);
+        Assert.Equal(0, l.Host.Count);
     }
 }

@@ -144,7 +144,7 @@ namespace ModdingToolkit
         {
             if (!Ready || !NetFeature.IsOnlineClient()) return;
             var key = GameRef.Key(controller);
-            if (guest.Last(player => ReferenceEquals(GameRef.Key(((ModPlayer)player).GameController), key), out uint seq))
+            if (guest.Last(player => object.Equals(GameRef.Key(((ModPlayer)player).GameController), key), out uint seq))
                 Answer(seq, HudBook.CantDraw);
         }
 
