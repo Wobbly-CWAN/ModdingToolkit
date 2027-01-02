@@ -1,7 +1,8 @@
 // TwoPcTest's race marker rows (0.10.0, Only = markers). The guest's PC reads its own node list. The rows marked [0279]
 // say what a player a column is hidden from doesn't see, which run 0279 has to show first; they repeat it on this code.
 // With PeerMode = oldhud the guest is tests/NetPartner with an older toolkit, with PeerMode = nomods it has none: it watches
-// for the markers by itself (NetPartner/Markers.cs, [Markers] Expect = true) and its own result says what it saw.
+// for the markers by itself (NetPartner/Markers.cs, [Markers] Expect = true) and its own result says what it saw. With
+// nomods it also leaves and joins again by itself (Hidden = true) and takes the pictures.
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -55,8 +56,13 @@ namespace TwoPcTest
             ModRaceMarker ring = null;
             try
             {
-                yield return WaitFor(() => column.IsReady, 30f);
-                yield return Wait(3f);
+                float t0 = Time.realtimeSinceStartup;
+                while (!column.IsReady && Time.realtimeSinceStartup - t0 < 30f) yield return null;
+                // In the frame it stands: the guest's PC is still making the object, and both messages wait for it.
+                column.SetLook(Remote, ModRaceMarkerLook.Hidden);
+                yield return Wait(6f);
+                yield return MkSees("hidden for the guest in the frame it stands, still 6 s later", "Hidden");
+                column.SetLook(Remote, null);
                 yield return MkSees("green for all", "Green");
 
                 column.SetLook(Remote, ModRaceMarkerLook.Hidden);
@@ -96,6 +102,25 @@ namespace TwoPcTest
                 Check("markers: the host adds a ring", ring != null, $"{why}");
                 if (ring != null) yield return WaitFor(() => ring.IsReady, 30f);
                 yield return Step("mk-ring", "1");
+
+                // The ring goes while the guest is still loading: their PC must not make it after all.
+                if (ring != null)
+                {
+                    var rejoined = new Outcome();
+                    float inAt = 0f;
+                    IEnumerator RemoveWhileLoading()
+                    {
+                        inAt = Time.realtimeSinceStartup;
+                        ring.Remove();
+                        yield break;
+                    }
+                    yield return ClientRejoin(rejoined, 5f, null, RemoveWhileLoading);
+                    Check("markers: the guest joins again and the ring is removed while they load", rejoined.Ok, rejoined.Detail ?? "");
+                    if (!rejoined.Ok) yield break;
+                    // Only a loading time over 15 s shows the old fault; a shorter one passes either way.
+                    Info($"markers: the guest took {Time.realtimeSinceStartup - inAt:F0} s to load after the ring was removed");
+                    yield return Step("mk-noring");
+                }
             }
             finally
             {
@@ -113,11 +138,50 @@ namespace TwoPcTest
             yield return WaitFor(() => Remote?.Position.HasValue == true, 60f);
             yield return Wait(20f);   // the guest settles for 10 s before it starts to look
             Check("no mods: the guest has no toolkit", Remote != null && Remote.Peer == null, $"{Remote?.Peer}");
-            yield return HostOldMarkers(true);
+            if (Me?.Position == null || Remote == null) { Check("no mods: the host and the guest are there", false); yield break; }
+            MkBaseline();
+            var at = Me.Position.Value + new Vector3(0f, 0f, 25f);
+            var column = ModRaceMarkers.Add(this, ModRaceMarkerKind.Column, at, out var why);
+            var ring = ModRaceMarkers.Add(this, ModRaceMarkerKind.Ring, at + new Vector3(35f, 14f, 0f), out var ringWhy);
+            Check("no mods: the host adds a column and a ring", column != null && ring != null, $"{why}, {ringWhy}");
+            if (column == null || ring == null) yield break;
+            try
+            {
+                float t0 = Time.realtimeSinceStartup;
+                while (!column.IsReady && Time.realtimeSinceStartup - t0 < 30f) yield return null;
+                // In the frame it stands. The guest's own result says what it saw, and when.
+                column.SetLook(Remote, ModRaceMarkerLook.Hidden);
+                yield return Wait(6f);
+                Check("no mods: hidden from the friend, the host sees it", MkLooks() == "Green", MkLooks());
+
+                // The friend leaves by itself once it has seen it hidden, and joins again.
+                var gone = new Outcome();
+                yield return Until(() => Remote == null, 90f, gone);
+                Check("no mods: the friend leaves while it's hidden", gone.Ok);
+                if (!gone.Ok) yield break;
+                // A player's own look is forgotten when they leave: hidden for everybody but the host now.
+                column.SetLook(Me, ModRaceMarkerLook.Green);
+                column.SetLook(ModRaceMarkerLook.Hidden);
+                var back = new Outcome();
+                yield return Until(() => Remote?.Position.HasValue == true, 300f, back);
+                Check("no mods: and joins again", back.Ok, $"{back.Seconds:F0} s");
+                if (!back.Ok) yield break;
+                yield return Wait(30f);   // the friend looks for 12 s; the repeats are over
+                Check("no mods: still hidden from the friend, the host sees it", MkLooks() == "Green", MkLooks());
+                column.SetLook(ModRaceMarkerLook.Green);
+                column.SetLook(Me, null);
+                yield return Wait(20f);   // the friend's picture with the column
+            }
+            finally
+            {
+                column.Remove();
+                ring.Remove();
+            }
+            yield return Wait(10f);
         }
 
         /// <summary>A column and a ring for a guest that doesn't run this test: its toolkit is older, or it has none.</summary>
-        private IEnumerator HostOldMarkers(bool hide = false)
+        private IEnumerator HostOldMarkers()
         {
             if (Me?.Position == null || Remote == null) { Check("partner markers: the host and the guest are there", false); yield break; }
             MkBaseline();
@@ -129,18 +193,7 @@ namespace TwoPcTest
             {
                 yield return WaitFor(() => column.IsReady && ring.IsReady, 30f);
                 Check("partner markers: both stand", column.IsReady && ring.IsReady);
-                yield return Wait(hide ? 15f : 25f);   // the guest looks twice a second; a look is repeated after 3 and 10 s
-                if (hide)
-                {
-                    // The guest's own result says whether it saw Green, Hidden, Green.
-                    column.SetLook(Remote, ModRaceMarkerLook.Hidden);
-                    yield return Wait(5f);
-                    Check("partner markers: [0279] hidden from the friend, the host sees it", MkLooks() == "Green", MkLooks());
-                    column.SetLook(Remote, null);
-                    column.SetLook(Me, ModRaceMarkerLook.Hidden);
-                    yield return Wait(5f);
-                    Check("partner markers: hidden from the host, which sees none", MkLooks() == "Hidden", MkLooks());
-                }
+                yield return Wait(25f);   // the guest looks twice a second; a look is repeated after 3 and 10 s
             }
             column?.Remove();
             ring?.Remove();
@@ -183,6 +236,10 @@ namespace TwoPcTest
                 case "mk-ring":
                     yield return WaitFor(() => MkRings() == 1, 20f);
                     Check("client markers: the ring is there", MkRings() == 1, $"{MkRings()}");
+                    break;
+                case "mk-noring":
+                    yield return Wait(5f);
+                    Check("client markers: the ring removed while loading isn't there", MkRings() == 0, $"{MkRings()} rings");
                     break;
                 case "mk-none":
                     yield return WaitFor(() => MkColumns().Count == 0 && MkRings() == 0, 15f);

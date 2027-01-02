@@ -136,7 +136,7 @@ namespace NetPartner
 
         private IEnumerator Rejoin(bool[] ok)
         {
-            Say("trip: on the rejoin spot; leaving");
+            Say("leaving to join again");
             WobblyNetworkManager.Instance?.Disconnect();
             UnitySingleton<GameInstance>.Instance.Load(LoadScene.MainMenu);
             float t0 = Time.realtimeSinceStartup;

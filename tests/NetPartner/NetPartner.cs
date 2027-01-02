@@ -152,9 +152,10 @@ namespace NetPartner
             yield return Wait(10f);
             if (_observe.Value) { PatchButtonPresses(); StartCoroutine(Observe()); }
             if (IsHost && Spots().Count > 0) StartCoroutine(Stage());
-            if (!IsHost && _markers.Value) StartCoroutine(WatchMarkers());
-            if (IsHost) yield return HostWait(); else if (_gameMode.Value) yield return GameModeRun(); else if (_trip.Value) yield return TripRun(); else yield return ClientWait();
-            if (!IsHost && _markers.Value) CheckMarkers();
+            bool friend = !IsHost && _markers.Value && _hidden.Value;
+            if (!IsHost && _markers.Value && !friend) StartCoroutine(WatchMarkers());
+            if (IsHost) yield return HostWait(); else if (friend) { yield return HiddenMarkersRun(); yield return ClientWait(); } else if (_gameMode.Value) yield return GameModeRun(); else if (_trip.Value) yield return TripRun(); else yield return ClientWait();
+            if (!IsHost && _markers.Value && !friend) CheckMarkers();
             Finish();
         }
 
