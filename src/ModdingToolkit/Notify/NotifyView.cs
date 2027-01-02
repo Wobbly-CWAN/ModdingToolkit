@@ -100,6 +100,7 @@ namespace ModdingToolkit
             t.font = NotifyGame.Font();
             t.fontSize = size;
             t.richText = false;
+            t.parseCtrlCharacters = false;
             t.raycastTarget = false;
             t.alignment = align;
             t.enableWordWrapping = true;

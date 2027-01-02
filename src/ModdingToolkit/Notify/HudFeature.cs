@@ -44,6 +44,7 @@ namespace ModdingToolkit
         {
             internal HudBook.Card Card;
             internal string Guid;
+            internal PluginBase Mod;   // this PC's slot only
             internal long Changed;
         }
 
@@ -120,9 +121,10 @@ namespace ModdingToolkit
                 ModSendResult r;
                 if (!player.IsLocal) r = HudNet.Show(player, made, guid);
                 else if (!player.IsValid) return ModSendResult.NoPeer;
+                else if (Broken(player.GameController)) return ModSendResult.Failed;
                 else
                 {
-                    Put(player.GameController, Here, made, guid);
+                    Put(player.GameController, Here, made, guid, mod);
                     r = ModSendResult.RanHere;
                 }
                 if (r == ModSendResult.RanHere || r == ModSendResult.Queued) Announce(mod, guid, made);
@@ -208,10 +210,11 @@ namespace ModdingToolkit
         }
 
         /// <summary>A card into one of the two slots; the same card again changes nothing.</summary>
-        internal static void Put(object controller, int from, HudBook.Card card, string guid)
+        internal static void Put(object controller, int from, HudBook.Card card, string guid, PluginBase mod = null)
         {
             var hud = Of(controller);
             var slot = hud.Slots[from];
+            slot.Mod = mod;
             if (slot.Guid == guid && card.Same(slot.Card)) return;
             slot.Card = card;
             slot.Guid = guid;
@@ -237,6 +240,7 @@ namespace ModdingToolkit
             if (hud.Slots[from].Card == null) return;
             hud.Slots[from].Card = null;
             hud.Slots[from].Guid = null;
+            hud.Slots[from].Mod = null;
             hud.Dirty = true;
         }
 
@@ -257,7 +261,12 @@ namespace ModdingToolkit
         {
             try { HudNet.Unloading(); }
             catch (Exception e) { Fail("the world's end", e); }
-            foreach (var hud in Huds.Values) { Drop(hud, Here); Drop(hud, FromHost); Hide(hud); }
+            foreach (var hud in Huds.Values)
+            {
+                Drop(hud, Here); Drop(hud, FromHost); Hide(hud);
+                // The next world gets a fresh try.
+                hud.Failures = 0; hud.Broken = false; hud.NoParentSince = -1d;
+            }
         }
 
         /// <summary>For the self-test: what is drawn for this player, or null.</summary>
@@ -282,6 +291,8 @@ namespace ModdingToolkit
                 try
                 {
                     if (!NotifyGame.Alive(hud.Controller)) { Remove(hud); Huds.Remove(kv.Key); continue; }
+                    // A mod that has been destroyed can't clear its card any more.
+                    if ((object)hud.Slots[Here].Mod is UnityEngine.Object mod && !mod) Drop(hud, Here);
                     if (!hud.Broken) Draw(hud);
                 }
                 catch (Exception e)
@@ -521,6 +532,8 @@ namespace ModdingToolkit
                 return false;
             }
             hud.NoParentSince = -1d;
+            // Made under a hidden canvas, TextMeshPro would put its own defaults back later (clicks caught among them).
+            if (!parent.gameObject.activeInHierarchy) return false;
             var go = GameTypes.NewObject($"ModHud P{NotifyGame.LocalId(hud.Controller) + 1}{ButtonCloner.Suffix}", typeof(RectTransform));
             hud.Root = go;
             go.layer = parent.gameObject.layer;
@@ -563,6 +576,7 @@ namespace ModdingToolkit
             var t = go.AddComponent<TextMeshProUGUI>();
             t.font = font;
             t.richText = false;
+            t.parseCtrlCharacters = false;   // a typed \n or \t stays two characters
             t.raycastTarget = false;
             t.alignment = part == ClockPart ? TextAlignmentOptions.TopLeft : TextAlignmentOptions.Top;
             t.enableWordWrapping = part == MainPart;
