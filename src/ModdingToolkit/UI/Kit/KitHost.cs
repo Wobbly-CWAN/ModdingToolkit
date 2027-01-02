@@ -774,12 +774,7 @@ namespace ModdingToolkit
             {
                 var s = view?.Spec;
                 if (s == null || s.Expired || !s.Enabled || s.Asking || !HasPage) return;
-                // A field that keeps its text gives it before another row acts on it.
-                if (KitField.EditingHost == this && KitField.EditingSpec != s && KitField.Keeps)
-                {
-                    KitField.Leave();
-                    if (s.Expired || !s.Enabled || !HasPage) return;   // its setter may have closed the window or switched the row off
-                }
+                if (!TakeKeptText(s)) return;
                 bool action = Opens(s);
                 // The side rows' own page: Back goes to the grid's cell, not to the row that opened it.
                 if (action) RememberCursor(s.SideDoor ? DoorCursor(view) : KeyOf(view));   // the game selects its Back before the next page shows: remember the row now
@@ -787,6 +782,17 @@ namespace ModdingToolkit
                 Act(s, view);
             }
             catch (Exception e) { Once("press", "A mods menu row failed: " + e); }
+        }
+
+        /// <summary>
+        /// A field that keeps its text gives it before another row, or a control on it, acts. False when that row can't act any
+        /// more: the field's setter may have closed the window or switched the row off.
+        /// </summary>
+        internal bool TakeKeptText(RowSpec s)
+        {
+            if (KitField.EditingHost != this || KitField.EditingSpec == s || !KitField.Keeps) return true;
+            KitField.Leave();
+            return HasPage && (s == null || (!s.Expired && s.Enabled));
         }
 
         private void Ask(RowSpec s)
@@ -881,6 +887,7 @@ namespace ModdingToolkit
             {
                 var s = view?.Spec;
                 if (s == null || s.Expired || !s.Enabled || dir == 0 || !HasPage) return;
+                if (!TakeKeptText(s)) return;
                 switch (s.Kind)
                 {
                     case RowKind.Toggle:

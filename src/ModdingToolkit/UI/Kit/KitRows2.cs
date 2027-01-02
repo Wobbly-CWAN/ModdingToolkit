@@ -227,6 +227,8 @@ namespace ModdingToolkit
         {
             if (writing || Spec == null || Spec.Expired) return;
             if (!Spec.Enabled) { Relabel(); return; }
+            if (!Host.TakeKeptText(Spec)) return;
+            SetBar(x);   // a kept field's setter relabels the rows: the bar stays where the player put it
             pending = x;
             ShowValue(x);
         }
@@ -248,6 +250,7 @@ namespace ModdingToolkit
         internal void Drag(float x)
         {
             if (Spec == null || !Spec.Enabled) return;
+            if (!Host.TakeKeptText(Spec)) return;
             SetBar(x);
             pending = x;
             ShowValue(x);

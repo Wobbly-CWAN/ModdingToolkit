@@ -17,6 +17,7 @@ namespace ToolkitSelfTest
         private bool _tyRowKeeps;
         private Action _tyInSetter;
         private string _tySaved;
+        private float _tyStep, _tyLevel;
 
         private void TyPage(MenuPage p)
         {
@@ -24,6 +25,8 @@ namespace ToolkitSelfTest
                 new MenuInputOptions { KeepOnLeave = _tyRowKeeps, Validate = t => t.Contains("!") ? "No '!' here." : null });
             p.AddInput("TY Other", () => "", t => { });
             p.AddButton("TY Save", () => _tySaved = _tyValue);
+            p.AddStepper("TY Step", () => _tyStep, v => { _tyStep = v; _tySaved = _tyValue; }, 1f, 0f, 10f);
+            p.AddSlider("TY Level", () => _tyLevel, v => { _tyLevel = v; _tySaved = _tyValue; }, 1f, 0f, 10f);
         }
 
         private ModWindow TyOpen(ModPlayer p, bool windowKeeps) =>
@@ -85,6 +88,25 @@ namespace ToolkitSelfTest
                 yield return Frames(5);
                 Check($"typed: a button with the field open, option {(keeps ? "on: it has the new text, set once" : "off: it has the old text")}",
                     keeps ? _tySaved == "abc" && _tySets == 1 : _tySaved == "" && _tySets == 0, $"saved '{_tySaved}', sets {_tySets}");
+                w.Close();
+                yield return Frames(3);
+            }
+
+            // An arrow click and a slider moved with the field open: the kept text is there before the row's setter runs.
+            foreach (var row in new[] { "TY Step", "TY Level" })
+            {
+                _tyValue = ""; _tySets = 0; _tySaved = null; _tyInSetter = null; _tyRowKeeps = true; _tyStep = _tyLevel = 0f;
+                var w = TyOpen(p1, false);
+                yield return Frames(8);
+                yield return TyType(p1, "abc");
+                bool opened = KitProbe.FieldOpen("TY Name");
+                // A slider drawn as an arrow row (a game without the slider) can't be dragged: its arrow then.
+                bool moved = (row == "TY Level" && KitProbe.Slide(p1, row, 5f)) || KitProbe.Move(p1, row, 1);
+                yield return Frames(8);
+                float now = row == "TY Step" ? _tyStep : _tyLevel;
+                Check($"typed: {(row == "TY Step" ? "an arrow row" : "a slider")} with the field open: the text first, set once, then the row's value",
+                    opened && moved && !KitProbe.FieldOpen("TY Name") && _tySaved == "abc" && _tySets == 1 && now > 0f,
+                    $"opened {opened}, moved {moved}, saved '{_tySaved}', sets {_tySets}, row value {now}");
                 w.Close();
                 yield return Frames(3);
             }

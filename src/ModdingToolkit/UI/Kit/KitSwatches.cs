@@ -157,6 +157,7 @@ namespace ModdingToolkit
         private void PressTile(int index)
         {
             if (side == null || index >= side.Count) return;
+            if (!TakeKeptText(tiles[index].Root)) return;
             var action = side[index];
             if (action.SubPage != null)
             {
@@ -186,8 +187,11 @@ namespace ModdingToolkit
 
         private void Pick(int index)
         {
-            if (pick != null && index < cells.Count) Callbacks.Guard(owner, "a colour pick", () => pick(index));
+            if (pick != null && index < cells.Count && TakeKeptText(cells[index].Root)) Callbacks.Guard(owner, "a colour pick", () => pick(index));
         }
+
+        private bool TakeKeptText(RectTransform control) =>
+            host == null || !control || (host.TakeKeptText(host.ViewOf(control.gameObject)?.Spec) && control);
 
         internal bool Press(int index)
         {

@@ -303,6 +303,7 @@ namespace ModdingToolkit
         {
             var d = c.Data;
             if (d == null || !d.Enabled || !c.Root || host == null) return;
+            if (!host.TakeKeptText(host.ViewOf(c.Root.gameObject)?.Spec) || !c.Root) return;
             if (d.SubPage != null)
             {
                 if (host.HasPage) Callbacks.Guard(owner, $"opening '{d.Text}'", () => host.OpenFrom(owner, d.Text, d.SubPage, c.Root.gameObject));
