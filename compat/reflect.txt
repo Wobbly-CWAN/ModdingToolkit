@@ -134,6 +134,8 @@ Facepunch.Steamworks.Win64|Steamworks.SteamClient|method|Init|System.UInt32,Syst
 #
 # World/WorldObjectsFeature.cs, Respawn: ModInterop.Method, which RefCheck can't read
 Game|NetworkPrefab|method|SpawnNetworkPrefab|*
+# World/RaceMarkers/RaceMarkerGame.cs, Show: the number of the RPC behind this handler (ModRpc.NumberOf)
+Game|RaceJobMission|method|ClientDisplayNode|*
 #
 # Net/SessionExit, Notify/NotifyBanner (0.4.10)
 Game|NotificationManager|method|ClientRecievePrompt|*

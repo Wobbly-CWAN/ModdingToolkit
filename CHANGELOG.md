@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- **New: the game's light columns and race ring for mods.** `ModRaceMarkers.Add` puts a column of light (green, yellow, red, chequered or hidden, for everybody or for one player) or a green ring into free roam or the empty world. The host makes them, at most 32 at once for all mods together. No race starts and nobody bumps into them. They don't notice who goes through, aren't saved, and are gone when the world closes. Everybody sees them, friends without mods too.
+
 ## 0.9.0 (2027-01-02)
 
 - **New: a clock and text on screen for game modes.** `ModHud.Show` puts a display at the top of a player's view: a clock that counts down or up by itself, a text and a smaller line below. Text only, in the game's font. Friends with this version see it too, each PC counting on its own; `ModHud.CanShow` says whether a player's PC can, so a mod can tell the others another way. Friends without mods see nothing of it.
