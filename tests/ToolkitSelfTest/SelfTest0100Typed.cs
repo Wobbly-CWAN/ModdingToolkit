@@ -97,10 +97,14 @@ namespace ToolkitSelfTest
                 _tyInSetter = () => w.Close();
                 yield return Frames(8);
                 yield return TyType(p1, "abc");
+                var log = new A070Log();
                 if (way == "another tab") KitProbe.ClickTab(p1, 1); else KitProbe.Press(p1, "TY Other");
                 yield return Frames(5);
                 Check($"typed: a setter that closes the window, by {way}", !w.Active && _tyValue == "abc" && _tySets == 1 && !KitProbe.FieldOpen("TY Other") && !KitProbe.KeyboardHeld,
                     $"active {w.Active}, value '{_tyValue}', sets {_tySets}, keyboard held {KitProbe.KeyboardHeld}");
+                var errors = log.Lines.Where(l => l.Contains("Exception")).ToList();
+                log.Dispose();
+                Check($"typed: a setter that closes the window, by {way}, no error in the log", errors.Count == 0, errors.FirstOrDefault() ?? "");
 
                 _tyValue = ""; _tySets = 0;
                 var r = TyOpen(p1, false);
