@@ -153,6 +153,8 @@ namespace ToolkitSelfTest
             }
             finally { Time.timeScale = scale; }
 
+            yield return HudHiddenCost0100(me);
+
             var longText = string.Join(" ", Enumerable.Repeat("Wobbly", 40)).Substring(0, 200);
             var longDetails = new string('m', 80);
             ModHud.Show(this, me, new ModHudCard { Text = longText + "xyz", Details = longDetails + "xyz", SecondsLeft = 3700f });
@@ -217,6 +219,66 @@ namespace ToolkitSelfTest
             yield return Wait(0.7f);
             Check("hud: it shows again in the new world", HudText(me, "Clock") == "1:23" || HudText(me, "Clock") == "1:24", HudText(me, "Clock"));
             ModHud.Clear(this, me);
+        }
+
+        private static long _hdFrom, _hdTotal;
+        private static int _hdTicks;
+
+        private static void HdTickFrom() => _hdFrom = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        private static void HdTickTo()
+        {
+            _hdTotal += System.Diagnostics.Stopwatch.GetTimestamp() - _hdFrom;
+            _hdTicks++;
+        }
+
+        // The mean time of ModHud's Tick over 300 frames, in ms; -1 when it didn't run.
+        private IEnumerator HdMeasure(double[] into, int at)
+        {
+            _hdTotal = 0;
+            _hdTicks = 0;
+            for (int i = 0; i < 300; i++) yield return null;
+            into[at] = _hdTicks == 0 ? -1 : _hdTotal * 1000d / System.Diagnostics.Stopwatch.Frequency / _hdTicks;
+        }
+
+        // While the game hides its canvas and a card waits, the canvas is looked up every frame (0.10.0 review, H2). Logged, no limit.
+        private IEnumerator HudHiddenCost0100(ModPlayer me)
+        {
+            var tick = HarmonyLib.AccessTools.Method("ModdingToolkit.HudFeature:Tick");
+            var root = KitProbe.HudRoot(me);
+            var parent = root && root.transform.parent ? root.transform.parent.gameObject : null;
+            if (tick == null || !parent) { Check("hud hidden: its Tick and the canvas are found", false, $"tick {tick != null}, canvas {(bool)parent}"); yield break; }
+            var harmony = new HarmonyLib.Harmony("cwan.toolkitselftest.hud");
+            var ms = new double[3];
+            int look = KitProbe.HudLook;
+            var card = new ModHudCard { Text = "ST HUD hidden", SecondsPassed = 0f };
+            try
+            {
+                harmony.Patch(tick, new HarmonyLib.HarmonyMethod(typeof(SelfTest), nameof(HdTickFrom)), new HarmonyLib.HarmonyMethod(typeof(SelfTest), nameof(HdTickTo)));
+                ModHud.Clear(this, me);
+                yield return Wait(1f);
+                yield return HdMeasure(ms, 0);
+                ModHud.Show(this, me, card);
+                yield return Wait(1f);
+                yield return HdMeasure(ms, 1);
+                parent.SetActive(false);
+                KitProbe.HudLook = look == 0 ? 1 : 0;   // the display is made again, and can't be while the canvas is hidden
+                yield return Wait(1f);
+                bool waiting = !KitProbe.HudRoot(me);
+                yield return HdMeasure(ms, 2);
+                Check("hud hidden: the card waits while the canvas is hidden", waiting && !KitProbe.HudRoot(me));
+                parent.SetActive(true);
+                yield return Wait(1f);
+                Check("hud hidden: and shows when the canvas is back", HudText(me, "Text") == "ST HUD hidden", HudText(me, "Text"));
+            }
+            finally
+            {
+                if (parent) parent.SetActive(true);
+                KitProbe.HudLook = look;
+                harmony.Unpatch(tick, HarmonyLib.HarmonyPatchType.All, "cwan.toolkitselftest.hud");
+                ModHud.Clear(this, me);
+            }
+            Info($"hud hidden cost: Tick {ms[0]:F4} ms with no card, {ms[1]:F4} ms with the clock up, {ms[2]:F4} ms with the canvas hidden and a card waiting");
         }
 
         // Beside the toolkit's own short messages and the game's banner.
