@@ -145,6 +145,7 @@ namespace ModdingToolkit
             RespawnFeature.Tick();
             StartFeature.Tick();
             HintsFeature.Tick();
+            HudFeature.Tick();
             SteamWait.Tick();
             bool label = showModdedLabel != null && showModdedLabel.Value;
             if (labelBroken || (!label && LocalSaves.NoteText == null)) { menuVisible = false; return; }

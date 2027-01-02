@@ -157,6 +157,8 @@ namespace ModdingToolkit
             }
             One(center, s.Center, now, width - 2 * Margin, relayout);
             One(upper, s.Upper, now, width - 2 * Margin, relayout);
+            // Below the game mode display, so a short message doesn't cover it.
+            upper.rectTransform.anchoredPosition = new Vector2(0, -Mathf.Max(96f, HudFeature.Below(s.Controller) + 12f));
             DrawInput(s.Controller, feedWidth, now);
             s.Dirty = false;
         }
