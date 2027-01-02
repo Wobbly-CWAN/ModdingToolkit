@@ -64,6 +64,9 @@
     <Compile Include="../../src/ModdingToolkit/World/SettingRules.cs" Link="Engine/SettingRules.cs" />
     <!-- The game mode display's rules between PCs (HudBookTests.cs). -->
     <Compile Include="../../src/ModdingToolkit/Notify/HudBook.cs" Link="Engine/HudBook.cs" />
+    <!-- The race markers, with RaceMarkerStubs.cs for the game's side (RaceMarkerRulesTests.cs, RaceMarkerTests.cs). -->
+    <Compile Include="../../src/ModdingToolkit/World/RaceMarkers/RaceMarkerRules.cs" Link="Engine/RaceMarkerRules.cs" />
+    <Compile Include="../../src/ModdingToolkit/World/RaceMarkers/ModRaceMarkers.cs" Link="Engine/ModRaceMarkers.cs" />
   </ItemGroup>
 
   <ItemGroup>

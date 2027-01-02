@@ -69,6 +69,7 @@ namespace ModdingToolkit
                 ModScope.EndAllForUnload();   // also the scopes begun during a loading screen, when there was no world to end
                 EndClaims();
                 MapFeature.EndAllForUnload(); MapEntries.EndAllForUnload();
+                EndMarkers();
             }
             catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] quit handling failed: " + e); }
             finally
@@ -76,6 +77,13 @@ namespace ModdingToolkit
                 try { WorldFeature.QuitFlush(); }
                 catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[world] writing world values at quit failed: " + e); }
             }
+        }
+
+        // After the mods' Unloading handlers and scopes too: a handler still finds its markers.
+        private static void EndMarkers()
+        {
+            try { ModRaceMarkers.EndAllForUnload(); }
+            catch (Exception e) { ModdingToolkitPlugin.LogSource?.LogError("[race markers] unload: " + e); }
         }
 
         // After the mods' Unloading handlers and scopes: claims tied to a scope have closed through it by now.
@@ -170,6 +178,7 @@ namespace ModdingToolkit
                 ModScope.EndAllForUnload();
                 EndClaims();
                 MapFeature.EndAllForUnload(); MapEntries.EndAllForUnload();
+                EndMarkers();
                 ModWorldStore.UnloadAll();
             }
             finally

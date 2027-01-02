@@ -138,6 +138,7 @@ namespace TwoPcTest
             if (Want("commands")) yield return Guard("commands", HostCommandCases(), SectionLimit);
             if (Want("cheats")) yield return Guard("cheats", HostCheats(), SectionLimit);
             if (Want("players")) yield return Guard("players", HostPlayers(), SectionLimit);
+            if (Want("markers")) yield return Guard("markers", HostMarkers(), SectionLimit);
             // Last but for the leaving: run alone, it ends with the host quitting.
             if (Want("hud")) yield return Guard("hud", HostHud(), SectionLimit);
             if (Want("gamemode")) yield return Guard("gamemode", HostGameMode(), SectionLimit);
@@ -564,6 +565,9 @@ namespace TwoPcTest
                     _expectKick = arg == "kick";
                     _expectHostQuit = arg == "gm-quit";
                     _expectHudQuit = arg == "hud-quit";
+                    break;
+                case string n when n.StartsWith("mk-", StringComparison.Ordinal):
+                    yield return ClientMarkers(name, arg);
                     break;
                 case string n when n.StartsWith("hud-", StringComparison.Ordinal):
                     yield return ClientHud(name, arg);

@@ -139,6 +139,7 @@ namespace ModdingToolkit
             InteractFeature.Tick();
             MapFeature.Tick();
             MapEntries.Tick();
+            ModRaceMarkers.Tick();
             KeyboardHold.Tick();
             NotifyFeature.Tick();
             FlyCameraFeature.Tick();

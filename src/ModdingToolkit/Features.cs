@@ -44,6 +44,8 @@ namespace ModdingToolkit
             Start("world stores", () => ModWorldStore.Init(plugin));
             Start("squares going", () => SquareWatch.Init(plugin));
             Start("world objects", () => WorldObjectsFeature.Init(plugin));
+            Start("race markers", () => ModRaceMarkers.Init(RaceMarkerGame.AreaAt, Callbacks.Name,
+                s => ModdingToolkitPlugin.LogSource?.LogWarning("[race markers] " + s), s => ModdingToolkitPlugin.LogSource?.LogError("[race markers] " + LogPaths.Short(s))));
             Start("fly camera", () => FlyCameraFeature.Init(plugin));
             Start("respawn places", () => RespawnFeature.Init(plugin));
             Start("hint bar", () => HintsFeature.Init());
